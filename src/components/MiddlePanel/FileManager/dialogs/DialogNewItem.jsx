@@ -1,0 +1,308 @@
+// src/components/MiddlePanel/FileManager/dialogs/DialogNewItem.jsx
+import { useState, useEffect, useRef } from 'react';
+import { DialogPortal } from './DialogPortal';
+
+function DialogNewItem({
+    isOpen,
+    type,
+    currentPath,
+    onConfirm,
+    onCancel,
+    existingNames,
+}) {
+    const [name, setName] = useState('');
+    const [error, setError] = useState('');
+    const inputRef = useRef(null);
+    const isMountedRef = useRef(true);
+    const confirmTimerRef = useRef(null);
+
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+            if (confirmTimerRef.current) {
+                clearTimeout(confirmTimerRef.current);
+            }
+        };
+    }, []);
+
+    useEffect(() => {
+        if (isOpen) {
+            const defaultName = type === 'folder' ? '新建文件夹' : '新建文件';
+            setName(defaultName);
+            setError('');
+            setTimeout(() => {
+                checkNameExists(defaultName);
+            }, 100);
+            setTimeout(() => {
+                if (inputRef.current && isMountedRef.current) {
+                    inputRef.current.focus();
+                    inputRef.current.setSelectionRange(inputRef.current.value.length, inputRef.current.value.length);
+                }
+            }, 150);
+        }
+    }, [isOpen, type]);
+
+    const getExistingList = () => {
+        return [
+            ...(existingNames?.folders || []),
+            ...(existingNames?.files || []),
+        ];
+    };
+
+    const checkNameExists = (value) => {
+        if (!value || value.trim() === '') {
+            setError('');
+            return false;
+        }
+
+        const trimmed = value.trim();
+
+        if (trimmed.includes('/')) {
+            setError('名称不能包含 "/"');
+            return true;
+        }
+        if (trimmed.includes('\\')) {
+            setError('名称不能包含 "\\"');
+            return true;
+        }
+
+        const list = getExistingList();
+        const exists = list.some(name => name === trimmed);
+        if (exists) {
+            setError(`"${trimmed}" 已存在`);
+        } else {
+            setError('');
+        }
+        return exists;
+    };
+
+    const handleChange = (e) => {
+        const value = e.target.value;
+        setName(value);
+
+        if (!value || value.trim() === '') {
+            setError('');
+            return;
+        }
+
+        checkNameExists(value);
+    };
+
+    const isNameExists = (value) => {
+        if (!value || value.trim() === '') return false;
+        const trimmed = value.trim();
+        const list = getExistingList();
+        return list.some(name => name === trimmed);
+    };
+
+    const generateUniqueName = (baseName) => {
+        const trimmed = baseName.trim();
+        if (!trimmed) return '';
+
+        const lastDotIndex = trimmed.lastIndexOf('.');
+        let nameWithoutExt = trimmed;
+        let ext = '';
+        if (lastDotIndex > 0 && type !== 'folder') {
+            nameWithoutExt = trimmed.substring(0, lastDotIndex);
+            ext = trimmed.substring(lastDotIndex);
+        }
+
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = String(now.getMonth() + 1).padStart(2, '0');
+        const day = String(now.getDate()).padStart(2, '0');
+        const hours = String(now.getHours()).padStart(2, '0');
+        const minutes = String(now.getMinutes()).padStart(2, '0');
+        const seconds = String(now.getSeconds()).padStart(2, '0');
+        const timestamp = `${year}${month}${day}_${hours}${minutes}${seconds}`;
+
+        let baseNameWithoutTimestamp = nameWithoutExt;
+        const timestampPattern = /_\d{8}_\d{6}$/;
+        if (timestampPattern.test(nameWithoutExt)) {
+            baseNameWithoutTimestamp = nameWithoutExt.replace(timestampPattern, '');
+        }
+
+        let newName = `${baseNameWithoutTimestamp}_${timestamp}${ext}`;
+
+        let counter = 1;
+        while (isNameExists(newName)) {
+            newName = `${baseNameWithoutTimestamp}_${timestamp}_${counter}${ext}`;
+            counter++;
+        }
+
+        return newName;
+    };
+
+    const handleConfirm = () => {
+        if (!name || !name.trim()) {
+            setError('名称不能为空');
+            return;
+        }
+        const trimmed = name.trim();
+        if (trimmed.includes('/') || trimmed.includes('\\')) {
+            setError('名称不能包含 "/" 或 "\\"');
+            return;
+        }
+
+        if (isNameExists(trimmed)) {
+            setError(`"${trimmed}" 已存在，请使用「新建(自动防重名)」按钮`);
+            return;
+        }
+
+        onConfirm(trimmed);
+        onCancel();
+    };
+
+    const handleAutoRenameConfirm = () => {
+        if (!name || !name.trim()) {
+            setError('名称不能为空');
+            return;
+        }
+        const trimmed = name.trim();
+        if (trimmed.includes('/') || trimmed.includes('\\')) {
+            setError('名称不能包含 "/" 或 "\\"');
+            return;
+        }
+
+        let finalName = trimmed;
+
+        if (isNameExists(trimmed)) {
+            finalName = generateUniqueName(trimmed);
+            console.log('🔄 防重名: 原始名称=', trimmed, '生成名称=', finalName);
+
+            if (!finalName) {
+                setError('生成名称失败');
+                return;
+            }
+
+            setName(finalName);
+            setError(`已自动重命名为: ${finalName}`);
+
+            if (confirmTimerRef.current) {
+                clearTimeout(confirmTimerRef.current);
+            }
+            confirmTimerRef.current = setTimeout(() => {
+                onConfirm(finalName);
+                onCancel();
+                confirmTimerRef.current = null;
+            }, 300);
+            return;
+        }
+
+        onConfirm(finalName);
+        onCancel();
+    };
+
+    const handleKeyDown = (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            handleAutoRenameConfirm();
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            onCancel();
+        }
+    };
+
+    if (!isOpen) return null;
+
+    const typeLabel = type === 'folder' ? '文件夹' : '文件';
+    const typeEmoji = type === 'folder' ? '📁' : '📄';
+    const hasName = name && name.trim();
+
+    const list = getExistingList();
+    const count = list.length;
+
+    const isSuccess = error && error.includes('已自动重命名');
+    const isWarning = error && !isSuccess;
+
+    return (
+        <DialogPortal>
+            <div
+                className="absolute inset-0 bg-black/30 flex items-center justify-center z-[10000] select-none"
+                onClick={(e) => {
+                    if (e.target === e.currentTarget) {
+                        onCancel();
+                    }
+                }}
+                onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (e.target === e.currentTarget) onCancel();
+                }}
+            >
+                <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[420px] p-6 dialog-content select-none">
+                    <h3 className="text-lg font-semibold text-[#333333] mb-2 select-none">
+                        {typeEmoji} 新建{typeLabel}
+                    </h3>
+                    <p className="text-sm text-[#888888] mb-4 select-none">
+                        在 <span className="text-[#555555]">{currentPath}</span> 中创建
+                        <span className="text-xs text-[#999999] ml-2">
+                            (现有 {count} 项)
+                        </span>
+                    </p>
+
+                    <input
+                        ref={inputRef}
+                        type="text"
+                        className={`w-full px-3 py-2 bg-white border rounded text-[#333333] text-sm focus:outline-none focus:border-[#4a90d9] transition-colors select-text ${
+                            isWarning ? 'border-yellow-400' :
+                            isSuccess ? 'border-green-400' :
+                            'border-[#d0d0d0]'
+                        }`}
+                        value={name}
+                        onChange={handleChange}
+                        onKeyDown={handleKeyDown}
+                        onContextMenu={(e) => e.stopPropagation()}
+                        placeholder={`输入${typeLabel}名称`}
+                        spellCheck={false}
+                    />
+
+                    <div className="mt-2 h-5">
+                        {error && (
+                            <div className={`text-sm flex items-center gap-1 select-none ${
+                                isSuccess ? 'text-green-600' : 'text-yellow-600'
+                            }`}>
+                                <span>{isSuccess ? '✅' : '⚠️'}</span>
+                                <span>{error}</span>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex gap-3 justify-end mt-3 select-none">
+                        <button
+                            onClick={onCancel}
+                            className="px-4 py-2 bg-[#e8e8e8] hover:bg-[#d8d8d8] text-[#555555] rounded text-sm transition-colors select-none"
+                        >
+                            取消
+                        </button>
+                        <button
+                            onClick={handleConfirm}
+                            disabled={!hasName}
+                            className={`px-4 py-2 rounded text-sm transition-colors select-none ${
+                                !hasName
+                                    ? 'bg-[#e8e8e8] text-[#bbbbbb] cursor-not-allowed'
+                                    : 'bg-[#4a90d9] hover:bg-[#3a7bc8] text-white'
+                            }`}
+                        >
+                            创建
+                        </button>
+                        <button
+                            onClick={handleAutoRenameConfirm}
+                            disabled={!hasName}
+                            className={`px-4 py-2 rounded text-sm transition-colors select-none ${
+                                !hasName
+                                    ? 'bg-[#e8e8e8] text-[#bbbbbb] cursor-not-allowed'
+                                    : 'bg-[#4a90d9] hover:bg-[#3a7bc8] text-white'
+                            }`}
+                            title={hasName ? '如果名称已存在则自动添加时间戳' : '请输入名称'}
+                        >
+                            🕐 新建(自动防重名)
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </DialogPortal>
+    );
+}
+
+export default DialogNewItem;

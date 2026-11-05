@@ -1,0 +1,345 @@
+// electron/preload/index.js
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+// ============================================================
+// 统一订阅辅助：返回取消函数，避免 removeAllListeners 误伤
+// ============================================================
+function makeOn(channel) {
+    return (callback) => {
+        const listener = (event, data) => callback(data);
+        ipcRenderer.on(channel, listener);
+        return () => {
+            try { ipcRenderer.removeListener(channel, listener); } catch (_) {}
+        };
+    };
+}
+
+function makeOnDynamic(channelPrefix) {
+    return (suffix, callback) => {
+        const channel = `${channelPrefix}${suffix}`;
+        const listener = (event, data) => callback(data);
+        ipcRenderer.on(channel, listener);
+        return () => {
+            try { ipcRenderer.removeListener(channel, listener); } catch (_) {}
+        };
+    };
+}
+
+contextBridge.exposeInMainWorld('electronAPI', {
+    // ============================================================
+    // 拖拽文件路径解析（Electron 28+）
+    // ============================================================
+    getPathForFile: (file) => {
+        try {
+            return webUtils.getPathForFile(file);
+        } catch (e) {
+            console.warn('[preload] getPathForFile 失败:', e.message);
+            return '';
+        }
+    },
+
+    // ============================================================
+    // 窗口控制
+    // ============================================================
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    maximize: () => ipcRenderer.invoke('window:maximize'),
+    close: () => ipcRenderer.invoke('window:close'),
+    isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+    platform: process.platform,
+
+    // ============================================================
+    // 系统剪贴板
+    // ============================================================
+    clipboardReadText: () => ipcRenderer.invoke('clipboard:read-text'),
+    clipboardWriteText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
+    clipboardHasText: () => ipcRenderer.invoke('clipboard:has-text'),
+
+    // ============================================================
+    // SSH 操作
+    // ============================================================
+    sshConnect: (config) => ipcRenderer.invoke('ssh:connect', config),
+    sshDisconnect: () => ipcRenderer.invoke('ssh:disconnect'),
+    sshIsConnected: () => ipcRenderer.invoke('ssh:is-connected'),
+
+    sshExec: (command, stdin) => ipcRenderer.invoke('ssh:exec', command, stdin),
+    sshListFiles: (path) => ipcRenderer.invoke('ssh:list-files', path),
+    sshReadLink: (path) => ipcRenderer.invoke('ssh:read-link', path),
+    sshGetSysInfoCached: () => ipcRenderer.invoke('ssh:get-sysinfo-cached'),
+    sshGetSysInfo: () => ipcRenderer.invoke('ssh:get-sysinfo'),
+    sshGetAgentMode: () => ipcRenderer.invoke('ssh:get-agent-mode'),
+
+    sshExecBackground: (command) => ipcRenderer.invoke('ssh:exec-background', command),
+    sshCheckProcess: (pid) => ipcRenderer.invoke('ssh:check-process', pid),
+    sshKillProcess: (pid) => ipcRenderer.invoke('ssh:kill-process', pid),
+    sshKillExec: (execId) => ipcRenderer.invoke('ssh:kill-exec', execId),
+    sshGetProcessStderr: (execId) => ipcRenderer.invoke('ssh:get-process-stderr', execId),
+    sshGetProcessExitCode: (execId) => ipcRenderer.invoke('ssh:get-process-exitcode', execId),
+    sshGetProcessByPid: (pid) => ipcRenderer.invoke('ssh:get-process-by-pid', pid),
+
+    onSshConnectStep: makeOn('ssh:connect-step'),
+    offSshConnectStep: () => ipcRenderer.removeAllListeners('ssh:connect-step'),
+
+    onSshDisconnected: makeOn('ssh:disconnected'),
+    offSshDisconnected: () => ipcRenderer.removeAllListeners('ssh:disconnected'),
+
+    sshGetSessionId: () => ipcRenderer.invoke('ssh:get-session-id'),
+    sshGetBootId: () => ipcRenderer.invoke('ssh:get-boot-id'),
+
+    onAgentModeChanged: makeOn('agent:mode-changed'),
+    offAgentModeChanged: () => ipcRenderer.removeAllListeners('agent:mode-changed'),
+
+    onNodePrepProgress: makeOn('agent:node-prep-progress'),
+    offNodePrepProgress: () => ipcRenderer.removeAllListeners('agent:node-prep-progress'),
+
+    // ============================================================
+    // 文件查看器
+    // ============================================================
+    fileViewerReadText: (remotePath, mode) => ipcRenderer.invoke('file-viewer:read-text', remotePath, mode),
+    fileViewerReadBinary: (remotePath) => ipcRenderer.invoke('file-viewer:read-binary', remotePath),
+    fileViewerReadAuto: (remotePath) => ipcRenderer.invoke('file-viewer:read-auto', remotePath),
+
+    // 大文件按区间读取（全量模式）和行数统计
+    fileViewerReadRange: (remotePath, start, length) => ipcRenderer.invoke('file-viewer:read-range', remotePath, start, length),
+    fileViewerCountLines: (remotePath) => ipcRenderer.invoke('file-viewer:count-lines', remotePath),
+
+    // 🔥 新增：按行号读取（跳转到第 N 行，从该行起读 length 字节）
+    fileViewerReadRangeByLine: (remotePath, lineNo, length) =>
+        ipcRenderer.invoke('file-viewer:read-range-by-line', remotePath, lineNo, length),
+
+    fileViewerCancel: (requestId) => ipcRenderer.invoke('file-viewer:cancel', requestId),
+    fileViewerCancelAll: () => ipcRenderer.invoke('file-viewer:cancel-all'),
+
+    onFileViewerProgress: makeOn('file-viewer:progress'),
+    offFileViewerProgress: () => ipcRenderer.removeAllListeners('file-viewer:progress'),
+
+    // ============================================================
+    // 代码文件历史版本
+    // ============================================================
+    codeFileHistoryCreate: (payload) => ipcRenderer.invoke('code-file-history:create', payload),
+    codeFileHistoryList: (payload) => ipcRenderer.invoke('code-file-history:list', payload),
+    codeFileHistoryCount: (payload) => ipcRenderer.invoke('code-file-history:count', payload),
+    codeFileHistoryGet: (id) => ipcRenderer.invoke('code-file-history:get', id),
+    codeFileHistoryDelete: (id) => ipcRenderer.invoke('code-file-history:delete', id),
+    codeFileHistoryClear: (payload) => ipcRenderer.invoke('code-file-history:clear', payload),
+
+    codeLocalfileHistoryCreate: (payload) => ipcRenderer.invoke('code-localfile-history:create', payload),
+    codeLocalfileHistoryList: (payload) => ipcRenderer.invoke('code-localfile-history:list', payload),
+    codeLocalfileHistoryCount: (payload) => ipcRenderer.invoke('code-localfile-history:count', payload),
+    codeLocalfileHistoryGet: (id) => ipcRenderer.invoke('code-localfile-history:get', id),
+    codeLocalfileHistoryDelete: (id) => ipcRenderer.invoke('code-localfile-history:delete', id),
+    codeLocalfileHistoryClear: (payload) => ipcRenderer.invoke('code-localfile-history:clear', payload),
+
+    // ============================================================
+    // SSH 会话管理
+    // ============================================================
+    sshSessionCurrent:     ()               => ipcRenderer.invoke('ssh-session:current'),
+    sshSessionGet:         (id)             => ipcRenderer.invoke('ssh-session:get', id),
+    sshSessionListByUser:  (uuid, limit)    => ipcRenderer.invoke('ssh-session:list-by-user', uuid, limit),
+    sshSessionBootsByUser: (uuid)           => ipcRenderer.invoke('ssh-session:boots-by-user', uuid),
+    sshSessionDelete:      (id)             => ipcRenderer.invoke('ssh-session:delete', id),
+    sshSessionCleanup:     (keepCount)      => ipcRenderer.invoke('ssh-session:cleanup', keepCount),
+
+    // ============================================================
+    // 终端
+    // ============================================================
+    sshCreateShell: (terminalId, cwd, displayNumber, cols, rows) => ipcRenderer.invoke('ssh:create-shell', terminalId, cwd, displayNumber, cols, rows),
+    sshResizeShell: (terminalId, cols, rows) => ipcRenderer.send('ssh:resize-shell', { terminalId, cols, rows }),
+    sshSendData: (terminalId, data) => ipcRenderer.send('ssh:shell-write', { terminalId, data }),
+    sshCloseShell: (terminalId) => ipcRenderer.invoke('ssh:close-shell', terminalId),
+    sshGetShells: () => ipcRenderer.invoke('ssh:get-shells'),
+    sshCloseAllShells: () => ipcRenderer.invoke('ssh:close-all-shells'),
+
+    onShellData: makeOnDynamic('ssh:shell-data:'),
+    offShellData: (terminalId) => {
+        try { ipcRenderer.removeAllListeners(`ssh:shell-data:${terminalId}`); } catch (_) {}
+    },
+
+    onShellCwdChange: makeOn('ssh:shell-cwd'),
+    offShellCwdChange: () => ipcRenderer.removeAllListeners('ssh:shell-cwd'),
+
+    onShellCommandStart: makeOn('ssh:shell-command-start'),
+    offShellCommandStart: () => ipcRenderer.removeAllListeners('ssh:shell-command-start'),
+
+    onShellCommandEnd: makeOn('ssh:shell-command-end'),
+    offShellCommandEnd: () => ipcRenderer.removeAllListeners('ssh:shell-command-end'),
+
+    onShellReady: makeOn('ssh:shell-ready'),
+    offShellReady: () => ipcRenderer.removeAllListeners('ssh:shell-ready'),
+
+    onShellReadyWithType: makeOn('ssh:shell-ready-with-type'),
+    offShellReadyWithType: () => ipcRenderer.removeAllListeners('ssh:shell-ready-with-type'),
+
+    onShellFallback: makeOn('ssh:shell-fallback'),
+    offShellFallback: () => ipcRenderer.removeAllListeners('ssh:shell-fallback'),
+
+    // ============================================================
+    // 服务器
+    // ============================================================
+    dbGetServers: () => ipcRenderer.invoke('db:get-servers'),
+    dbAddServer: (server) => ipcRenderer.invoke('db:add-server', server),
+    dbUpdateServer: (id, updates) => ipcRenderer.invoke('db:update-server', id, updates),
+    dbDeleteServer: (id) => ipcRenderer.invoke('db:delete-server', id),
+
+    serverUserDetectAndGetOrCreate: (serverConnectId) => ipcRenderer.invoke('server-user:detect-and-get-or-create', serverConnectId),
+    serverUserDetectCurrent: () => ipcRenderer.invoke('server-user:detect-current'),
+    serverUserGetOrCreate: (serverConnectId, userInfo) => ipcRenderer.invoke('server-user:get-or-create', serverConnectId, userInfo),
+    serverUserGet: (userId) => ipcRenderer.invoke('server-user:get', userId),
+    serverUserGetByUuid: (uuid) => ipcRenderer.invoke('server-user:get-by-uuid', uuid),
+    serverUserList: (serverConnectId) => ipcRenderer.invoke('server-user:list', serverConnectId),
+    serverUserUpdateLogin: (userId) => ipcRenderer.invoke('server-user:update-login', userId),
+    serverUserUpdateLastConnect: (userId, serverConnectId) => ipcRenderer.invoke('server-user:update-last-connect', userId, serverConnectId),
+
+    onUserReady: makeOn('ssh:user-ready'),
+    offUserReady: () => ipcRenderer.removeAllListeners('ssh:user-ready'),
+
+    onUserDetected: makeOn('ssh:user-detected'),
+    offUserDetected: () => ipcRenderer.removeAllListeners('ssh:user-detected'),
+
+    sshGetUserUuid: () => ipcRenderer.invoke('ssh:get-user-uuid'),
+    sshGetUserContext: () => ipcRenderer.invoke('ssh:get-user-context'),
+
+    // ============================================================
+    // 收藏夹
+    // ============================================================
+    serverUserFavoriteList: (serverUserUuid) => ipcRenderer.invoke('server-user-favorite:list', serverUserUuid),
+    serverUserFavoriteAdd: (serverUserUuid, path, name) => ipcRenderer.invoke('server-user-favorite:add', serverUserUuid, path, name),
+    serverUserFavoriteRemove: (serverUserUuid, payload) => ipcRenderer.invoke('server-user-favorite:remove', serverUserUuid, payload),
+    serverUserFavoriteRename: (serverUserUuid, id, newName) => ipcRenderer.invoke('server-user-favorite:rename', serverUserUuid, id, newName),
+    serverUserFavoriteReorder: (serverUserUuid, orderedIds) => ipcRenderer.invoke('server-user-favorite:reorder', serverUserUuid, orderedIds),
+
+    // ============================================================
+    // 数据库
+    // ============================================================
+    dbGetPath: () => ipcRenderer.invoke('db:get-path'),
+    dbSetPath: (newPath) => ipcRenderer.invoke('db:set-path', newPath),
+    dbOpenFolder: () => ipcRenderer.invoke('db:open-folder'),
+
+    // ============================================================
+    // 时区
+    // ============================================================
+    configGetTimezone: () => ipcRenderer.invoke('config:get-timezone'),
+    configSetTimezone: (timezone) => ipcRenderer.invoke('config:set-timezone', timezone),
+
+    // ============================================================
+    // 终端 Shell 设置
+    // ============================================================
+    configGetTerminalShell: () => ipcRenderer.invoke('config:get-terminal-shell'),
+    configSetTerminalShell: (setting) => ipcRenderer.invoke('config:set-terminal-shell', setting),
+    configDetectUserShell: () => ipcRenderer.invoke('config:detect-user-shell'),
+
+    // ============================================================
+    // 数据库管理
+    // ============================================================
+    dbManagerOverview:    ()       => ipcRenderer.invoke('db-manager:overview'),
+    dbManagerClearTable:  (table)  => ipcRenderer.invoke('db-manager:clear-table', table),
+    dbManagerClearTables: (tables) => ipcRenderer.invoke('db-manager:clear-tables', tables),
+
+    // ============================================================
+    // 对话框
+    // ============================================================
+    selectPrivateKey: () => ipcRenderer.invoke('dialog:select-private-key'),
+
+    // ============================================================
+    // 命令历史
+    // ============================================================
+    commandHistoryCreate: (data) => ipcRenderer.invoke('command-history:create', data),
+    commandHistoryUpdate: (id, updates) => ipcRenderer.invoke('command-history:update', id, updates),
+    commandHistoryComplete: (id, message) => ipcRenderer.invoke('command-history:complete', id, message),
+    commandHistoryPartial: (id, message) => ipcRenderer.invoke('command-history:partial', id, message),
+    commandHistoryFail: (id, error) => ipcRenderer.invoke('command-history:fail', id, error),
+    commandHistoryCancel: (id, message) => ipcRenderer.invoke('command-history:cancel', id, message),
+    commandHistoryList: (serverUserUuid, options) => ipcRenderer.invoke('command-history:list', serverUserUuid, options),
+    commandHistoryGet: (id) => ipcRenderer.invoke('command-history:get', id),
+    commandHistoryDelete: (id) => ipcRenderer.invoke('command-history:delete', id),
+    commandHistoryCleanup: (serverUserUuid, keepCount) => ipcRenderer.invoke('command-history:cleanup', serverUserUuid, keepCount),
+    commandHistoryTree: (serverUserUuid) => ipcRenderer.invoke('command-history:tree', serverUserUuid),
+    commandHistoryMergedList: (serverUserUuid, options) => ipcRenderer.invoke('command-history:merged-list', serverUserUuid, options),
+
+    commandHistory2Create: (data) => ipcRenderer.invoke('command-history2:create', data),
+    commandHistory2List: (serverUserUuid, options) => ipcRenderer.invoke('command-history2:list', serverUserUuid, options),
+    commandHistory2Get: (id) => ipcRenderer.invoke('command-history2:get', id),
+    commandHistory2Delete: (id) => ipcRenderer.invoke('command-history2:delete', id),
+    commandHistory2Clear: (serverUserUuid) => ipcRenderer.invoke('command-history2:clear', serverUserUuid),
+    commandHistory2Cleanup: (serverUserUuid, keepCount) => ipcRenderer.invoke('command-history2:cleanup', serverUserUuid, keepCount),
+
+    // ============================================================
+    // 本地文件系统
+    // ============================================================
+    localFsList: (dirPath) => ipcRenderer.invoke('local-fs:list', dirPath),
+    localFsSpecialPaths: () => ipcRenderer.invoke('local-fs:special-paths'),
+    localFsDrivesAndShortcuts: () => ipcRenderer.invoke('local-fs:drives-and-shortcuts'),
+    localFsDelete: (paths) => ipcRenderer.invoke('local-fs:delete', paths),
+    localFsMkdir: (dirPath) => ipcRenderer.invoke('local-fs:mkdir', dirPath),
+    localFsOpen: (p) => ipcRenderer.invoke('local-fs:open', p),
+    localFsRename: (oldPath, newPath) => ipcRenderer.invoke('local-fs:rename', oldPath, newPath),
+    localFsReadFile: (filePath) => ipcRenderer.invoke('local-fs:read-file', filePath),
+    localFsWriteFile: (filePath, content) => ipcRenderer.invoke('local-fs:write-file', filePath, content),
+    localFsCreateFile: (filePath) => ipcRenderer.invoke('local-fs:create-file', filePath),
+    localFsStat: (filePath) => ipcRenderer.invoke('local-fs:stat', filePath),
+
+    // ============================================================
+    // 软件扫描
+    // ============================================================
+    scannerScan: (payload) => ipcRenderer.invoke('scanner:scan', payload),
+    scannerScanAll: (config) => ipcRenderer.invoke('scanner:scan-all', config),
+    scannerGetPathConfig: (source) => ipcRenderer.invoke('scanner:get-path-config', source),
+    scannerAddPath: (payload) => ipcRenderer.invoke('scanner:add-path', payload),
+    scannerRemovePath: (payload) => ipcRenderer.invoke('scanner:remove-path', payload),
+    scannerCheckPath: (payload) => ipcRenderer.invoke('scanner:check-path', payload),
+    scannerGetEnvPackages: (payload) => ipcRenderer.invoke('scanner:env-packages', payload),
+
+    // ============================================================
+    // ============================================================
+    // 软件命令知识库
+    // ============================================================
+    softwareCommandList: (options) => ipcRenderer.invoke('software-command:list', options),
+    softwareCommandGet: (id) => ipcRenderer.invoke('software-command:get', id),
+    softwareCommandSave: (data) => ipcRenderer.invoke('software-command:save', data),
+    softwareCommandDelete: (id) => ipcRenderer.invoke('software-command:delete', id),
+    softwareCommandCopy: (sourceId, overrides) => ipcRenderer.invoke('software-command:copy', sourceId, overrides),
+    softwareCommandDuplicate: (id) => ipcRenderer.invoke('software-command:duplicate', id),
+    
+    // ============================================================
+    // 文件传输
+    // ============================================================
+    transferPlanUpload: (payload) => ipcRenderer.invoke('transfer:plan-upload', payload),
+    transferPlanDownload: (payload) => ipcRenderer.invoke('transfer:plan-download', payload),
+    transferExecute: (payload) => ipcRenderer.invoke('transfer:execute', payload),
+    transferGetUnfinished: () => ipcRenderer.invoke('transfer:get-unfinished'),
+    transferGetAllTasks: () => ipcRenderer.invoke('transfer:get-all-tasks'),
+    transferGetTaskDetail: (payload) => ipcRenderer.invoke('transfer:get-task-detail', payload),
+    transferResume: (payload) => ipcRenderer.invoke('transfer:resume', payload),
+    transferDiscard: (payload) => ipcRenderer.invoke('transfer:discard', payload),
+    transferPause: (payload) => ipcRenderer.invoke('transfer:pause', payload),
+    transferHideTasks: (payload) => ipcRenderer.invoke('transfer:hide-tasks', payload),
+    transferCancel: (taskId) => ipcRenderer.invoke('transfer:cancel', taskId),
+    transferCancelFile: (payload) => ipcRenderer.invoke('transfer:cancel-file', payload),
+
+    onTransferProgress: makeOn('transfer:progress'),
+    offTransferProgress: () => ipcRenderer.removeAllListeners('transfer:progress'),
+
+    onTransferFileStatus: makeOn('transfer:file-status'),
+    offTransferFileStatus: () => ipcRenderer.removeAllListeners('transfer:file-status'),
+
+    onTransferTaskComplete: makeOn('transfer:task-complete'),
+    offTransferTaskComplete: () => ipcRenderer.removeAllListeners('transfer:task-complete'),
+
+    // ============================================================
+    // 传输历史
+    // ============================================================
+    transferHistoryList: (options) => ipcRenderer.invoke('transfer-history:list', options),
+    transferHistoryListJoined: (options) => ipcRenderer.invoke('transfer-history:list-joined', options),
+    transferHistoryListTasks: (options) => ipcRenderer.invoke('transfer-history:list-tasks', options),
+    transferHistoryGetDetail: (taskId) => ipcRenderer.invoke('transfer-history:get-detail', taskId),
+    transferHistoryDeleteTask: (taskId) => ipcRenderer.invoke('transfer-history:delete-task', taskId),
+    transferHistoryDeleteTasks: (taskIds) => ipcRenderer.invoke('transfer-history:delete-tasks', taskIds),
+    transferHistoryClear: (options) => ipcRenderer.invoke('transfer-history:clear', options),
+
+    // ============================================================
+    // 桌面配置与壁纸保存
+    // ============================================================
+    desktopConfigRead: () => ipcRenderer.invoke('desktop-config:read'),
+    desktopConfigWrite: (config) => ipcRenderer.invoke('desktop-config:write', config),
+    saveWallpaper: (payload) => ipcRenderer.invoke('desktop-config:save-wallpaper', payload),
+    deleteWallpaper: (filePath) => ipcRenderer.invoke('desktop-config:delete-wallpaper', filePath),
+});

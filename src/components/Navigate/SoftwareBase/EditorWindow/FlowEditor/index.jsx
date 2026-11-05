@@ -1,0 +1,944 @@
+// src/components/Navigate/softwareBase/EditorWindow/FlowEditor/index.jsx
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import NodePalette from './NodePalette';
+import FlowCanvas from './FlowCanvas';
+import FlowMetaPanel from './FlowMetaPanel';
+import useFlowGraph from './hooks/useFlowGraph';
+import useSoftwareCommandStore from '../../../../../store/softwareCommandStore';
+import { useDeleteInEditor } from '../../hooks/useDeleteInEditor';
+import { registerSave } from '../saveRegistry';
+import { makeEdgeKey } from './utils/edgeKey';
+import { ExtractRecordIcon } from '../../../../icons/Navigate';
+
+import ConfirmDialog from '../../shared/ConfirmDialog';
+
+import { phPrefixOf, phNumber } from '../CommandEditor/utils/naming';
+import { renamePlaceholder } from '../CommandEditor/utils/placeholderIndex';
+
+function findNodeById(nodes, nodeId) {
+    if (!Array.isArray(nodes)) return null;
+    for (const n of nodes) {
+        if (n.id === nodeId) return n;
+        if (n.snapshot?.nodes) {
+            const found = findNodeById(n.snapshot.nodes, nodeId);
+            if (found) return found;
+        }
+    }
+    return null;
+}
+
+// 只保留仍然存在的连线对应的元数据（对应关系 / 行顺序）
+// 清理节点上失效的手写覆盖：占位符被删、改名，或不再是“执行前手动选择”
+function pruneNodeOverrides(node) {
+    if (!node || !node.overrides) return node;
+    const placeholders = Array.isArray(node.snapshot?.placeholders) ? node.snapshot.placeholders : [];
+    const allowed = new Set(
+        placeholders
+            .filter((p) => String(p?.mode || '') === 'pre_select' || String(p?.mode || '') === 'preSelect')
+            .map((p) => p.name)
+    );
+
+    const values = node.overrides.placeholders || {};
+    const modes = node.overrides.placeholderModes || {};
+    const nextValues = {};
+    const nextModes = {};
+    let changed = false;
+
+    Object.keys(values).forEach((k) => {
+        if (allowed.has(k)) nextValues[k] = values[k];
+        else changed = true;
+    });
+    Object.keys(modes).forEach((k) => {
+        if (allowed.has(k)) nextModes[k] = modes[k];
+        else changed = true;
+    });
+
+    if (!changed) return node;
+    const overrides = { ...node.overrides };
+    if (Object.keys(nextValues).length > 0) overrides.placeholders = nextValues;
+    else delete overrides.placeholders;
+    if (Object.keys(nextModes).length > 0) overrides.placeholderModes = nextModes;
+    else delete overrides.placeholderModes;
+
+    return { ...node, overrides };
+}
+
+function pruneEdgeMeta(meta, edgeList) {
+    const keys = new Set((edgeList || []).map((e) => makeEdgeKey(e.from_node_id, e.to_node_id)));
+    const out = {};
+    Object.entries(meta || {}).forEach(([k, v]) => {
+        if (keys.has(k)) out[k] = v;
+    });
+    return out;
+}
+
+function parseCategoryLabel(raw) {
+    if (!raw) return '';
+    if (typeof raw === 'string') {
+        const text = raw.trim();
+        if (!text) return '';
+        try {
+            const parsed = JSON.parse(text);
+            // 兼容旧格式：category 列里存的是 {"category":"xxx", ...}
+            if (parsed && typeof parsed === 'object' && parsed.category) {
+                return String(parsed.category);
+            }
+        } catch {
+            // 不是 JSON，本身就是分类名
+        }
+        // 🔥 关键：像 "2222" / "123" 这种分类名本身是合法 JSON（会解析成数字），
+        //    以前这里直接走到 return ''，导致列表有分类、编辑器分类却显示空。原样返回即可。
+        return raw;
+    }
+    if (typeof raw === 'object' && raw.category) {
+        return String(raw.category);
+    }
+    return '';
+}
+
+export default function FlowEditor({
+    initialData,
+    rootFlowId,
+    nodeId,
+    inlineMode = false,
+    highlightSave = false,
+    minimized = false,
+    maximized = false,
+    tabActive = true,
+    onMinimize,
+    onToggleMaximize,
+    onClose,
+    onSaved,
+    onNameChange,
+    tabId,
+    onDirtyChange,
+    onDraftChange,
+    tabDirty = false,
+}) {
+    // 🔥 局部状态实例
+    const flowGraph = useFlowGraph();
+    const { nodes, edges, edgeMeta, initGraph, replaceNodes, addInputNode, removeInputNodes, addOutputNode, removeOutputNodes } = flowGraph;
+    const { saveCommand, deleteCommand } = useSoftwareCommandStore();
+
+    const [formData, setFormData] = useState({
+        id: initialData?.id || '',
+        name: initialData?.name || '',
+        category: parseCategoryLabel(initialData?.category),
+    });
+
+    // Flow 层的元数据（和原子命令的三项一致）
+    const [placeholders, setPlaceholders] = useState(() => (Array.isArray(initialData?.placeholders) ? initialData.placeholders : []));
+    const [flowInputList, setFlowInputList] = useState(() => (Array.isArray(initialData?.inputList) ? initialData.inputList : []));
+    const [flowOutputList, setFlowOutputList] = useState(() => (Array.isArray(initialData?.outputList) ? initialData.outputList : []));
+
+    const [saving, setSaving] = useState(false);
+    const [pendingDelete, setPendingDelete] = useState(null); // { name, isInside } | null
+    const [formError, setFormError] = useState('');
+
+    // ---- 本层是否有未保存修改 ----
+    //   只算本层：名称、分类、节点集合（增删/移动）、连线集合。
+    //   子节点内部的改名/改内容不算（那属于子节点自己的 tab）。
+    const dirtySignature = useMemo(() => JSON.stringify({
+        name: formData.name || '',
+        category: formData.category || '',
+        nodes: (nodes || []).map(n => [n.id, Math.round(n.pos_x || 0), Math.round(n.pos_y || 0)]),
+        edges: (edges || []).map(e => [e.from_node_id, e.to_node_id]),
+        edge_meta: edgeMeta || {},
+        placeholders: JSON.stringify(placeholders || []),
+        inputList: JSON.stringify(flowInputList || []),
+        outputList: JSON.stringify(flowOutputList || []),
+    }), [formData.name, formData.category, nodes, edges, edgeMeta, placeholders, flowInputList, flowOutputList]);
+
+    const latestSignatureRef = useRef(dirtySignature);
+    latestSignatureRef.current = dirtySignature;
+    const cleanSignatureRef = useRef(dirtySignature);
+    const isDirtyRef = useRef(false);
+
+    const [dirtyReady, setDirtyReady] = useState(false);
+    const [isDirty, setIsDirty] = useState(false);
+
+    // 等 initGraph 之类的异步初始化稳定后再建立“干净”基线
+    useEffect(() => {
+        const id = setTimeout(() => {
+            cleanSignatureRef.current = latestSignatureRef.current;
+            isDirtyRef.current = false;
+            setIsDirty(false);
+            setDirtyReady(true);
+        }, 0);
+        return () => clearTimeout(id);
+    }, []);
+
+    useEffect(() => {
+        if (!dirtyReady) return;
+        const nextDirty = dirtySignature !== cleanSignatureRef.current;
+        isDirtyRef.current = nextDirty;
+        setIsDirty(nextDirty);
+    }, [dirtySignature, dirtyReady]);
+
+    // 只在真的脏了之后才上报，避免重挂载时把父级的 dirty 标记清掉
+    const reportedDirtyRef = useRef(false);
+    useEffect(() => {
+        if (!dirtyReady) return;
+        if (isDirty) {
+            reportedDirtyRef.current = true;
+            onDirtyChange?.(true);
+        } else if (reportedDirtyRef.current) {
+            reportedDirtyRef.current = false;
+            onDirtyChange?.(false);
+        }
+    }, [isDirty, onDirtyChange, dirtyReady]);
+
+    // ---- 全局占位符 / 输入输出列表 的编辑操作 ----
+    const addFlowPlaceholder = useCallback(() => {
+        setPlaceholders((prev) => {
+            // 和原子命令一致：p_1、p_2……；删掉前面的再加，优先补最小的空号
+            const used = new Set();
+            (prev || []).forEach((p) => {
+                const m = /^p_(\d+)$/.exec(String(p?.name || ''));
+                if (m) used.add(Number(m[1]));
+            });
+            let n = 1;
+            while (used.has(n)) n += 1;
+
+            return [
+                ...prev,
+                {
+                    id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    name: `p_${n}`,
+                    value: '',
+                    color: { h: (n * 47) % 360, s: 95, l: 45 },
+                    mode: 'free',
+                    choices: ['__UNSELECTED__'],
+                },
+            ];
+        });
+    }, []);
+
+    const patchFlowPlaceholder = useCallback((id, patch) => {
+        setPlaceholders((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    }, []);
+
+    const removeFlowPlaceholder = useCallback((id) => {
+        setPlaceholders((prev) => prev.filter((p) => p.id !== id));
+    }, []);
+
+    const updateFlowPlaceholderMode = useCallback((id, mode) => {
+        const nextMode = (mode === 'FREE') ? 'free' : mode;
+        const target = (placeholders || []).find((p) => p.id === id);
+        const oldName = target && target.name ? String(target.name) : '';
+        const num = phNumber(oldName);
+        const newName = (!isNaN(num)) ? (phPrefixOf(nextMode) + num) : oldName;
+        const nextChoices = nextMode === 'free'
+            ? []
+            : (nextMode === 'auto_match' ? ['__EMPTY__'] : ['__UNSELECTED__']);
+
+        patchFlowPlaceholder(id, { mode: nextMode, choices: nextChoices, name: newName || undefined });
+
+        // 名字变了：走索引，只重写真正引用旧名字的位置（含节点快照）
+        if (oldName && newName && oldName !== newName) {
+            const res = renamePlaceholder(
+                {
+                    nodes,
+                    placeholders,
+                    inputList: flowInputList,
+                    outputList: flowOutputList,
+                },
+                oldName,
+                newName
+            );
+            if (res.changedOwners.length > 0) {
+                const c = res.content;
+                if (c.placeholders !== placeholders) setPlaceholders(c.placeholders);
+                if (c.inputList !== flowInputList) setFlowInputList(c.inputList);
+                if (c.outputList !== flowOutputList) setFlowOutputList(c.outputList);
+                if (c.nodes !== nodes) replaceNodes(c.nodes);
+            }
+        }
+    }, [placeholders, patchFlowPlaceholder, replaceNodes, nodes, flowInputList, flowOutputList]);
+    const updateFlowPlaceholderChoices = useCallback((id, choices) => patchFlowPlaceholder(id, { choices }), [patchFlowPlaceholder]);
+    const setFlowPlaceholderColor = useCallback((id, color) => patchFlowPlaceholder(id, { color }), [patchFlowPlaceholder]);
+    const commitFlowPlaceholderColor = useCallback((id, color) => patchFlowPlaceholder(id, { color }), [patchFlowPlaceholder]);
+
+    const viewportCenterRef = useRef(null);
+    const centerForNewNode = useCallback((order = 0) => {
+        const c = viewportCenterRef.current?.();
+        const cx = c?.x ?? 400;
+        const cy = c?.y ?? 300;
+        // 组件宽高 64，放在中心略偏左上；多个同时新增时轻微错开
+        return {
+            x: Math.round(cx - 32 + (order % 3) * 26),
+            y: Math.round(cy - 32 + Math.floor(order / 3) * 26),
+        };
+    }, []);
+
+    const flowListAdd = useCallback((listKey, item) => {
+        const isOutput = listKey === 'outputList';
+        const current = isOutput ? flowOutputList : flowInputList;
+        const wasEmpty = (current || []).length === 0;
+        const setter = isOutput ? setFlowOutputList : setFlowInputList;
+        setter((prev) => ([...prev, {
+            ...item,
+            shape: isOutput ? 'path' : (item?.shape || 'path'),
+        }]));
+
+        // 左侧加号：只往列表里加；只有列表原本为空、画布上也还没有对应元素时，
+        // 加第一条的同时才在画布上放一个输入/输出元素。
+        if (wasEmpty) {
+            const hasNode = (nodes || []).some((n) => n.node_type === (isOutput ? 'output' : 'input'));
+            if (!hasNode) {
+                const p = centerForNewNode(0);
+                if (isOutput) addOutputNode(p.x, p.y);
+                else addInputNode(p.x, p.y);
+            }
+        }
+    }, [flowInputList, flowOutputList, nodes, addInputNode, addOutputNode, centerForNewNode]);
+
+    // 右侧“画布组件 ＋”：始终往画布放一个新元素；
+    // 如果对应列表是空的，再顺便补一条列表条目（默认 literal）。
+    const addCanvasComponent = useCallback((listKey) => {
+        const isOutput = listKey === 'outputList';
+        const p = centerForNewNode((nodes || []).length);
+        if (isOutput) addOutputNode(p.x, p.y);
+        else addInputNode(p.x, p.y);
+
+        const current = isOutput ? flowOutputList : flowInputList;
+        if ((current || []).length === 0) {
+            const setter = isOutput ? setFlowOutputList : setFlowInputList;
+            setter((prev) => ([...prev, { type: 'literal', value: '', shape: 'path' }]));
+        }
+    }, [nodes, flowInputList, flowOutputList, addInputNode, addOutputNode, centerForNewNode]);
+
+    const flowListRemove = useCallback((listKey, index) => {
+        const setter = listKey === 'outputList' ? setFlowOutputList : setFlowInputList;
+        setter((prev) => prev.filter((_, i) => i !== index));
+    }, []);
+
+    const flowListUpdate = useCallback((listKey, index, item) => {
+        const setter = listKey === 'outputList' ? setFlowOutputList : setFlowInputList;
+        setter((prev) => prev.map((x, i) => (i === index
+            ? { ...item, shape: listKey === 'outputList' ? 'path' : (item?.shape || 'path') }
+            : x)));
+    }, []);
+
+    // 输入列表 ↔ 输入元素：只在“列表从非空变成空”时移除元素与相关连线。
+    // 列表本来就是空的时候，右侧加号仍然可以往画布上放新元素。
+    const prevInputLenRef = useRef((flowInputList || []).length);
+    useEffect(() => {
+        const prev = prevInputLenRef.current;
+        const cur = (flowInputList || []).length;
+        prevInputLenRef.current = cur;
+        if (prev > 0 && cur === 0) {
+            const inputNodes = (nodes || []).filter((n) => n.node_type === 'input');
+            if (inputNodes.length > 0) removeInputNodes();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [flowInputList.length, nodes.length]);
+
+    // 输出列表 ↔ 输出元素（同上）
+    const prevOutputLenRef = useRef((flowOutputList || []).length);
+    useEffect(() => {
+        const prev = prevOutputLenRef.current;
+        const cur = (flowOutputList || []).length;
+        prevOutputLenRef.current = cur;
+        if (prev > 0 && cur === 0) {
+            const outputNodes = (nodes || []).filter((n) => n.node_type === 'output');
+            if (outputNodes.length > 0) removeOutputNodes();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [flowOutputList.length, nodes.length]);
+
+    const markClean = useCallback(() => {
+        cleanSignatureRef.current = latestSignatureRef.current;
+        isDirtyRef.current = false;
+        setIsDirty(false);
+    }, []);
+
+    // 🔥 外部同步（切 tab 刷新、别的 tab 改了子节点）后把当前状态当作“干净”基线。
+    //    只有本 tab 确实还有未保存编辑（tabDirty）时才保留脏标记，
+    //    否则“删了个孙子”这种外部变化会把父 tab 误标成未保存。
+    const parentDirtyRef = useRef(!!tabDirty);
+    parentDirtyRef.current = !!tabDirty;
+
+    const resetBaselineSoon = () => {
+        if (parentDirtyRef.current) return;
+        setTimeout(() => {
+            cleanSignatureRef.current = latestSignatureRef.current;
+            isDirtyRef.current = false;
+            setIsDirty(false);
+        }, 0);
+    };
+
+    // 草稿回写到 tab（防抖）：切 tab 回来画布还在，双击未保存节点也能在内存里找到
+    const draftCbRef = useRef(onDraftChange);
+    draftCbRef.current = onDraftChange;
+    const draftTimerRef = useRef(null);
+    useEffect(() => {
+        if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = setTimeout(() => {
+            draftCbRef.current?.({
+                name: formData.name,
+                category: formData.category,
+                nodes,
+                edges,
+                edge_meta: edgeMeta || {},
+                placeholders,
+                inputList: flowInputList,
+                outputList: flowOutputList,
+            });
+        }, 150);
+        return () => {
+            if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+        };
+    }, [formData.name, formData.category, nodes, edges, edgeMeta, placeholders, flowInputList, flowOutputList]);
+
+    // 名字实时上报
+    const lastReportedNameRef = useRef(formData.name || '');
+    useEffect(() => {
+        const cur = formData.name || '';
+        if (cur === lastReportedNameRef.current) return;
+        lastReportedNameRef.current = cur;
+        onNameChange?.(cur);
+    }, [formData.name, onNameChange]);
+
+    // 保存高亮动画
+    const [showHighlight, setShowHighlight] = useState(false);
+    const highlightTimerRef = useRef(null);
+    useEffect(() => {
+        if (highlightSave) {
+            setShowHighlight(true);
+            if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+            highlightTimerRef.current = setTimeout(() => {
+                setShowHighlight(false);
+                highlightTimerRef.current = null;
+            }, 2500);
+        } else {
+            setShowHighlight(false);
+        }
+        return () => {
+            if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+        };
+    }, [highlightSave]);
+
+    useEffect(() => {
+        if (!formError) return;
+        const t = setTimeout(() => setFormError(''), 3000);
+        return () => clearTimeout(t);
+    }, [formError]);
+
+    const nameMeasureRef = useRef(null);
+    const [nameInputWidth, setNameInputWidth] = useState(200);
+
+    useEffect(() => {
+        if (nameMeasureRef.current) {
+            const textWidth = nameMeasureRef.current.getBoundingClientRect().width;
+            setNameInputWidth(Math.min(1000, Math.max(200, textWidth + 40)));
+        }
+    }, [formData.name]);
+
+    // 防止初始化时多次清空画布
+    const initializedDataIdRef = useRef(null);
+    const initializedStructureRef = useRef(null);   // 🔥 结构刷新用的戳
+
+    useEffect(() => {
+        const dataId = initialData?.id || initialData?._nodeId || 'new';
+        const syncVersion = initialData?._sync_v;
+        const structureVersion = initialData?._sync_structure_only;
+
+        // Tab 校验/外部刷新可能在用户刚删完节点时到达；有未保存本地修改时
+        // 不能被库里的旧数据 re-init 覆盖，否则表现就是“第一次删不掉，再删一次才行”。
+        const hasLocalChanges =
+            isDirtyRef.current ||
+            latestSignatureRef.current !== cleanSignatureRef.current;
+
+        // 1. 全量刷新（切换 Tab 拉取了全新数据）
+        if (syncVersion && initializedDataIdRef.current !== syncVersion) {
+            initializedDataIdRef.current = syncVersion;
+            if (hasLocalChanges) return;
+            const initNodes = initialData?.nodes || initialData?.content_json?.nodes || [];
+            const initEdges = initialData?.edges || initialData?.content_json?.edges || [];
+            const initMeta = initialData?.edge_meta || initialData?.content_json?.edge_meta || {};
+            resetBaselineSoon();
+            initGraph(initNodes, initEdges, initMeta);
+            setFormData({
+                id: initialData?.id || '',
+                name: initialData?.name || '',
+                category: parseCategoryLabel(initialData?.category),
+            });
+            return;
+        }
+
+        // 2. 仅结构刷新（别的页面把当前节点的子节点改名/删了），只更新画布，不重置表单
+        if (structureVersion && initializedStructureRef.current !== structureVersion) {
+            initializedStructureRef.current = structureVersion;
+            if (hasLocalChanges) return;
+            const initNodes = initialData?.nodes || [];
+            const initEdges = initialData?.edges || [];
+            const initMeta = initialData?.edge_meta || initialData?.content_json?.edge_meta || {};
+            resetBaselineSoon();
+            initGraph(initNodes, initEdges, initMeta);
+            return;
+        }
+
+        // 3. 初次挂载
+        if (initializedDataIdRef.current === dataId) return;
+        initializedDataIdRef.current = dataId;
+
+        const initNodes = initialData?.nodes || initialData?.content_json?.nodes || [];
+        const initEdges = initialData?.edges || initialData?.content_json?.edges || [];
+        const initMeta = initialData?.edge_meta || initialData?.content_json?.edge_meta || {};
+        initGraph(initNodes, initEdges, initMeta);
+
+        setFormData({
+            id: initialData?.id || '',
+            name: initialData?.name || '',
+            category: parseCategoryLabel(initialData?.category),
+        });
+    }, [initialData, initGraph]);
+
+    // 别处改名 → 画布上的节点名同步（tooltip/历史由 useWorkspaceTabs 统一处理）
+    useEffect(() => {
+        const handler = (e) => {
+            const d = e.detail || {};
+            if (!d.nodeId || !d.name) return;
+            if (!rootFlowId || d.rootFlowId !== rootFlowId) return;
+            flowGraph.renameNode(d.nodeId, d.name);
+        };
+        window.addEventListener('bioslurm-workspace-entity-renamed', handler);
+        return () => window.removeEventListener('bioslurm-workspace-entity-renamed', handler);
+    }, [rootFlowId, flowGraph.renameNode]);
+
+    // 提取当前流程为一条独立记录（不改当前记录）
+    const handleExtractRecord = useCallback(async () => {
+        try {
+            const snapshot = {
+                kind: 'flow',
+                name: formData.name || '未命名',
+                category: formData.category || '',
+                nodes: (nodes || []).map(pruneNodeOverrides),
+                edges,
+                edge_meta: pruneEdgeMeta(edgeMeta, edges),
+                script_header: initialData?.script_header || 'set -euo pipefail',
+                placeholders,
+                inputList: flowInputList,
+                outputList: flowOutputList,
+            };
+            const res = await saveCommand({
+                id: undefined,
+                // 提取出来的是一条复制记录，名字带上“(复制)”
+                name: `${snapshot.name || '未命名'} (复制)`,
+                category: snapshot.category,
+                command_type: 'software',
+                content_json: snapshot,
+                data_source: 'copy',
+            });
+            if (res?.success) {
+                useSoftwareCommandStore.getState().fetchCommands?.();
+                setFormError('✅ 已提取为单独记录');
+            } else {
+                setFormError('提取失败: ' + (res?.error || '未知'));
+            }
+        } catch (e) {
+            setFormError('提取异常: ' + e.message);
+        }
+    }, [formData, nodes, edges, edgeMeta, initialData, saveCommand]);
+
+    const handleSave = async () => {
+        if (!formData.name.trim()) return;
+        setSaving(true);
+
+        try {
+            const newNodeData = {
+                kind: 'flow',
+                name: formData.name,
+                category: formData.category,
+                nodes: (nodes || []).map(pruneNodeOverrides),
+                edges,
+                edge_meta: pruneEdgeMeta(edgeMeta, edges),
+                script_header: initialData?.script_header || 'set -euo pipefail',
+                placeholders,
+                inputList: flowInputList,
+                outputList: flowOutputList,
+            };
+
+            // 情况 1：新建
+            if (!rootFlowId) {
+                const res = await saveCommand({
+                    id: undefined,
+                    name: formData.name,
+                    category: formData.category,
+                    command_type: 'software',
+                    content_json: newNodeData,
+                });
+
+                if (!res.success) {
+                    setFormError('保存失败: ' + (res.error || '未知'));
+                    return;
+                }
+
+                const newId = res.id || '';
+                if (newId && !formData.id) {
+                    setFormData(prev => ({ ...prev, id: newId }));
+                }
+
+                markClean();
+                setFormError('✅ 已保存');
+                onSaved?.({ id: newId, name: formData.name, content_json: newNodeData });
+                return;
+            }
+
+            // 情况 2：编辑根 flow
+            if (rootFlowId && !nodeId) {
+                const resA = await window.electronAPI.softwareCommandGet(rootFlowId);
+                if (!resA?.success || !resA.record) {
+                    setFormError('根流程已被删除，无法保存');
+                    return;
+                }
+                const aRecord = resA.record;
+                const aContent = aRecord.content_json || {};
+
+                // 🔥 以“库里这份内容”为权威：内部节点编辑器保存时是直接写回根流程内容的，
+                //    本地画布里的 snapshot 很可能是旧的。这里如果再用来源记录 / 本地旧快照覆盖，
+                //    刚保存的子节点编辑就会立刻丢失。
+                const dbNodeMap = new Map((aContent.nodes || []).map(n => [n.id, n]));
+                const syncedNodes = (nodes || []).map((node) => {
+                    const dbNode = dbNodeMap.get(node.id);
+                    if (!dbNode) return node;   // 本地新增、库里还没有 → 保留本地
+                    return {
+                        ...node,
+                        snapshot: dbNode.snapshot ?? node.snapshot,
+                        source: dbNode.source ?? node.source,
+                        snapshot_hash: dbNode.snapshot_hash ?? node.snapshot_hash,
+                        node_type: dbNode.node_type ?? node.node_type,
+                    };
+                });
+
+                const updated = {
+                    ...aContent,
+                    ...newNodeData,
+                    nodes: syncedNodes,
+                };
+
+                const res = await saveCommand({
+                    id: rootFlowId,
+                    name: formData.name,
+                    category: formData.category,
+                    command_type: 'software',
+                    content_json: updated,
+                });
+
+                if (!res.success) {
+                    setFormError('保存失败: ' + (res.error || '未知'));
+                    return;
+                }
+
+                markClean();
+                setFormError('✅ 已保存');
+                onSaved?.({ id: rootFlowId, name: formData.name, content_json: updated });
+                return;
+            }
+
+            // 情况 3：编辑嵌套节点
+            const resA = await window.electronAPI.softwareCommandGet(rootFlowId);
+            if (!resA?.success || !resA.record) {
+                setFormError('父流程已被删除，无法保存');
+                return;
+            }
+            const aRecord = resA.record;
+            const aContent = aRecord.content_json || {};
+            const targetNode = findNodeById(aContent.nodes, nodeId);
+
+            if (!targetNode) {
+                setFormError('该节点已被从父流程中移除，无法保存');
+                return;
+            }
+
+            // 🔥 子节点快照同样以库里的为准（它可能刚被自己的编辑器更新过）
+            const dbChildMap = new Map((targetNode.snapshot?.nodes || []).map(n => [n.id, n]));
+            const mergedChildNodes = (newNodeData.nodes || []).map((n) => {
+                const db = dbChildMap.get(n.id);
+                if (!db) return n;
+                return {
+                    ...n,
+                    snapshot: db.snapshot ?? n.snapshot,
+                    source: db.source ?? n.source,
+                    snapshot_hash: db.snapshot_hash ?? n.snapshot_hash,
+                    node_type: db.node_type ?? n.node_type,
+                };
+            });
+
+            targetNode.snapshot = {
+                ...targetNode.snapshot,
+                ...newNodeData,
+                nodes: mergedChildNodes,
+            };
+
+            // 🔥 同步 node_type，避免 snapshot.kind 与 node_type 分叉
+            targetNode.node_type = newNodeData.kind;
+
+            const res = await window.electronAPI.softwareCommandSave({
+                id: rootFlowId,
+                name: aRecord.name,
+                category: aRecord.category,
+                command_type: 'software',
+                content_json: aContent,
+            });
+
+            if (!res?.success) {
+                setFormError('保存失败: ' + (res?.error || '未知'));
+                return;
+            }
+
+            markClean();
+            setFormError('✅ 已保存');
+            onSaved?.({ id: rootFlowId, name: formData.name, content_json: aContent });
+        } catch (e) {
+            console.error(e);
+            setFormError('保存异常: ' + e.message);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    // 注册“保存”句柄，供关闭窗口时“保存全部”调用
+    const saveRef = useRef(null);
+    saveRef.current = handleSave;
+    useEffect(() => {
+        if (!tabId) return undefined;
+        return registerSave(tabId, () => saveRef.current?.());
+    }, [tabId]);
+
+    // ============================================================
+    // 删除（左下角按钮）
+    // ============================================================
+    const { doDelete: doDeleteInEditor } = useDeleteInEditor({
+        rootFlowId,
+        nodeId,
+        formData,
+        deleteCommand,
+        onClose,
+        setError: setFormError,
+    });
+
+    const handleDeleteClick = useCallback(() => {
+        const canDelete = (rootFlowId && nodeId) || formData.id;
+        if (!canDelete) return;
+        setPendingDelete({
+            name: formData.name || '未命名',
+            isInside: !!(rootFlowId && nodeId),
+        });
+    }, [rootFlowId, nodeId, formData.id, formData.name]);
+
+    const handleConfirmDelete = useCallback(async () => {
+        setPendingDelete(null);
+        await doDeleteInEditor();
+    }, [doDeleteInEditor]);
+
+    const outerStyle = inlineMode
+        ? { position: 'absolute', inset: 0 }
+        : maximized
+            ? { position: 'absolute', inset: 0, zIndex: 50 }
+            : {
+                position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
+                zIndex: 50, width: '1300px', maxWidth: 'calc(100vw - 40px)',
+            };
+
+    const outerClass = inlineMode
+        ? 'w-full h-full flex flex-col'
+        : 'bg-black/40 flex items-center justify-center';
+
+    const innerStyle = inlineMode
+        ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }
+        : (maximized ? { height: '100%' } : { height: '90vh', maxHeight: '95%' });
+
+    const innerWidthClass = inlineMode
+        ? 'w-full h-full'
+        : (maximized ? 'w-full h-full' : 'w-full rounded-sm');
+
+    if (minimized && !inlineMode) {
+        return null;
+    }
+
+    const saveButtonStyle = showHighlight
+        ? {
+            boxShadow: '0 0 0 2px #ef4444, 0 0 16px rgba(239, 68, 68, 0.7)',
+            borderColor: '#ef4444',
+        }
+        : {
+            boxShadow: 'none',
+            borderColor: 'transparent',
+        };
+
+    return (
+        <>
+            <div className={outerClass} style={outerStyle}>
+                <div
+                    className={`bg-[#ececec] shadow-2xl flex flex-col border border-[#c8c8c8] ${innerWidthClass}`}
+                    style={innerStyle}
+                >
+                    <div data-editor-header="1" className="px-4 py-2 border-b border-[#c8c8c8] flex justify-between items-center bg-[#e6e6e6] flex-shrink-0 gap-4">
+                        <div className="flex items-center gap-2 flex-1 min-w-0">
+                            <span
+                                ref={nameMeasureRef}
+                                className="invisible absolute px-2 py-1 text-lg font-bold whitespace-pre pointer-events-none"
+                                style={{ fontFamily: 'inherit' }}
+                            >
+                                {formData.name || '新分析流程（必填）'}
+                            </span>
+                            <div className="flex-shrink-0 flex items-center relative">
+                                <input
+                                    type="text"
+                                    placeholder="新分析流程（必填）"
+                                    value={formData.name}
+                                    onChange={(e) => {
+                                        const val = e.target.value || '';
+                                        if (val.length > 100) return;
+                                        setFormData(prev => ({ ...prev, name: val }));
+                                        onNameChange?.(val);
+                                    }}
+                                    style={{ width: `${nameInputWidth}px` }}
+                                    className={`bg-transparent rounded px-2 py-1 text-lg font-bold text-[#1a1a1a] focus:outline-none transition-colors
+                                        ${formData.name.trim() === ''
+                                            ? 'bg-red-50 border border-red-400'
+                                            : 'border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] focus:bg-white'}`}
+                                />
+                            </div>
+                            <div className="flex-shrink-0 flex items-center w-[120px] ml-2">
+                                <input
+                                    type="text"
+                                    placeholder="添加分类..."
+                                    value={formData.category}
+                                    onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value }))}
+                                    className="w-full bg-transparent hover:bg-white/50 focus:bg-white border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] rounded px-2 py-1 text-sm text-[#666] focus:outline-none transition-colors"
+                                />
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                            {!inlineMode && onMinimize && (
+                                <button onClick={onMinimize} className="w-7 h-7 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#555555]">
+                                    <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg>
+                                </button>
+                            )}
+                            {!inlineMode && onToggleMaximize && (
+                                <button onClick={onToggleMaximize} className="w-7 h-7 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#555555]">
+                                    {maximized ? (
+                                        <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg>
+                                    ) : (
+                                        <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
+                                    )}
+                                </button>
+                            )}
+                            <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#555555]">✕</button>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 flex overflow-hidden">
+                        <NodePalette currentFlowId={rootFlowId} />
+                        {/* 🔥 传入实例 */}
+                        <FlowCanvas
+                            rootFlowId={rootFlowId}
+                            flowGraph={flowGraph}
+                            registerViewportCenter={viewportCenterRef}
+                            flowInputList={flowInputList}
+                            flowOutputList={flowOutputList}
+                            flowPlaceholders={placeholders}
+                            isActive={tabActive !== false}
+                        />
+                        <FlowMetaPanel
+                            onAddInputNode={() => addCanvasComponent('inputList')}
+                            onAddOutputNode={() => addCanvasComponent('outputList')}
+                            placeholders={placeholders}
+                            inputList={flowInputList}
+                            outputList={flowOutputList}
+                            onAddPlaceholder={addFlowPlaceholder}
+                            onUpdatePlaceholderMode={updateFlowPlaceholderMode}
+                            onUpdatePlaceholderChoices={updateFlowPlaceholderChoices}
+                            onRemovePlaceholder={removeFlowPlaceholder}
+                            onSetPlaceholderColor={setFlowPlaceholderColor}
+                            onCommitPlaceholderColor={commitFlowPlaceholderColor}
+                            onListAdd={flowListAdd}
+                            onListRemove={flowListRemove}
+                            onListUpdate={flowListUpdate}
+                        />
+                    </div>
+
+                    <div data-editor-footer="1" className="px-4 py-3 border-t border-[#c8c8c8] flex justify-between items-center gap-2 bg-[#e6e6e6] flex-shrink-0">
+                        <div className="flex items-center gap-2">
+                            {(!nodeId && formData.id) ? (
+                                <button
+                                    onClick={handleDeleteClick}
+                                    className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] text-[#333] rounded hover:bg-[#f0f0f0] transition-colors"
+                                >
+                                    删除
+                                </button>
+                            ) : nodeId ? (
+                                <button
+                                    type="button"
+                                    title="内部节点不能在自己的编辑页删除：请到父流程画布上右键删除（或选中后按 Delete）"
+                                    className="px-4 py-1.5 text-sm bg-[#eeeeee] border border-[#d8d8d8] text-[#9a9a9a] rounded cursor-not-allowed"
+                                    onClick={(e) => e.preventDefault()}
+                                >
+                                    删除
+                                </button>
+                            ) : null}
+                            <button
+                                onClick={handleExtractRecord}
+                                className="px-3 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0] inline-flex items-center gap-1.5"
+                                title="以当前流程内容新建一条独立记录"
+                            >
+                                <ExtractRecordIcon className="w-3.5 h-3.5" />
+                                提取为单独记录
+                            </button>
+                        </div>
+
+                        <div className="flex gap-2">
+                            <button onClick={onClose} className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0]">关闭</button>
+                            <button
+                                onClick={handleSave}
+                                disabled={saving || !formData.name.trim()}
+                                className={`px-4 py-1.5 text-sm rounded transition-all duration-500 ${
+                                    (saving || !formData.name.trim())
+                                        ? 'bg-[#c8c8c8] text-[#888888] cursor-not-allowed'
+                                        : 'bg-[#4a90d9] text-white hover:bg-[#3a7bc8]'
+                                }`}
+                                style={saveButtonStyle}
+                            >
+                                {saving ? '保存中...' : '保存'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {formError && (
+                <div className="fixed inset-0 z-[999999] flex items-center justify-center pointer-events-none">
+                    <div
+                        className={`px-4 py-2 rounded-lg shadow-2xl text-sm max-w-[420px] whitespace-pre-wrap break-words
+                            ${formError.startsWith('✅')
+                                ? 'bg-[#1e3a1e] border border-[#4a9d4a] text-[#a8e6a8]'
+                                : 'bg-black/75 text-white'}`}
+                        style={{ backdropFilter: 'blur(4px)' }}
+                    >
+                        {!formError.startsWith('✅') && '⚠️ '}
+                        {formError}
+                    </div>
+                </div>
+            )}
+
+            {pendingDelete && (
+                <ConfirmDialog
+                    title={pendingDelete.isInside ? '从流程中移除节点' : '删除流程'}
+                    message={
+                        pendingDelete.isInside
+                            ? `确定要从父流程中移除节点 "${pendingDelete.name}" 吗？\n\n` +
+                              `该节点及其所有子节点会从父流程画布上移除，` +
+                              `相关连线也会一并清除。\n\n` +
+                              `（如果该节点曾作为独立流程保存，独立记录不会被删除）`
+                            : `确定要删除 "${pendingDelete.name}" 吗？\n\n此操作不可恢复。`
+                    }
+                    onConfirm={handleConfirmDelete}
+                    onCancel={() => setPendingDelete(null)}
+                />
+            )}
+        </>
+    );
+}

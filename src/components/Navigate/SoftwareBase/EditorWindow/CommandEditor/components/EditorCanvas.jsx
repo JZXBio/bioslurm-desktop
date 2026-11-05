@@ -1,0 +1,697 @@
+// src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/EditorCanvas.jsx
+import { useRef, useEffect, useLayoutEffect, useCallback, useState, useMemo } from 'react';
+import {
+    ALL_NORMAL_TAG_TYPES,
+    ARG_GROUP_CONFIG,
+    EDITOR_LINE_HEIGHT,
+    EDITOR_PADDING,
+    BADGE_HEIGHT,
+    BADGE_GAP,
+    SELECTION_ACTIVE,
+    SELECTION_INACTIVE,
+    COMMENT_COLOR,
+    HOVER_OVERLAY,
+} from '../constants';
+import { normalizeColor, colorToCss } from '../utils/naming';
+import OverlayArgGroup from './OverlayArgGroup';
+import OverlayExecutor from './OverlayExecutor';
+
+const EXECUTOR_KEY_PREFIX = 'executorKey:';
+const SCROLLBAR_WIDTH = 10;
+
+// 🔥 取 param_var 的底纹色（外层方括号区域用）
+const PARAM_VAR_BG = (() => {
+    const cfg = ALL_NORMAL_TAG_TYPES.find(t => t.type === 'param_var');
+    return cfg ? cfg.bg : null;
+})();
+
+function isTagHovered(tag, hoveredTagId) {
+    if (!tag || !hoveredTagId) return false;
+    if (hoveredTagId === tag.id) return true;
+    if (typeof hoveredTagId === 'string' && hoveredTagId.startsWith(EXECUTOR_KEY_PREFIX)) {
+        if (tag.type !== 'executor') return false;
+        const key = hoveredTagId.slice(EXECUTOR_KEY_PREFIX.length);
+        return (tag.text || '').trim() === key;
+    }
+    return false;
+}
+
+function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>');
+}
+
+// ============================================================
+// 渲染单个占位符
+//   - 外层 span：铺 param_var 的红色底纹（方括号区域显示红色）
+//   - 名字 span：占位符自身颜色，左右 box-shadow 扩 2px（不占布局）
+// ============================================================
+function renderPlaceholderHTML(ph, groupInfo = null, paramVarBg = null, groupIds = '') {
+    const colorCss = ph.colorCss;
+    const name = ph.name || '';
+
+    const underlineStyle = groupInfo
+        ? (
+            'border-bottom: ' +
+            (groupInfo.hovered ? ARG_GROUP_CONFIG.borderBottomHover : ARG_GROUP_CONFIG.borderBottom) +
+            ';'
+        )
+        : '';
+
+    const outerBg = paramVarBg || 'transparent';
+
+    return (
+        '<span ' +
+            'data-ph-name="' + esc(name) + '" ' +
+            (groupIds ? 'data-group-seg="' + esc(groupIds) + '" ' : '') +
+            'style="' +
+                'display: inline;' +
+                'white-space: pre;' +
+                'background: ' + outerBg + ';' +
+                'box-shadow: none;' +
+                'font-family: inherit;' +
+                'font-size: inherit;' +
+                'font-weight: inherit;' +
+                'line-height: inherit;' +
+                'border-radius: 0;' +
+                'padding: 0;' +
+                'margin: 0;' +
+                underlineStyle +
+                (groupInfo ? 'padding-bottom: 2px;margin-bottom: -2px;' : '') +
+            '">' +
+            '<span style="color: transparent;">[</span>' +
+            '<span style="' +
+                'color: #fff;' +
+                'background: ' + colorCss + ';' +
+                'border-radius: 2px;' +
+                'padding: 0 1px;' +
+                'margin: 0 -1px;' +
+                'font-weight: bold;' +
+                'box-shadow: -4px 0 0 0 ' + colorCss + ', 4px 0 0 0 ' + colorCss + ';' +
+            '">' + esc(name) + '</span>' +
+            '<span style="color: transparent;">]</span>' +
+        '</span>'
+    );
+}
+
+export default function EditorCanvas({
+    textValue, tags, placeholders = [], lines, isScript, maximized, placeholder, fillHeight = false,
+    selectionState, isFocused, hoveredTagId, setHoveredTagId, onTagClick,
+    executorOverlay, setExecutorOverlay, updateExecutorVersionRequirement, onRemoveExecutor,
+    editingArgGroupId, editingNoteValue, setEditingNoteValue, startEditArgGroupNote, commitArgGroupNote, cancelArgGroupNote, deleteEditingArgGroup, updateTagField,
+    onChangeText, onScrollExternal, onSelect, onKeyUp, onMouseUp, onMouseDown, onFocus, onBlur,
+    textareaRef, showToast,
+    revealAll = false,
+}) {
+    const highlightRef = useRef(null);
+    const badgeLayerRef = useRef(null);
+    const [badgePositions, setBadgePositions] = useState({});
+    const [groupHotzones, setGroupHotzones] = useState({});
+    const [phHotzones, setPhHotzones] = useState([]);
+    const [hoveredPh, setHoveredPh] = useState(null);
+
+    const phMap = useMemo(() => {
+        const map = new Map();
+        for (const p of placeholders || []) {
+            map.set(p.name, { ...p, colorCss: colorToCss(normalizeColor(p.color)) });
+        }
+        return map;
+    }, [placeholders]);
+
+    // 🔥 param_var 列表（用于占位符凭证校验）
+    const paramVarTags = useMemo(
+        () => (tags || []).filter(t => t.type === 'param_var' && t.start >= 0 && t.end > t.start),
+        [tags]
+    );
+
+    // ============================================================
+    // 🔥 核心：只有「落在 param_var 内」且「在 defaultValue.ranges 里」
+    //   的 [p_x] 才是真占位符
+    // ============================================================
+    const validPhRanges = useMemo(() => {
+        const list = [];
+        const text = textValue || '';
+        if (!text) return list;
+
+        const regex = /\[([A-Za-z0-9_]+)\]/g;
+        let match;
+        while ((match = regex.exec(text)) !== null) {
+            const name = match[1];
+            const meta = phMap.get(name);
+            if (!meta) continue;
+
+            const phStart = match.index;
+            const phEnd = match.index + match[0].length;
+
+            // 找包住它的 param_var（取最内层）
+            let coveringPv = null;
+            for (const t of paramVarTags) {
+                if (t.start <= phStart && t.end >= phEnd) {
+                    if (!coveringPv || (t.end - t.start) < (coveringPv.end - coveringPv.start)) {
+                        coveringPv = t;
+                    }
+                }
+            }
+            if (!coveringPv) continue;   // 命令区手打，不渲染
+
+            // 算局部坐标（相对 defaultValue.text 起点）
+            const localStart = phStart - coveringPv.start;
+            const localEnd = localStart + (phEnd - phStart);
+
+            // 查 defaultValue.ranges 里是否有精确匹配
+            const ranges = (coveringPv.defaultValue && coveringPv.defaultValue.ranges) || [];
+            const isReal = ranges.some(
+                r => r.name === name && r.start === localStart && r.end === localEnd
+            );
+            if (!isReal) continue;   // param_var 内手打，不渲染
+
+            list.push({
+                name,
+                start: phStart,
+                end: phEnd,
+                colorCss: meta.colorCss,
+            });
+        }
+        return list;
+    }, [textValue, phMap, paramVarTags]);
+
+    const handleKeyDown = useCallback((e) => {
+        if (e.ctrlKey || e.metaKey) return;
+        const ta = textareaRef.current;
+        if (!ta) return;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+
+        for (const p of validPhRanges) {
+            if (Math.max(start, p.start) < Math.min(end, p.end) || (start === end && start > p.start && start < p.end)) {
+                if (e.key === 'Backspace' && start === p.end && end === p.end) {
+                    e.preventDefault();
+                    onChangeText(textValue.slice(0, p.start) + textValue.slice(p.end));
+                    return;
+                }
+                if (e.key === 'Delete' && start === p.start && end === p.start) {
+                    e.preventDefault();
+                    onChangeText(textValue.slice(0, p.start) + textValue.slice(p.end));
+                    return;
+                }
+                if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
+                    e.preventDefault();
+                }
+                return;
+            }
+        }
+
+        const insideParam = tags.find(t =>
+            t.type === 'param_var' &&
+            ((start > t.start && start < t.end) || (end > t.start && end < t.end) || (start < t.start && end > t.end))
+        );
+
+        if (insideParam) {
+            if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
+                e.preventDefault();
+                if (showToast) showToast('不能直接编辑参数变量，请整体选中并删除标记');
+                return;
+            }
+        }
+    }, [textValue, tags, validPhRanges, onChangeText, textareaRef, showToast]);
+
+    const handleBeforeInput = useCallback((e) => {
+        const ta = textareaRef.current;
+        if (!ta) return;
+
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+
+        for (const p of validPhRanges) {
+            if (Math.max(start, p.start) < Math.min(end, p.end) || (start === end && start > p.start && start < p.end)) {
+                e.preventDefault();
+                return;
+            }
+        }
+
+        const insideParam = tags.find(t =>
+            t.type === 'param_var' &&
+            ((start > t.start && start < t.end) || (end > t.start && end < t.end) || (start < t.start && end > t.end))
+        );
+
+        if (insideParam) {
+            if (e.inputType === 'deleteContentBackward' || e.inputType === 'deleteContentForward' || e.inputType === 'insertText' || e.inputType === 'insertCompositionText') {
+                e.preventDefault();
+                if (showToast) showToast('不能直接编辑参数变量，请整体选中并删除标记');
+                return;
+            }
+        }
+    }, [tags, validPhRanges, showToast, textareaRef]);
+
+    const renderHighlightedHTML = useCallback(() => {
+        const text = textValue || '';
+        if (!text) return '';
+
+        const normalRanges = tags.filter(t => t.type !== 'arg_group' && t.start >= 0 && t.end > t.start).map(t => ({ ...t, config: ALL_NORMAL_TAG_TYPES.find(tt => tt.type === t.type) })).filter(t => t.config);
+        const groupRanges = tags.filter(t => t.type === 'arg_group' && t.start >= 0 && t.end > t.start);
+        const selStart = selectionState.start;
+        const selEnd = selectionState.end;
+        const hasSelection = selEnd > selStart;
+        const selColor = isFocused ? SELECTION_ACTIVE : SELECTION_INACTIVE;
+
+        const points = new Set([0, text.length]);
+        normalRanges.forEach(t => { points.add(t.start); points.add(t.end); });
+        groupRanges.forEach(t => { points.add(t.start); points.add(t.end); });
+        validPhRanges.forEach(p => { points.add(p.start); points.add(p.end); });
+        if (hasSelection) { points.add(selStart); points.add(selEnd); }
+        lines.forEach(l => { points.add(l.start); points.add(l.end); });
+
+        const sortedPoints = Array.from(points).sort((a, b) => a - b);
+        let html = '';
+        const emittedMarkerIds = new Set();
+        const emitMarker = (tag) => {
+            if (!tag || emittedMarkerIds.has(tag.id)) return;
+            emittedMarkerIds.add(tag.id);
+            html += '<span data-tag-marker="' + tag.id + '" style="display: inline; position: relative; width: 0; height: 0;"></span>';
+        };
+
+        for (let i = 0; i < sortedPoints.length - 1; i++) {
+            const start = sortedPoints[i];
+            const end = sortedPoints[i + 1];
+            if (start >= end) continue;
+
+            const coveringPhs = validPhRanges.filter(p => p.start <= start && p.end >= end);
+
+            if (coveringPhs.length > 0) {
+                const coveringPh = coveringPhs[0];
+                if (start === coveringPh.start) {
+                    // 参数值以占位符开头（甚至整段就是一个占位符）时，普通文本分支不会执行，这里补发标记
+                    normalRanges
+                        .filter(t => t.start >= coveringPh.start && t.start <= coveringPh.end)
+                        .forEach(emitMarker);
+                    // 🔥 找包住这个占位符的 param_var
+                    let coveringPv = null;
+                    for (const t of paramVarTags) {
+                        if (t.start <= coveringPh.start && t.end >= coveringPh.end) {
+                            if (!coveringPv || (t.end - t.start) < (coveringPv.end - coveringPv.start)) {
+                                coveringPv = t;
+                            }
+                        }
+                    }
+
+                    const coveringGroupsForPh = groupRanges.filter(
+                        g => g.start <= coveringPh.start && g.end >= coveringPh.end
+                    );
+                    const phInGroup = coveringGroupsForPh.length > 0;
+                    const phGroupHovered = revealAll || coveringGroupsForPh.some(g => g.id === hoveredTagId);
+
+                    html += renderPlaceholderHTML(
+                        coveringPh,
+                        phInGroup ? { hovered: phGroupHovered } : null,
+                        coveringPv ? PARAM_VAR_BG : null,
+                        coveringGroupsForPh.map(g => g.id).join(',')
+                    );
+                }
+                continue;
+            }
+
+            const startingNormals = normalRanges.filter(t => t.start === start);
+            startingNormals.forEach(emitMarker);
+
+            const segmentText = text.substring(start, end);
+            const isComment = lines.some(l => l.isComment && start >= l.start && end <= l.end);
+            if (isComment) {
+                const escaped = esc(segmentText);
+                const inSelection = hasSelection && start >= selStart && end <= selEnd;
+                if (inSelection) {
+                    html += `<span style="color: ${COMMENT_COLOR}; box-shadow: inset 0 -1.4em 0 0 ${selColor};">${escaped}</span>`;
+                } else {
+                    html += `<span style="color: ${COMMENT_COLOR};">${escaped}</span>`;
+                }
+                continue;
+            }
+
+            const coveringNormals = normalRanges.filter(t => t.start <= start && t.end >= end);
+            const coveringGroups = groupRanges.filter(t => t.start <= start && t.end >= end);
+            const inSelection = hasSelection && start >= selStart && end <= selEnd;
+
+            let bg = 'transparent';
+            let fontWeight = 'normal';
+            let color = 'inherit';
+            let normalHovered = false;
+            if (coveringNormals.length > 0) {
+                const top = coveringNormals[coveringNormals.length - 1].config;
+                bg = top.bg;
+                fontWeight = top.fontWeight;
+                color = top.textColor;
+                normalHovered = revealAll || coveringNormals.some(t => isTagHovered(t, hoveredTagId));
+            }
+
+            const hasGroup = coveringGroups.length > 0;
+            const groupHovered = revealAll || coveringGroups.some(g => g.id === hoveredTagId);
+            let borderBottom = 'none';
+            if (hasGroup) borderBottom = groupHovered ? ARG_GROUP_CONFIG.borderBottomHover : ARG_GROUP_CONFIG.borderBottom;
+
+            const escaped = esc(segmentText);
+            const hasStyle = bg !== 'transparent' || fontWeight !== 'normal' || color !== 'inherit' || hasGroup || inSelection || normalHovered;
+
+            if (!hasStyle) {
+                html += escaped;
+            } else {
+                const styleParts = [];
+                if (color !== 'inherit') styleParts.push(`color: ${color}`);
+                if (fontWeight !== 'normal') styleParts.push(`font-weight: ${fontWeight}`);
+
+                if (inSelection) {
+                    styleParts.push(`box-shadow: inset 0 -1.4em 0 0 ${selColor}`);
+                    if (bg !== 'transparent') {
+                        styleParts.push(`background-image: linear-gradient(${bg}, ${bg})`);
+                        styleParts.push(`background-clip: content-box`);
+                    }
+                } else if (bg !== 'transparent' || normalHovered) {
+                    const baseBg = bg !== 'transparent' ? bg : 'transparent';
+                    if (normalHovered && baseBg !== 'transparent') {
+                        styleParts.push(`background-image: linear-gradient(${HOVER_OVERLAY}, ${HOVER_OVERLAY}), linear-gradient(${baseBg}, ${baseBg})`);
+                        styleParts.push(`background-clip: content-box`);
+                        styleParts.push(`box-shadow: inset 0 -1.4em 0 0 ${baseBg}`);
+                    } else if (normalHovered) {
+                        styleParts.push(`box-shadow: inset 0 -1.4em 0 0 ${HOVER_OVERLAY}`);
+                    } else {
+                        styleParts.push(`box-shadow: inset 0 -1.4em 0 0 ${baseBg}`);
+                    }
+                }
+
+                if (hasGroup) {
+                    styleParts.push(`border-bottom: ${borderBottom}`);
+                    styleParts.push('padding-bottom: 2px');
+                    styleParts.push('margin-bottom: -2px');
+                }
+                const groupAttr = coveringGroups.length > 0 ? ` data-group-seg="${coveringGroups.map(g => g.id).join(',')}"` : '';
+                html += `<span${groupAttr} style="${styleParts.join('; ')};">${escaped}</span>`;
+            }
+        }
+        return html;
+    }, [textValue, tags, validPhRanges, selectionState, isFocused, lines, hoveredTagId, revealAll, paramVarTags]);
+
+    const measurePositions = useCallback(() => {
+        const highlightEl = highlightRef.current;
+        if (!highlightEl) return;
+
+        const positions = {};
+        highlightEl.querySelectorAll('[data-tag-marker]').forEach(marker => {
+            positions[marker.getAttribute('data-tag-marker')] = { left: marker.offsetLeft, top: marker.offsetTop };
+        });
+        setBadgePositions(positions);
+
+        const hotzones = {};
+        const segEls = highlightEl.querySelectorAll('[data-group-seg]');
+        const highlightRect = highlightEl.getBoundingClientRect();
+        segEls.forEach(el => {
+            const gids = (el.getAttribute('data-group-seg') || '').split(',').filter(Boolean);
+            if (gids.length === 0) return;
+            const r = el.getBoundingClientRect();
+            for (const gid of gids) {
+                if (!hotzones[gid]) hotzones[gid] = [];
+                hotzones[gid].push({ left: r.left - highlightRect.left, top: r.top - highlightRect.top, width: r.width, height: r.height });
+            }
+        });
+        setGroupHotzones(hotzones);
+
+        const phZones = [];
+        highlightEl.querySelectorAll('[data-ph-name]').forEach(el => {
+            const name = el.getAttribute('data-ph-name');
+            const r = el.getBoundingClientRect();
+            phZones.push({
+                name,
+                left: r.left - highlightRect.left,
+                top: r.top - highlightRect.top,
+                width: r.width,
+                height: r.height,
+            });
+        });
+        setPhHotzones(phZones);
+    }, []);
+
+    const syncScroll = useCallback(() => {
+        const ta = textareaRef.current, hl = highlightRef.current, bl = badgeLayerRef.current;
+        if (!ta) return;
+        if (hl) hl.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
+        if (bl) bl.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
+    }, [textareaRef]);
+
+    const handleScroll = useCallback(() => {
+        syncScroll();
+        if (onScrollExternal) onScrollExternal();
+    }, [syncScroll, onScrollExternal]);
+
+    useLayoutEffect(() => {
+        const highlightEl = highlightRef.current;
+        if (!highlightEl) return;
+        highlightEl.innerHTML = renderHighlightedHTML();
+        const raf = requestAnimationFrame(() => { measurePositions(); syncScroll(); });
+        return () => cancelAnimationFrame(raf);
+    }, [textValue, tags, validPhRanges, selectionState, isFocused, hoveredTagId, revealAll, renderHighlightedHTML, measurePositions, syncScroll]);
+
+    useEffect(() => {
+        const handleResize = () => { measurePositions(); syncScroll(); };
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, [measurePositions, syncScroll]);
+
+    const getGroupAnchor = useCallback((gid) => {
+        const rects = groupHotzones[gid];
+        if (!rects || rects.length === 0) return null;
+        let best = rects[0];
+        for (const r of rects) {
+            if (r.top < best.top || (r.top === best.top && r.left < best.left)) best = r;
+        }
+        return best;
+    }, [groupHotzones]);
+
+    const argGroups = tags.filter(t => t.type === 'arg_group');
+    const executorOverlayTag = executorOverlay ? tags.find(t => t.id === executorOverlay.tagId) : null;
+    const height = fillHeight ? '100%' : (isScript ? '120px' : (maximized ? '420px' : '320px'));
+
+    return (
+        <div className="relative w-full rounded border border-[#d0d0d0] bg-[#fdfdfd]" style={{ height, overflow: 'hidden', cursor: 'text' }}>
+            <style>{`
+                .bioslurm-cmd-textarea::selection { background: transparent; }
+                .bioslurm-cmd-textarea::-moz-selection { background: transparent; }
+                .bioslurm-cmd-textarea::-webkit-scrollbar { width: ${SCROLLBAR_WIDTH}px; height: ${SCROLLBAR_WIDTH}px; }
+                .bioslurm-cmd-textarea::-webkit-scrollbar-thumb { background: #c0c0c0; border-radius: ${SCROLLBAR_WIDTH / 2}px; }
+            `}</style>
+
+            <textarea
+                ref={textareaRef}
+                value={textValue}
+                onChange={(e) => onChangeText(e.target.value)}
+                onKeyDown={handleKeyDown}
+                onBeforeInput={handleBeforeInput}
+                onScroll={handleScroll}
+                onSelect={onSelect}
+                onKeyUp={onKeyUp}
+                onMouseUp={onMouseUp}
+                onMouseDown={onMouseDown}
+                onFocus={onFocus}
+                onBlur={onBlur}
+                wrap="off"
+                placeholder={placeholder}
+                className="bioslurm-cmd-textarea absolute inset-0 w-full h-full font-mono text-sm text-transparent focus:outline-none resize-none z-20"
+                style={{
+                    fontFamily: 'Consolas, "Courier New", monospace',
+                    lineHeight: EDITOR_LINE_HEIGHT, caretColor: '#1e5b9e', padding: EDITOR_PADDING,
+                    paddingRight: `calc(12px + ${SCROLLBAR_WIDTH}px)`, overflowY: 'scroll', overflowX: 'auto',
+                    whiteSpace: 'pre', backgroundColor: '#fdfdfd', cursor: 'text',
+                }}
+                spellCheck={false}
+            />
+
+            <div
+                ref={highlightRef}
+                className="absolute top-0 left-0 font-mono text-sm whitespace-pre pointer-events-none"
+                style={{
+                    fontFamily: 'Consolas, "Courier New", monospace', lineHeight: EDITOR_LINE_HEIGHT,
+                    color: '#333', padding: EDITOR_PADDING, paddingRight: `calc(12px + ${SCROLLBAR_WIDTH}px)`,
+                    willChange: 'transform', minWidth: '100%', minHeight: '100%', zIndex: 25, cursor: 'text',
+                    whiteSpace: 'pre', wordBreak: 'keep-all',
+                }}
+            />
+
+            <div
+                ref={badgeLayerRef}
+                className="absolute top-0 left-0 pointer-events-none"
+                style={{
+                    padding: EDITOR_PADDING, paddingRight: `calc(12px + ${SCROLLBAR_WIDTH}px)`,
+                    willChange: 'transform', minWidth: '100%', minHeight: '100%', zIndex: 40, cursor: 'text',
+                }}
+            >
+                {phHotzones.map((z, idx) => (
+                    <div
+                        key={`ph-zone-${idx}`}
+                        className="absolute"
+                        style={{
+                            left: z.left,
+                            top: z.top,
+                            width: z.width,
+                            height: z.height,
+                            pointerEvents: 'auto',
+                            zIndex: hoveredPh?.name === z.name ? 998 : 1,
+                        }}
+                        onMouseEnter={() => setHoveredPh({
+                            name: z.name,
+                            left: z.left,
+                            top: z.top,
+                            width: z.width,
+                            height: z.height,
+                        })}
+                        onMouseLeave={() => setHoveredPh(null)}
+                    />
+                ))}
+
+                {Object.entries(badgePositions).map(([tagId, pos]) => {
+                    const tag = tags.find(t => t.id === tagId);
+                    if (!tag || tag.type === 'arg_group') return null;
+                    const config = ALL_NORMAL_TAG_TYPES.find(t => t.type === tag.type);
+                    if (!config) return null;
+                    const isHovered = revealAll || isTagHovered(tag, hoveredTagId);
+                    const isParamVar = tag.type === 'param_var';
+                    const isExecutor = tag.type === 'executor';
+
+                    return (
+                        <span
+                            key={tagId}
+                            onMouseEnter={() => setHoveredTagId(tagId)}
+                            onMouseLeave={() => setHoveredTagId(null)}
+                            onClick={(e) => {
+                                if (isParamVar) {
+                                    onTagClick?.(tagId);
+                                } else if (isExecutor) {
+                                    e.stopPropagation();
+                                    const w = e.currentTarget.offsetWidth || 60;
+                                    setExecutorOverlay(prev => {
+                                        if (prev?.tagId === tagId) return null;
+                                        return {
+                                            tagId, anchor: { left: pos.left, top: pos.top - BADGE_HEIGHT - BADGE_GAP, width: w, height: BADGE_HEIGHT },
+                                        };
+                                    });
+                                }
+                            }}
+                            className="absolute select-none pointer-events-auto"
+                            style={{
+                                left: pos.left, top: pos.top, transform: `translateY(-${BADGE_HEIGHT + BADGE_GAP -2}px)`,
+                                padding: '1px 6px', height: BADGE_HEIGHT, lineHeight: `${BADGE_HEIGHT - 2}px`, borderRadius: 3,
+                                backgroundColor: config.color, color: '#ffffff', fontSize: 10, fontWeight: 500, whiteSpace: 'nowrap',
+                                boxShadow: isHovered ? '0 3px 10px rgba(0,0,0,0.35)' : '0 1px 2px rgba(0,0,0,0.15)',
+                                cursor: (isParamVar || isExecutor) ? 'pointer' : 'text', zIndex: isHovered ? 999 : 1,
+                            }}
+                        >
+                            {isParamVar ? tag.var_name : config.label}
+                        </span>
+                    );
+                })}
+
+                <OverlayArgGroup
+                    argGroups={argGroups}
+                    groupHotzones={groupHotzones}
+                    hoveredTagId={hoveredTagId}
+                    setHoveredTagId={setHoveredTagId}
+                    editingArgGroupId={editingArgGroupId}
+                    editingNoteValue={editingNoteValue}
+                    setEditingNoteValue={setEditingNoteValue}
+                    getGroupAnchor={getGroupAnchor}
+                    startEditArgGroupNote={startEditArgGroupNote}
+                    commitArgGroupNote={commitArgGroupNote}
+                    cancelArgGroupNote={cancelArgGroupNote}
+                    deleteEditingArgGroup={deleteEditingArgGroup}
+                    updateTagField={updateTagField}
+                />
+
+                {executorOverlay && executorOverlayTag && (
+                    <OverlayExecutor
+                        anchor={executorOverlay.anchor}
+                        tag={executorOverlayTag}
+                        onClose={() => setExecutorOverlay?.(null)}
+                        onUpdateVersionRequirement={updateExecutorVersionRequirement}
+                        onRemoveTag={onRemoveExecutor}
+                    />
+                )}
+
+                {(() => {
+                    const targets = revealAll
+                        ? phHotzones.map(z => ({ ...z, __all: true }))
+                        : (hoveredPh ? [{ ...hoveredPh, __all: false }] : []);
+
+                    if (targets.length === 0) return null;
+
+                    const renderOne = (target, idx) => {
+                        const ph = (placeholders || []).find(p => p.name === target.name);
+                        if (!ph) return null;
+
+                        const modeLabel = {
+                            free: '自由字符串',
+                            pre_select: '执行前手动选择参数',
+                            auto_match: '执行时自动匹配扩展名',
+                        }[ph.mode] || '自由字符串';
+
+                        let contentItems;
+                        if (ph.mode === 'free' || !ph.mode) {
+                            const v = ph.value;
+                            contentItems = (v == null || String(v) === '')
+                                ? []
+                                : [{ text: String(v), isEmpty: false }];
+                        } else {
+                            const arr = Array.isArray(ph.choices) ? ph.choices : [];
+                            const labelOf = (v) => {
+                                if (v === '__EMPTY__') return '<空值>';
+                                if (v === '__UNSELECTED__') return '<未选择>';
+                                return String(v);
+                            };
+                            contentItems = arr.length === 0
+                                ? [{ text: '<空值>', isEmpty: true }]
+                                : arr.map(v => (
+                                    (v === '' || v == null)
+                                        ? { text: '<空值>', isEmpty: true }
+                                        : { text: labelOf(v), isEmpty: false }
+                                ));
+                        }
+
+                        return (
+                            <div
+                                key={`ph-tip-${idx}`}
+                                className="absolute pointer-events-none select-none"
+                                style={{
+                                    left: target.left,
+                                    top: target.top + target.height + 4,
+                                    zIndex: target.__all ? 990 + idx : 1000,
+                                }}
+                            >
+                                <div className="bg-white border border-[#d0d0d0] rounded shadow-lg px-1.5 py-1.5 text-[11px] text-[#333333] whitespace-nowrap max-w-[360px]">
+                                    <div className="flex items-center gap-1">
+                                        <span
+                                            className="inline-block w-2 h-2 rounded-sm flex-shrink-0 border border-black/20"
+                                            style={{ background: colorToCss(normalizeColor(ph.color)) }}
+                                        />
+                                        <span className="text-[#4a90d9]">{modeLabel}</span>
+                                    </div>
+                                    {contentItems.length > 0 && (
+                                        <div
+                                            className="mt-0.5 font-mono flex flex-col gap-0.5 max-h-[160px] overflow-y-auto thin-scrollbar"
+                                            title={contentItems.map(c => c.text).join('\n')}
+                                        >
+                                            {contentItems.map((c, i) => (
+                                                <div
+                                                    key={i}
+                                                    className="flex items-center gap-1.5 whitespace-nowrap"
+                                                >
+                                                    <span className={c.isEmpty ? 'text-[#999999]' : 'text-[#333333]'}>
+                                                        {c.isEmpty ? c.text : `${c.text}`}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    };
+
+                    return <>{targets.map((t, i) => renderOne(t, i))}</>;
+                })()}
+            </div>
+        </div>
+    );
+}

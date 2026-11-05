@@ -1,0 +1,12 @@
+// src/components/icons/System/index.js
+export { default as ServerBootIcon } from './ServerBootIcon';
+export { default as FileManagerIcon } from './FileManagerIcon';
+export { default as TerminalIcon } from './TerminalIcon';
+export { default as CodeManagerIcon } from './CodeManagerIcon';
+export { default as CodeManagerIcon2 } from './CodeManagerIcon2';
+export { default as CommandHistoryIcon } from './CommandHistoryIcon';
+export { default as TreeIcon } from './TreeIcon';
+export { default as DesktopWindowConfigIcon } from './DesktopWindowConfig';
+export { default as WarningIcon } from './WarningIcon';   // 🔥 新增
+export { default as KeyboardIcon } from './KeyboardIcon';
+export { default as PencilIcon } from './PencilIcon';

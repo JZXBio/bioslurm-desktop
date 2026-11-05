@@ -1,0 +1,1731 @@
+// src/components/MiddlePanel/TerminalManager/TerminalContent.jsx
+//
+// ⚠️ 本组件不要放在 React.StrictMode 下：
+//    StrictMode 会双挂载 effect，导致 xterm 的 onData / onShellData
+//    订阅被重复注册和清理，终端白屏。
+//
+import { useState, useEffect, useRef, useCallback, forwardRef, useImperativeHandle } from 'react';
+import { createPortal } from 'react-dom';
+import { Terminal } from 'xterm';
+import { FitAddon } from 'xterm-addon-fit';
+import { WebLinksAddon } from 'xterm-addon-web-links';
+import useShellContextStore from '../../../store/shellContextStore';
+import useTerminalThemeStore, {
+    TERMINAL_THEME_LIST,
+    isLightTheme,
+} from '../../../store/terminalThemeStore';
+import { CopyIcon, PasteIcon, SelectAllIcon } from '../../icons/ContextMenu';
+import { FileSettingIcon } from '../../icons/Server';
+import 'xterm/css/xterm.css';
+
+const DRAG_THRESHOLD = 5;
+const JUMP_STEP = 1;
+const MARKER_OFFSET = -1;
+const HIGHLIGHT_BG = '#5a7fa8';
+const HIGHLIGHT_FG = '#ffffff';
+const HIGHLIGHT_DURATION = 5000;
+
+const INPUT_LINE_LAYER = 'bottom';
+
+// ============================================================
+// alt buffer 相关常量
+// ============================================================
+const ALT_ENTER_CODES = [1049, 47, 1047];
+const ALT_EXIT_CODES = [1049, 47, 1047];
+
+// ============================================================
+// 兼容新旧 xterm：设置 option
+// ============================================================
+function applyTermOption(term, key, value) {
+    if (!term) return;
+    try {
+        if (typeof term.setOption === 'function') {
+            term.setOption(key, value);
+        } else if (term.options) {
+            term.options[key] = value;
+        }
+    } catch (e) {
+        console.warn(`⚠️ applyTermOption(${key}) 失败:`, e.message);
+    }
+}
+
+// ============================================================
+// 强制重绘整个可视区
+// ============================================================
+function forceRedrawTerm(term) {
+    if (!term) return;
+    try { term.refresh(0, term.rows - 1); } catch (_) {}
+    try { term.renderer?.clear?.(); } catch (_) {}
+    try {
+        term.clearTextureAtlas?.();
+        term.refresh(0, term.rows - 1);
+    } catch (_) {}
+}
+
+// ============================================================
+// 深色 / 浅色 输入行底纹
+// ============================================================
+function getInputLineStyle(isLight) {
+    if (isLight) {
+        return { bg: '#dbeafe', fg: '#1e3a8a' };
+    }
+    return { bg: '#39424e', fg: '#ffffff' };
+}
+
+function isMarkerAlive(mark) {
+    if (!mark || !mark.marker) return false;
+    const line = mark.marker.line;
+    return typeof line === 'number' && line >= 0;
+}
+
+const TerminalContent = forwardRef(({
+    terminalId,
+    displayNumber,
+    sshConnected,
+    isActive = true,
+    initialCwd = '',
+    onWindowDragStart,
+    onWindowMinimize,
+    onWindowMaximize,
+    onWindowClose,
+    isWindowActive,
+    isWindowMaximized,
+    onWindowDoubleClick,
+    onWindowClick,
+    className: _className,
+    ...restProps
+}, ref) => {
+    const terminalRef = useRef(null);
+    const term = useRef(null);
+    const fitAddon = useRef(null);
+    const [isTerminalReady, setIsTerminalReady] = useState(false);
+    const [shellReady, setShellReady] = useState(false);
+    const [shellError, setShellError] = useState(null);   // 🔥 坑 4：错误态
+    const shellCreatedRef = useRef(false);
+    const isClosingRef = useRef(false);
+
+    // 当前 shell 类型 / 来源
+    const [shellType, setShellType] = useState('bash');
+    const [shellSource, setShellSource] = useState('');
+
+    const isDraggingWindowRef = useRef(false);
+    const mouseDownPosRef = useRef({ x: 0, y: 0 });
+
+    const cwd = useShellContextStore((s) => s.contexts[terminalId]?.cwd);
+
+    const [contextMenu, setContextMenu] = useState(null);
+    const [hasClipboardText, setHasClipboardText] = useState(false);
+    const menuRef = useRef(null);
+
+    // ============================================================
+    // 主题 store
+    // ============================================================
+    const preset = useTerminalThemeStore((s) => s.preset);
+    const fontSize = useTerminalThemeStore((s) => s.fontSize);
+    const setPreset = useTerminalThemeStore((s) => s.setPreset);
+    const setFontSize = useTerminalThemeStore((s) => s.setFontSize);
+    const resetTheme = useTerminalThemeStore((s) => s.reset);
+    const getThemeVars = useTerminalThemeStore((s) => s.getThemeVars);
+
+    const isLight = isLightTheme(preset);
+
+    // ============================================================
+    // 设置面板开关
+    // ============================================================
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const settingsBtnRef = useRef(null);
+    const settingsPanelRef = useRef(null);
+    const [panelPos, setPanelPos] = useState({ top: 0, left: 0 });
+
+    const PANEL_WIDTH = 260;
+    const PANEL_HEIGHT = 320;
+
+    const computePanelPos = useCallback(() => {
+        if (!settingsBtnRef.current) return null;
+        const rect = settingsBtnRef.current.getBoundingClientRect();
+
+        let left = rect.right - PANEL_WIDTH;
+        let top = rect.bottom + 4;
+
+        if (left < 8) left = 8;
+        if (left + PANEL_WIDTH > window.innerWidth - 8) {
+            left = window.innerWidth - PANEL_WIDTH - 8;
+        }
+        if (top + PANEL_HEIGHT > window.innerHeight - 8) {
+            top = Math.max(8, rect.top - PANEL_HEIGHT - 4);
+        }
+
+        return { top, left };
+    }, []);
+
+    const handleToggleSettings = (e) => {
+        e.stopPropagation();
+        if (settingsOpen) {
+            setSettingsOpen(false);
+            return;
+        }
+        const pos = computePanelPos();
+        if (pos) setPanelPos(pos);
+        setSettingsOpen(true);
+    };
+
+    useEffect(() => {
+        if (!settingsOpen) return;
+
+        const handleClickOutside = (e) => {
+            if (settingsBtnRef.current && settingsBtnRef.current.contains(e.target)) return;
+            if (settingsPanelRef.current && settingsPanelRef.current.contains(e.target)) return;
+            setSettingsOpen(false);
+        };
+        const handleKey = (e) => {
+            if (e.key === 'Escape') setSettingsOpen(false);
+        };
+        const handleResize = () => {
+            const pos = computePanelPos();
+            if (pos) setPanelPos(pos);
+        };
+
+        document.addEventListener('mousedown', handleClickOutside, true);
+        document.addEventListener('keydown', handleKey, true);
+        window.addEventListener('resize', handleResize);
+
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside, true);
+            document.removeEventListener('keydown', handleKey, true);
+            window.removeEventListener('resize', handleResize);
+        };
+    }, [settingsOpen, computePanelPos]);
+
+    // ============================================================
+    // alt buffer 状态（零轮询，纯事件驱动）
+    // ============================================================
+    const altDepthRef = useRef(0);
+    const inAltBufferRef = useRef(false);
+    const [inAltBuffer, setInAltBuffer] = useState(false);
+
+    const applyAltState = useCallback(() => {
+        const alt = altDepthRef.current > 0;
+        if (alt !== inAltBufferRef.current) {
+            inAltBufferRef.current = alt;
+            setInAltBuffer(alt);
+        }
+    }, []);
+
+    // ============================================================
+    // 命令跳转：marker + decoration
+    // ============================================================
+    const commandMarksRef = useRef([]);
+    const currentMarkIndexRef = useRef(-1);
+    const currentDecorationRef = useRef(null);
+    const highlightTimerRef = useRef(null);
+
+    const hasJumpedRef = useRef(false);
+    const isBrowsingHistoryRef = useRef(false);
+
+    const [activeCommand, setActiveCommand] = useState('');
+
+    const lastSentSizeRef = useRef({ cols: 0, rows: 0 });
+
+    const inputLineDecorationsRef = useRef(new Map());
+
+    useImperativeHandle(ref, () => ({
+        focus: () => term.current?.focus(),
+        fit: () => fitAddon.current?.fit(),
+        write: (data) => term.current?.write(data),
+        getTerminalId: () => terminalId,
+    }));
+
+    const handleActivateWindow = useCallback(() => {
+        if (onWindowClick) onWindowClick();
+    }, [onWindowClick]);
+
+    // ============================================================
+    // 把 xterm 当前 cols / rows 同步给远端 pty
+    // ============================================================
+    const syncSizeToRemote = useCallback((force = false) => {
+        const t = term.current;
+        if (!t) return;
+
+        const cols = t.cols || 0;
+        const rows = t.rows || 0;
+        if (cols <= 0 || rows <= 0) return;
+
+        const last = lastSentSizeRef.current;
+        if (!force && last.cols === cols && last.rows === rows) return;
+
+        lastSentSizeRef.current = { cols, rows };
+
+        try {
+            window.electronAPI?.sshResizeShell?.(terminalId, cols, rows);
+        } catch (e) {
+            console.warn(`⚠️ [TerminalContent ${terminalId}] sshResizeShell 失败:`, e.message);
+        }
+    }, [terminalId]);
+
+    const clearHighlight = useCallback(() => {
+        if (highlightTimerRef.current) {
+            clearTimeout(highlightTimerRef.current);
+            highlightTimerRef.current = null;
+        }
+        if (currentDecorationRef.current) {
+            try { currentDecorationRef.current.dispose(); } catch (_) {}
+            currentDecorationRef.current = null;
+        }
+    }, []);
+
+    // ============================================================
+    // 输入行底纹
+    // ============================================================
+    const applyInputLineDecoration = useCallback((mark) => {
+        const t = term.current;
+        if (!t || !mark || !mark.marker) return;
+        if (!isMarkerAlive(mark)) return;
+        if (inputLineDecorationsRef.current.has(mark.marker)) return;
+
+        const { bg, fg } = getInputLineStyle(isLightTheme(useTerminalThemeStore.getState().preset));
+
+        try {
+            const decoration = t.registerDecoration({
+                marker: mark.marker,
+                x: 0,
+                width: t.cols + 1,
+                height: 1,
+                backgroundColor: bg,
+                foregroundColor: fg,
+                layer: INPUT_LINE_LAYER,
+            });
+            inputLineDecorationsRef.current.set(mark.marker, decoration);
+        } catch (err) {}
+    }, []);
+
+    const pruneInputLineDecorations = useCallback(() => {
+        for (const [marker, decoration] of inputLineDecorationsRef.current) {
+            if (!isMarkerAlive({ marker })) {
+                try { decoration.dispose(); } catch (_) {}
+                inputLineDecorationsRef.current.delete(marker);
+            }
+        }
+    }, []);
+
+    const redrawInputLineDecorations = useCallback(() => {
+        const t = term.current;
+        if (!t) return;
+        for (const [marker, decoration] of inputLineDecorationsRef.current) {
+            if (!isMarkerAlive({ marker })) {
+                try { decoration.dispose(); } catch (_) {}
+                inputLineDecorationsRef.current.delete(marker);
+                continue;
+            }
+            try {
+                if (typeof decoration.setWidth === 'function') {
+                    decoration.setWidth(t.cols + 1);
+                }
+            } catch (_) {}
+        }
+    }, []);
+
+    // ============================================================
+    // 冻结命令标记（防御性）
+    // ============================================================
+    const getAliveMarks = useCallback(() => {
+        return commandMarksRef.current.filter(
+            (m) => !m._frozen && isMarkerAlive(m)
+        );
+    }, []);
+
+    const syncMarkIndexToViewport = useCallback(() => {
+        const aliveMarks = getAliveMarks();
+        currentMarkIndexRef.current = aliveMarks.length;
+    }, [getAliveMarks]);
+
+    const scrollToMark = useCallback((mark) => {
+        const t = term.current;
+        if (!t || !mark) return;
+
+        clearHighlight();
+        if (!isMarkerAlive(mark)) return;
+
+        try {
+            t.scrollToLine(mark.marker.line);
+            const decoration = t.registerDecoration({
+                marker: mark.marker,
+                x: 0,
+                width: t.cols + 1,
+                height: 1,
+                backgroundColor: HIGHLIGHT_BG,
+                foregroundColor: HIGHLIGHT_FG,
+                layer: 'top',
+            });
+            currentDecorationRef.current = decoration;
+            highlightTimerRef.current = setTimeout(() => {
+                clearHighlight();
+            }, HIGHLIGHT_DURATION);
+            setActiveCommand(mark.command || '');
+        } catch (err) {
+            console.warn('⚠️ scrollToLine / registerDecoration 失败:', err.message);
+        }
+    }, [clearHighlight]);
+
+    const jumpToBottom = useCallback(() => {
+        if (inAltBufferRef.current) return;
+        const t = term.current;
+        if (!t) return;
+        try { t.scrollToBottom(); } catch (_) {}
+        currentMarkIndexRef.current = getAliveMarks().length;
+        isBrowsingHistoryRef.current = false;
+        hasJumpedRef.current = false;
+        clearHighlight();
+        setActiveCommand('');
+        t.focus();
+    }, [clearHighlight, getAliveMarks]);
+
+    const jumpToPrevCommand = useCallback(() => {
+        if (inAltBufferRef.current) return;
+        const aliveMarks = getAliveMarks();
+        if (aliveMarks.length === 0) return;
+
+        const baseIdx = currentMarkIndexRef.current;
+        const safeBase = baseIdx < 0 ? aliveMarks.length : baseIdx;
+
+        let idx = safeBase - JUMP_STEP;
+        idx = Math.max(0, Math.min(aliveMarks.length - 1, idx));
+
+        isBrowsingHistoryRef.current = true;
+        hasJumpedRef.current = true;
+        currentMarkIndexRef.current = idx;
+        scrollToMark(aliveMarks[idx]);
+        term.current?.focus();
+    }, [getAliveMarks, scrollToMark]);
+
+    const jumpToNextCommand = useCallback(() => {
+        if (inAltBufferRef.current) return;
+        const aliveMarks = getAliveMarks();
+        if (aliveMarks.length === 0) {
+            hasJumpedRef.current = false;
+            jumpToBottom();
+            return;
+        }
+
+        const baseIdx = currentMarkIndexRef.current;
+
+        if (baseIdx >= aliveMarks.length - 1) {
+            hasJumpedRef.current = false;
+            jumpToBottom();
+            return;
+        }
+
+        const idx = Math.min(aliveMarks.length - 1, baseIdx + JUMP_STEP);
+
+        isBrowsingHistoryRef.current = true;
+        hasJumpedRef.current = true;
+        currentMarkIndexRef.current = idx;
+        scrollToMark(aliveMarks[idx]);
+        term.current?.focus();
+    }, [getAliveMarks, scrollToMark, jumpToBottom]);
+
+    // ============================================================
+    // 订阅命令开始事件
+    // ============================================================
+    useEffect(() => {
+        const api = window.electronAPI;
+        if (!api) return;
+
+        const handleStart = (data) => {
+            if (data?.terminalId !== terminalId) return;
+            const t = term.current;
+            if (!t) return;
+            const cmd = (data?.command || '').trim();
+            if (!cmd) return;
+
+            if (inAltBufferRef.current) return;
+
+            let marker = null;
+            try {
+                marker = t.registerMarker(MARKER_OFFSET);
+            } catch (err) {
+                console.warn('⚠️ registerMarker 失败:', err.message);
+            }
+
+            const markObj = {
+                command: data.command || '',
+                cwd: data.cwd || '',
+                startedAt: data.startedAt || '',
+                marker,
+                _frozen: false,
+            };
+            commandMarksRef.current.push(markObj);
+            applyInputLineDecoration(markObj);
+
+            if (!isBrowsingHistoryRef.current) {
+                const aliveMarks = commandMarksRef.current.filter(
+                    (m) => !m._frozen && isMarkerAlive(m)
+                );
+                currentMarkIndexRef.current = aliveMarks.length;
+            }
+        };
+
+        // 🔥 坑 2：用返回的取消函数
+        const unsubscribe = api.onShellCommandStart?.(handleStart);
+        return () => {
+            if (typeof unsubscribe === 'function') unsubscribe();
+            else api.offShellCommandStart?.();
+        };
+    }, [terminalId, applyInputLineDecoration]);
+
+    // ============================================================
+    // 订阅 shell 类型事件
+    // ============================================================
+    useEffect(() => {
+        const api = window.electronAPI;
+        if (!api?.onShellReadyWithType) return;
+        const handler = (data) => {
+            if (data?.terminalId !== terminalId) return;
+            if (data.shell) setShellType(data.shell);
+        };
+        const unsubscribe = api.onShellReadyWithType(handler);
+        return () => {
+            if (typeof unsubscribe === 'function') unsubscribe();
+            else api.offShellReadyWithType?.();
+        };
+    }, [terminalId]);
+
+    // ============================================================
+    // alt buffer 冻结/恢复（防御性）
+    // ============================================================
+    useEffect(() => {
+        if (inAltBuffer) {
+            commandMarksRef.current.forEach((m) => { m._frozen = true; });
+            clearHighlight();
+            setActiveCommand('');
+            isBrowsingHistoryRef.current = false;
+            hasJumpedRef.current = false;
+        } else {
+            commandMarksRef.current.forEach((m) => { m._frozen = false; });
+        }
+    }, [inAltBuffer, clearHighlight]);
+
+    // ============================================================
+    // 卸载清理
+    // ============================================================
+    useEffect(() => {
+        return () => {
+            clearHighlight();
+            for (const mark of commandMarksRef.current) {
+                try { mark.marker?.dispose?.(); } catch (_) {}
+            }
+            commandMarksRef.current = [];
+            currentMarkIndexRef.current = -1;
+            hasJumpedRef.current = false;
+            isBrowsingHistoryRef.current = false;
+            setActiveCommand('');
+
+            for (const [, decoration] of inputLineDecorationsRef.current) {
+                try { decoration.dispose(); } catch (_) {}
+            }
+            inputLineDecorationsRef.current.clear();
+        };
+    }, [terminalId, clearHighlight]);
+
+    // ============================================================
+    // 点击 / 键盘 / 滚动
+    // ============================================================
+    useEffect(() => {
+        const t = term.current;
+        if (!t) return;
+
+        const handleMouseDown = () => {
+            if (inAltBufferRef.current) return;
+            clearHighlight();
+            setActiveCommand('');
+            isBrowsingHistoryRef.current = false;
+            hasJumpedRef.current = false;
+            syncMarkIndexToViewport();
+        };
+        const handleKey = () => {
+            if (inAltBufferRef.current) return;
+            clearHighlight();
+            setActiveCommand('');
+            isBrowsingHistoryRef.current = false;
+            hasJumpedRef.current = false;
+            syncMarkIndexToViewport();
+        };
+
+        const el = t.element;
+        if (el) el.addEventListener('mousedown', handleMouseDown);
+
+        let keyDisposable = null;
+        try { keyDisposable = t.onKey(handleKey); } catch (_) {}
+
+        let scrollDisposable = null;
+        try {
+            scrollDisposable = t.onScroll(() => {
+                if (inAltBufferRef.current) return;
+                if (isBrowsingHistoryRef.current) return;
+                syncMarkIndexToViewport();
+                pruneInputLineDecorations();
+            });
+        } catch (_) {}
+
+        return () => {
+            if (el) el.removeEventListener('mousedown', handleMouseDown);
+            try { keyDisposable?.dispose?.(); } catch (_) {}
+            try { scrollDisposable?.dispose?.(); } catch (_) {}
+        };
+    }, [isTerminalReady, clearHighlight, syncMarkIndexToViewport, pruneInputLineDecorations]);
+
+    // ============================================================
+    // 标题栏拖拽
+    // ============================================================
+    const handleTitleMouseDown = useCallback((e) => {
+        if (e.target.closest('button') ||
+            e.target.closest('input') ||
+            e.target.closest('select') ||
+            e.target.closest('textarea') ||
+            e.target.closest('.no-drag')) return;
+
+        handleActivateWindow();
+        mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
+        isDraggingWindowRef.current = false;
+
+        const handleGlobalMouseMove = (moveEvent) => {
+            const dx = moveEvent.clientX - mouseDownPosRef.current.x;
+            const dy = moveEvent.clientY - mouseDownPosRef.current.y;
+            if (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD) {
+                if (!isDraggingWindowRef.current && onWindowDragStart) {
+                    isDraggingWindowRef.current = true;
+                    onWindowDragStart(e);
+                }
+            }
+        };
+        const handleGlobalMouseUp = () => {
+            isDraggingWindowRef.current = false;
+            document.removeEventListener('mousemove', handleGlobalMouseMove);
+            document.removeEventListener('mouseup', handleGlobalMouseUp);
+        };
+        document.addEventListener('mousemove', handleGlobalMouseMove);
+        document.addEventListener('mouseup', handleGlobalMouseUp);
+    }, [onWindowDragStart, handleActivateWindow]);
+
+    const handleTitleDoubleClick = useCallback((e) => {
+        if (e.target.closest('button') ||
+            e.target.closest('input') ||
+            e.target.closest('.no-drag')) return;
+        if (onWindowDoubleClick) onWindowDoubleClick(e);
+        else if (onWindowMaximize) onWindowMaximize();
+    }, [onWindowDoubleClick, onWindowMaximize]);
+
+    const handleContentDoubleClick = useCallback((e) => {
+        e.stopPropagation();
+    }, []);
+
+    // 🔥 坑 2：onShellReady 用返回的取消函数
+    useEffect(() => {
+        const api = window.electronAPI;
+        if (!api) return;
+        const handleReady = (data) => {
+            if (data?.terminalId !== terminalId) return;
+            setShellReady(true);
+        };
+        const unsubscribe = api.onShellReady?.(handleReady);
+        return () => {
+            if (typeof unsubscribe === 'function') unsubscribe();
+            else api.offShellReady?.();
+        };
+    }, [terminalId]);
+
+    // 🔥 坑 4：超时不再"强制显示空白"，而是显示错误
+    useEffect(() => {
+        if (shellReady) return;
+        const timer = setTimeout(() => {
+            console.warn(`⚠️ [终端 ${terminalId}] shell ready 超时`);
+            setShellError((prev) => prev || 'Shell 初始化超时（20 秒）');
+            setShellReady(true);
+        }, 20000);
+        return () => clearTimeout(timer);
+    }, [shellReady, terminalId]);
+
+    useEffect(() => {
+        if (!contextMenu) return;
+        const handleClickOutside = (e) => {
+            if (menuRef.current && !menuRef.current.contains(e.target)) {
+                setContextMenu(null);
+            }
+        };
+        const handleKey = (e) => {
+            if (e.key === 'Escape') setContextMenu(null);
+        };
+        const raf = requestAnimationFrame(() => {
+            document.addEventListener('mousedown', handleClickOutside, true);
+            document.addEventListener('keydown', handleKey, true);
+        });
+        return () => {
+            cancelAnimationFrame(raf);
+            document.removeEventListener('mousedown', handleClickOutside, true);
+            document.removeEventListener('keydown', handleKey, true);
+        };
+    }, [contextMenu]);
+
+    const handleTerminalContextMenu = useCallback(async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        let has = false;
+        try {
+            const res = await window.electronAPI?.clipboardHasText?.();
+            has = !!res?.hasText;
+        } catch (err) {
+            has = false;
+        }
+        setHasClipboardText(has);
+        setContextMenu({ x: e.clientX, y: e.clientY });
+    }, []);
+
+    const handleCopy = useCallback(async () => {
+        const sel = term.current?.getSelection?.() || '';
+        if (sel) {
+            try {
+                await window.electronAPI?.clipboardWriteText?.(sel);
+            } catch (e) {
+                console.warn('复制失败:', e);
+            }
+        }
+        setContextMenu(null);
+        term.current?.focus?.();
+    }, []);
+
+    const handlePaste = useCallback(async () => {
+        try {
+            const res = await window.electronAPI?.clipboardReadText?.();
+            const text = res?.text || '';
+            if (text) {
+                window.electronAPI?.sshSendData?.(terminalId, text);
+            }
+        } catch (e) {
+            console.warn('粘贴失败:', e);
+        }
+        setContextMenu(null);
+        term.current?.focus?.();
+    }, [terminalId]);
+
+    // ============================================================
+    // 初始化 xterm
+    // ============================================================
+    useEffect(() => {
+        if (!terminalRef.current) return;
+
+        let cancelled = false;
+        let rafId = null;
+        let t = null;
+        let fit = null;
+        let tries = 0;
+
+        const initFontSize = useTerminalThemeStore.getState().fontSize;
+        const initTheme = useTerminalThemeStore.getState().getThemeVars();
+
+        const tryInit = () => {
+            if (cancelled) return;
+            tries++;
+            if (tries > 120) {
+                console.warn(`⚠️ [TerminalContent ${terminalId}] 等待容器尺寸超时`);
+                return;
+            }
+
+            const el = terminalRef.current;
+            if (!el) return;
+            const rect = el.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) {
+                rafId = requestAnimationFrame(tryInit);
+                return;
+            }
+
+            try {
+                t = new Terminal({
+                    cursorBlink: true,
+                    fontSize: initFontSize,
+                    fontFamily: 'Consolas, "Courier New", monospace',
+                    theme: initTheme,
+                    scrollback: 10000,
+                    allowProposedApi: true,
+                    smoothScrollDuration: 150,
+                    scrollSensitivity: 1,
+                    scrollPastEnd: 0.5,
+                });
+
+                fit = new FitAddon();
+                t.loadAddon(fit);
+                t.loadAddon(new WebLinksAddon());
+                t.open(el);
+            } catch (err) {
+                console.error(`❌ [TerminalContent ${terminalId}] xterm 初始化失败:`, err);
+                try { t?.dispose(); } catch (e) {}
+                t = null;
+                return;
+            }
+
+            if (cancelled) {
+                try { t.dispose(); } catch (e) {}
+                t = null;
+                return;
+            }
+
+            term.current = t;
+            fitAddon.current = fit;
+
+            // ============================================================
+            // 🔥 坑 1：Ctrl+C / Ctrl+V 按键处理
+            //   - Ctrl+C 有选中 → 复制到剪贴板，不发 \x03
+            //   - Ctrl+C 无选中 → 发 \x03（SIGINT，中断当前命令/vim 插入模式）
+            //   - Ctrl+V → 不拦截，交给浏览器 paste，xterm onData 会拿到
+            //   - Ctrl+Shift+C / Ctrl+Shift+V → 强制复制/粘贴
+            // ============================================================
+            t.attachCustomKeyEventHandler((e) => {
+                if (e.type !== 'keydown') return true;
+
+                const ctrl = e.ctrlKey && !e.altKey && !e.metaKey;
+                if (!ctrl) return true;
+
+                const key = (e.key || '').toLowerCase();
+
+                // Ctrl+C
+                if (key === 'c') {
+                    const sel = t.getSelection();
+                    if (sel && sel.length > 0) {
+                        // 有选中：复制，不发 SIGINT
+                        try {
+                            window.electronAPI?.clipboardWriteText?.(sel);
+                        } catch (_) {}
+                        e.preventDefault();
+                        return false;
+                    }
+                    // 无选中：让 xterm 发 \x03（默认行为）
+                    return true;
+                }
+
+                // Ctrl+V：不拦截，浏览器 paste → xterm onData 收到
+                if (key === 'v') {
+                    return true;
+                }
+
+                // Ctrl+Shift+C：强制复制
+                if (e.shiftKey && key === 'c') {
+                    const sel = t.getSelection();
+                    if (sel && sel.length > 0) {
+                        try {
+                            window.electronAPI?.clipboardWriteText?.(sel);
+                        } catch (_) {}
+                    }
+                    e.preventDefault();
+                    return false;
+                }
+
+                // Ctrl+Shift+V：强制粘贴（绕过浏览器默认，直接读剪贴板发远端）
+                if (e.shiftKey && key === 'v') {
+                    e.preventDefault();
+                    window.electronAPI?.clipboardReadText?.().then((res) => {
+                        const text = res?.text || '';
+                        if (text) {
+                            window.electronAPI?.sshSendData?.(terminalId, text);
+                        }
+                    }).catch(() => {});
+                    return false;
+                }
+
+                return true;
+            });
+
+            requestAnimationFrame(() => {
+                rafId = null;
+                if (cancelled) return;
+                if (!term.current || !fitAddon.current) return;
+                try { fit.fit(); } catch (e) {}
+            });
+
+            // ============================================================
+            // 注册 CSI parser handler（alt buffer 事件驱动，零轮询）
+            // ============================================================
+            try {
+                const onAltEnter = (params) => {
+                    if (params.some((p) => ALT_ENTER_CODES.includes(p))) {
+                        altDepthRef.current += 1;
+                        applyAltState();
+                    }
+                    return false;
+                };
+                const onAltExit = (params) => {
+                    if (params.some((p) => ALT_EXIT_CODES.includes(p))) {
+                        altDepthRef.current = Math.max(0, altDepthRef.current - 1);
+                        applyAltState();
+                    }
+                    return false;
+                };
+
+                const subH = t.parser.registerCsiHandler({ prefix: '?', final: 'h' }, onAltEnter);
+                const subL = t.parser.registerCsiHandler({ prefix: '?', final: 'l' }, onAltExit);
+                t.__bioslurmAltSubs = [subH, subL];
+            } catch (e) {
+                console.warn(`⚠️ [TerminalContent ${terminalId}] 注册 alt parser handler 失败:`, e.message);
+            }
+
+            // ============================================================
+            // onWriteParsed 兜底（事件驱动，非轮询）
+            // ============================================================
+            try {
+                if (typeof t.onWriteParsed === 'function') {
+                    t.__bioslurmWriteParsedSub = t.onWriteParsed(() => {
+                        try {
+                            const actualAlt = t.buffer?.active?.type === 'alternate';
+                            const expectedAlt = altDepthRef.current > 0;
+                            if (actualAlt !== expectedAlt) {
+                                altDepthRef.current = actualAlt ? 1 : 0;
+                                applyAltState();
+                            }
+                        } catch (_) {}
+                    });
+                }
+            } catch (e) {
+                console.warn(`⚠️ [TerminalContent ${terminalId}] onWriteParsed 注册失败:`, e.message);
+            }
+
+            const handleWheelCapture = (e) => {
+                const container = terminalRef.current;
+                if (!container) return;
+                const target = e.target;
+                if (!(target instanceof Node) || !container.contains(target)) return;
+
+                if (inAltBufferRef.current) return;
+
+                if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.__bioslurmTerminalWheelHandled) return;
+                    e.__bioslurmTerminalWheelHandled = true;
+                    if (e.deltaY < 0) jumpToPrevCommand();
+                    else if (e.deltaY > 0) jumpToNextCommand();
+                    return;
+                }
+
+                if (isBrowsingHistoryRef.current) {
+                    isBrowsingHistoryRef.current = false;
+                    hasJumpedRef.current = false;
+                    clearHighlight();
+                    setActiveCommand('');
+                }
+                requestAnimationFrame(() => {
+                    syncMarkIndexToViewport();
+                });
+            };
+
+            window.addEventListener('wheel', handleWheelCapture, {
+                capture: true,
+                passive: false,
+            });
+            t.__bioslurmWheelHandler = handleWheelCapture;
+
+            // ============================================================
+            // 坑 5：isClosingRef 在 effect 开头重置
+            // ============================================================
+            isClosingRef.current = false;
+
+            if (sshConnected && !shellCreatedRef.current) {
+                shellCreatedRef.current = 'pending';
+
+                let stableCount = 0;
+                let lastFitCols = -1;
+                let lastFitRows = -1;
+                let createSent = false;
+                let cancelled2 = false;
+                let ro2 = null;
+
+                const doFit = () => {
+                    if (cancelled2) return;
+                    if (!term.current || !fitAddon.current) return;
+
+                    const containerEl = terminalRef.current;
+                    if (!containerEl) return;
+                    const r = containerEl.getBoundingClientRect();
+                    if (r.width === 0 || r.height === 0) return;
+
+                    try { fitAddon.current.fit(); } catch (_) {}
+
+                    const cols = term.current.cols;
+                    const rows = term.current.rows;
+
+                    if (cols === lastFitCols && rows === lastFitRows) {
+                        stableCount++;
+                    } else {
+                        lastFitCols = cols;
+                        lastFitRows = rows;
+                        stableCount = 1;
+                    }
+
+                    if (stableCount >= 3 && !createSent && cols >= 20 && rows >= 5) {
+                        createSent = true;
+                        lastSentSizeRef.current = { cols, rows };
+
+                        window.electronAPI?.sshCreateShell?.(
+                            terminalId, initialCwd, displayNumber, cols, rows
+                        ).then((result) => {
+                            if (!result?.success) {
+                                const errMsg = result?.error || '未知错误';
+                                term.current?.writeln(
+                                    `\r\n\x1b[31m❌ Shell 创建失败: ${errMsg}\x1b[0m\r\n`
+                                );
+                                setShellError(errMsg);
+                                setShellReady(true);
+                                createSent = false;
+                                return;
+                            }
+
+                            if (result.shellType) setShellType(result.shellType);
+                            if (result.shellSource) setShellSource(result.shellSource);
+
+                            const forceSync = (delay) => {
+                                setTimeout(() => {
+                                    if (cancelled2) return;
+                                    if (!term.current || !fitAddon.current) return;
+                                    try { fitAddon.current.fit(); } catch (_) {}
+                                    syncSizeToRemote(true);
+                                    redrawInputLineDecorations();
+                                }, delay);
+                            };
+                            forceSync(100);
+                            forceSync(400);
+                            forceSync(1000);
+                        }).catch((err) => {
+                            console.error(
+                                `❌ [TerminalContent ${terminalId}] createShell 异常:`, err
+                            );
+                            const errMsg = err.message || 'Shell 创建异常';
+                            term.current?.writeln(
+                                `\r\n\x1b[31m❌ Shell 创建异常: ${errMsg}\x1b[0m\r\n`
+                            );
+                            setShellError(errMsg);
+                            setShellReady(true);
+                            createSent = false;
+                        });
+                    }
+                };
+
+                const fitDelays = [0, 30, 80, 150, 300, 600, 1000];
+                for (const d of fitDelays) {
+                    setTimeout(() => doFit(), d);
+                }
+
+                if (typeof ResizeObserver !== 'undefined' && terminalRef.current) {
+                    ro2 = new ResizeObserver(() => doFit());
+                    ro2.observe(terminalRef.current);
+                }
+
+                setTimeout(() => {
+                    cancelled2 = true;
+                    if (ro2) {
+                        try { ro2.disconnect(); } catch (_) {}
+                    }
+                }, 5000);
+
+                t.__bioslurmShellDetector = () => {
+                    cancelled2 = true;
+                    if (ro2) {
+                        try { ro2.disconnect(); } catch (_) {}
+                    }
+                };
+            }
+
+            setIsTerminalReady(true);
+
+            if (!sshConnected) {
+                t.writeln('\x1b[31m⚠️ 未连接到服务器\x1b[0m');
+            }
+
+            t.focus();
+        };
+
+        tryInit();
+
+        return () => {
+            cancelled = true;
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            isClosingRef.current = true;
+
+            if (t && t.__bioslurmShellDetector) {
+                try { t.__bioslurmShellDetector(); } catch (_) {}
+                t.__bioslurmShellDetector = null;
+            }
+            if (t && t.__bioslurmWheelHandler) {
+                window.removeEventListener('wheel', t.__bioslurmWheelHandler, { capture: true });
+                t.__bioslurmWheelHandler = null;
+            }
+            if (t && t.__bioslurmAltSubs) {
+                for (const sub of t.__bioslurmAltSubs) {
+                    try { sub?.dispose?.(); } catch (_) {}
+                }
+                t.__bioslurmAltSubs = null;
+            }
+            if (t && t.__bioslurmWriteParsedSub) {
+                try { t.__bioslurmWriteParsedSub?.dispose?.(); } catch (_) {}
+                t.__bioslurmWriteParsedSub = null;
+            }
+
+            clearHighlight();
+            for (const mark of commandMarksRef.current) {
+                try { mark.marker?.dispose?.(); } catch (_) {}
+            }
+            commandMarksRef.current = [];
+            currentMarkIndexRef.current = -1;
+            hasJumpedRef.current = false;
+            isBrowsingHistoryRef.current = false;
+            setActiveCommand('');
+
+            for (const [, decoration] of inputLineDecorationsRef.current) {
+                try { decoration.dispose(); } catch (_) {}
+            }
+            inputLineDecorationsRef.current.clear();
+
+            if (t) {
+                try { t.dispose(); } catch (e) {}
+            }
+            if (term.current === t) term.current = null;
+            if (fitAddon.current === fit) fitAddon.current = null;
+
+            altDepthRef.current = 0;
+            inAltBufferRef.current = false;
+
+            setIsTerminalReady(false);
+        };
+    }, [terminalId]);
+
+    // ============================================================
+    // 主题变化：实时切换 + 强制重绘
+    // ============================================================
+    useEffect(() => {
+        const t = term.current;
+        if (!t) return;
+
+        applyTermOption(t, 'theme', getThemeVars());
+        forceRedrawTerm(t);
+
+        const aliveMarks = commandMarksRef.current.filter(isMarkerAlive);
+        for (const [, decoration] of inputLineDecorationsRef.current) {
+            try { decoration.dispose(); } catch (_) {}
+        }
+        inputLineDecorationsRef.current.clear();
+        for (const mark of aliveMarks) {
+            if (!mark._frozen) applyInputLineDecoration(mark);
+        }
+    }, [preset, getThemeVars, applyInputLineDecoration]);
+
+    // ============================================================
+    // 字号变化
+    // ============================================================
+    useEffect(() => {
+        const t = term.current;
+        if (!t) return;
+
+        applyTermOption(t, 'fontSize', fontSize);
+
+        try { fitAddon.current?.fit(); } catch (_) {}
+
+        forceRedrawTerm(t);
+
+        syncSizeToRemote(true);
+        redrawInputLineDecorations();
+    }, [fontSize, syncSizeToRemote, redrawInputLineDecorations]);
+
+    // ============================================================
+    // 尺寸变化
+    // ============================================================
+    useEffect(() => {
+        if (!isTerminalReady) return;
+        const el = terminalRef.current;
+        if (!el) return;
+
+        let cancelled = false;
+        let fitRaf = null;
+
+        const doFit = () => {
+            if (cancelled) return;
+            if (isClosingRef.current) return;
+            if (!term.current || !fitAddon.current) return;
+            const rect = el.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+            try { fitAddon.current.fit(); } catch (e) {}
+            syncSizeToRemote(false);
+            redrawInputLineDecorations();
+        };
+
+        const ro = new ResizeObserver(() => {
+            if (cancelled) return;
+            if (fitRaf) cancelAnimationFrame(fitRaf);
+            fitRaf = requestAnimationFrame(() => {
+                fitRaf = null;
+                doFit();
+            });
+        });
+        ro.observe(el);
+
+        const handleWindowResize = () => {
+            if (cancelled) return;
+            doFit();
+        };
+        window.addEventListener('resize', handleWindowResize);
+
+        const initialTimer = setTimeout(() => {
+            if (cancelled) return;
+            syncSizeToRemote(false);
+            redrawInputLineDecorations();
+        }, 600);
+
+        return () => {
+            cancelled = true;
+            if (fitRaf) {
+                cancelAnimationFrame(fitRaf);
+                fitRaf = null;
+            }
+            clearTimeout(initialTimer);
+            ro.disconnect();
+            window.removeEventListener('resize', handleWindowResize);
+        };
+    }, [isTerminalReady, syncSizeToRemote, redrawInputLineDecorations]);
+
+    // ============================================================
+    // SSH 输出（坑 2：用返回的取消函数）
+    // ============================================================
+    useEffect(() => {
+        if (!sshConnected) return;
+        const handleData = (data) => {
+            if (term.current && !isClosingRef.current) {
+                term.current.write(data);
+            }
+        };
+        const unsubscribe = window.electronAPI?.onShellData?.(terminalId, handleData);
+        return () => {
+            if (typeof unsubscribe === 'function') unsubscribe();
+            else window.electronAPI?.offShellData?.(terminalId);
+        };
+    }, [sshConnected, terminalId, isTerminalReady]);
+
+    // ============================================================
+    // 用户输入（坑 3：多行粘贴走 bracketed paste）
+    // ============================================================
+    useEffect(() => {
+        if (!sshConnected) return;
+        const t = term.current;
+        if (!t) return;
+        const onData = t.onData((data) => {
+            // 多行粘贴 → bracketed paste，避免 bash 逐行执行 / vim 阶梯缩进
+            if (data.length > 1 && data.includes('\n')) {
+                const wrapped = `\x1b[200~${data}\x1b[201~`;
+                window.electronAPI?.sshSendData?.(terminalId, wrapped);
+                return;
+            }
+            window.electronAPI?.sshSendData?.(terminalId, data);
+        });
+        return () => {
+            try { onData.dispose(); } catch (e) {}
+        };
+    }, [sshConnected, terminalId, isTerminalReady]);
+
+    const handleTerminalClick = () => {
+        term.current?.focus();
+        handleActivateWindow();
+    };
+
+    const cwdShort = cwd
+        ? (cwd === '/' ? '/' : cwd.split('/').filter(Boolean).pop() || cwd)
+        : '';
+
+    // ============================================================
+    // 右键菜单
+    // ============================================================
+    const renderContextMenu = () => {
+        if (!contextMenu) return null;
+        const menuWidth = 180;
+        const menuHeight = 96;
+        let left = contextMenu.x;
+        let top = contextMenu.y;
+        if (left + menuWidth > window.innerWidth - 8) left = window.innerWidth - menuWidth - 8;
+        if (top + menuHeight > window.innerHeight - 8) top = window.innerHeight - menuHeight - 8;
+
+        const hasSelection = !!term.current?.getSelection?.();
+
+        return createPortal(
+            <div
+                ref={menuRef}
+                data-portal="true"
+                className="fixed z-[999999] bg-[#2d2d30] border border-[#3d3d3d]
+                           rounded shadow-2xl py-1 select-none"
+                style={{
+                    left,
+                    top,
+                    minWidth: `${menuWidth}px`,
+                    boxShadow: '0 0 40px rgba(0,0,0,0.45)',
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+                onContextMenu={(e) => e.preventDefault()}
+            >
+                <ContextMenuItem Icon={CopyIcon} onClick={handleCopy} disabled={!hasSelection} hint={hasSelection ? '' : '（无选中）'}>
+                    复制
+                </ContextMenuItem>
+                <ContextMenuItem Icon={PasteIcon} onClick={handlePaste} disabled={!hasClipboardText} hint={hasClipboardText ? '' : '（剪贴板为空）'}>
+                    粘贴
+                </ContextMenuItem>
+                <div className="border-t border-[#3d3d3d] my-1" />
+                <ContextMenuItem Icon={SelectAllIcon} onClick={() => { term.current?.selectAll?.(); setContextMenu(null); }}>
+                    全选
+                </ContextMenuItem>
+            </div>,
+            document.body
+        );
+    };
+
+    const showLoading = sshConnected && !shellReady;
+
+    // ============================================================
+    // 外壳配色
+    // ============================================================
+    const ui = isLight
+        ? {
+            outerBg: '#f3f3f3',
+            titleBg: '#f0f0f0',
+            titleBorder: '#d0d0d0',
+            titleText: '#333333',
+            titleSubText: '#888888',
+            btnText: '#555555',
+            btnHoverBg: '#d0d0d0',
+            btnHoverText: '#1a1a1a',
+            divider: '#d0d0d0',
+            terminalBg: getThemeVars().background || '#ffffff',
+            scrollThumb: 'rgba(0,0,0,0.25)',
+            scrollThumbHover: 'rgba(0,0,0,0.4)',
+        }
+        : {
+            outerBg: '#1e1e1e',
+            titleBg: '#2d2d30',
+            titleBorder: '#3d3d3d',
+            titleText: '#d4d4d4',
+            titleSubText: '#888888',
+            btnText: '#a0a0a0',
+            btnHoverBg: '#3d3d3d',
+            btnHoverText: '#ffffff',
+            divider: '#3d3d3d',
+            terminalBg: getThemeVars().background || '#1e1e1e',
+            scrollThumb: 'rgba(255,255,255,0.15)',
+            scrollThumbHover: 'rgba(255,255,255,0.35)',
+        };
+
+    return (
+        <div
+            className="flex-1 flex flex-col overflow-hidden h-full"
+            style={{ background: ui.outerBg }}
+        >
+            <div
+                className="flex items-center justify-between h-9 px-3 select-none flex-shrink-0 cursor-default"
+                style={{
+                    background: ui.titleBg,
+                    borderBottom: `1px solid ${ui.titleBorder}`,
+                    color: ui.titleText,
+                }}
+                onMouseDown={handleTitleMouseDown}
+                onDoubleClick={handleTitleDoubleClick}
+            >
+                <div className="flex items-center gap-2 text-sm min-w-0">
+                    <span className="truncate">
+                        终端 {displayNumber ?? terminalId}
+                        {cwdShort && (
+                            <span className="ml-2" style={{ color: ui.titleSubText }}>
+                                · {cwdShort}
+                            </span>
+                        )}
+                        <span className="ml-2 text-xs" style={{ color: ui.titleSubText }}>
+                            {shellType}
+                            {shellSource === 'forced' && ' (强制)'}
+                            {shellSource === 'forced-fallback' && ' (回退)'}
+                            {shellSource === 'bashrc-exec' && ' (来自 .bashrc)'}
+                        </span>
+                        {inAltBuffer && (
+                            <span
+                                className="ml-2 text-xs cursor-help"
+                                style={{ color: ui.titleSubText }}
+                                title="当前处于全屏程序（vim/less/man/tmux），命令跳转按钮已隐藏"
+                            >
+                                · 全屏
+                            </span>
+                        )}
+                    </span>
+                    {activeCommand && !inAltBuffer && (
+                        <span
+                            className="text-xs ml-2 truncate max-w-[220px]"
+                            style={{ color: isLight ? '#1e5b9e' : '#93c5fd' }}
+                            title={activeCommand}
+                        >
+                            ← {activeCommand}
+                        </span>
+                    )}
+                </div>
+
+                <div className="flex items-center gap-1 flex-shrink-0 no-drag">
+                    {/* 🔥 全屏程序（vim/less/man/tmux）中，命令跳转按钮 + 分隔线整体隐藏 */}
+                    {!inAltBuffer && (
+                        <>
+                            {['上一条', '下一条', '最新'].map((label) => (
+                                <button
+                                    key={label}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleActivateWindow();
+                                        if (label === '上一条') jumpToPrevCommand();
+                                        else if (label === '下一条') jumpToNextCommand();
+                                        else jumpToBottom();
+                                    }}
+                                    className="px-2 h-6 flex items-center justify-center rounded
+                                               text-xs transition-colors whitespace-nowrap"
+                                    style={{ color: ui.btnText }}
+                                    onMouseEnter={(e) => {
+                                        e.currentTarget.style.background = ui.btnHoverBg;
+                                        e.currentTarget.style.color = ui.btnHoverText;
+                                    }}
+                                    onMouseLeave={(e) => {
+                                        e.currentTarget.style.background = 'transparent';
+                                        e.currentTarget.style.color = ui.btnText;
+                                    }}
+                                    title={
+                                        label === '上一条'
+                                            ? '上一条命令 (Ctrl+滚轮上)'
+                                            : label === '下一条'
+                                                ? '下一条命令 (Ctrl+滚轮下)'
+                                                : '回到最新'
+                                    }
+                                >
+                                    {label}
+                                </button>
+                            ))}
+
+                            <div className="w-px h-4 mx-1" style={{ background: ui.divider }} />
+                        </>
+                    )}
+
+                    <button
+                        ref={settingsBtnRef}
+                        onClick={handleToggleSettings}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        className="w-6 h-6 flex items-center justify-center rounded transition-colors"
+                        style={{
+                            background: settingsOpen ? '#4a90d9' : 'transparent',
+                            color: settingsOpen ? '#ffffff' : ui.btnText,
+                        }}
+                        onMouseEnter={(e) => {
+                            if (settingsOpen) return;
+                            e.currentTarget.style.background = ui.btnHoverBg;
+                            e.currentTarget.style.color = ui.btnHoverText;
+                        }}
+                        onMouseLeave={(e) => {
+                            if (settingsOpen) return;
+                            e.currentTarget.style.background = 'transparent';
+                            e.currentTarget.style.color = ui.btnText;
+                        }}
+                        title="设置"
+                    >
+                        <FileSettingIcon className="w-4 h-4" />
+                    </button>
+
+                    {[
+                        {
+                            key: 'min',
+                            title: '最小化',
+                            onClick: () => onWindowMinimize?.(),
+                            icon: (
+                                <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
+                                    <rect width="10" height="1" y="4.5" />
+                                </svg>
+                            ),
+                        },
+                        {
+                            key: 'max',
+                            title: isWindowMaximized ? '还原' : '最大化',
+                            onClick: () => onWindowMaximize?.(),
+                            icon: isWindowMaximized ? (
+                                <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
+                                    <rect x="1" y="1" width="8" height="8" />
+                                    <rect x="0.5" y="0.5" width="6" height="6" />
+                                </svg>
+                            ) : (
+                                <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
+                                    <rect x="0.5" y="0.5" width="9" height="9" />
+                                </svg>
+                            ),
+                        },
+                        {
+                            key: 'close',
+                            title: '关闭',
+                            onClick: () => onWindowClose?.(),
+                            icon: (
+                                <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none">
+                                    <line x1="1.5" y1="1.5" x2="8.5" y2="8.5" />
+                                    <line x1="8.5" y1="1.5" x2="1.5" y2="8.5" />
+                                </svg>
+                            ),
+                            isClose: true,
+                        },
+                    ].map((btn) => (
+                        <button
+                            key={btn.key}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                handleActivateWindow();
+                                btn.onClick();
+                            }}
+                            className="w-6 h-6 flex items-center justify-center rounded transition-colors"
+                            style={{ color: ui.btnText }}
+                            onMouseEnter={(e) => {
+                                if (btn.isClose) {
+                                    e.currentTarget.style.background = '#dc2626';
+                                    e.currentTarget.style.color = '#ffffff';
+                                } else {
+                                    e.currentTarget.style.background = ui.btnHoverBg;
+                                    e.currentTarget.style.color = ui.btnHoverText;
+                                }
+                            }}
+                            onMouseLeave={(e) => {
+                                e.currentTarget.style.background = 'transparent';
+                                e.currentTarget.style.color = ui.btnText;
+                            }}
+                            title={btn.title}
+                        >
+                            {btn.icon}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            <div
+                className="flex-1 relative overflow-hidden"
+                onDoubleClick={handleContentDoubleClick}
+            >
+                <div
+                    ref={terminalRef}
+                    className={`w-full h-full overflow-hidden
+                               pl-1 pr-1 pt-1 pb-2
+                               [&_.xterm-viewport]:[scrollbar-width:thin]
+                               transition-opacity duration-150
+                               ${shellReady ? 'opacity-100' : 'opacity-0'}`}
+                    style={{
+                        minHeight: 100,
+                        background: ui.terminalBg,
+                        '--xterm-thumb': ui.scrollThumb,
+                        '--xterm-thumb-hover': ui.scrollThumbHover,
+                        scrollbarColor: `${ui.scrollThumb} transparent`,
+                    }}
+                    onClick={handleTerminalClick}
+                    onContextMenu={handleTerminalContextMenu}
+                />
+
+                <style>{`
+                    .xterm-viewport::-webkit-scrollbar { width: 8px; height: 8px; }
+                    .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
+                    .xterm-viewport::-webkit-scrollbar-thumb {
+                        background: var(--xterm-thumb);
+                        border-radius: 4px;
+                    }
+                    .xterm-viewport::-webkit-scrollbar-thumb:hover {
+                        background: var(--xterm-thumb-hover);
+                    }
+                    .xterm-viewport::-webkit-scrollbar-corner { background: transparent; }
+                `}</style>
+
+                {showLoading && (
+                    <div
+                        className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none select-none"
+                        style={{ background: ui.terminalBg }}
+                    >
+                        <div className="flex flex-col items-center gap-3">
+                            <svg className="animate-spin h-6 w-6 text-blue-400" viewBox="0 0 24 24" fill="none">
+                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                            </svg>
+                            <span className="text-sm" style={{ color: ui.titleSubText }}>
+                                正在初始化终端...
+                            </span>
+                        </div>
+                    </div>
+                )}
+
+                {/* 🔥 坑 4：shell 错误提示（覆盖在终端上方，带重试） */}
+                {shellError && (
+                    <div
+                        className="absolute inset-0 flex items-center justify-center z-20 select-none"
+                        style={{ background: ui.terminalBg }}
+                    >
+                        <div className="text-center max-w-[80%]">
+                            <div className="text-red-400 text-sm mb-3 break-all">
+                                ❌ {shellError}
+                            </div>
+                            <div className="flex items-center justify-center gap-2">
+                                <button
+                                    onClick={() => {
+                                        setShellError(null);
+                                        setShellReady(false);
+                                        shellCreatedRef.current = false;
+                                        // 触发 effect 重新跑（改 key 太暴力，这里用简单重试）
+                                        try {
+                                            const t2 = term.current;
+                                            if (t2) {
+                                                t2.writeln('\r\n\x1b[33m🔄 重试中...\x1b[0m\r\n');
+                                            }
+                                        } catch (_) {}
+                                        // 通过 window 事件触发外部重建（可选）
+                                        window.dispatchEvent(new CustomEvent('bioslurm-terminal-retry', {
+                                            detail: { terminalId },
+                                        }));
+                                    }}
+                                    className="px-3 py-1 text-xs bg-[#4a90d9] hover:bg-[#3a7bc8]
+                                               text-white rounded transition-colors"
+                                >
+                                    重试
+                                </button>
+                                <button
+                                    onClick={() => setShellError(null)}
+                                    className="px-3 py-1 text-xs bg-[#3d3d3d] hover:bg-[#4d4d4d]
+                                               text-gray-300 rounded transition-colors"
+                                >
+                                    关闭
+                                </button>
+                            </div>
+                            <div className="text-xs text-gray-500 mt-3">
+                                提示：若重试仍失败，请检查 SSH 连接 / agent 是否就绪
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {renderContextMenu()}
+
+            {settingsOpen && createPortal(
+                <div
+                    ref={settingsPanelRef}
+                    className="fixed bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl select-none"
+                    style={{
+                        top: panelPos.top,
+                        left: panelPos.left,
+                        width: PANEL_WIDTH,
+                        boxShadow: '0 10px 50px rgba(0,0,0,0.3)',
+                        zIndex: 9999999,
+                    }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => { e.stopPropagation(); e.preventDefault(); }}
+                >
+                    <div className="px-3 py-2">
+                        <div className="flex items-center justify-between mb-1.5">
+                            <span className="text-xs text-[#777777]">主题</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                            {TERMINAL_THEME_LIST.map((t) => {
+                                const active = preset === t.value;
+                                return (
+                                    <button
+                                        key={t.value}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setPreset(t.value);
+                                        }}
+                                        onMouseDown={(e) => e.stopPropagation()}
+                                        className={`flex items-center gap-2 px-2 py-1.5 rounded border transition-colors text-left ${
+                                            active
+                                                ? 'border-[#4a90d9] bg-[#e8f0fe]'
+                                                : 'border-[#d0d0d0] bg-white hover:bg-[#f0f0f0]'
+                                        }`}
+                                        title={t.label}
+                                    >
+                                        <div className="flex items-center gap-[2px] flex-shrink-0">
+                                            {t.swatches.map((c, i) => (
+                                                <span
+                                                    key={i}
+                                                    className="block w-3 h-3 rounded-sm border border-black/10"
+                                                    style={{ backgroundColor: c }}
+                                                />
+                                            ))}
+                                        </div>
+                                        <span
+                                            className={`text-[11px] leading-none truncate ${
+                                                active ? 'text-[#4a90d9] font-medium' : 'text-[#666666]'
+                                            }`}
+                                        >
+                                            {t.label}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    <div className="border-t border-[#d0d0d0]" />
+
+                    <div className="px-3 py-2">
+                        <div className="flex items-center justify-between mb-0.5">
+                            <span className="text-xs text-[#777777]">字体大小</span>
+                            <span className="text-xs text-[#4a90d9] font-medium">{fontSize}px</span>
+                        </div>
+                        <input
+                            type="range"
+                            min="8"
+                            max="32"
+                            step="1"
+                            value={fontSize}
+                            onChange={(e) => setFontSize(parseInt(e.target.value, 10))}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full h-1 rounded-lg appearance-none cursor-pointer accent-[#4a90d9]"
+                            style={{
+                                background: `linear-gradient(to right, #4a90d9 0%, #4a90d9 ${(fontSize - 8) / 24 * 100}%, #d0d0d0 ${(fontSize - 8) / 24 * 100}%, #d0d0d0 100%)`,
+                            }}
+                        />
+                    </div>
+
+                    <div className="border-t border-[#d0d0d0]" />
+
+                    <div className="px-3 py-2">
+                        <button
+                            onClick={resetTheme}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            className="w-full px-2 py-1.5 text-xs text-[#555555]
+                                       bg-[#e8e8e8] hover:bg-[#d8d8d8] rounded transition-colors"
+                        >
+                            回到默认
+                        </button>
+                    </div>
+                </div>,
+                document.body
+            )}
+        </div>
+    );
+});
+
+TerminalContent.displayName = 'TerminalContent';
+
+function ContextMenuItem({ Icon, onClick, disabled = false, hint = '', children }) {
+    return (
+        <button
+            onClick={onClick}
+            disabled={disabled}
+            className={`w-full text-left px-3 py-1.5 text-sm transition-colors
+                        flex items-center gap-2 ${
+                disabled
+                    ? 'text-gray-600 cursor-default'
+                    : 'text-gray-200 hover:bg-[#4a90d9] hover:text-white'
+            }`}
+        >
+            <span className="w-4 h-4 flex items-center justify-center flex-shrink-0">
+                <Icon className="w-3.5 h-3.5" />
+            </span>
+            <span className="flex-1 min-w-0">
+                {children}
+                {hint && <span className="ml-1 opacity-70">{hint}</span>}
+            </span>
+        </button>
+    );
+}
+
+export default TerminalContent;

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist_electron/
+bioslurm-changes/
+新建文本文档.txt
+*.log
+*.db
+*.db-wal
+*.db-shm
+.env

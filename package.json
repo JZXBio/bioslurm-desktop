@@ -1,0 +1,94 @@
+{
+    "name": "BioSlurm",
+    "private": true,
+    "version": "0.0.0",
+    "description": "BioSlurm - 生物信息学远程工作平台",
+    "author": "BioSlurm",
+    "type": "module",
+    "main": "electron/main.js",
+    "scripts": {
+        "dev": "vite",
+        "build": "vite build",
+        "lint": "eslint .",
+        "preview": "vite preview",
+        "electron": "electron .",
+        "start": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+        "dist": "npm run build && electron-builder"
+    },
+    "dependencies": {
+        "@tanstack/react-virtual": "^3.14.13",
+        "ace-builds": "^1.44.0",
+        "axios": "^1.20.0",
+        "monaco-editor": "^0.56.0",
+        "pdfjs-dist": "^4.7.76",
+        "react": "^19.2.8",
+        "react-dom": "^19.2.8",
+        "react-router-dom": "^7.18.2",
+        "sqlite3": "^6.0.1",
+        "ssh2": "^1.17.0",
+        "xterm": "^5.3.0",
+        "xterm-addon-fit": "^0.8.0",
+        "xterm-addon-web-links": "^0.9.0",
+        "zustand": "^5.0.15"
+    },
+    "devDependencies": {
+        "@dvaji/vite-plugin-monaco-editor": "^2.0.0",
+        "@eslint/js": "^10.0.1",
+        "@tailwindcss/cli": "^4.3.2",
+        "@tailwindcss/postcss": "^4.3.2",
+        "@tailwindcss/vite": "^4.3.3",
+        "@types/react": "^19.2.17",
+        "@types/react-dom": "^19.2.3",
+        "@types/ssh2": "^1.15.5",
+        "@vitejs/plugin-react": "^6.0.3",
+        "autoprefixer": "^10.5.2",
+        "concurrently": "^9.1.2",
+        "electron": "^34.0.0",
+        "electron-builder": "^25.1.8",
+        "eslint": "^10.6.0",
+        "eslint-plugin-react-hooks": "^7.1.1",
+        "eslint-plugin-react-refresh": "^0.5.3",
+        "globals": "^17.7.0",
+        "postcss": "^8.5.16",
+        "tailwindcss": "^4.3.3",
+        "vite": "^8.1.1",
+        "wait-on": "^8.0.1"
+    },
+    "build": {
+        "appId": "com.bioslurm.app",
+        "productName": "BioSlurm",
+        "directories": {
+            "output": "dist_electron"
+        },
+        "files": [
+            "dist/**/*",
+            "electron/**/*",
+            "public/favicon.ico",
+            "public/favicon.png"
+        ],
+        "extraResources": [
+            {
+                "from": "resources/node",
+                "to": "node"
+            }
+        ],
+        "win": {
+            "target": "nsis",
+            "icon": "public/favicon.ico",
+            "requestedExecutionLevel": "asInvoker"
+        },
+        "nsis": {
+            "oneClick": false,
+            "allowToChangeInstallationDirectory": true,
+            "createDesktopShortcut": true,
+            "createStartMenuShortcut": true,
+            "shortcutName": "BioSlurm",
+            "include": "build/installer.nsh"
+        },
+        "mac": {
+            "category": "public.app-category.productivity",
+            "target": ["dmg", "zip"],
+            "icon": "public/favicon.icns"
+        }
+    }
+}

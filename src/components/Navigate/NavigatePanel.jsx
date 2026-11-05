@@ -1,0 +1,369 @@
+// src/components/Navigate/NavigatePanel.jsx
+import { useState, useEffect, useCallback, useRef, memo } from 'react';
+import LocalCodeManager from './LocalCodeManager';
+import LocalAceCodeManager from './LocalAceCodeManager';
+import TransferHistory from './TransferHistory';
+import SoftwareBase from './SoftwareBase';
+import useTransferStore from '../../store/transferStore';
+
+// 🔥 恢复你原本的图标引入 + 新增 SoftwareWorkspaceIcon
+import {
+    LocalCodeIcon,
+    LocalAceCodeIcon,
+    FileTransferIcon,
+    FileTransferHistoryIcon,
+    SoftwareWorkspaceIcon,
+} from '../icons/Navigate';
+
+const NAV_GROUPS = [
+    {
+        id: 'bio-flow',
+        title: '生物信息学流程',
+        items: [
+            { id: 'soft-interface', type: 'soft-interface', label: '软件接口', icon: '🔌' },
+            // 🔥 合并入口，使用新图标
+            { id: 'workspace', type: 'cmd-script', label: '命令流程', icon: SoftwareWorkspaceIcon },
+        ],
+    },
+    {
+        id: 'cluster',
+        title: '集群管理',
+        items: [],
+    },
+    {
+        id: 'r-plot',
+        title: 'R作图',
+        items: [
+            { id: 'r-plot-entry', type: 'r-plot-entry', label: 'R作图', icon: '📊' },
+        ],
+    },
+];
+
+// 🔥 恢复原本的本地主机图标配置
+const LOCAL_HOST_GROUP = {
+    id: 'local-host',
+    title: '本地主机',
+    items: [
+        { id: 'code-editor',     type: 'code-editor',     label: '代码编辑（monaco）', icon: LocalCodeIcon },
+        { id: 'ace-code-editor', type: 'ace-code-editor', label: '代码编辑（ACE）',  icon: LocalAceCodeIcon },
+    ],
+};
+
+const WINDOW_TITLE_MAP = {
+    'soft-interface': '软件接口',
+    'cmd-script':     '命令流程', // 🔥 改名
+    'analysis-flow':  '命令流程', // 🔥 兜底
+    'r-plot-entry':   'R作图',
+    'ace-code-editor': '本地ACE编辑器',
+    'transfer-history': '传输历史',
+};
+
+const CARD_SIZE_CLS = 'w-[200px] h-[120px]';
+
+// ============================================================
+// 主面板组件
+// ============================================================
+function NavigatePanel({
+    visible, toggleSignal = 0, onClose, onToggleServerManager, onDisconnect,
+    connected = false, isConnecting = false, currentServer = null,
+}) {
+    const [windowState, setWindowState] = useState({ windows: [], activeId: null });
+    const { windows, activeId } = windowState;
+    const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
+    const transferTasks = useTransferStore((s) => s.tasks);
+    
+    const runningTaskCount = transferTasks.filter(
+        (t) => t.status === 'running' || t.status === 'pending' || t.status === 'paused'
+    ).length;
+
+    const openWindow = useCallback((item) => {
+        setWindowState((prev) => {
+            const existing = prev.windows.find((w) => w.type === item.type);
+            if (existing) return { ...prev, activeId: existing.id };
+            const newWindow = { id: `win_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, type: item.type, title: item.label, icon: item.icon };
+            return { windows: [...prev.windows, newWindow], activeId: newWindow.id };
+        });
+    }, []);
+
+    const minimizeActiveWindow = useCallback(() => setWindowState((prev) => ({ ...prev, activeId: null })), []);
+    const lastSignalRef = useRef(toggleSignal);
+
+    useEffect(() => {
+        if (toggleSignal === lastSignalRef.current) return;
+        lastSignalRef.current = toggleSignal;
+        if (activeId) minimizeActiveWindow();
+    }, [toggleSignal, activeId, minimizeActiveWindow]);
+
+    const closeWindow = useCallback((windowId) => {
+        setWindowState((prev) => ({
+            windows: prev.windows.filter((w) => w.id !== windowId),
+            activeId: prev.activeId === windowId ? null : prev.activeId,
+        }));
+    }, []);
+
+    const isWindowOpened = useCallback((type) => windows.some((w) => w.type === type), [windows]);
+    const isWindowActive = useCallback((type) => {
+        const w = windows.find((ww) => ww.type === type);
+        return w ? activeId === w.id : false;
+    }, [windows, activeId]);
+    const isWindowMinimized = useCallback((type) => {
+        const w = windows.find((ww) => ww.type === type);
+        return w ? activeId !== w.id : false;
+    }, [windows, activeId]);
+
+    const handleConfirmDisconnect = useCallback(() => {
+        setConfirmDisconnectOpen(false);
+        onDisconnect?.();
+    }, [onDisconnect]);
+
+    const handleOpenTransfer = useCallback(() => window.dispatchEvent(new CustomEvent('bioslurm-toggle-transfer')), []);
+    const handleOpenTransferHistory = useCallback(() => {
+        openWindow({ type: 'transfer-history', label: '传输历史', icon: '📊' });
+    }, [openWindow]);
+
+    const renderWindowContent = useCallback((w) => {
+        switch (w.type) {
+            // 🔥 命令脚本 / 流程统一进新的 SoftwareBase 工作区（外壳只负责标题栏与最小化/关闭）
+            case 'cmd-script':
+            case 'analysis-flow':
+                return (
+                    <WorkspaceWindow
+                        title={WINDOW_TITLE_MAP[w.type] || w.title}
+                        icon={SoftwareWorkspaceIcon}
+                        onMinimize={minimizeActiveWindow}
+                        onClose={() => closeWindow(w.id)}
+                    >
+                        <SoftwareBase pageVisible={visible} />
+                    </WorkspaceWindow>
+                );
+            case 'code-editor': 
+                return <LocalCodeManager visible={visible} active={activeId === w.id} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
+            case 'ace-code-editor': 
+                return <LocalAceCodeManager visible={visible} active={activeId === w.id} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
+            case 'transfer-history': 
+                return <TransferHistory visible={visible} active={activeId === w.id} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} server={currentServer} />;
+            case 'soft-interface':
+            case 'r-plot-entry':
+                return <PlaceholderWindow title={WINDOW_TITLE_MAP[w.type] || w.title} icon={w.icon} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
+            default:
+                return <PlaceholderWindow title={w.title} icon={w.icon} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
+        }
+    }, [visible, activeId, minimizeActiveWindow, closeWindow, currentServer]);
+
+    return (
+        <div
+            className={`absolute inset-0 z-[9998] flex flex-col ${
+                visible ? 'opacity-100 pointer-events-auto visible' : 'opacity-0 pointer-events-none invisible'
+            }`}
+            style={{ background: 'linear-gradient(135deg, #00b3b3 0%, #009999 45%, #007a80 100%)' }}
+        >
+            <style>{`
+                .navigate-scroll { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.3) transparent; }
+                .navigate-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+                .navigate-scroll::-webkit-scrollbar-track { background: transparent; }
+                .navigate-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.3); border-radius: 4px; }
+                .navigate-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.5); }
+                .navigate-scroll::-webkit-scrollbar-corner { background: transparent; }
+            `}</style>
+
+            <div className="absolute inset-0 pointer-events-none" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px)', backgroundSize: '28px 28px', maskImage: 'radial-gradient(circle at 50% 40%, rgba(0,0,0,0.9), transparent 85%)', WebkitMaskImage: 'radial-gradient(circle at 50% 40%, rgba(0,0,0,0.9), transparent 85%)' }} />
+            <div className="absolute inset-x-0 top-0 h-40 pointer-events-none" style={{ background: 'radial-gradient(ellipse at 50% 0%, rgba(255,255,255,0.18), transparent 70%)' }} />
+
+            {windows.map((w) => (
+                <div key={w.id} className="absolute inset-0 z-20 flex-col" style={{ display: w.id === activeId ? 'flex' : 'none' }}>
+                    {renderWindowContent(w)}
+                </div>
+            ))}
+
+            {!activeId && (
+                <div className="navigate-scroll relative z-10 flex-1 overflow-y-auto px-6 py-8">
+                    <div className="max-w-5xl mx-auto flex flex-col gap-7">
+                        <div className="flex items-center gap-3 select-none">
+                            <svg viewBox="0 0 24 24" className="w-4 h-4 text-white/85" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4 20-7z" /></svg>
+                            <span className="text-base font-semibold tracking-[0.2em] text-white/90">导航</span>
+                            <span className="flex-1 h-px bg-white/20" />
+                        </div>
+                        <NavGroup group={LOCAL_HOST_GROUP} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
+                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} runningTaskCount={runningTaskCount} onOpenTransfer={handleOpenTransfer} onOpenTransferHistory={handleOpenTransferHistory} />
+                        {NAV_GROUPS.map((group) => (
+                            <NavGroup key={group.id} group={group} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {confirmDisconnectOpen && <DisconnectConfirm server={currentServer} onConfirm={handleConfirmDisconnect} onCancel={() => setConfirmDisconnectOpen(false)} />}
+        </div>
+    );
+}
+
+function WorkspaceWindow({ title, icon, onMinimize, onClose, children }) {
+    const isReactIcon = typeof icon === 'function' || (icon && typeof icon === 'object');
+    const IconComponent = isReactIcon ? icon : null;
+    return (
+        <div data-sb-window-root className="relative flex-1 flex flex-col overflow-hidden h-full min-h-0 bg-[#fafafa]">
+            <div className="relative flex items-center justify-between h-9 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] select-none flex-shrink-0">
+                {/* 编辑器最小化后的浮窗会 portal 到这里，正好居中 */}
+                <div data-sb-titlebar-slot className="absolute left-1/2 top-0 h-full -translate-x-1/2 flex items-center" />
+                <div className="flex items-center gap-2 min-w-0">
+                    <span className="flex-shrink-0 flex items-center justify-center" style={{ width: 20, height: 20 }}>{IconComponent ? <IconComponent className="w-4 h-4" /> : <span className="text-base">{icon || '▫️'}</span>}</span>
+                    <span className="text-sm font-semibold text-[#333333] truncate">{title}</span>
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                    <button onClick={(e) => { e.stopPropagation(); onMinimize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] transition-colors" title="最小化"><svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg></button>
+                    <button onClick={(e) => { e.stopPropagation(); onClose?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666666] transition-colors" title="关闭"><svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg></button>
+                </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden">
+                {children}
+            </div>
+        </div>
+    );
+}
+
+function PlaceholderWindow({ title, icon, onMinimize, onClose }) {
+    const isReactIcon = typeof icon === 'function' || (icon && typeof icon === 'object');
+    const IconComponent = isReactIcon ? icon : null;
+    return (
+        <div className="flex-1 flex flex-col overflow-hidden h-full bg-[#fafafa]">
+            <div className="flex items-center justify-between h-9 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] select-none flex-shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                    <span className="flex-shrink-0 flex items-center justify-center" style={{ width: 20, height: 20 }}>{IconComponent ? <IconComponent className="w-4 h-4" /> : <span className="text-base">{icon || '▫️'}</span>}</span>
+                    <span className="text-sm font-semibold text-[#333333] truncate">{title}</span>
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                    <button onClick={(e) => { e.stopPropagation(); onMinimize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] transition-colors" title="最小化"><svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg></button>
+                    <button onClick={(e) => { e.stopPropagation(); onClose?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666666] transition-colors" title="关闭"><svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg></button>
+                </div>
+            </div>
+            <div className="flex-1 flex items-center justify-center">
+                <div className="text-center select-none">
+                    <div className="text-6xl mb-4 text-[#cccccc]">{IconComponent ? <IconComponent className="w-20 h-20 mx-auto" /> : <span>{icon || '▫️'}</span>}</div>
+                    <p className="text-lg text-[#666666]">{title}</p>
+                    <p className="text-xs text-[#aaaaaa] mt-2">（占位窗口，功能开发中）</p>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, runningTaskCount = 0, onOpenTransfer, onOpenTransferHistory }) {
+    const dotClass = isConnecting ? 'bg-yellow-400 shadow-[0_0_8px_rgba(250,204,21,0.9)]' : connected ? 'bg-green-400 shadow-[0_0_8px_rgba(74,222,128,0.9)]' : 'bg-gray-400';
+    const statusText = isConnecting ? '连接中...' : connected ? (currentServer ? `${currentServer.username || ''}@${currentServer.host || ''}` : '已连接') : '未连接';
+    const formatCount = (num) => (num > 99 ? '99+' : num);
+    const isHostHighlighted = isConnecting || connected;
+    const hostBtnClass = isHostHighlighted ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset]';
+    const hostHoverCls = isHostHighlighted ? '' : 'hover:-translate-y-0.5';
+
+    return (
+        <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-3 pl-1 select-none">
+                <span className="inline-block w-1 h-3.5 rounded-full bg-white/60" />
+                <span className="text-[13px] font-medium tracking-[0.18em] text-white/70 uppercase">远程主机</span>
+                <span className="flex-1 h-px bg-white/15" />
+            </div>
+            <div className="flex flex-wrap gap-3">
+                <button type="button" onClick={onClick} title={isConnecting ? '正在连接...' : connected ? `已连接：${statusText}` : '未连接'} className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${hostBtnClass} ${hostHoverCls}`}>
+                    {connected && <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); onRequestDisconnect?.(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onRequestDisconnect?.(); } }} className="absolute top-1.5 right-1.5 w-5 h-5 flex items-center justify-center rounded-full text-white/70 hover:text-white bg-black/20 hover:bg-red-500/80 transition-colors cursor-pointer z-10" title="断开连接"><svg viewBox="0 0 10 10" className="w-2.5 h-2.5" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg></span>}
+                    <span className={`absolute top-2 w-2 h-2 rounded-full ${dotClass} ${isHostHighlighted ? 'left-2' : 'right-2'}`} title={isConnecting ? '连接中' : connected ? '已连接' : '未连接'} />
+                    <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>{isConnecting ? <svg viewBox="0 0 24 24" className="w-7 h-7 text-white animate-spin" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" /><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg> : <span className="text-2xl">🖥️</span>}</span>
+                    <span className="text-sm font-medium tracking-wide text-center">远程主机</span>
+                    <span className={`text-[10px] leading-tight tracking-wide text-center truncate max-w-full px-1 ${isConnecting ? 'text-yellow-200/90' : connected ? 'text-green-200/90' : 'text-white/55'}`} title={statusText}>{statusText}</span>
+                </button>
+                
+                <button type="button" onClick={onOpenTransfer} title={runningTaskCount > 0 ? `文件传输（${runningTaskCount} 个进行中）` : '文件传输'} className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
+                    {runningTaskCount > 0 && <span className="absolute top-1.5 left-1.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold leading-none bg-blue-500 text-white shadow-[0_2px_6px_rgba(0,0,0,0.3)]" style={{ lineHeight: '18px' }}>{formatCount(runningTaskCount)}</span>}
+                    <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
+                        <FileTransferIcon className="w-7 h-7" />
+                    </span>
+                    <span className="text-sm font-medium tracking-wide text-center">文件传输</span>
+                    <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">{runningTaskCount > 0 ? `${runningTaskCount} 个进行中` : '暂无任务'}</span>
+                </button>
+                
+                <button type="button" onClick={onOpenTransferHistory} title="查看/管理传输历史记录（可真正删除）" className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
+                    <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
+                        <FileTransferHistoryIcon className="w-7 h-7" />
+                    </span>
+                    <span className="text-sm font-medium tracking-wide text-center">传输历史</span>
+                    <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">记录管理</span>
+                </button>
+            </div>
+        </div>
+    );
+}
+
+function DisconnectConfirm({ server, onConfirm, onCancel }) {
+    useEffect(() => {
+        const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel?.(); } };
+        document.addEventListener('keydown', onKey, true);
+        return () => document.removeEventListener('keydown', onKey, true);
+    }, [onCancel]);
+    const serverLabel = server ? `${server.name ? `${server.name} ` : ''}(${server.username || ''}@${server.host || ''})` : '当前服务器';
+    return (
+        <div className="absolute inset-0 z-[10000] bg-black/50 flex items-center justify-center select-none" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel?.(); }}>
+            <div className="bg-[#2d2d30] border border-[#3d3d3d] rounded-lg shadow-2xl w-[400px] p-5" onMouseDown={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-2 mb-2"><span className="text-xl">⚠️</span><h3 className="text-base font-semibold text-gray-200">断开远程主机</h3></div>
+                <p className="text-sm text-gray-400 leading-relaxed mb-5 whitespace-pre-wrap">{`确定要断开与 ${serverLabel} 的连接吗？\n\n所有正在进行的传输、终端会话都会被中断。`}</p>
+                <div className="flex justify-end gap-2"><button onClick={onCancel} className="px-4 py-1.5 text-sm rounded bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 transition-colors">取消</button><button onClick={onConfirm} className="px-4 py-1.5 text-sm rounded bg-red-600 hover:bg-red-700 text-white transition-colors">断开连接</button></div>
+            </div>
+        </div>
+    );
+}
+
+function NavGroup({ group, onItemClick, onItemClose, isWindowOpened, isWindowMinimized, isWindowActive }) {
+    const hasItems = Array.isArray(group.items) && group.items.length > 0;
+    return (
+        <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-3 pl-1 select-none">
+                <span className="inline-block w-1 h-3.5 rounded-full bg-white/60" />
+                <span className="text-[13px] font-medium tracking-[0.18em] text-white/70 uppercase">{group.title}</span>
+                <span className="flex-1 h-px bg-white/15" />
+            </div>
+            {hasItems && (
+                <div className="flex flex-wrap gap-3">
+                    {group.items.map((item) => {
+                        const opened = isWindowOpened(item.type);
+                        const minimized = isWindowMinimized(item.type);
+                        return <NavItem key={item.id} item={item} highlight={opened} showClose={opened && minimized} onClick={() => onItemClick(item)} onClose={() => onItemClose(item)} />;
+                    })}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function NavItem({ item, highlight, showClose, onClick, onClose }) {
+    const baseCls = 'group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2';
+    const stateCls = highlight ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset]';
+    const hoverCls = highlight ? '' : 'hover:-translate-y-0.5';
+    const isReactIcon = typeof item.icon === 'function' || (item.icon && typeof item.icon === 'object');
+    const IconComponent = isReactIcon ? item.icon : null;
+
+    return (
+        <button type="button" onClick={onClick} className={`${baseCls} ${stateCls} ${hoverCls} ${CARD_SIZE_CLS}`}>
+            {showClose && (
+                <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); onClose?.(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onClose?.(); } }} className="absolute top-1.5 right-1.5 w-5 h-5 flex items-center justify-center rounded-full text-white/70 hover:text-white bg-black/20 hover:bg-red-500/80 transition-colors cursor-pointer" title="关闭">
+                    <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
+                </span>
+            )}
+            <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
+                {/* 🔥 渲染 React 组件或回退到 Emoji */}
+                {IconComponent ? <IconComponent className="w-7 h-7" /> : <span className="text-2xl">{item.icon || '▫️'}</span>}
+            </span>
+            <span className="text-sm font-medium tracking-wide text-center">{item.label}</span>
+        </button>
+    );
+}
+
+export default memo(NavigatePanel, (prev, next) => {
+    return (
+        prev.visible === next.visible &&
+        prev.toggleSignal === next.toggleSignal &&
+        prev.connected === next.connected &&
+        prev.isConnecting === next.isConnecting &&
+        prev.currentServer === next.currentServer &&
+        prev.onClose === next.onClose &&
+        prev.onToggleServerManager === next.onToggleServerManager &&
+        prev.onDisconnect === next.onDisconnect
+    );
+});

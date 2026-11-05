@@ -1,0 +1,163 @@
+// electron/main/window.js
+import { BrowserWindow, shell, app, protocol, net } from 'electron';
+import path from 'path';
+import { fileURLToPath, pathToFileURL } from 'url';
+import { setMainWindow } from '../ipc/window.js';
+import { setMainWindowRef } from '../ipc/terminal.js';
+import { getSlotNo } from '../services/windowPool.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// ============================================================
+// 🔥 注册壁纸自定义协议：bioslurm-wallpaper://
+// ============================================================
+protocol.registerSchemesAsPrivileged([
+    {
+        scheme: 'bioslurm-wallpaper',
+        privileges: {
+            standard: true,
+            secure: true,
+            supportFetchAPI: true,
+            stream: true,
+        },
+    },
+]);
+
+// ============================================================
+// 窗口标题：BioSlurm #N · 未连接 / 连接中… / 服务器名
+// 任务栏缩略图、Alt+Tab、不合并时的按钮文字都取这个标题
+// ============================================================
+function buildTitle(status) {
+    const n = getSlotNo();
+    return n ? `BioSlurm #${n} · ${status}` : `BioSlurm · ${status}`;
+}
+
+export function setWindowStatus(state, serverName) {
+    const text = state === 'connected'
+        ? (serverName || '已连接')
+        : state === 'connecting'
+            ? '连接中…'
+            : '未连接';
+
+    for (const win of BrowserWindow.getAllWindows()) {
+        if (!win || win.isDestroyed()) continue;
+        try { win.setTitle(buildTitle(text)); } catch {}
+    }
+}
+
+export function createWindow() {
+    // ============================================================
+    // 拦截自定义协议，读取本地壁纸文件
+    // ============================================================
+    protocol.handle('bioslurm-wallpaper', (request) => {
+        try {
+            // request.url 类似：bioslurm-wallpaper://local/?path=C%3A%2FUsers%2F...
+            const urlObj = new URL(request.url);
+            let filePath = urlObj.searchParams.get('path');
+
+            if (!filePath) {
+                return new Response('Bad Request', { status: 400 });
+            }
+
+            // 确保使用 file:// 协议去 fetch 它
+            return net.fetch(pathToFileURL(filePath).toString());
+        } catch (e) {
+            console.error('❌ [wallpaper] 读取文件失败:', e);
+            return new Response('Not found', { status: 404 });
+        }
+    });
+
+    const mainWindow = new BrowserWindow({
+        width: 1200,
+        height: 800,
+        minWidth: 800,
+        minHeight: 600,
+        frame: false,
+        titleBarStyle: 'hidden',
+        title: buildTitle('未连接'),
+        backgroundColor: '#1e1e1e',
+        icon: path.join(__dirname, '../../public', 'favicon.ico'),
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+        },
+    });
+
+    // 防止页面 <title> 把主进程设置的标题顶掉
+    mainWindow.on('page-title-updated', (event) => {
+        event.preventDefault();
+    });
+
+    setMainWindow(mainWindow);
+    setMainWindowRef(mainWindow);
+
+    // 🔥 拦截主 frame 导航
+    mainWindow.webContents.on('will-navigate', (event, url) => {
+        if (isInternalUrl(url)) return;
+        event.preventDefault();
+        handleExternal(url);
+    });
+
+    // 🔥 拦截 iframe 内导航
+    mainWindow.webContents.on('will-frame-navigate', (event) => {
+        const url = event.url;
+        if (isInternalUrl(url)) return;
+        event.preventDefault();
+        handleExternal(url);
+    });
+
+    // 🔥 拦截 window.open
+    mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+        handleExternal(url);
+        return { action: 'deny' };
+    });
+
+    if (app.isPackaged) {
+        mainWindow.loadFile(path.join(__dirname, '../../dist', 'index.html'));
+    } else {
+        mainWindow.loadURL('http://localhost:5173');
+        mainWindow.webContents.openDevTools();
+    }
+
+    mainWindow.once('ready-to-show', () => {
+        mainWindow.show();
+    });
+
+    mainWindow.on('closed', () => {
+        setMainWindow(null);
+        setMainWindowRef(null);
+    });
+
+    return mainWindow;
+}
+
+function isInternalUrl(url) {
+    if (!url) return true;
+    return (
+        url.startsWith('http://localhost:5173') ||
+        url.startsWith('http://127.0.0.1:5173') ||
+        url.startsWith('file://') ||
+        url.startsWith('blob:') ||
+        url.startsWith('data:') ||
+        url.startsWith('bioslurm-wallpaper:') || // 🔥 放行自定义协议
+        url === 'about:blank'
+    );
+}
+
+function isOpenableExternal(url) {
+    if (!url) return false;
+    return (
+        url.startsWith('http://') ||
+        url.startsWith('https://')
+    );
+}
+
+function handleExternal(url) {
+    if (isOpenableExternal(url)) {
+        try {
+            shell.openExternal(url);
+        } catch {}
+    }
+}

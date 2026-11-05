@@ -1,0 +1,303 @@
+// src/components/Navigate/LocalAceCodeManager/FileTree/LocalAceFileTreePanel.jsx
+import { useState, useEffect, useRef, memo, useCallback } from 'react';
+import LocalAceFileTreeToolbar from './LocalAceFileTreeToolbar';
+import LocalAceFileTreeContextMenu from './LocalAceFileTreeContextMenu';
+import LocalAcePathBar from './LocalAcePathBar';
+import LocalAceFileTreeNode from './LocalAceFileTreeNode';
+import useLocalAceFileTreeStore from '../../../../store/localAceCodeManager/localAceFileTreeStore';
+import useLocalAceCodeEditorStore from '../../../../store/localAceCodeManager/localAceCodeEditorStore';
+import useLocalAceCodeManagerToastStore from '../../../../store/localAceCodeManager/localAceCodeManagerToastStore';
+import '../../../../styles/ace-editor.css';
+
+const MAX_EDITABLE_FILE_SIZE = 2 * 1024 * 1024;
+
+function formatSize(bytes) {
+    if (!bytes || bytes <= 0) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function LocalAceFileTreePanel() {
+    const treeData = useLocalAceFileTreeStore((s) => s.treeData);
+    const loading = useLocalAceFileTreeStore((s) => s.loading);
+    const rootPath = useLocalAceFileTreeStore((s) => s.rootPath);
+    const selectedIds = useLocalAceFileTreeStore((s) => s.selectedIds);
+    const setSelectedIds = useLocalAceFileTreeStore((s) => s.setSelectedIds);
+    const refreshDir = useLocalAceFileTreeStore((s) => s.refreshDir);
+    const refreshBranch = useLocalAceFileTreeStore((s) => s.refreshBranch);
+    const refreshAll = useLocalAceFileTreeStore((s) => s.refreshAll);
+    const startRename = useLocalAceFileTreeStore((s) => s.startRename);
+    const initRoot = useLocalAceFileTreeStore((s) => s.initRoot);
+    const startCreate = useLocalAceFileTreeStore((s) => s.startCreate);
+    const creating = useLocalAceFileTreeStore((s) => s.creating);
+    const renamingId = useLocalAceFileTreeStore((s) => s.renamingId);
+
+    const pendingDelete = useLocalAceFileTreeStore((s) => s.pendingDelete);
+    const requestDelete = useLocalAceFileTreeStore((s) => s.requestDelete);
+
+    const openFileLoading = useLocalAceCodeEditorStore((s) => s.openFileLoading);
+
+    const [ctxMenu, setCtxMenu] = useState(null);
+
+    const panelRef = useRef(null);
+
+    useEffect(() => {
+        const handler = async (e) => {
+            const { path, name } = e.detail || {};
+            console.log('📄 [LocalAceFileTreePanel] 收到 localacefiletree-open-file 事件:', path);
+            if (!path) return;
+
+            const toast = useLocalAceCodeManagerToastStore.getState();
+            const editorStore = useLocalAceCodeEditorStore.getState();
+
+            const tabId = editorStore.openFileLoading(path);
+
+            try {
+                const statRes = await window.electronAPI.localFsStat(path);
+                if (!statRes || !statRes.success) {
+                    toast.pushToast(`读取失败：${statRes?.error || 'stat 失败'}`, 'error');
+                    editorStore.closeTab(tabId);
+                    return;
+                }
+
+                const size = statRes.stat?.size || 0;
+
+                if (size > MAX_EDITABLE_FILE_SIZE) {
+                    toast.pushToast(
+                        `文件过大（${formatSize(size)}），不支持编辑（上限 2 MB）`,
+                        'warning'
+                    );
+                    editorStore.closeTab(tabId);
+                    return;
+                }
+
+                const res = await window.electronAPI.localFsReadFile(path);
+
+                if (res && res.success) {
+                    editorStore.setTabContent(tabId, res.content || '');
+                } else {
+                    const err = res?.error || '未知错误';
+                    console.error('❌ 读取文件失败:', err);
+                    toast.pushToast(`读取失败：${err}`, 'error');
+                    editorStore.closeTab(tabId);
+                }
+            } catch (err) {
+                console.error('❌ 打开文件失败:', err);
+                toast.pushToast(`打开失败：${err.message}`, 'error');
+                editorStore.closeTab(tabId);
+            }
+        };
+        window.addEventListener('bioslurm-localacefiletree-open-file', handler);
+        return () => {
+            window.removeEventListener('bioslurm-localacefiletree-open-file', handler);
+        };
+    }, []);
+
+    useEffect(() => {
+        const handler = (e) => {
+            const { filePath } = e.detail || {};
+            if (!filePath) return;
+            useLocalAceFileTreeStore.getState().revealPath(filePath);
+        };
+        window.addEventListener('bioslurm-localacecodemgr-goto', handler);
+        return () => {
+            window.removeEventListener('bioslurm-localacecodemgr-goto', handler);
+        };
+    }, []);
+
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            const panel = panelRef.current;
+            if (!panel) return;
+
+            const active = document.activeElement;
+            if (!active) return;
+
+            if (
+                active.tagName === 'INPUT' ||
+                active.tagName === 'TEXTAREA' ||
+                active.tagName === 'SELECT' ||
+                active.isContentEditable
+            ) {
+                return;
+            }
+
+            if (!panel.contains(active)) return;
+
+            if (creating || renamingId || pendingDelete) return;
+
+            const ids = Array.from(selectedIds || []);
+            if (ids.length === 0) return;
+
+            if (e.key === 'F2') {
+                if (ids.length !== 1) return;
+                e.preventDefault();
+                e.stopPropagation();
+                startRename(ids[0]);
+                return;
+            }
+
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault();
+                e.stopPropagation();
+                requestDelete(ids);
+                return;
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [selectedIds, creating, renamingId, pendingDelete, startRename, requestDelete]);
+
+    const handleNavigate = useCallback(async (path) => {
+        try {
+            const res = await window.electronAPI.localFsStat(path);
+            if (!res || !res.success || !res.stat.isDirectory) {
+                useLocalAceCodeManagerToastStore.getState().pushToast(`路径不存在或不是目录: ${path}`, 'error');
+                return;
+            }
+            await initRoot(path);
+        } catch (e) {
+            useLocalAceCodeManagerToastStore.getState().pushToast(`切换路径失败: ${e.message}`, 'error');
+        }
+    }, [initRoot]);
+
+    const handleNewFile = () => startCreate('file');
+    const handleNewFolder = () => startCreate('folder');
+
+    const handleRefresh = useCallback(async () => {
+        if (!rootPath) {
+            useLocalAceCodeManagerToastStore.getState().pushToast('未加载目录', 'warning');
+            return;
+        }
+        const ok = await refreshAll();
+        if (ok) {
+            useLocalAceCodeManagerToastStore.getState().pushToast('已刷新', 'success');
+        } else {
+            useLocalAceCodeManagerToastStore.getState().pushToast('刷新失败', 'error');
+        }
+    }, [rootPath, refreshAll]);
+
+    const handleContextMenu = (e, node) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setSelectedIds([node.id]);
+        setCtxMenu({ x: e.clientX, y: e.clientY, node });
+    };
+
+    const handleContextAction = async (action, node) => {
+        const isDir = node.isDirectory;
+        const parent = isDir
+            ? node.id
+            : (() => {
+                const idx = Math.max(node.id.lastIndexOf('/'), node.id.lastIndexOf('\\'));
+                return idx > 0 ? node.id.slice(0, idx) : node.id;
+            })();
+
+        if (action === 'newFile') {
+            setSelectedIds(new Set([node.id]));
+            await startCreate('file');
+        } else if (action === 'newFolder') {
+            setSelectedIds(new Set([node.id]));
+            await startCreate('folder');
+        } else if (action === 'rename') {
+            startRename(node.id);
+        } else if (action === 'delete') {
+            requestDelete([node.id]);
+        } else if (action === 'refresh') {
+            const target = isDir ? node.id : parent;
+            const ok = await refreshDir(target);
+            if (ok) {
+                useLocalAceCodeManagerToastStore.getState().pushToast('已刷新', 'success');
+            } else {
+                useLocalAceCodeManagerToastStore.getState().pushToast('刷新失败', 'error');
+            }
+        } else if (action === 'refreshBranch') {
+            const ok = await refreshBranch(node.id);
+            if (ok) {
+                useLocalAceCodeManagerToastStore.getState().pushToast('已刷新此分支', 'success');
+            } else {
+                useLocalAceCodeManagerToastStore.getState().pushToast('刷新失败', 'error');
+            }
+        } else if (action === 'setAsRoot') {
+            if (isDir) {
+                await initRoot(node.id);
+            }
+        }
+    };
+
+    return (
+        <div
+            ref={panelRef}
+            tabIndex={0}
+            data-local-ace-filetree-panel="true"
+            data-localacecodemgr-filetree="true"
+            className="relative flex flex-col h-full bg-[var(--cm-panel-bg)] border-r border-[var(--cm-panel-border)] outline-none transition-colors"
+            onMouseDown={(e) => {
+                if (panelRef.current && document.activeElement !== panelRef.current) {
+                    const t = e.target;
+                    if (t && typeof t.closest === 'function') {
+                        if (
+                            t.closest('input') ||
+                            t.closest('textarea') ||
+                            t.closest('select') ||
+                            t.closest('button')
+                        ) {
+                            return;
+                        }
+                    }
+                    panelRef.current.focus({ preventScroll: true });
+                }
+            }}
+        >
+            <LocalAcePathBar rootPath={rootPath} onNavigate={handleNavigate} />
+
+            <LocalAceFileTreeToolbar
+                onNewFile={handleNewFile}
+                onNewFolder={handleNewFolder}
+                onRefresh={handleRefresh}
+            />
+
+            <div className="flex-1 min-h-0 overflow-auto py-1 code-filetree-scroll">
+                {loading ? (
+                    <div className="flex items-center justify-center h-full text-[var(--cm-toolbar-text-dim)] text-xs">
+                        加载中...
+                    </div>
+                ) : treeData.length === 0 ? (
+                    <div className="flex items-center justify-center h-full text-[var(--cm-toolbar-text-dim)] text-xs text-center px-4">
+                        未加载目录
+                        <br />
+                        （请确认已连接服务器）
+                    </div>
+                ) : (
+                    <div className="min-w-max">
+                        {treeData.map((node) => (
+                            <LocalAceFileTreeNode
+                                key={node.id}
+                                node={node}
+                                depth={0}
+                                onContextMenu={handleContextMenu}
+                                creating={creating}
+                            />
+                        ))}
+                    </div>
+                )}
+
+                <div style={{ height: 100 }} />
+            </div>
+
+            {ctxMenu && (
+                <LocalAceFileTreeContextMenu
+                    x={ctxMenu.x}
+                    y={ctxMenu.y}
+                    node={{ data: ctxMenu.node }}
+                    onClose={() => setCtxMenu(null)}
+                    onAction={(action, wrapped) => handleContextAction(action, wrapped.data)}
+                />
+            )}
+        </div>
+    );
+}
+
+export default memo(LocalAceFileTreePanel);

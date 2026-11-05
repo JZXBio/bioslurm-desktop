@@ -1,0 +1,511 @@
+// src/App.jsx
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import TitleBar from './components/TitleBar';
+import ServerManager from './components/ServerSelect/ServerManager';
+import Settings from './components/SystemSetting/Settings';
+import MainPanels from './components/MainPanels';
+import DesktopManager from './components/MiddlePanel/DesktopManager';
+import TransferPanel from './components/Transfer';
+import { NavigatePanel } from './components/Navigate';
+import useServerStore from './store/serverStore';
+import useClipboardStore from './store/clipboardStore';
+import useDesktopConfigStore from './store/desktopConfigStore';
+import { setCurrentUser, initUserService, getCurrentUserUuid, onUserChange } from './services/userService';
+import { useShellIntegration } from './components/MiddlePanel/TerminalManager/hooks';
+import './index.css';
+
+function App() {
+    const [connected, setConnected] = useState(false);
+    const [currentServer, setCurrentServer] = useState(null);
+    const [isConnecting, setIsConnecting] = useState(false);
+    const [activeButton, setActiveButton] = useState('server');
+    const [serverVisible, setServerVisible] = useState(false);
+    const [navigateSignal, setNavigateSignal] = useState(0);
+    const [showSettings, setShowSettings] = useState(false);
+    const [showTransfer, setShowTransfer] = useState(false);
+    const [transferOpenIntent, setTransferOpenIntent] = useState(null);
+    const [isDragOver, setIsDragOver] = useState(false);
+    const [userUuid, setUserUuid] = useState(null);
+    const [disconnectBanner, setDisconnectBanner] = useState(null);
+
+    const isConnectingRef = useRef(false);
+    const isConnectedRef = useRef(false);
+    const initDesktopConfig = useDesktopConfigStore((s) => s.initConfig);
+    const connectedRef = useRef(connected);
+
+    useEffect(() => {
+        connectedRef.current = connected;
+    }, [connected]);
+
+    const { loadServers } = useServerStore();
+    useShellIntegration();
+
+    useEffect(() => {
+        loadServers();
+        initUserService();
+        initDesktopConfig();
+
+        const cachedUuid = getCurrentUserUuid();
+        if (cachedUuid) setUserUuid(cachedUuid);
+
+        const unsubscribe = onUserChange((data) => {
+            if (data.uuid) setUserUuid(data.uuid);
+        });
+
+        return () => unsubscribe();
+    }, [initDesktopConfig]);
+
+    useEffect(() => {
+        if (activeButton === 'server') {
+            loadServers();
+        }
+    }, [activeButton]);
+
+    useEffect(() => {
+        const handleUserReady = (data) => {
+            if (data.uuid) {
+                setUserUuid(data.uuid);
+                setCurrentUser(data.uuid, data.serverId, data.userInfo);
+                try {
+                    localStorage.setItem('bioslurm_user_uuid', data.uuid);
+                    localStorage.setItem('bioslurm_connect_id', data.serverId);
+                } catch {}
+            }
+        };
+
+        window.electronAPI?.onUserReady?.(handleUserReady);
+        window.electronAPI?.onUserDetected?.((data) => {
+            if (data.uuid) {
+                setUserUuid(data.uuid);
+                setCurrentUser(data.uuid, data.userId || data.serverConnectId, data.userInfo);
+            }
+        });
+
+        return () => {
+            window.electronAPI?.offUserReady?.();
+            window.electronAPI?.offUserDetected?.();
+        };
+    }, []);
+
+    useEffect(() => {
+        const handler = () => setShowTransfer((v) => !v);
+        window.addEventListener('bioslurm-toggle-transfer', handler);
+        return () => window.removeEventListener('bioslurm-toggle-transfer', handler);
+    }, []);
+
+    useEffect(() => {
+        const handler = (e) => {
+            const detail = e?.detail || null;
+            if (!detail) return;
+            setTransferOpenIntent(detail);
+            setShowTransfer(true);
+        };
+        window.addEventListener('bioslurm-open-transfer', handler);
+        return () => window.removeEventListener('bioslurm-open-transfer', handler);
+    }, []);
+
+    useEffect(() => {
+        const getPath = (file) => {
+            if (file.path) return file.path;
+            try {
+                if (window.electronAPI?.getPathForFile) {
+                    return window.electronAPI.getPathForFile(file);
+                }
+            } catch {}
+            return '';
+        };
+
+        const isFileDrag = (e) => {
+            const dt = e?.dataTransfer;
+            if (!dt) return false;
+            return Array.from(dt.types || []).includes('Files');
+        };
+
+        let dragCounter = 0;
+
+        const handleDragEnter = (e) => {
+            if (!isFileDrag(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounter++;
+            if (dragCounter === 1) {
+                setIsDragOver(true);
+            }
+        };
+
+        const handleDragOver = (e) => {
+            if (!isFileDrag(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.dataTransfer) {
+                e.dataTransfer.dropEffect = connectedRef.current ? 'copy' : 'none';
+            }
+        };
+
+        const handleDragLeave = (e) => {
+            if (!isFileDrag(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounter = Math.max(0, dragCounter - 1);
+            if (dragCounter === 0) {
+                setIsDragOver(false);
+            }
+        };
+
+        const handleDrop = (e) => {
+            if (!isFileDrag(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            dragCounter = 0;
+            setIsDragOver(false);
+
+            if (!connectedRef.current) return;
+
+            const dt = e.dataTransfer;
+            if (!dt) return;
+
+            const files = Array.from(dt.files || []);
+            if (files.length === 0) return;
+
+            const paths = files.map(getPath).filter(Boolean);
+            if (paths.length === 0) return;
+
+            const firstPath = paths[0];
+            const sepIndex = Math.max(
+                firstPath.lastIndexOf('/'),
+                firstPath.lastIndexOf('\\')
+            );
+            const localDir = sepIndex > 0
+                ? firstPath.substring(0, sepIndex)
+                : '';
+
+            setTransferOpenIntent({
+                mode: 'local-drop',
+                localDir,
+                localPaths: paths,
+            });
+            setShowTransfer(true);
+        };
+
+        window.addEventListener('dragenter', handleDragEnter);
+        window.addEventListener('dragover', handleDragOver);
+        window.addEventListener('dragleave', handleDragLeave);
+        window.addEventListener('drop', handleDrop);
+
+        return () => {
+            window.removeEventListener('dragenter', handleDragEnter);
+            window.removeEventListener('dragover', handleDragOver);
+            window.removeEventListener('dragleave', handleDragLeave);
+            window.removeEventListener('drop', handleDrop);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!showTransfer) return;
+        const handler = (e) => {
+            if (e.key === 'Escape') setShowTransfer(false);
+        };
+        document.addEventListener('keydown', handler);
+        return () => document.removeEventListener('keydown', handler);
+    }, [showTransfer]);
+
+    const clearClipboard = useCallback(() => {
+        try {
+            useClipboardStore.getState().clear();
+        } catch {}
+    }, []);
+
+    const handleConnectingChange = useCallback((connecting) => {
+        setIsConnecting(!!connecting);
+    }, []);
+
+    const cleanupConnectionState = useCallback(() => {
+        isConnectingRef.current = false;
+        isConnectedRef.current = false;
+        setConnected(false);
+        setCurrentServer(null);
+        setUserUuid(null);
+        setShowTransfer(false);
+        setTransferOpenIntent(null);
+        setIsConnecting(false);
+        setIsDragOver(false);
+        clearClipboard();
+
+        try {
+            localStorage.removeItem('bioslurm_user_uuid');
+            localStorage.removeItem('bioslurm_connect_id');
+        } catch {}
+    }, [clearClipboard]);
+
+    const handleConnected = useCallback((server, result) => {
+        if (isConnectingRef.current || isConnectedRef.current) return;
+        isConnectingRef.current = true;
+
+        clearClipboard();
+
+        setConnected(true);
+        isConnectedRef.current = true;
+        setCurrentServer(server);
+
+        setDisconnectBanner(null);
+        setServerVisible(false);
+        setIsConnecting(false);
+
+        if (result?.uuid) {
+            setUserUuid(result.uuid);
+            setCurrentUser(result.uuid, result.serverId || server.id, result.userInfo);
+            try {
+                localStorage.setItem('bioslurm_user_uuid', result.uuid);
+                localStorage.setItem('bioslurm_connect_id', result.serverId || server.id);
+            } catch {}
+        } else {
+            window.electronAPI?.sshGetUserContext?.().then((ctxResult) => {
+                if (ctxResult?.success && ctxResult.context?.uuid) {
+                    const ctx = ctxResult.context;
+                    setUserUuid(ctx.uuid);
+                    setCurrentUser(ctx.uuid, ctx.serverConnectId, ctx.userInfo);
+                    try {
+                        localStorage.setItem('bioslurm_user_uuid', ctx.uuid);
+                        localStorage.setItem('bioslurm_connect_id', ctx.serverConnectId);
+                    } catch {}
+                }
+            }).catch(() => {});
+        }
+
+        setTimeout(() => {
+            isConnectingRef.current = false;
+        }, 500);
+    }, [clearClipboard]);
+
+    const handleDisconnect = useCallback(() => {
+        window.electronAPI?.sshDisconnect();
+        cleanupConnectionState();
+        setDisconnectBanner(null);
+    }, [cleanupConnectionState]);
+
+    useEffect(() => {
+        const handleSshDisconnected = (data) => {
+            if (data?.reason === 'user-disconnect') return;
+            if (!connectedRef.current) return;
+
+            cleanupConnectionState();
+
+            const reasonText =
+                data?.reason === 'ssh-close' ? '连接已断开' : '连接异常';
+
+            setDisconnectBanner({
+                message: `🔌 ${reasonText}，请重新选择服务器`,
+                at: Date.now(),
+            });
+
+            setTimeout(() => {
+                setDisconnectBanner((cur) =>
+                    cur && cur.at === data?.at ? null : cur
+                );
+            }, 8000);
+        };
+
+        window.electronAPI?.onSshDisconnected?.(handleSshDisconnected);
+
+        return () => {
+            window.electronAPI?.offSshDisconnected?.();
+        };
+    }, [cleanupConnectionState]);
+
+    const toggleServerManager = useCallback(() => {
+        if (activeButton === 'server') {
+            setServerVisible((v) => !v);
+        } else {
+            setActiveButton('server');
+        }
+    }, [activeButton]);
+
+    const handleRemoteHostClickFromNav = useCallback(() => {
+        if (connected) {
+            setActiveButton('server');
+            setServerVisible(false);
+            return;
+        }
+        toggleServerManager();
+    }, [connected, toggleServerManager]);
+
+    const handleToggleNavigate = useCallback(() => {
+        setActiveButton('navigate');
+        setNavigateSignal((n) => n + 1);
+    }, []);
+
+    const handleOpenSettings = useCallback(() => setShowSettings(true), []);
+    const handleCloseSettings = useCallback(() => setShowSettings(false), []);
+    const handleToggleTransfer = useCallback(() => setShowTransfer((v) => !v), []);
+
+    const handleCloseNavigate = useCallback(() => setActiveButton('none'), []);
+    const handleCloseServerManager = useCallback(() => setServerVisible(false), []);
+
+    const handleOpenServerManagerFromBase = useCallback(() => {
+        setActiveButton('server');
+        setServerVisible(true);
+    }, []);
+
+    const handleOpenServerManagerFromMenu = useCallback(() => {
+        setActiveButton('server');
+        setServerVisible(true);
+    }, []);
+
+    const handleOpenServerManagerFromBanner = useCallback(() => {
+        setDisconnectBanner(null);
+        setActiveButton('server');
+        setServerVisible(true);
+    }, []);
+
+    const navigateVisible = activeButton === 'navigate';
+    const serverPageVisible = activeButton === 'server' && serverVisible;
+
+    const desktopNode = useMemo(() => {
+        if (!connected) return null;
+        return (
+            <DesktopManager
+                sshConnected={true}
+                onDisconnect={handleDisconnect}
+                server={currentServer}
+                userUuid={userUuid}
+            />
+        );
+    }, [connected, currentServer, userUuid, handleDisconnect]);
+
+    const emptyDesktopNode = useMemo(() => (
+        <div className="flex-1 flex items-center justify-center bg-[#fafafa]">
+            <div className="text-center">
+                <div className="text-6xl mb-4 text-[#d0d0d0]">🖥️</div>
+                <p className="text-xl text-[#555555]">BioSlurm 虚拟桌面</p>
+                <p className="text-sm text-[#888888] mt-2">点击「选择服务器」开始</p>
+                <div className="mt-6">
+                    <button
+                        onClick={handleOpenServerManagerFromBase}
+                        className="px-6 py-3 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded-lg transition-colors text-sm font-medium"
+                    >
+                        🔌 选择服务器
+                    </button>
+                </div>
+            </div>
+        </div>
+    ), [handleOpenServerManagerFromBase]);
+
+    return (
+        <div className="flex flex-col h-screen bg-[#fafafa] relative">
+            {disconnectBanner && (
+                <div className="flex-shrink-0 bg-[#3a1e1e] border-b border-[#9d4a4a]
+                                text-[#e6a8a8] text-sm px-4 py-2
+                                flex items-center justify-center gap-3 z-[99999]">
+                    <span>⚠️</span>
+                    <span>{disconnectBanner.message}</span>
+                    <button
+                        onClick={handleOpenServerManagerFromBanner}
+                        className="px-2.5 py-0.5 rounded bg-[#9d4a4a] hover:bg-[#b85555]
+                                   text-white text-xs transition-colors"
+                    >
+                        选择服务器
+                    </button>
+                    <button
+                        onClick={() => setDisconnectBanner(null)}
+                        className="text-[#e6a8a8] hover:text-white transition-colors"
+                        title="关闭"
+                    >
+                        ✕
+                    </button>
+                </div>
+            )}
+
+            <TitleBar
+                onToggleServerManager={toggleServerManager}
+                currentServer={currentServer}
+                isConnected={connected}
+                isConnecting={isConnecting}
+                onOpenSettings={handleOpenSettings}
+                onToggleTransfer={handleToggleTransfer}
+                onToggleNavigate={handleToggleNavigate}
+                onDisconnect={handleDisconnect}
+                onOpenServerManager={handleOpenServerManagerFromMenu}
+                navigateActive={activeButton === 'navigate'}
+                serverManagerActive={activeButton === 'server'}
+            />
+
+            <MainPanels>
+                <div className="flex-1 flex flex-col min-h-0 bg-[#fafafa] overflow-hidden relative">
+                    {connected ? desktopNode : emptyDesktopNode}
+
+                    <NavigatePanel
+                        visible={navigateVisible}
+                        toggleSignal={navigateSignal}
+                        onClose={handleCloseNavigate}
+                        onToggleServerManager={handleRemoteHostClickFromNav}
+                        onDisconnect={handleDisconnect}
+                        connected={connected}
+                        isConnecting={isConnecting}
+                        currentServer={currentServer}
+                    />
+                </div>
+            </MainPanels>
+
+            <TransferPanel
+                visible={showTransfer}
+                server={currentServer}
+                sshConnected={connected}
+                openIntent={transferOpenIntent}
+                onIntentConsumed={() => setTransferOpenIntent(null)}
+            />
+
+            {showSettings && <Settings onClose={handleCloseSettings} />}
+
+            <ServerManager
+                visible={serverPageVisible}
+                onConnected={handleConnected}
+                onDisconnect={handleDisconnect}
+                onConnectingChange={handleConnectingChange}
+                connectedServer={currentServer}
+                onClose={handleCloseServerManager}
+            />
+
+            {isDragOver && (
+                <div
+                    className="fixed inset-0 z-[999999] pointer-events-none
+                               flex items-center justify-center
+                               bg-[#1e1e1e]/70 backdrop-blur-[2px]
+                               transition-opacity duration-150"
+                >
+                    {connected ? (
+                        <div className="flex flex-col items-center gap-4
+                                        px-12 py-10 rounded-2xl
+                                        border-2 border-dashed border-[#4a90d9]
+                                        bg-[#252526]/90
+                                        shadow-2xl">
+                            <div className="text-6xl">📥</div>
+                            <div className="text-xl font-semibold text-white">
+                                松开以传输文件
+                            </div>
+                            <div className="text-sm text-gray-400">
+                                将自动打开文件传输页面
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="flex flex-col items-center gap-4
+                                        px-12 py-10 rounded-2xl
+                                        border-2 border-dashed border-[#c47a2a]
+                                        bg-[#2d2d30]/90
+                                        shadow-2xl">
+                            <div className="text-6xl">🔌</div>
+                            <div className="text-xl font-semibold text-orange-200">
+                                需要先连接远程服务器
+                            </div>
+                            <div className="text-sm text-gray-400">
+                                从本地传输文件到远程，请先连接服务器
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
+export default App;

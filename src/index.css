@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+/* ============================================================
+ * 文本选中策略
+ *   默认：全局不可选（UI 文字、按钮、标签、状态等）
+ *   例外：输入框 / textarea / select / contenteditable 自动可选
+ *   手动：需要复制的内容加 .select-text
+ *
+ *   规则：
+ *   - TitleBar                         → 不可选（全局规则生效）
+ *   - 文件列表项文件名                  → 不可选（全局规则生效）
+ *   - CommandHistory 面板整体           → 不可选
+ *       · record.message / record.error → 可选（加 .select-text）
+ *   - Transfer 队列
+ *       · task.message / error / 路径行 → 可选（加 .select-text）
+ *       · 其他                          → 不可选
+ *   - DialogProperties 的"位置"         → 可选
+ *   - DatabaseSetting 的"当前数据库"路径 → 可选
+ *   - ServerStats 的系统信息字段        → 可选
+ *   - 其他 UI                          → 不可选
+ * ============================================================ */
+
+html,
+body,
+#root {
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* 输入类元素自动可选，覆盖全局不可选 */
+input,
+textarea,
+select,
+[contenteditable="true"],
+[contenteditable=""] {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+/* 显式可选（用户可能复制的只读内容） */
+.select-text {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+/* 显式不可选（如有需要局部覆盖全局可选的情况） */
+.select-none {
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* ============ 细滚动条（命令编辑器 / flow 侧栏；星点画布保持系统粗滚动条） ============ */
+.thin-scrollbar,
+.thin-scrollbar * {
+    scrollbar-width: thin;
+    scrollbar-color: #c8c8c8 transparent;
+}
+.thin-scrollbar::-webkit-scrollbar,
+.thin-scrollbar *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+.thin-scrollbar::-webkit-scrollbar-track,
+.thin-scrollbar *::-webkit-scrollbar-track {
+    background: transparent;
+}
+.thin-scrollbar::-webkit-scrollbar-thumb,
+.thin-scrollbar *::-webkit-scrollbar-thumb {
+    background: #c8c8c8;
+    border-radius: 3px;
+}
+.thin-scrollbar::-webkit-scrollbar-thumb:hover,
+.thin-scrollbar *::-webkit-scrollbar-thumb:hover {
+    background: #a8a8a8;
+}
+.thin-scrollbar::-webkit-scrollbar-corner,
+.thin-scrollbar *::-webkit-scrollbar-corner {
+    background: transparent;
+}

@@ -1,0 +1,309 @@
+/* src/styles/ace-editor.css */
+
+/* ============================================================ */
+/* 🔥 ACE 编辑器基础样式                                          */
+/*    所有选择器走 var(--ace-xxx)，由 AceEditorPane 的根 div 提供 */
+/*    远程 / 本地 共用同一份                                       */
+/* ============================================================ */
+
+/* 编辑器外壳 */
+.ace-editor-scope .ace_editor {
+    background-color: var(--ace-bg) !important;
+    color: var(--ace-fg) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_gutter {
+    background: var(--ace-gutter-bg) !important;
+    color: var(--ace-gutter-fg) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_gutter-active-line {
+    background: var(--ace-gutter-active-bg) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_cursor {
+    color: var(--ace-cursor) !important;
+}
+
+/* ============================================================ */
+/* 🔥 token 色                                                    */
+/* ============================================================ */
+.ace-editor-scope .ace_editor .ace_comment {
+    color: var(--ace-token-comment) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_keyword,
+.ace-editor-scope .ace_editor .ace_keyword.ace_operator {
+    color: var(--ace-token-keyword) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_string {
+    color: var(--ace-token-string) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_constant.ace_numeric {
+    color: var(--ace-token-number) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_constant {
+    color: var(--ace-token-constant) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_entity.ace_name.ace_function,
+.ace-editor-scope .ace_editor .ace_support.ace_function {
+    color: var(--ace-token-function) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_entity.ace_name.ace_type,
+.ace-editor-scope .ace_editor .ace_support.ace_class,
+.ace-editor-scope .ace_editor .ace_support.ace_type {
+    color: var(--ace-token-type) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_variable {
+    color: var(--ace-token-variable) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_operator {
+    color: var(--ace-token-operator) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_tag {
+    color: var(--ace-token-tag) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_attribute-name,
+.ace-editor-scope .ace_editor .ace_entity.ace_other.ace_attribute-name {
+    color: var(--ace-token-attribute) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_string.ace_regexp {
+    color: var(--ace-token-regexp) !important;
+}
+
+/* ============================================================ */
+/* 🔥 查找匹配项：只对 monokai 主题加黄框                         */
+/* ============================================================ */
+.ace-editor-scope .ace-monokai .ace_marker-layer .ace_selected-word {
+    border: 1px solid #ffcc00 !important;
+}
+
+/* 当前项：只对 monokai 主题叠灰底盖住黄框 */
+.ace-editor-scope .ace-monokai .ace_marker-layer .ace_selection.ace_start.ace_br15 {
+    background: rgba(100, 100, 100, 0.88) !important;
+}
+
+/* ============================================================ */
+/* 🔥 选中文本                                                    */
+/* ============================================================ */
+.ace-editor-scope .ace_editor .ace_marker-layer .ace_selection {
+    background: var(--ace-selection) !important;
+}
+
+.ace-editor-scope .ace_editor .ace_marker-layer .ace_selection.ace_inactive {
+    background: var(--ace-selection-inactive) !important;
+}
+
+/* ============================================================ */
+/* 🔥 当前行高亮：只对 monokai 主题覆盖                           */
+/* ============================================================ */
+.ace-editor-scope .ace-monokai .ace_marker-layer .ace_active-line {
+    background: #1a1a1a !important;
+}
+
+/* ============================================================ */
+/* 🔥 缩进参考线                                                 */
+/* ============================================================ */
+.ace-editor-scope .ace_editor .ace_indent-guide {
+    background: none !important;
+    border-right: 1px solid rgba(160, 160, 160, 0.28) !important;
+}
+
+/* ============================================================ */
+/* 🔥 ACE 滚动条美化                                             */
+/* ============================================================ */
+.ace-editor-scope .ace_editor ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: transparent;
+}
+.ace-editor-scope .ace_editor ::-webkit-scrollbar-thumb {
+    background: rgba(200, 200, 200, 0.55);
+    border-radius: 5px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    transition: background 0.15s ease;
+}
+.ace-editor-scope .ace_editor ::-webkit-scrollbar-thumb:hover {
+    background: rgba(220, 220, 220, 0.8);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+.ace-editor-scope .ace_editor ::-webkit-scrollbar-thumb:active {
+    background: rgba(90, 150, 220, 0.9);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+.ace-editor-scope .ace_editor ::-webkit-scrollbar-track {
+    background: transparent;
+}
+.ace-editor-scope .ace_editor ::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+.ace-editor-scope .ace_editor {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(200, 200, 200, 0.55) transparent;
+}
+.ace-editor-scope .ace_editor .ace_scrollbar::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+.ace-editor-scope .ace_editor .ace_scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(200, 200, 200, 0.55);
+    border-radius: 5px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+.ace-editor-scope .ace_editor .ace_scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(220, 220, 220, 0.8);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+.ace-editor-scope .ace_editor .ace_scrollbar::-webkit-scrollbar-thumb:active {
+    background: rgba(90, 150, 220, 0.9);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+.ace-editor-scope .ace_editor .ace_scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+.ace-editor-scope .ace_editor .ace_sb {
+    background: rgba(200, 200, 200, 0.45) !important;
+}
+.ace-editor-scope .ace_editor .ace_sb:hover {
+    background: rgba(220, 220, 220, 0.75) !important;
+}
+.ace-editor-scope .ace_editor .ace_sb:active {
+    background: rgba(90, 150, 220, 0.9) !important;
+}
+
+/* ============================================================ */
+/* 🔥 Tab 栏横向滚动条（远程 ACE）                                */
+/* ============================================================ */
+.ace-code-tab-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--cm-scrollbar-thumb) transparent;
+}
+.ace-code-tab-scroll::-webkit-scrollbar {
+    height: 4px;
+}
+.ace-code-tab-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+.ace-code-tab-scroll::-webkit-scrollbar-thumb {
+    background: var(--cm-scrollbar-thumb);
+    border-radius: 2px;
+}
+.ace-code-tab-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--cm-scrollbar-thumb-hover);
+}
+.ace-code-tab-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+/* ============================================================ */
+/* 🔥 Tab 栏横向滚动条（本地 ACE）                                */
+/* ============================================================ */
+.local-ace-code-tab-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--cm-scrollbar-thumb) transparent;
+}
+.local-ace-code-tab-scroll::-webkit-scrollbar {
+    height: 4px;
+}
+.local-ace-code-tab-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+.local-ace-code-tab-scroll::-webkit-scrollbar-thumb {
+    background: var(--cm-scrollbar-thumb);
+    border-radius: 2px;
+}
+.local-ace-code-tab-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--cm-scrollbar-thumb-hover);
+}
+.local-ace-code-tab-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+/* ============================================================ */
+/* 🔥 文件树滚动条（ACE 远程 / 本地共用 .code-filetree-scroll）   */
+/* ============================================================ */
+.code-filetree-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--cm-scrollbar-thumb) transparent;
+}
+.code-filetree-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+.code-filetree-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+.code-filetree-scroll::-webkit-scrollbar-thumb {
+    background: var(--cm-scrollbar-thumb);
+    border-radius: 4px;
+}
+.code-filetree-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--cm-scrollbar-thumb-hover);
+}
+.code-filetree-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+/* ============================================================ */
+/* 🔥 快捷键弹窗滚动条（ACE 远程 / 本地共用 .shortcuts-dialog-scroll） */
+/* ============================================================ */
+.shortcuts-dialog-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #4a4a4a transparent;
+}
+.shortcuts-dialog-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+.shortcuts-dialog-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+.shortcuts-dialog-scroll::-webkit-scrollbar-thumb {
+    background: #4a4a4a;
+    border-radius: 4px;
+}
+.shortcuts-dialog-scroll::-webkit-scrollbar-thumb:hover {
+    background: #5a5a5a;
+}
+.shortcuts-dialog-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+
+/* ============================================================
+   🔥 让 ACE 编辑器始终在 GPU 合成层里 → 字体始终走，，，，，，进入 GPU 合成层时，Chromium 会禁用 subpixel AA，强制走 grayscale AA
+      grayscale AA，和 Monaco 一致。
+
+   原因：
+   - DesktopWindow 非最大化分支用 transform，会进合成层
+     → 字体走 grayscale（细、暗）
+   - 最大化分支没有 transform，不进合成层
+     → 字体走 subpixel（亮、粗）
+   - 两种状态切换时字体会跳变
+
+   修法：
+   在 ACE 根元素上常驻 translateZ(0) + will-change，
+   让它在任何窗口状态下都在合成层里，字体恒为 grayscale。
+
+.ace-editor-scope .ace_editor {
+    transform: translateZ(0);
+    will-change: transform;
+}
+   ============================================================ */

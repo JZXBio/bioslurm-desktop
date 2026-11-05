@@ -1,0 +1,169 @@
+// src/components/Navigate/LocalAceCodeManager/Editor/LocalAceCodeEditorTab.jsx
+import { memo, useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import useLocalAceCodeEditorStore from '../../../../store/localAceCodeManager/localAceCodeEditorStore';
+import { TreeIcon } from '../../../icons/System';
+import '../../../../styles/ace-editor.css';
+
+function TabContextMenu({ x, y, tab, onClose, onAction }) {
+    const ref = useRef(null);
+
+    useEffect(() => {
+        const onDown = (e) => {
+            if (ref.current && !ref.current.contains(e.target)) {
+                onClose();
+            }
+        };
+        const onKey = (e) => {
+            if (e.key === 'Escape') onClose();
+        };
+        const raf = requestAnimationFrame(() => {
+            document.addEventListener('mousedown', onDown, true);
+            document.addEventListener('keydown', onKey, true);
+        });
+        return () => {
+            cancelAnimationFrame(raf);
+            document.removeEventListener('mousedown', onDown, true);
+            document.removeEventListener('keydown', onKey, true);
+        };
+    }, [onClose]);
+
+    const items = [
+        { key: 'revealInFileTree', label: '跳转到文件树位置', Icon: TreeIcon },
+    ];
+
+    const menuWidth = 220;
+    const menuHeight = items.length * 30 + 8;
+    let left = x;
+    let top = y;
+    if (left + menuWidth > window.innerWidth - 8) {
+        left = window.innerWidth - menuWidth - 8;
+    }
+    if (top + menuHeight > window.innerHeight - 8) {
+        top = window.innerHeight - menuHeight - 8;
+    }
+
+    return createPortal(
+        <div
+            ref={ref}
+            data-portal="true"
+            className="fixed bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-1 select-none"
+            style={{
+                left,
+                top,
+                minWidth: `${menuWidth}px`,
+                zIndex: 999999,
+                boxShadow: '0 10px 40px rgba(0,0,0,0.3)',
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+        >
+            {items.map((it) => (
+                <button
+                    key={it.key}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        onAction(it.key, tab);
+                        onClose();
+                    }}
+                    className="w-full text-left px-3 py-1.5 text-xs transition-colors
+                               flex items-center gap-2
+                               text-[#333333] hover:bg-[#4a90d9] hover:text-white"
+                >
+                    <span className="w-4 h-4 flex items-center justify-center flex-shrink-0">
+                        <it.Icon className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="flex-1 min-w-0 truncate">{it.label}</span>
+                </button>
+            ))}
+        </div>,
+        document.body
+    );
+}
+
+function handleTabAction(action, tab) {
+    if (!tab || !tab.path) return;
+
+    try {
+        useLocalAceCodeEditorStore.getState().setActiveTab(tab.id);
+    } catch (e) {
+        console.warn('⚠️ [LocalAceCodeEditorTab] 激活 Tab 失败:', e);
+    }
+
+    const filePath = tab.path;
+
+    if (action === 'revealInFileTree') {
+        window.dispatchEvent(new CustomEvent('bioslurm-localacecodemgr-goto', {
+            detail: { filePath },
+        }));
+    }
+}
+
+function LocalAceCodeEditorTab() {
+    const tabs = useLocalAceCodeEditorStore((s) => s.tabs);
+    const activeTabId = useLocalAceCodeEditorStore((s) => s.activeTabId);
+    const setActiveTab = useLocalAceCodeEditorStore((s) => s.setActiveTab);
+    const closeTab = useLocalAceCodeEditorStore((s) => s.closeTab);
+
+    const [tabMenu, setTabMenu] = useState(null);
+
+    if (tabs.length === 0) return null;
+
+    return (
+        <div className="flex-shrink-0 select-none">
+            <div
+                className="local-ace-code-tab-scroll flex items-stretch h-9 bg-[var(--cm-tabbar-bg)] border-b border-[var(--cm-border)]
+                           overflow-x-auto overflow-y-hidden transition-colors"
+            >
+                {tabs.map((tab) => {
+                    const isActive = tab.id === activeTabId;
+                    return (
+                        <div
+                            key={tab.id}
+                            onClick={() => setActiveTab(tab.id)}
+                            onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setTabMenu({ x: e.clientX, y: e.clientY, tab });
+                            }}
+                            className={`flex items-center gap-2 px-3 h-full cursor-pointer border-r border-[var(--cm-border)] transition-colors flex-shrink-0 ${
+                                isActive
+                                    ? 'bg-[var(--cm-tab-bg-active)] text-[var(--cm-tab-text-active)]'
+                                    : 'bg-[var(--cm-tab-bg)] text-[var(--cm-tab-text)] hover:bg-[var(--cm-tab-hover-bg)]'
+                            }`}
+                            title={tab.path}
+                        >
+                            <span className="text-xs truncate max-w-[160px]">{tab.name}</span>
+                            {tab.dirty && (
+                                <span className="w-2 h-2 rounded-full bg-[var(--cm-accent)] flex-shrink-0" />
+                            )}
+                            <button
+                                onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}
+                                className="w-4 h-4 flex items-center justify-center rounded
+                                           text-[var(--cm-tab-text)]
+                                           hover:bg-[var(--cm-toolbar-btn-hover-bg)]
+                                           hover:text-[var(--cm-toolbar-btn-hover-text)]
+                                           transition-colors flex-shrink-0"
+                            >
+                                ✕
+                            </button>
+                        </div>
+                    );
+                })}
+            </div>
+
+            {tabMenu && (
+                <TabContextMenu
+                    x={tabMenu.x}
+                    y={tabMenu.y}
+                    tab={tabMenu.tab}
+                    onClose={() => setTabMenu(null)}
+                    onAction={handleTabAction}
+                />
+            )}
+        </div>
+    );
+}
+
+export default memo(LocalAceCodeEditorTab);
