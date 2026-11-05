@@ -278,7 +278,7 @@ export default function FlowEditor({
         const setter = isOutput ? setFlowOutputList : setFlowInputList;
         setter((prev) => ([...prev, {
             ...item,
-            shape: isOutput ? 'path' : (item?.shape || 'path'),
+            shape: item?.shape || 'path',
         }]));
 
         // 左侧加号：只往列表里加；只有列表原本为空、画布上也还没有对应元素时，
@@ -316,7 +316,7 @@ export default function FlowEditor({
     const flowListUpdate = useCallback((listKey, index, item) => {
         const setter = listKey === 'outputList' ? setFlowOutputList : setFlowInputList;
         setter((prev) => prev.map((x, i) => (i === index
-            ? { ...item, shape: listKey === 'outputList' ? 'path' : (item?.shape || 'path') }
+            ? { ...item, shape: item?.shape || 'path' }
             : x)));
     }, []);
 
@@ -690,7 +690,14 @@ export default function FlowEditor({
 
             markClean();
             setFormError('✅ 已保存');
-            onSaved?.({ id: rootFlowId, name: formData.name, content_json: aContent });
+            // content_json 是当前节点自己的内容；root_content_json 是整棵父流程，
+            // 供父 tab 同步画布快照。
+            onSaved?.({
+                id: rootFlowId,
+                name: formData.name,
+                content_json: newNodeData,
+                root_content_json: aContent,
+            });
         } catch (e) {
             console.error(e);
             setFormError('保存异常: ' + e.message);

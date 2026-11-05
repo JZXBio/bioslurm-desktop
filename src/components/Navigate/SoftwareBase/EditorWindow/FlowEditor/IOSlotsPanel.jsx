@@ -222,28 +222,21 @@ export default function IOSlotsPanel({
         : (mode === 'edge' ? (bIsOutputNode ? bSlots.outputs : bSlots.inputs) : aSlots.outputs);
 
     const isEdge = mode === 'edge';
-    // 哪一列代表“输出列表”：输出列表里的条目固定是文件
-    const isOutputColumn = (col) => (
-        (mode === 'node' && col === 'B')
-        || (mode === 'edge' && col === 'A')
-        || mode === 'output-source'
-    );
     // 单列模式没有列标题，内容直接从顶部开始
     const listTop = (isInputSource || isOutputSource) ? 10 : LIST_TOP;
     const LEFT_X = isEdge ? EDGE_LEFT_X : NODE_LEFT_X;
     const RIGHT_X = isEdge ? EDGE_RIGHT_X : NODE_RIGHT_X;
 
-    // 需要“手动选择 / 自动匹配”的占位符 -> 在输入、输出两列中间插入选择列
-    const normPhMode = (m) => {
-        const s = String(m || 'free');
-        if (s === 'pre' || s === 'choice') return 'pre_select';
-        if (s === 'auto') return 'auto_match';
-        return s;
-    };
-    const midPhs = (mode === 'node' && Array.isArray(aNode?.snapshot?.placeholders))
-        ? aNode.snapshot.placeholders.filter((p) => ['pre_select', 'auto_match'].includes(normPhMode(p?.mode)))
+    // 中间“占位符”列展示节点的全部占位符（不再只筛 pre_select/auto_match）。
+    // 输入/输出组件代表整个流程，使用 flow 级占位符。
+    const midPhSource = (aNode?.node_type === 'input' || aNode?.node_type === 'output')
+        ? (placeholders || [])
+        : (aNode?.snapshot?.placeholders || []);
+    const midPhs = mode === 'node'
+        ? midPhSource.filter((p) => p && p.name)
         : [];
-    const showMid = midPhs.length > 0;
+    // 输入、输出都为空时不展示中间占位符列
+    const showMid = (listA.length > 0 || listB.length > 0) && midPhs.length > 0;
     const mPhColorMap = useMemo(() => {
         const map = {};
         for (const p of (aNode?.snapshot?.placeholders || [])) {
@@ -370,7 +363,7 @@ export default function IOSlotsPanel({
         setOrderB(isValidOrder(meta.orderB, listB.length) ? meta.orderB : defaultOrder(listB.length));
     }, [listB.length, bNode?.id, mode, edge?.id, meta.orderB]);
 
-    // ---------- 面板位置（限制在流程区域内） ----------
+    // ---------- 面板位置（使用画布容器内的局部坐标） ----------
     const clampToBounds = (x, y) => {
         const b = getBoundsRef.current?.();
         const el = panelRef.current;
@@ -381,10 +374,10 @@ export default function IOSlotsPanel({
         }
         const w = el?.offsetWidth || panelWidth;
         const h = el?.offsetHeight || 220;
-        const minX = b.left + 6;
-        const minY = b.top + 6;
-        const maxX = Math.max(minX, b.left + b.width - w - 6);
-        const maxY = Math.max(minY, b.top + b.height - h - 6);
+        const minX = 6;
+        const minY = 6;
+        const maxX = Math.max(minX, b.width - w - 6);
+        const maxY = Math.max(minY, b.height - h - 6);
         return { x: Math.min(Math.max(x, minX), maxX), y: Math.min(Math.max(y, minY), maxY) };
     };
 
@@ -392,8 +385,11 @@ export default function IOSlotsPanel({
         if (initialPos && Number.isFinite(initialPos.x) && Number.isFinite(initialPos.y)) {
             return { x: initialPos.x, y: initialPos.y };
         }
-        const ax = Number.isFinite(anchor?.x) ? anchor.x + 14 : 120;
-        const ay = Number.isFinite(anchor?.y) ? anchor.y + 14 : 80;
+        const b = getBoundsRef.current?.();
+        const left = b?.left || 0;
+        const top = b?.top || 0;
+        const ax = Number.isFinite(anchor?.x) ? anchor.x - left + 14 : 120;
+        const ay = Number.isFinite(anchor?.y) ? anchor.y - top + 14 : 80;
         return { x: ax, y: ay };
     });
 
@@ -631,7 +627,6 @@ export default function IOSlotsPanel({
             x,
             y,
             name: parts.name || '',
-            forcedFile: isOutputColumn(col),
             content: parts.content || '',
             type: parts.type || '',
             col,
@@ -657,7 +652,7 @@ export default function IOSlotsPanel({
         <span className="truncate min-w-0">{node?.snapshot?.name || '节点'}</span>
     );
 
-    const bodyH = Math.max(listA.length, listB.length) * ROW_H + listTop + 12;
+    const bodyH = Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12;
 
     const renderRows = (list, order, col) => (
         <div className="absolute" style={{ left: col === 'A' ? LEFT_X : rightXEff, top: listTop, width: COL_W }}>
@@ -673,8 +668,7 @@ export default function IOSlotsPanel({
                 const slotShape = String(item?.shape || '').toLowerCase();
                 const slotType = String(item?.type || '').toLowerCase();
                 const isFileSlot = slotShape === 'path'
-                    || slotType === 'file' || slotType === 'path' || slotType === 'folder' || slotType === 'dir'
-                    || (isOutputColumn(col) && slotShape !== 'scalar');
+                    || slotType === 'file' || slotType === 'path' || slotType === 'folder' || slotType === 'dir';
                 const colorMapForRow = col === 'A' ? aColorMap : bColorMap;
                 const rowInnerW = COL_W - 16 - 16 - 8;   // 行内可用宽度（padding + 编号 + 间距）
                 const showContent = !!parts.content && nameW <= 160 && (Math.min(nameW, 170) + contentW + 8 <= rowInnerW);
@@ -841,7 +835,7 @@ export default function IOSlotsPanel({
     return (
         <div
             ref={panelRef}
-            className="fixed z-[1000001] bg-[#f7f7f7] border border-[#c0c0c0] rounded-lg shadow-2xl select-none"
+            className="absolute z-[1000001] bg-[#f7f7f7] border border-[#c0c0c0] rounded-lg shadow-2xl select-none"
             style={{ left: pos.x, top: pos.y, width: panelWidth }}
             onMouseDown={(e) => e.stopPropagation()}
         >
@@ -990,7 +984,10 @@ export default function IOSlotsPanel({
                                 const rawValue = Object.prototype.hasOwnProperty.call(overrides, p.name)
                                     ? String(overrides[p.name] ?? '')
                                     : '';
+                                const pMode = normalizePhMode(p?.mode);
+                                const isFree = pMode === 'free';
                                 const value = rawValue;
+                                const freeValue = rawValue !== '' ? rawValue : String(p.value ?? '');
                                 const choices = (Array.isArray(p.choices) ? p.choices : []).map((c) => String(c ?? ''));
                                 const isCustom = phModesLocal[p.name] !== undefined
                                     ? phModesLocal[p.name] === 'custom'
@@ -1009,14 +1006,14 @@ export default function IOSlotsPanel({
                                         >
                                             {p.name}
                                         </span>
-                                        {!isCustom && choices.length === 0 && (
+                                        {!isFree && !isCustom && choices.length === 0 && (
                                             <span className="flex-shrink-0 text-[10px] text-[#999] whitespace-nowrap">未选择</span>
                                         )}
-                                        {isCustom ? (
+                                        {(isFree || isCustom) ? (
                                             <input
                                                 value={phDraft[p.name] !== undefined
                                                     ? phDraft[p.name]
-                                                    : ((value === '__EMPTY__' || value === '__UNSELECTED__') ? '' : value)}
+                                                    : (isFree ? freeValue : ((value === '__EMPTY__' || value === '__UNSELECTED__') ? '' : value))}
                                                 onChange={(e) => {
                                                     const v = e.target.value;
                                                     setPhDraft((prev) => ({ ...prev, [p.name]: v }));
@@ -1028,7 +1025,7 @@ export default function IOSlotsPanel({
                                                         delete next[p.name];
                                                         return next;
                                                     });
-                                                    if (v !== value) onPlaceholderOverride?.(p.name, v, 'custom');
+                                                    if (v !== (isFree ? freeValue : value)) onPlaceholderOverride?.(p.name, v, 'custom');
                                                 }}
                                                 onKeyDown={(e) => {
                                                     if (e.key === 'Enter') e.currentTarget.blur();
@@ -1041,7 +1038,7 @@ export default function IOSlotsPanel({
                                                         e.currentTarget.blur();
                                                     }
                                                 }}
-                                                placeholder="任意值"
+                                                placeholder={isFree ? '自由文本' : '任意值'}
                                                 className="flex-1 min-w-0 text-[11px] border border-[#d0d0d0] rounded px-1 py-0.5 outline-none focus:border-[#4a90d9]"
                                             />
                                         ) : (
@@ -1061,30 +1058,32 @@ export default function IOSlotsPanel({
                                                 ))}
                                             </select>
                                         )}
-                                        <div className="flex flex-shrink-0 rounded border border-[#d0d0d0] overflow-hidden">
-                                            <button
-                                                onClick={() => {
-                                                    setPhModesLocal((prev) => ({ ...prev, [p.name]: 'preset' }));
-                                                    // 预设：直接选中默认值（列表第一项）
-                                                    onPlaceholderOverride?.(p.name, choices[0] ?? '', 'preset');
-                                                }}
-                                                className={`px-1 text-[10px] leading-[16px] ${!isCustom ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#888]'}`}
-                                                title="从预设值中选择"
-                                            >
-                                                预设
-                                            </button>
-                                            <button
-                                                onClick={() => {
-                                                    setPhModesLocal((prev) => ({ ...prev, [p.name]: 'custom' }));
-                                                    // 手写：清掉已选中的可选值
-                                                    onPlaceholderOverride?.(p.name, '', 'custom');
-                                                }}
-                                                className={`px-1 text-[10px] leading-[16px] border-l border-[#d0d0d0] ${isCustom ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#888]'}`}
-                                                title="手写任意值"
-                                            >
-                                                手写
-                                            </button>
-                                        </div>
+                                        {!isFree && (
+                                            <div className="flex flex-shrink-0 rounded border border-[#d0d0d0] overflow-hidden">
+                                                <button
+                                                    onClick={() => {
+                                                        setPhModesLocal((prev) => ({ ...prev, [p.name]: 'preset' }));
+                                                        // 预设：直接选中默认值（列表第一项）
+                                                        onPlaceholderOverride?.(p.name, choices[0] ?? '', 'preset');
+                                                    }}
+                                                    className={`px-1 text-[10px] leading-[16px] ${!isCustom ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#888]'}`}
+                                                    title="从预设值中选择"
+                                                >
+                                                    预设
+                                                </button>
+                                                <button
+                                                    onClick={() => {
+                                                        setPhModesLocal((prev) => ({ ...prev, [p.name]: 'custom' }));
+                                                        // 手写：清掉已选中的可选值
+                                                        onPlaceholderOverride?.(p.name, '', 'custom');
+                                                    }}
+                                                    className={`px-1 text-[10px] leading-[16px] border-l border-[#d0d0d0] ${isCustom ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#888]'}`}
+                                                    title="手写任意值"
+                                                >
+                                                    手写
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 );
                             })}
@@ -1110,8 +1109,7 @@ export default function IOSlotsPanel({
                         <span>类型：</span>
                         {(() => {
                             const tp = String(rowTip.type || '').toLowerCase();
-                            const isFile = tp === 'file' || tp === 'path' || tp === 'folder' || tp === 'dir'
-                                || (rowTip.forcedFile && tp !== 'text' && tp !== 'scalar');
+                            const isFile = tp === 'file' || tp === 'path' || tp === 'folder' || tp === 'dir';
                             return isFile ? '文件' : '文字';
                         })()}
                     </div>

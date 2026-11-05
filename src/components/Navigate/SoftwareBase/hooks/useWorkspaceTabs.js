@@ -858,7 +858,9 @@ export function useWorkspaceTabs({
 
         const newName = savedInfo.name || tab.title || '未命名';
         const rootId = tab.rootFlowId || savedInfo.id;
-        const content = savedInfo.content_json;
+        // 节点保存时 content_json 是“这个节点自己的内容”，
+        // root_content_json 才是更新后的整棵父流程内容。
+        const rootContent = savedInfo.root_content_json || (!tab.nodeId ? savedInfo.content_json : null);
 
         // 🔥 保存成功才广播改名（tab 标题 / tooltip / 历史 / 画布节点名）
         broadcastRename(rootId, tab.nodeId || null, newName);
@@ -948,7 +950,7 @@ export function useWorkspaceTabs({
         // 🔥 保存后按最新内容对齐同一 root 下的其它 tab：
         //    - 节点已经不存在（画布上删掉并保存了）→ 直接把对应 tab 关掉
         //    - 节点还在 → 名字 / 路径同步成最新的
-        if (content && Array.isArray(content.nodes)) {
+        if (rootContent && Array.isArray(rootContent.nodes)) {
             setEditorTabs(prev => {
                 let changed = false;
                 const next = [];
@@ -959,17 +961,17 @@ export function useWorkspaceTabs({
                         continue;
                     }
 
-                    const node = findNodeById(content.nodes, t.nodeId);
+                    const node = findNodeById(rootContent.nodes, t.nodeId);
                     if (!node) {
                         changed = true;
                         continue;
                     }
 
-                    const segs = findNodePathWithIds(content.nodes, t.nodeId, [
+                    const segs = findNodePathWithIds(rootContent.nodes, t.nodeId, [
                         {
-                            name: content.name || '',
+                            name: rootContent.name || '',
                             nodeId: null,
-                            kind: content.kind === 'command' ? 'command' : 'flow',
+                            kind: rootContent.kind === 'command' ? 'command' : 'flow',
                         },
                     ]);
                     if (!segs) {
@@ -990,6 +992,48 @@ export function useWorkspaceTabs({
 
                 return changed ? next : prev;
             });
+        }
+
+        // 🔥 子节点保存后，同步所有已打开的祖先 tab：
+        //    父 flow 的 editData 里保存的是 node.snapshot，如果不更新，
+        //    切回父 tab 时画布仍然是旧快照，看不到子节点修改。
+        if (tab.nodeId && rootContent && Array.isArray(rootContent.nodes)) {
+            const ancestorIds = [];
+            const segs = Array.isArray(tab.segments) ? tab.segments : [];
+            for (let i = 0; i < segs.length - 1; i += 1) {
+                ancestorIds.push(segs[i]?.nodeId || null);
+            }
+            if (ancestorIds.length === 0) ancestorIds.push(null);
+
+            const ancestorSet = new Set(ancestorIds);
+            setEditorTabs(prev => prev.map((t) => {
+                if (t.id === tab.id || t.rootFlowId !== rootId) return t;
+                const tabNodeId = t.nodeId || null;
+                if (!ancestorSet.has(tabNodeId)) return t;
+
+                if (tabNodeId === null) {
+                    return {
+                        ...t,
+                        editData: {
+                            ...t.editData,
+                            ...rootContent,
+                            _sync_structure_only: Date.now(),
+                        },
+                    };
+                }
+
+                const ancestorNode = findNodeById(rootContent.nodes, tabNodeId);
+                if (!ancestorNode?.snapshot) return t;
+                return {
+                    ...t,
+                    editData: {
+                        ...ancestorNode.snapshot,
+                        _nodeId: tabNodeId,
+                        _rootFlowId: rootId,
+                        _sync_structure_only: Date.now(),
+                    },
+                };
+            }));
         }
     }, [pushHistory, onHistoryRename, markTabDirty, fetchCommands, broadcastRename]);
 

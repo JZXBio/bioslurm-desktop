@@ -595,7 +595,7 @@ export default function CommandEditor({
             })),
             outputList: (formData.outputList || []).map(item => ({
                 ...item,
-                shape: 'path',
+                shape: item.shape === 'scalar' ? 'scalar' : 'path',
             })),
             note: formData.note || '',
             scripts: (formData.scripts || []).map(s => ({
@@ -681,7 +681,12 @@ export default function CommandEditor({
 
                 markClean();
                 setFormError('✅ 已保存');
-                onSaved?.({ id: rootFlowId, name: formData.name });
+                onSaved?.({
+                    id: rootFlowId,
+                    name: formData.name,
+                    content_json: newSnapshot,
+                    root_content_json: aContent,
+                });
             } catch (e) {
                 setFormError('保存异常: ' + e.message);
             }

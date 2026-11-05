@@ -183,10 +183,7 @@ export function useCommandMutations({
         pushHistory(formData);
         setFormData(prev => {
             const next = [...(prev[listKey] || [])];
-            // 🔥 输出列表固定为文件
-            next[index] = listKey === 'outputList'
-                ? { ...item, shape: 'path' }
-                : item;
+            next[index] = item;
             return { ...prev, [listKey]: next };
         });
     }, [formData, pushHistory, setFormData]);
@@ -198,8 +195,8 @@ export function useCommandMutations({
             [listKey]: [
                 ...(prev[listKey] || []),
                 {
-                    // 🔥 输出列表默认文件，输入列表默认文件（用户可切「值」）
-                    shape: listKey === 'outputList' ? 'path' : 'path',
+                    // 默认文件，用户可切换成文字
+                    shape: 'path',
                     ...item,
                 },
             ],
@@ -588,8 +585,8 @@ export function useCommandMutations({
                 type: item.type,
                 value: item.value,
                 name: item.name,
-                // 🔥 输出列表固定为文件
-                shape: 'path',
+                // 输出列表也保留用户的文件/文字选择
+                shape: item.shape === 'scalar' ? 'scalar' : 'path',
             })),
             note: formData.note || '',
             scripts: formData.scripts.map(s => ({

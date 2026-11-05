@@ -1583,20 +1583,13 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     anchor={{ x: ioPanel.x, y: ioPanel.y }}
                     getBounds={() => {
                         const el = containerRef.current;
-                        const host = (el && el.closest && el.closest('[data-editor-window]')) || el;
-                        if (!host || !host.getBoundingClientRect) return null;
-                        const r = host.getBoundingClientRect();
-                        const header = host.querySelector && host.querySelector('[data-editor-header]');
-                        const footer = host.querySelector && host.querySelector('[data-editor-footer]');
-                        const top = header ? header.getBoundingClientRect().bottom : r.top;
-                        const bottom = footer ? footer.getBoundingClientRect().top : r.bottom;
+                        if (!el || !el.getBoundingClientRect) return null;
+                        const r = el.getBoundingClientRect();
                         return {
                             left: r.left,
-                            right: r.right,
-                            top,
-                            bottom,
+                            top: r.top,
                             width: r.width,
-                            height: Math.max(1, bottom - top),
+                            height: r.height,
                         };
                     }}
                     meta={panelMeta}
