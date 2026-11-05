@@ -9,7 +9,7 @@ import {
     PLACEHOLDER_MODE,
     normalizePlaceholderMode,
 } from '../utils/placeholderMode';
-import { phPrefixOf, phNumber } from '../utils/naming';
+import { phNumber, makeUniquePlaceholderName } from '../utils/naming';
 import { renamePlaceholder } from '../utils/placeholderIndex';
 
 function pickDistinctColor(existingColors) {
@@ -216,21 +216,11 @@ export function useCommandMutations({
         pushHistory(formData);
         setFormData(prev => {
             const list = prev.placeholders || [];
-            const usedNumbers = new Set();
-            list.forEach(p => {
-                if (p.name && p.name.startsWith('p_')) {
-                    const num = parseInt(p.name.slice(2), 10);
-                    if (!isNaN(num)) usedNumbers.add(num);
-                }
-            });
-            let nextNum = 1;
-            while (usedNumbers.has(nextNum)) nextNum++;
-
             const color = pickDistinctColor(list.map(p => p.color));
 
             const newItem = {
                 id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                name: '',
+                name: makeUniquePlaceholderName(list, PLACEHOLDER_MODE.FREE),
                 value: '',
                 color,
                 mode: PLACEHOLDER_MODE.FREE,
@@ -272,8 +262,10 @@ export function useCommandMutations({
             const target = (prev.placeholders || []).find((p) => p.id === id);
             const oldName = target && target.name ? String(target.name) : '';
             const num = phNumber(oldName);
-            // 数字不变，只换类型字母：p_1 -> s_1
-            const newName = !isNaN(num) ? (phPrefixOf(nextMode) + num) : oldName;
+            // 数字不变，只换类型字母；如果目标数字已被别的占位符占用，才补最小空号
+            const newName = oldName
+                ? makeUniquePlaceholderName(prev.placeholders || [], nextMode, num, id)
+                : oldName;
 
             let next = {
                 ...prev,

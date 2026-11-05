@@ -12,7 +12,7 @@ import { ExtractRecordIcon } from '../../../../icons/Navigate';
 
 import ConfirmDialog from '../../shared/ConfirmDialog';
 
-import { phPrefixOf, phNumber } from '../CommandEditor/utils/naming';
+import { phNumber, nextPlaceholderNumber, makeUniquePlaceholderName } from '../CommandEditor/utils/naming';
 import { renamePlaceholder } from '../CommandEditor/utils/placeholderIndex';
 
 function findNodeById(nodes, nodeId) {
@@ -191,14 +191,8 @@ export default function FlowEditor({
     // ---- 全局占位符 / 输入输出列表 的编辑操作 ----
     const addFlowPlaceholder = useCallback(() => {
         setPlaceholders((prev) => {
-            // 和原子命令一致：p_1、p_2……；删掉前面的再加，优先补最小的空号
-            const used = new Set();
-            (prev || []).forEach((p) => {
-                const m = /^p_(\d+)$/.exec(String(p?.name || ''));
-                if (m) used.add(Number(m[1]));
-            });
-            let n = 1;
-            while (used.has(n)) n += 1;
+            // 占位符数字全局唯一：p_ / s_ / a_ 共用编号，删除后优先补最小空号
+            const n = nextPlaceholderNumber(prev);
 
             return [
                 ...prev,
@@ -227,7 +221,9 @@ export default function FlowEditor({
         const target = (placeholders || []).find((p) => p.id === id);
         const oldName = target && target.name ? String(target.name) : '';
         const num = phNumber(oldName);
-        const newName = (!isNaN(num)) ? (phPrefixOf(nextMode) + num) : oldName;
+        const newName = oldName
+            ? makeUniquePlaceholderName(placeholders, nextMode, num, id)
+            : oldName;
         const nextChoices = nextMode === 'free'
             ? []
             : (nextMode === 'auto_match' ? ['__EMPTY__'] : ['__UNSELECTED__']);

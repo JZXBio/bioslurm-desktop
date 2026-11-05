@@ -883,9 +883,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     // 浮窗数据
     const panelNodeRaw = ioPanel?.nodeId ? (nodeMap.get(ioPanel.nodeId) || null) : null;
 
-    // 浮窗挂到画布内部，随编辑器一起显示/隐藏
+    // 浮窗挂到编辑器窗口根节点：可以盖住左侧素材库和右侧属性栏，
+    // 同时绝对定位会跟随编辑器拖动，不会出现 fixed + transform 的弹回。
     const [portalEl, setPortalEl] = useState(null);
-    useEffect(() => { setPortalEl(containerRef.current); }, []);
+    useEffect(() => {
+        const el = containerRef.current;
+        const host = (el && el.closest && el.closest('[data-editor-window]')) || el || null;
+        setPortalEl(host);
+    }, []);
 
     // 画布被隐藏（切到其它页面、窗口最小化）时，关掉浮动面板
     useEffect(() => {
@@ -936,6 +941,22 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             }
         }
         return set;
+    }, [edges, edgeMeta, nodeMap]);
+
+    // 整个流程里，每个 flow 输入项被所有输入组件引用的总次数
+    const inputTotalCounts = useMemo(() => {
+        const counts = new Map();
+        for (const e of edges || []) {
+            const fromNode = nodeMap.get(e.from_node_id);
+            if (!fromNode || fromNode.node_type !== 'input') continue;
+            const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
+            for (const m of meta?.mapping || []) {
+                if (Number.isInteger(m?.from)) {
+                    counts.set(m.from, (counts.get(m.from) || 0) + 1);
+                }
+            }
+        }
+        return counts;
     }, [edges, edgeMeta, nodeMap]);
 
     const panelNode = panelNodeRaw?.node_type === 'input'
@@ -1583,8 +1604,9 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     anchor={{ x: ioPanel.x, y: ioPanel.y }}
                     getBounds={() => {
                         const el = containerRef.current;
-                        if (!el || !el.getBoundingClientRect) return null;
-                        const r = el.getBoundingClientRect();
+                        const host = (el && el.closest && el.closest('[data-editor-window]')) || el;
+                        if (!host || !host.getBoundingClientRect) return null;
+                        const r = host.getBoundingClientRect();
                         return {
                             left: r.left,
                             top: r.top,
@@ -1601,6 +1623,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     blockedBInputs={blockedInB}
                     usedInputs={panelUsage.usedInputs}
                     outputCounts={ioPanel?.mode === 'output-source' ? panelOutputSourceCounts : panelUsage.outputCounts}
+                    inputTotalCounts={inputTotalCounts}
+                    inputCurrentCounts={panelUsage.outputCounts}
                     usedAnywhere={outputUsedAnywhere}
                     onChangeMeta={(next) => {
                         if (!panelEdgeKey) return;

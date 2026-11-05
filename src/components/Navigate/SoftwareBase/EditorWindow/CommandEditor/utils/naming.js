@@ -21,6 +21,37 @@ export function phNumber(name) {
     return m ? parseInt(m[1], 10) : NaN;
 }
 
+// 占位符数字全局唯一：p_ / s_ / a_ 共用同一套编号。
+export function collectUsedPlaceholderNumbers(placeholders, excludeId = null) {
+    const used = new Set();
+    for (const p of placeholders || []) {
+        if (!p || (excludeId != null && p.id === excludeId)) continue;
+        const n = phNumber(p.name);
+        if (Number.isInteger(n) && n > 0) used.add(n);
+    }
+    return used;
+}
+
+export function nextPlaceholderNumber(placeholders, excludeId = null) {
+    const used = collectUsedPlaceholderNumbers(placeholders, excludeId);
+    let n = 1;
+    while (used.has(n)) n += 1;
+    return n;
+}
+
+// 改类型时优先保留原数字；数字已被别的占位符占用时，才补最小的空号。
+export function makeUniquePlaceholderName(placeholders, mode, preferredNumber = NaN, excludeId = null) {
+    const used = collectUsedPlaceholderNumbers(placeholders, excludeId);
+    let n = Number.isInteger(preferredNumber) && preferredNumber > 0 && !used.has(preferredNumber)
+        ? preferredNumber
+        : null;
+    if (n === null) {
+        n = 1;
+        while (used.has(n)) n += 1;
+    }
+    return `${phPrefixOf(mode)}${n}`;
+}
+
 export function wrapPh(name) {
     return `[${name}]`;
 }

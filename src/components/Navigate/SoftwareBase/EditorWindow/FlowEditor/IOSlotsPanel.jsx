@@ -188,6 +188,8 @@ export default function IOSlotsPanel({
     blockedBInputs,
     usedInputs,
     outputCounts,
+    inputTotalCounts,
+    inputCurrentCounts,
     placeholders = [],
     aUnique = false,
     usedAnywhere,
@@ -227,13 +229,13 @@ export default function IOSlotsPanel({
     const LEFT_X = isEdge ? EDGE_LEFT_X : NODE_LEFT_X;
     const RIGHT_X = isEdge ? EDGE_RIGHT_X : NODE_RIGHT_X;
 
-    // 中间“占位符”列展示节点的全部占位符（不再只筛 pre_select/auto_match）。
-    // 输入/输出组件代表整个流程，使用 flow 级占位符。
+    // 中间“占位符”列只展示“执行前手动选择”这一种；
+    // 自由字符串 / 自动匹配不在属性浮窗里显示。
     const midPhSource = (aNode?.node_type === 'input' || aNode?.node_type === 'output')
         ? (placeholders || [])
         : (aNode?.snapshot?.placeholders || []);
     const midPhs = mode === 'node'
-        ? midPhSource.filter((p) => p && p.name)
+        ? midPhSource.filter((p) => p && p.name && normalizePhMode(p?.mode) === 'pre_select')
         : [];
     // 输入、输出都为空时不展示中间占位符列
     const showMid = (listA.length > 0 || listB.length > 0) && midPhs.length > 0;
@@ -251,7 +253,7 @@ export default function IOSlotsPanel({
     const rightXEff = showMid ? midX + MID_W + MID_GAP_R : RIGHT_X;
     const isSingleCol = isInputSource || isOutputSource;
     // 右侧要给“✓ / 未使用 / N 次引用 / 当前”这些徽标留位置
-    const panelWidth = isSingleCol ? 300 : (showMid ? rightXEff + COL_W + 76 : PANEL_W);
+    const panelWidth = isSingleCol ? 380 : (showMid ? rightXEff + COL_W + 76 : PANEL_W);
     const midTop = listTop;
 
     // 列内展示方式：默认（名称+内容）/ 只看名称 / 只看内容（不影响 tooltip）
@@ -772,7 +774,7 @@ export default function IOSlotsPanel({
                                 )}
                             </span>
                         )}
-                        {((mode === 'node' && col === 'B') || (isInputSource && col === 'A')) && (
+                        {mode === 'node' && col === 'B' && (
                             <span
                                 className={`absolute left-full ml-1.5 top-1/2 -translate-y-1/2 text-[10px] whitespace-nowrap pointer-events-none ${(outputCounts?.get?.(idx) || 0) > 0 ? 'text-[#666]' : 'text-[#aaaaaa]'}`}
                                 title="这个输出被引用了几次"
@@ -782,6 +784,27 @@ export default function IOSlotsPanel({
                                     : '未使用'}
                             </span>
                         )}
+                        {isInputSource && col === 'A' && (() => {
+                            const total = inputTotalCounts?.get?.(idx) || 0;
+                            const current = inputCurrentCounts?.get?.(idx) || 0;
+                            return (
+                                <span
+                                    className={`absolute left-full ml-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] whitespace-nowrap pointer-events-none ${total > 0 ? 'text-[#666]' : 'text-[#aaaaaa]'}`}
+                                >
+                                    <span title="整个流程里这个输入项被引用的总次数">
+                                        {total > 0 ? `总 ${total} 次` : '未使用'}
+                                    </span>
+                                    {total > 0 && (
+                                        <span
+                                            className="px-1 rounded border border-[#c8d8ea] bg-white text-[#4a90d9]"
+                                            title="当前这个输入组件里被引用的次数"
+                                        >
+                                            当前 {current} 次
+                                        </span>
+                                    )}
+                                </span>
+                            );
+                        })()}
 
                         {mode === 'edge' && col === 'A' && (
                             <span
@@ -965,7 +988,10 @@ export default function IOSlotsPanel({
                 {renderRows(listA, orderA, 'A')}
                 {showMid && (
                     <>
-                        <div className="absolute w-px bg-[#e0e0e0] pointer-events-none" style={{ left: midX - 9, top: 8, bottom: 8 }} />
+                        <div
+                            className="absolute border-l border-dashed border-[#d0d0d0] pointer-events-none"
+                            style={{ left: midX - 9, top: 8, bottom: 8 }}
+                        />
                         <div className="absolute w-px bg-[#e0e0e0] pointer-events-none" style={{ left: midX + MID_W + 9, top: 8, bottom: 8 }} />
 
                         <div className="absolute text-[11px] font-semibold text-[#777]" style={{ left: midX, top: 12 }}>
