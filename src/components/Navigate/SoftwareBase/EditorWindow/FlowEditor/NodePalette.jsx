@@ -171,7 +171,7 @@ export default function NodePalette({ currentFlowId, width = 240 }) {
                     if (results === null) return;
                     setHoverPath(null);
                 }}
-                className="group flex items-center gap-1.5 px-1.5 py-1.5 rounded cursor-grab active:cursor-grabbing hover:bg-[#e9eef5] transition-colors select-none"
+                className="group flex items-center gap-1.5 pl-1.5 pr-0 py-1.5 rounded cursor-grab active:cursor-grabbing hover:bg-[#e9eef5] transition-colors select-none"
             >
                 <span className="flex-shrink-0 flex items-center gap-[1px]" title={item.nodeId ? '内部节点' : undefined}>
                     {item.nodeId && <ArrowRightIcon className="w-2.5 h-2.5" />}
@@ -196,7 +196,7 @@ export default function NodePalette({ currentFlowId, width = 240 }) {
                             e.stopPropagation();
                             toggleQuick(item._quick);
                         }}
-                        className="flex-shrink-0 w-4 h-4 flex items-center justify-center rounded text-[10px] opacity-0 group-hover:opacity-100 bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white transition-all"
+                        className="w-0 h-4 flex-shrink-0 overflow-hidden opacity-0 group-hover:w-4 group-hover:opacity-100 flex items-center justify-center rounded text-[10px] bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white transition-all"
                         title="从快速使用移除"
                     >
                         ✕
@@ -245,7 +245,7 @@ export default function NodePalette({ currentFlowId, width = 240 }) {
 
             {/* 标题行 */}
             <div className="px-2 py-1 flex items-center justify-between flex-shrink-0">
-                <span className="text-[11px] font-semibold text-[#666] tracking-wide uppercase truncate">
+                <span className="text-[11px] font-semibold text-[#666] tracking-wide uppercase truncate" title="拖拽元素到画布上生效，保存后可编辑节点内容">
                     {results !== null ? `搜索结果（${results.length}）` : '素材库 · 快速使用'}
                 </span>
                 {results !== null && (

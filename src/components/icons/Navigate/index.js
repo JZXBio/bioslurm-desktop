@@ -9,3 +9,5 @@ export { default as SoftwareWorkspaceIcon } from './SoftwareWorkspaceIcon';
 export { default as EditPageIcon } from './EditPageIcon';
 export { default as ArrowRightIcon } from './ArrowRightIcon';
 export { default as ExtractRecordIcon } from './ExtractRecordIcon';
+export { default as EmptyStateIcon } from './EmptyStateIcon';
+export { default as ExtractorIcon } from './ExtractorIcon';

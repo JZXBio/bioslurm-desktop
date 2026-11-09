@@ -5,6 +5,7 @@ import { buildPhStyle } from '../CommandEditor/utils/placeholderStyle';
 import { normalizeColor, colorToCss } from '../CommandEditor/utils/naming';
 import { setDragging } from '../../shared/dragState';
 import { ArrowRightIcon } from '../../../../icons/Navigate';
+import ExtractorPanel from './ExtractorPanel';
 
 const ROW_H = 30;
 const COL_W = 200;
@@ -205,6 +206,10 @@ export default function IOSlotsPanel({
     usedAnywhere,
     portalTarget,
     onPlaceholderOverride,
+    extractorSourceNode,
+    onExtractorChange,
+    onCreateExtractorOutput,
+    onDeleteExtractorOutput,
     onChangeMeta,
     onDeleteEdge,
     onClose,
@@ -234,6 +239,9 @@ export default function IOSlotsPanel({
         : (mode === 'edge' ? (bIsOutputNode ? bSlots.outputs : bSlots.inputs) : aSlots.outputs);
 
     const isEdge = mode === 'edge';
+    const isExtractor = mode === 'extractor';
+    const isExtractorEdge = mode === 'extractor-edge';
+    const extractorEdgeIsOut = isExtractorEdge && fromNode?.node_type === 'extractor';
     // 单列模式没有列标题，内容直接从顶部开始
     const listTop = (isInputSource || isOutputSource) ? 10 : LIST_TOP;
     const LEFT_X = isEdge ? EDGE_LEFT_X : NODE_LEFT_X;
@@ -263,7 +271,7 @@ export default function IOSlotsPanel({
     const rightXEff = showMid ? midX + MID_W + MID_GAP_R : RIGHT_X;
     const isSingleCol = isInputSource || isOutputSource;
     // 右侧要给“✓ / 未使用 / N 次引用 / 当前”这些徽标留位置
-    const panelWidth = isSingleCol ? 380 : (showMid ? rightXEff + COL_W + 76 : PANEL_W);
+    const panelWidth = isExtractor ? 900 : isExtractorEdge ? 380 : (isSingleCol ? 380 : (showMid ? rightXEff + COL_W + 76 : PANEL_W));
     const midTop = listTop;
 
     // 列内展示方式：默认（名称+内容）/ 只看名称 / 只看内容（不影响 tooltip）
@@ -652,7 +660,15 @@ export default function IOSlotsPanel({
     const rowY = (visual) => listTop + visual * ROW_H + ROW_H / 2;
 
 
-    const title = mode === 'edge' ? (
+    const title = isExtractor ? (
+        <span className="truncate min-w-0">{node?.snapshot?.name || '参数解析器'}</span>
+    ) : isExtractorEdge ? (
+        <span className="flex items-center gap-1 min-w-0">
+            <span className="truncate min-w-0">{fromNode?.snapshot?.name || fromNode?.source?.name || '上游元素'}</span>
+            <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
+            <span className="truncate min-w-0">{toNode?.snapshot?.name || '参数解析器'}</span>
+        </span>
+    ) : mode === 'edge' ? (
         <>
             <span className="truncate min-w-0">{aIsInputNode ? '输入(整个流程)' : (fromNode?.snapshot?.name || 'A')}</span>
             <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
@@ -666,7 +682,7 @@ export default function IOSlotsPanel({
         <span className="truncate min-w-0">{node?.snapshot?.name || '节点'}</span>
     );
 
-    const bodyH = Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12;
+    const bodyH = isExtractor ? 540 : (isExtractorEdge ? 112 : Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12);
 
     const renderRows = (list, order, col) => (
         <div className="absolute" style={{ left: col === 'A' ? LEFT_X : rightXEff, top: listTop, width: COL_W }}>
@@ -674,6 +690,10 @@ export default function IOSlotsPanel({
                 const item = list[idx];
                 const mapped = (mapping || []).some((m) => (col === 'A' ? m.from === idx : m.to === idx));
                 const parts = rowParts(item, idx);
+                const slotOwner = col === 'A' ? aNode : bNode;
+                if (slotOwner?.node_type === 'extractor' && !parts.content) {
+                    parts.content = '<根据参数解析器>';
+                }
                 const dragging = dragRow && dragRow.col === col && dragRow.key === idx;
 
 
@@ -874,7 +894,7 @@ export default function IOSlotsPanel({
     return (
         <div
             ref={panelRef}
-            className="absolute z-[1000001] bg-[#f7f7f7] border border-[#c0c0c0] rounded-lg shadow-2xl select-none"
+            className="absolute z-[1000001] bg-[#f7f7f7] border border-[#c0c0c0] rounded-lg shadow-2xl select-none overflow-hidden"
             style={{ left: pos.x, top: pos.y, width: panelWidth }}
             onMouseDown={(e) => e.stopPropagation()}
         >
@@ -884,6 +904,7 @@ export default function IOSlotsPanel({
             >
                 <span className="flex items-center gap-1 min-w-0 text-[12px] font-semibold text-[#555]">{title}</span>
                 <span className="flex items-center gap-1 flex-shrink-0">
+                    {!isExtractor && !isExtractorEdge && (
                     <span
                         className="flex items-center rounded border border-[#d0d0d0] overflow-hidden"
                         onMouseDown={(e) => e.stopPropagation()}
@@ -899,6 +920,7 @@ export default function IOSlotsPanel({
                             </button>
                         ))}
                     </span>
+                    )}
                     <button
                         onClick={onClose}
                         className="w-5 h-5 flex items-center justify-center rounded text-[12px] text-[#888] hover:bg-[#ddd] hover:text-[#333]"
@@ -912,11 +934,44 @@ export default function IOSlotsPanel({
             <div
                 ref={bodyRef}
                 className="relative"
-                style={{ height: Math.min(bodyH, 420), overflowY: bodyH > 420 ? 'auto' : 'visible' }}
+                style={{ height: isExtractor ? 540 : (isExtractorEdge ? 112 : Math.min(bodyH, 420)), overflowY: isExtractor ? 'hidden' : (bodyH > 420 ? 'auto' : 'visible') }}
                 onMouseDown={(e) => {
                     if (e.target === e.currentTarget) setConnect(null);
                 }}
             >
+                {isExtractor && (
+                    <div className="absolute inset-0 z-20 bg-[#f7f7f7] p-2">
+                        <ExtractorPanel
+                            node={node}
+                            sourceNode={extractorSourceNode}
+                            onChange={onExtractorChange}
+                            onCreateOutputParam={onCreateExtractorOutput}
+                            onDeleteOutputParam={onDeleteExtractorOutput}
+                        />
+                    </div>
+                )}
+                {isExtractorEdge && (
+                    <div className="absolute inset-0 z-20 bg-[#f7f7f7] p-3 flex flex-col gap-2">
+                        <div className="bg-white border border-[#d8d8d8] rounded-lg p-2 text-[11px] text-[#333] flex flex-col gap-1.5">
+                            <div className="flex items-center gap-2">
+                                <span className="w-14 text-[#888] shrink-0">输入端口</span>
+                                <span className="truncate">{extractorEdgeIsOut ? '目标元素输入' : '解析器输入（唯一）'}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <span className="w-14 text-[#888] shrink-0">状态</span>
+                                <span className="inline-flex items-center gap-1 text-[#2f7d4a]">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-[#34c46a]" />
+                                    已连接
+                                </span>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={onDeleteEdge}
+                            className="self-end px-2 py-1 text-[11px] rounded border border-[#e6c8c8] bg-[#f7e6e6] text-[#b03030] hover:bg-[#f0d6d6]"
+                        >删除连线</button>
+                    </div>
+                )}
                 {(listA.length > 0 || mode === 'edge') && !isInputSource && !isOutputSource && (
                     <div className="absolute text-[11px] font-semibold text-[#777]" style={{ left: LEFT_X, top: 12 }}>
                         {mode === 'edge' ? (aIsInputNode ? 'A · 输入' : 'A · 输出') : '输入'}

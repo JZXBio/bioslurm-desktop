@@ -123,7 +123,7 @@ const PlaceholderRow = memo(function PlaceholderRow({
                     onChange={(e) => onUpdatePlaceholderMode?.(item.id, e.target.value)}
                     className={`flex-shrink-0 ${selectWidthClass} bg-white border border-[#d8d8d8] rounded
                                px-0.5 py-0.5 text-[10px] text-[#333333] truncate
-                               focus:outline-none focus:border-[#4a90d9] transition-all duration-200`}
+                               focus:outline-none focus:border-[#4a90d9] transition-colors duration-200`}
                     title="占位符模式"
                 >
                     {PLACEHOLDER_MODE_OPTIONS.map(opt => (

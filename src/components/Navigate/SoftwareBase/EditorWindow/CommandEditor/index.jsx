@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import useSoftwareCommandStore from '../../../../../store/softwareCommandStore';
+import useQuickUseStore from '../../../../../store/quickUseStore';
 import { WarningIcon } from '../../../../icons/System';
 
 import { TYPING_DEBOUNCE_MS } from './constants';
@@ -93,6 +94,7 @@ export default function CommandEditor({
 }) {
     const saveCommand = useSoftwareCommandStore(s => s.saveCommand);
     const deleteCommand = useSoftwareCommandStore(s => s.deleteCommand);
+    const quickItems = useQuickUseStore(s => s.items);
 
     const initialFormData = useMemo(() => {
         const normalized = normalizeInitialContent(initialData);
@@ -363,8 +365,7 @@ export default function CommandEditor({
 
     const missingInputPlaceholders = useMemo(() => {
         const usedInInput = new Set();
-        const usedInParam = new Set();
-        const usedInOutput = new Set();
+        const usedInCommand = new Set();
 
         for (const item of formData.inputList || []) {
             if (!item || item.type !== 'literal') continue;
@@ -374,28 +375,18 @@ export default function CommandEditor({
             }
         }
 
-        for (const item of formData.outputList || []) {
-            if (!item || item.type !== 'literal') continue;
-            const ranges = item.value?.ranges;
-            if (Array.isArray(ranges)) {
-                for (const r of ranges) if (r && r.name) usedInOutput.add(r.name);
-            }
-        }
-
-        for (const t of formData.tags || []) {
-            if (t.type !== 'param_var') continue;
-            const ranges = t.defaultValue?.ranges;
-            if (Array.isArray(ranges)) {
-                for (const r of ranges) if (r && r.name) usedInParam.add(r.name);
-            }
-        }
+        const text = String(formData.raw_command || '');
+        const re = /\[([A-Za-z0-9_]+)\]/g;
+        let m;
+        while ((m = re.exec(text)) !== null) usedInCommand.add(m[1]);
 
         return (formData.placeholders || []).filter(p => {
             if (!p || !p.name) return false;
-            if (usedInInput.has(p.name)) return false;
-            return usedInParam.has(p.name) || usedInOutput.has(p.name);
+            if (p.mode !== 'free') return false;
+            if (!usedInCommand.has(p.name)) return false;
+            return !usedInInput.has(p.name);
         });
-    }, [formData.inputList, formData.outputList, formData.tags, formData.placeholders]);
+    }, [formData.inputList, formData.raw_command, formData.placeholders]);
 
     const handleRemovePlaceholder = useCallback((id) => {
         mutations.removePlaceholderCascade(id);
@@ -586,6 +577,24 @@ export default function CommandEditor({
             ],
         }));
     }, [formData, pushHistory, setFormDataSafe]);
+
+    // 素材库 · 快速使用
+    const quickRootId = nodeId ? rootFlowId : (formData.id || initialData?.id || '');
+    const quickNodeId = nodeId || null;
+    const quickKey = quickRootId ? `${quickRootId}::${quickNodeId || 'root'}` : '';
+    const inQuickUse = !!quickKey && (quickItems || []).some((it) => it.key === quickKey);
+    const handleAddToQuickUse = useCallback(() => {
+        if (!quickRootId) return;
+        useQuickUseStore.getState().toggle({
+            key: quickKey,
+            rootId: quickRootId,
+            nodeId: quickNodeId,
+            name: formData.name || '未命名',
+            kind: 'command',
+            category: formData.category || '',
+            addedAt: Date.now(),
+        });
+    }, [formData.name, formData.category, quickKey, quickNodeId, quickRootId]);
 
     // 提取当前命令为一条独立记录（不改当前记录）
     const handleExtractRecord = useCallback(async () => {
@@ -1072,6 +1081,23 @@ export default function CommandEditor({
                             <ExtractRecordIcon className="w-3.5 h-3.5" />
                             提取为单独记录
                         </button>
+                        <button
+                            onClick={handleAddToQuickUse}
+                            disabled={!quickRootId}
+                            className={`px-3 py-1.5 text-sm border rounded inline-flex items-center gap-1.5 ${
+                                inQuickUse
+                                    ? 'bg-white border-[#c8c8c8] text-[#333] hover:bg-[#f0f0f0]'
+                                    : (!quickRootId
+                                        ? 'bg-[#f5f5f5] border-[#d8d8d8] text-[#bbb] cursor-not-allowed'
+                                        : 'bg-white border-[#c8c8c8] text-[#333] hover:bg-[#f0f0f0]')
+                            }`}
+                            title={!quickRootId ? '请先保存记录后再加入素材库' : (inQuickUse ? '从素材库 · 快速使用中移除' : '加入到素材库 · 快速使用')}
+                        >
+                            <span className={inQuickUse ? 'text-[#e8a33d]' : 'text-[#bbbbbb]'} style={{ fontSize: 13 }}>
+                                {inQuickUse ? '★' : '☆'}
+                            </span>
+                            {inQuickUse ? '已加入素材库' : '加入到素材库'}
+                        </button>
                     </div>
 
                     <div className="flex gap-2">
@@ -1193,7 +1219,7 @@ function UnusedPlaceholderBadge({ placeholders }) {
         >
             <span
                 className="inline-flex items-center justify-center cursor-help select-none"
-                aria-label="有占位符缺少输入声明"
+                aria-label="有自由字符串缺少输入声明"
             >
                 <WarningIcon className="w-3.5 h-3.5" />
             </span>
@@ -1207,7 +1233,7 @@ function UnusedPlaceholderBadge({ placeholders }) {
                                     shadow-2xl px-3 py-2 text-[11px] text-[#333333]
                                     min-w-[200px] max-w-[300px]">
                         <div className="text-[#B8860B] font-medium mb-1.5">
-                            {placeholders.length} 个占位符缺少输入声明
+                            {placeholders.length} 个自由字符串缺少输入声明
                         </div>
                         <div className="flex flex-col gap-1">
                             {placeholders.map(p => {
@@ -1230,7 +1256,7 @@ function UnusedPlaceholderBadge({ placeholders }) {
                             })}
                         </div>
                         <div className="text-[10px] text-[#888888] mt-1.5 pt-1.5 border-t border-[#e0e0e0]">
-                            被参数变量或输出列表使用，但未出现在输入列表
+                            命令输入区使用了这些自由字符串，但输入列表中没有对应条目
                         </div>
                     </div>
                 </div>,

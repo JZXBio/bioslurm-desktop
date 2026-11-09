@@ -11,6 +11,7 @@ import {
 } from '../utils/placeholderMode';
 import { phNumber, makeUniquePlaceholderName } from '../utils/naming';
 import { renamePlaceholder } from '../utils/placeholderIndex';
+import { ensureSlotId } from '../utils/slots';
 
 function pickDistinctColor(existingColors) {
     const usedHues = (existingColors || [])
@@ -194,11 +195,11 @@ export function useCommandMutations({
             ...prev,
             [listKey]: [
                 ...(prev[listKey] || []),
-                {
+                ensureSlotId({
                     // 默认文件，用户可切换成文字
                     shape: 'path',
                     ...item,
-                },
+                }, listKey === 'outputList' ? 'out' : 'in'),
             ],
         }));
     }, [formData, pushHistory, setFormData]);
@@ -601,6 +602,7 @@ export function useCommandMutations({
                 type: item.type,
                 value: item.value,
                 name: item.name,
+                slotId: item.slotId,
                 // 🔥 输入列表保留用户的文件/值选择
                 shape: item.shape === 'scalar' ? 'scalar' : 'path',
             })),
@@ -608,6 +610,7 @@ export function useCommandMutations({
                 type: item.type,
                 value: item.value,
                 name: item.name,
+                slotId: item.slotId,
                 // 输出列表也保留用户的文件/文字选择
                 shape: item.shape === 'scalar' ? 'scalar' : 'path',
             })),

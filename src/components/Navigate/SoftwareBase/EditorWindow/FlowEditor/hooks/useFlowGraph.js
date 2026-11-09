@@ -181,6 +181,14 @@ export default function useFlowGraph() {
     const addEdge = useCallback((fromNodeId, fromSlot, toNodeId, toSlot) => {
         if (fromNodeId === toNodeId) return; // 禁止自连
         setEdges((prev) => {
+            const targetNode = nodes.find((n) => n.id === toNodeId);
+            const sourceNode = nodes.find((n) => n.id === fromNodeId);
+            if (targetNode?.node_type === 'extractor') {
+                // 解析器只能有一个输入，且只能接普通命令/Flow
+                if (prev.some((e) => e.to_node_id === toNodeId)) return prev;
+                if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow') return prev;
+            }
+            if (sourceNode?.node_type === 'extractor' && targetNode?.node_type === 'extractor') return prev;
             // 同一对节点之间只保留一条连线：否则两条连线会共用同一份对应关系
             if (prev.some((e) => e.from_node_id === fromNodeId && e.to_node_id === toNodeId)) {
                 return prev;
@@ -194,7 +202,7 @@ export default function useFlowGraph() {
                 transform: '',
             }];
         });
-    }, []);
+    }, [nodes]);
 
     // 画布上的“输入元素”（关联右侧输入列表）
     const addInputNode = useCallback((x = 400, y = 300) => {

@@ -84,6 +84,7 @@ function normalizeListItem(item, fallbackShape = 'path') {
         return {
             type: 'var',
             name: typeof item.name === 'string' ? item.name : '',
+            slotId: item.slotId,
             shape,
         };
     }
@@ -93,6 +94,7 @@ function normalizeListItem(item, fallbackShape = 'path') {
         return {
             type: 'literal',
             name: typeof item.name === 'string' ? item.name : '',
+            slotId: item.slotId,
             value: {
                 text: v.text,
                 ranges: Array.isArray(v.ranges)
@@ -108,6 +110,7 @@ function normalizeListItem(item, fallbackShape = 'path') {
     return {
         type: 'literal',
         name: typeof item.name === 'string' ? item.name : '',
+        slotId: item.slotId,
         value: { text: typeof v === 'string' ? v : '', ranges: [] },
         shape,
     };

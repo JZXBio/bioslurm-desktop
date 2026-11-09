@@ -6,6 +6,7 @@ import FlowCanvas from './FlowCanvas';
 import FlowMetaPanel from './FlowMetaPanel';
 import useFlowGraph from './hooks/useFlowGraph';
 import useSoftwareCommandStore from '../../../../../store/softwareCommandStore';
+import useQuickUseStore from '../../../../../store/quickUseStore';
 import { useDeleteInEditor } from '../../hooks/useDeleteInEditor';
 import { registerSave } from '../saveRegistry';
 import { makeEdgeKey } from './utils/edgeKey';
@@ -15,6 +16,7 @@ import ConfirmDialog from '../../shared/ConfirmDialog';
 
 import { phNumber, nextPlaceholderNumber, makeUniquePlaceholderName } from '../CommandEditor/utils/naming';
 import { renamePlaceholder } from '../CommandEditor/utils/placeholderIndex';
+import { ensureSlotId, makeSlotId } from '../CommandEditor/utils/slots';
 
 function findNodeById(nodes, nodeId) {
     if (!Array.isArray(nodes)) return null;
@@ -118,8 +120,8 @@ export default function FlowEditor({
 }) {
     // 🔥 局部状态实例
     const flowGraph = useFlowGraph();
-    const { nodes, edges, edgeMeta, initGraph, replaceNodes, addInputNode, removeInputNodes, addOutputNode, removeOutputNodes } = flowGraph;
-    const { saveCommand, deleteCommand } = useSoftwareCommandStore();
+    const { nodes, edges, edgeMeta, initGraph, replaceNodes, mapNodes, addNode, addInputNode, removeInputNodes, addOutputNode, removeOutputNodes } = flowGraph;    const { saveCommand, deleteCommand } = useSoftwareCommandStore();
+    const quickItems = useQuickUseStore(s => s.items);
 
     const [formData, setFormData] = useState({
         id: initialData?.id || '',
@@ -169,7 +171,7 @@ export default function FlowEditor({
     const dirtySignature = useMemo(() => JSON.stringify({
         name: formData.name || '',
         category: formData.category || '',
-        nodes: (nodes || []).map(n => [n.id, Math.round(n.pos_x || 0), Math.round(n.pos_y || 0)]),
+        nodes: (nodes || []).map(n => [n.id, Math.round(n.pos_x || 0), Math.round(n.pos_y || 0), n.node_type === 'extractor' ? JSON.stringify(n.snapshot?.extractor || null) : null]),
         edges: (edges || []).map(e => [e.from_node_id, e.to_node_id]),
         edge_meta: edgeMeta || {},
         placeholders: JSON.stringify(placeholders || []),
@@ -302,10 +304,10 @@ export default function FlowEditor({
         const current = isOutput ? flowOutputList : flowInputList;
         const wasEmpty = (current || []).length === 0;
         const setter = isOutput ? setFlowOutputList : setFlowInputList;
-        setter((prev) => ([...prev, {
+        setter((prev) => ([...prev, ensureSlotId({
             ...item,
             shape: item?.shape || 'path',
-        }]));
+        }, isOutput ? 'out' : 'in')]));
 
         // 左侧加号：只往列表里加；只有列表原本为空、画布上也还没有对应元素时，
         // 加第一条的同时才在画布上放一个输入/输出元素。
@@ -330,9 +332,30 @@ export default function FlowEditor({
         const current = isOutput ? flowOutputList : flowInputList;
         if ((current || []).length === 0) {
             const setter = isOutput ? setFlowOutputList : setFlowInputList;
-            setter((prev) => ([...prev, { type: 'literal', value: '', shape: 'path' }]));
+            setter((prev) => ([...prev, { type: 'literal', value: '', shape: 'path', slotId: makeSlotId(isOutput ? 'out' : 'in') }]));
         }
     }, [nodes, flowInputList, flowOutputList, addInputNode, addOutputNode, centerForNewNode]);
+
+    const addBlankNodeAt = useCallback(async (kind, x, y) => {
+        const isFlow = kind === 'flow';
+        const isExtractor = kind === 'extractor';
+        const content_json = isExtractor
+            ? {
+                kind: 'extractor',
+                name: '参数解析器',
+                inputList: [{ type: 'literal', value: '', name: '输入', shape: 'scalar', slotId: makeSlotId('in') }],
+                outputList: [],
+            }
+            : (isFlow
+                ? { kind: 'flow', nodes: [], edges: [], placeholders: [], inputList: [], outputList: [], script_header: 'set -euo pipefail' }
+                : { kind: 'command', raw_command: '', tags: [], placeholders: [], inputList: [], outputList: [], scripts: [] });
+        await addNode({
+            id: null,
+            name: isExtractor ? '参数解析器' : (isFlow ? '空白流程' : '空白命令'),
+            category: '',
+            content_json,
+        }, x, y);
+    }, [addNode]);
 
     const flowListRemove = useCallback((listKey, index) => {
         const setter = listKey === 'outputList' ? setFlowOutputList : setFlowInputList;
@@ -342,7 +365,7 @@ export default function FlowEditor({
     const flowListUpdate = useCallback((listKey, index, item) => {
         const setter = listKey === 'outputList' ? setFlowOutputList : setFlowInputList;
         setter((prev) => prev.map((x, i) => (i === index
-            ? { ...item, shape: item?.shape || 'path' }
+            ? { ...item, shape: item?.shape || 'path', slotId: item?.slotId || x.slotId || makeSlotId(listKey === 'outputList' ? 'out' : 'in') }
             : x)));
     }, []);
 
@@ -464,6 +487,11 @@ export default function FlowEditor({
     // 防止初始化时多次清空画布
     const initializedDataIdRef = useRef(null);
     const initializedStructureRef = useRef(null);   // 🔥 结构刷新用的戳
+    const suppressSyncUntilRef = useRef(0);          // 删除后短暂忽略外部结构同步，避免被旧数据重新加回
+    const markLocalStructureChange = useCallback(() => {
+        isDirtyRef.current = true;
+        suppressSyncUntilRef.current = Date.now() + 2000;
+    }, []);
 
     useEffect(() => {
         const dataId = initialData?.id || initialData?._nodeId || 'new';
@@ -479,6 +507,7 @@ export default function FlowEditor({
         // 1. 全量刷新（切换 Tab 拉取了全新数据）
         if (syncVersion && initializedDataIdRef.current !== syncVersion) {
             initializedDataIdRef.current = syncVersion;
+            if (Date.now() < suppressSyncUntilRef.current) return;
             if (hasLocalChanges) return;
             const initNodes = initialData?.nodes || initialData?.content_json?.nodes || [];
             const initEdges = initialData?.edges || initialData?.content_json?.edges || [];
@@ -496,7 +525,30 @@ export default function FlowEditor({
         // 2. 仅结构刷新（别的页面把当前节点的子节点改名/删了），只更新画布，不重置表单
         if (structureVersion && initializedStructureRef.current !== structureVersion) {
             initializedStructureRef.current = structureVersion;
-            if (hasLocalChanges) return;
+            if (Date.now() < suppressSyncUntilRef.current) return;
+            if (hasLocalChanges) {
+                // 父 Flow 有本地未保存修改时不能整图重载，但子节点保存后的
+                // snapshot（尤其是输入/输出列表）必须合并进来，否则属性面板一直是旧的。
+                const incoming = new Map((initialData?.nodes || []).map((n) => [n.id, n]));
+                mapNodes((n) => {
+                    const db = incoming.get(n.id);
+                    if (!db) return n;
+                    const nextSnapshot = db.snapshot !== undefined ? db.snapshot : n.snapshot;
+                    const nextSource = db.source !== undefined ? db.source : n.source;
+                    if (JSON.stringify(nextSnapshot) === JSON.stringify(n.snapshot)
+                        && JSON.stringify(nextSource) === JSON.stringify(n.source)) {
+                        return n;
+                    }
+                    return {
+                        ...n,
+                        snapshot: nextSnapshot,
+                        source: nextSource,
+                        node_type: db.node_type !== undefined ? db.node_type : n.node_type,
+                        snapshot_hash: db.snapshot_hash !== undefined ? db.snapshot_hash : n.snapshot_hash,
+                    };
+                });
+                return;
+            }
             const initNodes = initialData?.nodes || [];
             const initEdges = initialData?.edges || [];
             const initMeta = initialData?.edge_meta || initialData?.content_json?.edge_meta || {};
@@ -519,7 +571,7 @@ export default function FlowEditor({
             name: initialData?.name || '',
             category: parseCategoryLabel(initialData?.category),
         });
-    }, [initialData, initGraph]);
+    }, [initialData, initGraph, mapNodes]);
 
     // 别处改名 → 画布上的节点名同步（tooltip/历史由 useWorkspaceTabs 统一处理）
     useEffect(() => {
@@ -534,6 +586,25 @@ export default function FlowEditor({
     }, [rootFlowId, flowGraph.renameNode]);
 
     // 提取当前流程为一条独立记录（不改当前记录）
+    // 素材库 · 快速使用
+    const quickRootId = nodeId ? rootFlowId : (formData.id || rootFlowId || '');
+    const quickNodeId = nodeId || null;
+    const quickKey = quickRootId ? `${quickRootId}::${quickNodeId || 'root'}` : '';
+    const quickKind = nodeId && initialData?.kind === 'command' ? 'command' : 'flow';
+    const inQuickUse = !!quickKey && (quickItems || []).some((it) => it.key === quickKey);
+    const handleAddToQuickUse = useCallback(() => {
+        if (!quickRootId) return;
+        useQuickUseStore.getState().toggle({
+            key: quickKey,
+            rootId: quickRootId,
+            nodeId: quickNodeId,
+            name: formData.name || '未命名',
+            kind: quickKind,
+            category: formData.category || '',
+            addedAt: Date.now(),
+        });
+    }, [formData.name, formData.category, quickKey, quickNodeId, quickKind, quickRootId]);
+
     const handleExtractRecord = useCallback(async () => {
         try {
             const snapshot = {
@@ -629,6 +700,10 @@ export default function FlowEditor({
                 const syncedNodes = (nodes || []).map((node) => {
                     const dbNode = dbNodeMap.get(node.id);
                     if (!dbNode) return node;   // 本地新增、库里还没有 → 保留本地
+                    // 解析器配置是本层本地编辑，库里没有；不能被旧快照覆盖。
+                    if (node.node_type === 'extractor' || node.snapshot?.kind === 'extractor') {
+                        return node;
+                    }
                     return {
                         ...node,
                         snapshot: dbNode.snapshot ?? node.snapshot,
@@ -683,6 +758,7 @@ export default function FlowEditor({
             const mergedChildNodes = (newNodeData.nodes || []).map((n) => {
                 const db = dbChildMap.get(n.id);
                 if (!db) return n;
+                if (n.node_type === 'extractor' || n.snapshot?.kind === 'extractor') return n;
                 return {
                     ...n,
                     snapshot: db.snapshot ?? n.snapshot,
@@ -879,6 +955,8 @@ export default function FlowEditor({
                             flowInputList={flowInputList}
                             flowOutputList={flowOutputList}
                             flowPlaceholders={placeholders}
+                            onBeforeStructureChange={markLocalStructureChange}
+                            onAddBlankAt={addBlankNodeAt}
                             isActive={tabActive !== false}
                         />
                         <div
@@ -932,6 +1010,23 @@ export default function FlowEditor({
                             >
                                 <ExtractRecordIcon className="w-3.5 h-3.5" />
                                 提取为单独记录
+                            </button>
+                            <button
+                                onClick={handleAddToQuickUse}
+                                disabled={!quickRootId}
+                                className={`px-3 py-1.5 text-sm border rounded inline-flex items-center gap-1.5 ${
+                                    inQuickUse
+                                        ? 'bg-white border-[#c8c8c8] text-[#333] hover:bg-[#f0f0f0]'
+                                        : (!quickRootId
+                                            ? 'bg-[#f5f5f5] border-[#d8d8d8] text-[#bbb] cursor-not-allowed'
+                                            : 'bg-white border-[#c8c8c8] text-[#333] hover:bg-[#f0f0f0]')
+                                }`}
+                                title={!quickRootId ? '请先保存记录后再加入素材库' : (inQuickUse ? '从素材库 · 快速使用中移除' : '加入到素材库 · 快速使用')}
+                            >
+                                <span className={inQuickUse ? 'text-[#e8a33d]' : 'text-[#bbbbbb]'} style={{ fontSize: 13 }}>
+                                    {inQuickUse ? '★' : '☆'}
+                                </span>
+                                {inQuickUse ? '已加入素材库' : '加入到素材库'}
                             </button>
                         </div>
 

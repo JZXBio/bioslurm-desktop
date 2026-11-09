@@ -265,10 +265,8 @@ export default function EditorWindow({
         window.addEventListener('mouseup', onUp);
     }, [rect, maximized, hostSize]);
 
-    if (!visible) return null;
     if (!host) return null;
     if (!tabs || tabs.length === 0) return null;
-    if (minimized) return null;
     if (!rect) return null;
 
     const titleBarInset = getTitleBarInset();
@@ -292,7 +290,11 @@ export default function EditorWindow({
         };
 
     return createPortal(
-        <div ref={wrapperRef} style={boxStyle} className="flex">
+        <div
+            ref={wrapperRef}
+            style={{ ...boxStyle, display: (visible && !minimized) ? undefined : 'none' }}
+            className="flex"
+        >
             <div data-editor-window="1" className="relative flex flex-col w-full h-full bg-[#ececec] border border-[#b8b8b8] shadow-2xl overflow-hidden">
                 <EditorTabBar
                     tabs={tabs}

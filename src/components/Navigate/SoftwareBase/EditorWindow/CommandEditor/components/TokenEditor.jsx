@@ -877,7 +877,7 @@ export default function TokenEditor({
             {popover && popPh && createPortal(
                 <div
                     data-ph-popover="true"
-                    className="fixed z-[2000000] bg-white border border-[#c8c8c8] rounded shadow-xl p-1.5 min-w-[280px]"
+                    className="fixed z-[2000000] bg-white border border-[#c8c8c8] rounded shadow-xl p-1.5 w-[300px]"
                     style={{ left: popover.left, top: popover.top }}
                     onMouseDown={(e) => e.stopPropagation()}
                 >

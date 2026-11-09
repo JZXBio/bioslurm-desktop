@@ -3,20 +3,35 @@
 import { useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { findNodeById } from '../../utils/tree';
-import { ArrowRightIcon, ExtractRecordIcon, EditPageIcon, SoftwareCommandIcon, SoftwareFlowIcon } from '../../../../icons/Navigate';
+import { ArrowRightIcon, ExtractRecordIcon, EditPageIcon, SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon } from '../../../../icons/Navigate';
 import IOSlotsPanel from './IOSlotsPanel';
 import EllipsisText from '../../shared/EllipsisText';
 import { setDragging } from '../../shared/dragState';
 import ConfirmDialog from '../../shared/ConfirmDialog';
 import { makeEdgeKey, edgeKeyTo } from './utils/edgeKey';
+import { mappingSlotIndex, outputSlotsOf, inputSlotsOf, makeSlotId } from '../CommandEditor/utils/slots';
 import { CopyIcon, DeleteIcon, PropertiesIcon } from '../../../../icons/ContextMenu';
 import { KeyboardIcon, PencilIcon } from '../../../../icons/System';
 import useSoftwareCommandStore from '../../../../../store/softwareCommandStore';
 
 const NODE_W = 220;
 const INPUT_NODE_W = 64;
+const EXTRACTOR_NODE_W = 64;
+const EXTRACTOR_PORT_GAP = 18;
 
-const nodeWidth = (n) => (n?.node_type === 'input' ? INPUT_NODE_W : NODE_W);
+const nodeOutputCount = (n) => (
+    n?.node_type === 'extractor' && Array.isArray(n.snapshot?.outputList)
+        ? n.snapshot.outputList.length
+        : 1
+);
+
+const nodeWidth = (n) => {
+    if (n?.node_type === 'input') return INPUT_NODE_W;
+    if (n?.node_type === 'extractor') {
+        return EXTRACTOR_NODE_W + Math.max(0, nodeOutputCount(n) - 1) * EXTRACTOR_PORT_GAP;
+    }
+    return NODE_W;
+};
 const NODE_H = 64;
 const ROW2_H = 30;
 const DOT = 12;
@@ -56,10 +71,10 @@ function loadCanvasView() {
 
 // kind 推导（五级）
 function deriveNodeKind(node) {
-    if (node?.source?.kind === 'flow' || node?.source?.kind === 'command') {
+    if (node?.source?.kind === 'flow' || node?.source?.kind === 'command' || node?.source?.kind === 'extractor') {
         return node.source.kind;
     }
-    if (node?.snapshot?.kind === 'flow' || node?.snapshot?.kind === 'command') {
+    if (node?.snapshot?.kind === 'flow' || node?.snapshot?.kind === 'command' || node?.snapshot?.kind === 'extractor') {
         return node.snapshot.kind;
     }
     const cat = node?.source?.category;
@@ -113,14 +128,24 @@ function boundsOf(list) {
 
 // 圆点中心（世界坐标）
 const inDot = (n) => ({ x: (n.pos_x || 0) + 6 + DOT / 2, y: (n.pos_y || 0) + NODE_H - ROW2_H / 2 });
-const outDot = (n) => ({ x: (n.pos_x || 0) + nodeWidth(n) - 6 - DOT / 2, y: (n.pos_y || 0) + NODE_H - ROW2_H / 2 });
+const outDot = (n, index = 0) => {
+    if (n?.node_type === 'extractor') {
+        const count = Math.max(1, nodeOutputCount(n));
+        const i = Math.max(0, Math.min(index, count - 1));
+        return {
+            x: (n.pos_x || 0) + nodeWidth(n) - 12 - i * EXTRACTOR_PORT_GAP,
+            y: (n.pos_y || 0) + NODE_H - ROW2_H / 2,
+        };
+    }
+    return { x: (n.pos_x || 0) + nodeWidth(n) - 6 - DOT / 2, y: (n.pos_y || 0) + NODE_H - ROW2_H / 2 };
+};
 
-export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], flowOutputList = [], flowPlaceholders = [], registerViewportCenter, isActive = true }) {
+export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], flowOutputList = [], flowPlaceholders = [], onBeforeStructureChange, onAddBlankAt, registerViewportCenter, isActive = true }) {
     const {
         nodes, edges, addNode, updateNodesPositions, addEdge,
         setSelectedNode, setSelectedEdge, clearSelection,
         removeNodes, removeEdge, removeEdges, removeEdgesBetween, duplicateNode, selectedNodeId, selectedEdgeId,
-        edgeMeta, updateEdgeMeta, updateNodeOverrides,
+        edgeMeta, updateEdgeMeta, updateNodeOverrides, mapNodes,
     } = flowGraph;
 
     const containerRef = useRef(null);
@@ -165,6 +190,9 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     const [preview, setPreview] = useState(null);
     // 单击输出点后的“已选中”状态（输出点显示红色边框），再点另一个元素即可连线
     const [armedFrom, setArmedFrom] = useState(null);
+    const [armedFromIndex, setArmedFromIndex] = useState(0);
+    const [flowToast, setFlowToast] = useState('');
+    const flowToastTimerRef = useRef(null);
     // 拖拽连线时悬停到的可接收元素（用于加阴影）
     const [dropHoverId, setDropHoverId] = useState(null);
 
@@ -219,13 +247,48 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     previewRef.current = preview;
     const armedRef = useRef(null);
     armedRef.current = armedFrom;
+    const armedIndexRef = useRef(0);
+    armedIndexRef.current = armedFromIndex;
     const connHandledRef = useRef(false);
     const scaleRef = useRef(scale);
     scaleRef.current = scale;
 
+    const showFlowToast = useCallback((message) => {
+        setFlowToast(message);
+        if (flowToastTimerRef.current) clearTimeout(flowToastTimerRef.current);
+        flowToastTimerRef.current = setTimeout(() => setFlowToast(''), 2400);
+    }, []);
+
+    useEffect(() => () => {
+        if (flowToastTimerRef.current) clearTimeout(flowToastTimerRef.current);
+    }, []);
+
+    const tryAddEdge = useCallback((fromNodeId, fromSlot, toNodeId, toSlot) => {
+        const sourceNode = (nodes || []).find((n) => n.id === fromNodeId);
+        const targetNode = (nodes || []).find((n) => n.id === toNodeId);
+        if (sourceNode?.node_type === 'input' && targetNode?.node_type === 'output') {
+            showFlowToast('输入元素不能直接连接输出元素');
+            return false;
+        }
+        if (targetNode?.node_type === 'extractor') {
+            if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow') {
+                showFlowToast('解析器只能连接普通命令或 Flow 元素');
+                return false;
+            }
+            if ((edges || []).some((e) => e.to_node_id === toNodeId)) {
+                showFlowToast('解析器只能有一个输入连线');
+                return false;
+            }
+        }
+        if (sourceNode?.node_type === 'extractor' && targetNode?.node_type === 'extractor') {
+            showFlowToast('解析器不能连接另一个解析器');
+            return false;
+        }
+        return addEdge(fromNodeId, fromSlot, toNodeId, toSlot);
+    }, [nodes, edges, addEdge, showFlowToast]);
+
     const nodeMovedRef = useRef(false);
-    const connMovedRef = useRef(false);
-    const dragBoundsRef = useRef(null);
+    const connMovedRef = useRef(false);    const dragBoundsRef = useRef(null);
     const clickTimerRef = useRef(null);
 
     useEffect(() => () => {
@@ -479,6 +542,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             // 只是单击输出点（没拖动、也没连上）→ 进入选中态
             if (dc && !moved && !handled) {
                 setArmedFrom(dc.nodeId);
+                setArmedFromIndex(dc.fromIndex || 0);
             }
         };
         window.addEventListener('mousemove', onMove);
@@ -489,14 +553,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         };
     }, [dragConn, toCanvasPoint]);
 
-    const handleOutputMouseDown = useCallback((e, node) => {
+    const handleOutputMouseDown = useCallback((e, node, portIndex = 0) => {
         e.stopPropagation();
         e.preventDefault();
         if (e.button !== 0) return;
 
         // 已经选中了某个输出点（红圈）：点另一个元素的输出点也算完成连线
         if (armedRef.current && armedRef.current !== node.id) {
-            addEdge(armedRef.current, { kind: 'output', index: 0 }, node.id, { kind: 'input', index: 0 });
+            tryAddEdge(armedRef.current, { kind: 'output', index: armedIndexRef.current }, node.id, { kind: 'input', index: 0 });
             connHandledRef.current = true;
             setArmedFrom(null);
             return;
@@ -504,6 +568,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         connMovedRef.current = false;
         connHandledRef.current = false;
         setArmedFrom(null);
+        setArmedFromIndex(portIndex);
 
         const nodeEl = e.currentTarget.closest('[data-node-id]');
         const nodeRect = nodeEl ? nodeEl.getBoundingClientRect() : null;
@@ -514,7 +579,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         );
 
         setSelectedNode(node.id);
-        setDragConn({ nodeId: node.id, start, nodeRect });
+        setDragConn({ nodeId: node.id, fromIndex: portIndex, start, nodeRect });
         setPreview(null);
     }, [setSelectedNode, toCanvasPoint]);
 
@@ -527,7 +592,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             setPreview(null);
             return;
         }
-        addEdge(dc.nodeId, { kind: 'output', index: 0 }, node.id, { kind: 'input', index: 0 });
+        tryAddEdge(dc.nodeId, { kind: 'output', index: dc.fromIndex || 0 }, node.id, { kind: 'input', index: 0 });
         connHandledRef.current = true;
         setDragConn(null);
         setPreview(null);
@@ -542,6 +607,27 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         try {
             let cmd = JSON.parse(raw);
             const p = toCanvasPoint(e.clientX, e.clientY);
+
+            if (cmd && cmd.__blank) {
+                const kind = cmd.kind === 'flow' ? 'flow' : (cmd.kind === 'extractor' ? 'extractor' : 'command');
+                const content_json = kind === 'extractor'
+                    ? {
+                        kind: 'extractor',
+                        name: '参数解析器',
+                        inputList: [{ type: 'literal', value: '', name: '输入', shape: 'scalar', slotId: makeSlotId('in') }],
+                        outputList: [],
+                    }
+                    : (kind === 'flow'
+                        ? { kind: 'flow', nodes: [], edges: [], placeholders: [], inputList: [], outputList: [], script_header: 'set -euo pipefail' }
+                        : { kind: 'command', raw_command: '', tags: [], placeholders: [], inputList: [], outputList: [], scripts: [] });
+                await addNode({
+                    id: null,
+                    name: kind === 'extractor' ? '参数解析器' : (kind === 'flow' ? '空白流程' : '空白命令'),
+                    category: '',
+                    content_json,
+                }, p.x - (kind === 'extractor' ? EXTRACTOR_NODE_W : NODE_W) / 2, p.y - NODE_H / 2);
+                return;
+            }
 
             if (cmd && cmd.__nodeRef) {
                 const res = await window.electronAPI.softwareCommandGet(cmd.rootId);
@@ -581,10 +667,9 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
 
         // 🔥 已经单击选中了某个输出点：点另一个元素就直接连线
         if (!isInputTarget && armedRef.current && armedRef.current !== node.id) {
-            addEdge(armedRef.current, { kind: 'output', index: 0 }, node.id, { kind: 'input', index: 0 });
+            tryAddEdge(armedRef.current, { kind: 'output', index: armedIndexRef.current }, node.id, { kind: 'input', index: 0 });
             connHandledRef.current = true;
             setArmedFrom(null);
-            // 只屏蔽紧随其后的那一次第二排点击，稍后自动复位
             setTimeout(() => { connHandledRef.current = false; }, 400);
             return;
         }
@@ -621,7 +706,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         const fromId = dragConnRef.current?.nodeId;
         if (!fromId || fromId === node.id) return;
         e.stopPropagation();
-        addEdge(fromId, { kind: 'output', index: 0 }, node.id, { kind: 'input', index: 0 });
+        tryAddEdge(fromId, { kind: 'output', index: dragConnRef.current?.fromIndex || 0 }, node.id, { kind: 'input', index: 0 });
         connHandledRef.current = true;
         setDragConn(null);
         setPreview(null);
@@ -793,8 +878,27 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         window.addEventListener('mouseup', onUp);
     };
 
+    const openParserPanel = useCallback((node, x, y) => {
+        const inputEdge = (edges || []).find((e) => e.to_node_id === node.id);
+        setIoPanel((cur) => (
+            cur && cur.mode === 'extractor' && cur.nodeId === node.id
+                ? null
+                : {
+                    mode: 'extractor',
+                    nodeId: node.id,
+                    sourceNodeId: inputEdge?.from_node_id || null,
+                    x,
+                    y,
+                }
+        ));
+    }, [edges]);
+
     const openNodeEditor = useCallback((node) => {
         if (!node?.id || !rootFlowId) return;
+        if (deriveNodeKind(node) === 'extractor') {
+            openParserPanel(node, Math.max(20, window.innerWidth / 2 - 410), Math.max(20, window.innerHeight / 2 - 260));
+            return;
+        }
         window.dispatchEvent(new CustomEvent('bioslurm-workspace-open-child', {
             detail: {
                 nodeId: node.id,
@@ -802,20 +906,24 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 kind: deriveNodeKind(node),
             },
         }));
-    }, [rootFlowId]);
+    }, [rootFlowId, openParserPanel]);
 
     // 第二排空白处单击：等 220ms 确认不是双击，再打开“输入 + 输出”
     // 第二排双击：打开输入/输出属性浮窗
     const handleRow2Click = useCallback((e, node) => {
         e.stopPropagation();
         nodeMovedRef.current = false;   // 双击本身就是要打开浮窗，清掉上一次拖拽的残留标记
+        if (deriveNodeKind(node) === 'extractor') {
+            openParserPanel(node, e.clientX, e.clientY);
+            return;
+        }
         // 已经显示这个元素的信息 → 再双击就关掉
         setIoPanel((cur) => (
             cur && cur.mode === 'node' && cur.nodeId === node.id
                 ? null
                 : { mode: 'node', nodeId: node.id, x: e.clientX, y: e.clientY }
         ));
-    }, []);
+    }, [openParserPanel]);
 
     const handleNodeContextMenu = useCallback((e, node) => {
         e.preventDefault();
@@ -832,6 +940,12 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             setMenu({ type: 'output-node', nodeId: node.id, x: e.clientX, y: e.clientY });
             return;
         }
+        if (node.node_type === 'extractor') {
+            setSelectedIds([node.id]);
+            setSelectedNode(node.id);
+            setMenu({ type: 'extractor', nodeId: node.id, x: e.clientX, y: e.clientY });
+            return;
+        }
         const isMulti = (selectedIds.length > 1 && selectedIds.includes(node.id)) || selectedEdgeIds.length > 0;
         if (isMulti) {
             setMenu({ type: 'selection', x: e.clientX, y: e.clientY });
@@ -846,6 +960,28 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     const EMPTY_SET = useMemo(() => new Set(), []);
     const EMPTY_MAP = useMemo(() => new Map(), []);
 
+    // 解析器必须有输入连线；输入线被删除（或上游节点被删除）时，
+    // 清掉解析器参数配置和输出参数，避免留下孤立规则。
+    useEffect(() => {
+        const connected = new Set((edges || []).filter((e) => e.to_node_id).map((e) => e.to_node_id));
+        const orphaned = (nodes || []).filter((n) => n?.node_type === 'extractor'
+            && !connected.has(n.id)
+            && (n.snapshot?.extractor || (n.snapshot?.outputList || []).length > 0));
+        if (orphaned.length === 0) return;
+        const ids = new Set(orphaned.map((n) => n.id));
+        mapNodes((n) => {
+            if (!ids.has(n.id)) return n;
+            return {
+                ...n,
+                snapshot: {
+                    ...n.snapshot,
+                    extractor: null,
+                    outputList: [],
+                },
+            };
+        });
+    }, [nodes, edges, mapNodes]);
+
     const edgeAgg = useMemo(() => {
         const counts = new Map();          // edgeId -> 对应数量
         const usedInputs = new Map();      // nodeId -> Set(index)
@@ -855,28 +991,36 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         (edges || []).forEach((e) => {
             const key = makeEdgeKey(e.from_node_id, e.to_node_id);
             const mapping = edgeMeta?.[key]?.mapping || [];
-            counts.set(e.id, mapping.length);
+            const fromNode = nodeMap.get(e.from_node_id);
+            const toNode = nodeMap.get(e.to_node_id);
+            const fromList = outputSlotsOf(fromNode, flowInputList);
+            const toList = inputSlotsOf(toNode, flowOutputList);
+            let validCount = 0;
 
             mapping.forEach((m) => {
-                if (Number.isInteger(m.from)) {
+                const fromIdx = mappingSlotIndex(m, 'from', fromList);
+                const toIdx = mappingSlotIndex(m, 'to', toList);
+                if (fromIdx >= 0 && toIdx >= 0) validCount += 1;
+                if (fromIdx >= 0) {
                     if (!outputCounts.has(e.from_node_id)) outputCounts.set(e.from_node_id, new Map());
                     const om = outputCounts.get(e.from_node_id);
-                    om.set(m.from, (om.get(m.from) || 0) + 1);
+                    om.set(fromIdx, (om.get(fromIdx) || 0) + 1);
                 }
-                if (Number.isInteger(m.to)) {
+                if (toIdx >= 0) {
                     if (!usedInputs.has(e.to_node_id)) usedInputs.set(e.to_node_id, new Set());
-                    usedInputs.get(e.to_node_id).add(m.to);
+                    usedInputs.get(e.to_node_id).add(toIdx);
 
                     if (!inputUsers.has(e.to_node_id)) inputUsers.set(e.to_node_id, new Map());
                     const im = inputUsers.get(e.to_node_id);
-                    if (!im.has(m.to)) im.set(m.to, new Set());
-                    im.get(m.to).add(key);
+                    if (!im.has(toIdx)) im.set(toIdx, new Set());
+                    im.get(toIdx).add(key);
                 }
             });
+            counts.set(e.id, validCount);
         });
 
         return { counts, usedInputs, outputCounts, inputUsers };
-    }, [edges, edgeMeta]);
+    }, [edges, edgeMeta, nodeMap, flowInputList, flowOutputList]);
 
     const ox = canvas.ox;
     const oy = canvas.oy;
@@ -891,20 +1035,6 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         const el = containerRef.current;
         const host = (el && el.closest && el.closest('[data-editor-window]')) || el || null;
         setPortalEl(host);
-    }, []);
-
-    // 画布被隐藏（切到其它页面、窗口最小化）时，关掉浮动面板
-    useEffect(() => {
-        // 切换标签页时画布只是被隐藏，不能因此关闭属性浮窗
-
-        const onVisibility = () => {
-            if (document.visibilityState === 'hidden') setIoPanel(null);
-        };
-        document.addEventListener('visibilitychange', onVisibility);
-
-        return () => {
-            document.removeEventListener('visibilitychange', onVisibility);
-        };
     }, []);
 
     // 占位符选择：稳定的回调，避免每次画布重渲染都重新创建
@@ -925,11 +1055,12 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             if (e.to_node_id !== panelNodeRaw.id) continue;
             const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
             for (const m of meta?.mapping || []) {
-                if (Number.isInteger(m?.to)) counts.set(m.to, (counts.get(m.to) || 0) + 1);
+                const idx = mappingSlotIndex(m, 'to', flowOutputList);
+                if (idx >= 0) counts.set(idx, (counts.get(idx) || 0) + 1);
             }
         }
         return counts;
-    }, [panelNodeRaw, edges, edgeMeta]);
+    }, [panelNodeRaw, edges, edgeMeta, flowOutputList]);
 
     const outputUsedAnywhere = useMemo(() => {
         const set = new Set();
@@ -938,11 +1069,12 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             if (!toNode || toNode.node_type !== 'output') continue;
             const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
             for (const m of meta?.mapping || []) {
-                if (Number.isInteger(m?.to)) set.add(m.to);
+                const idx = mappingSlotIndex(m, 'to', flowOutputList);
+                if (idx >= 0) set.add(idx);
             }
         }
         return set;
-    }, [edges, edgeMeta, nodeMap]);
+    }, [edges, edgeMeta, nodeMap, flowOutputList]);
 
     // 整个流程里，每个 flow 输入项被所有输入组件引用的总次数
     const inputTotalCounts = useMemo(() => {
@@ -952,13 +1084,12 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             if (!fromNode || fromNode.node_type !== 'input') continue;
             const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
             for (const m of meta?.mapping || []) {
-                if (Number.isInteger(m?.from)) {
-                    counts.set(m.from, (counts.get(m.from) || 0) + 1);
-                }
+                const idx = mappingSlotIndex(m, 'from', flowInputList);
+                if (idx >= 0) counts.set(idx, (counts.get(idx) || 0) + 1);
             }
         }
         return counts;
-    }, [edges, edgeMeta, nodeMap]);
+    }, [edges, edgeMeta, nodeMap, flowInputList]);
 
     const panelNode = panelNodeRaw?.node_type === 'input'
         ? { ...panelNodeRaw, snapshot: { ...panelNodeRaw.snapshot, inputList: flowInputList } }
@@ -976,12 +1107,15 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             if (!e || e.id === panelEdge.id) continue;
             if (e.to_node_id !== targetId) continue;
             const meta = edgeMeta && edgeMeta[makeEdgeKey(e.from_node_id, e.to_node_id)];
+            const targetNode = nodeMap.get(targetId);
+            const targetSlots = inputSlotsOf(targetNode, flowOutputList);
             for (const m of (meta && meta.mapping) || []) {
-                if (Number.isInteger(m?.to)) set.add(m.to);
+                const idx = mappingSlotIndex(m, 'to', targetSlots);
+                if (idx >= 0) set.add(idx);
             }
         }
         return set;
-    }, [edges, edgeMeta, panelEdge]);
+    }, [edges, edgeMeta, panelEdge, nodeMap, flowOutputList]);
 
     const panelFromNodeRaw = panelEdge ? (nodeMap.get(panelEdge.from_node_id) || null) : null;
     const panelFromNode = panelFromNodeRaw?.node_type === 'input'
@@ -994,6 +1128,22 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     // 浮窗里的对应关系 / 行顺序，按连线持久化（from::to）
     const panelEdgeKey = panelEdge ? makeEdgeKey(panelEdge.from_node_id, panelEdge.to_node_id) : null;
     const panelMeta = panelEdgeKey ? (edgeMeta?.[panelEdgeKey] || {}) : {};
+    const panelFromSlots = panelEdge
+        ? outputSlotsOf(panelFromNode, flowInputList)
+        : inputSlotsOf(panelNode, flowOutputList);
+    const panelToSlots = panelEdge
+        ? inputSlotsOf(panelToNode, flowOutputList)
+        : outputSlotsOf(panelNode, flowInputList);
+    const panelMetaUi = useMemo(() => {
+        const mapping = (panelMeta.mapping || [])
+            .map((m) => ({
+                ...m,
+                from: mappingSlotIndex(m, 'from', panelFromSlots),
+                to: mappingSlotIndex(m, 'to', panelToSlots),
+            }))
+            .filter((m) => m.from >= 0 && m.to >= 0);
+        return { ...panelMeta, mapping };
+    }, [panelMeta, panelFromSlots, panelToSlots]);
     // 当前浮窗节点：哪些输入已被连线、每个输出被使用了几次
     const panelUsage = useMemo(() => {
         if (!panelNode) return { usedInputs: EMPTY_SET, outputCounts: EMPTY_MAP };
@@ -1016,7 +1166,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 if (!toNode || toNode.node_type !== 'output') continue;
                 const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
                 for (const m of meta?.mapping || []) {
-                    if (Number.isInteger(m?.to)) set.add(m.to);
+                    const idx = mappingSlotIndex(m, 'to', flowOutputList);
+                    if (idx >= 0) set.add(idx);
                 }
             }
             return set;
@@ -1030,7 +1181,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             if (usedByOther) set.add(idx);
         });
         return set;
-    }, [edgeAgg, panelEdge, panelEdgeKey, edges, edgeMeta, nodeMap]);
+    }, [edgeAgg, panelEdge, panelEdgeKey, edges, edgeMeta, nodeMap, flowOutputList]);
 
     return (
         <div
@@ -1244,7 +1395,12 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             if (armedRef.current) {
                                 e.preventDefault();
                                 setArmedFrom(null);
+                                return;
                             }
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const p = toCanvasPoint(e.clientX, e.clientY);
+                            setMenu({ type: 'canvas', x: e.clientX, y: e.clientY, canvasX: p.x, canvasY: p.y });
                         }}
                     >
                         <svg
@@ -1265,7 +1421,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 const toNode = nodeMap.get(edge.to_node_id);
                                 if (!fromNode || !toNode) return null;
 
-                                const a = outDot(fromNode);
+                                const a = outDot(fromNode, edge.from_slot?.index || 0);
                                 const b = inDot(toNode);
                                 const x1 = a.x + ox;
                                 const y1 = a.y + oy;
@@ -1313,6 +1469,16 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                 setSelectedEdge(edge.id);
                                                 setSelectedIds([]);
                                                 setSelectedEdgeIds([]);
+                                                const fromNode = nodeMap.get(edge.from_node_id);
+                                                const toNode = nodeMap.get(edge.to_node_id);
+                                                if (fromNode?.node_type === 'extractor') {
+                                                    setIoPanel({ mode: 'edge', edgeId: edge.id, x: e.clientX, y: e.clientY });
+                                                    return;
+                                                }
+                                                if (toNode?.node_type === 'extractor') {
+                                                    setIoPanel({ mode: 'extractor-edge', edgeId: edge.id, x: e.clientX, y: e.clientY });
+                                                    return;
+                                                }
                                                 // 已经显示这条连线的信息 → 再双击就关掉
                                                 setIoPanel((cur) => (
                                                     cur && cur.mode === 'edge' && cur.edgeId === edge.id
@@ -1491,6 +1657,85 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
 
                             const kind = deriveNodeKind(node);
 
+                            if (kind === 'extractor') {
+                                const hasInput = (edges || []).some((e) => e.to_node_id === node.id);
+                                return (
+                                    <div
+                                        key={node.id}
+                                        data-node-id={node.id}
+                                        className={`absolute bg-white border-2 rounded-lg flex flex-col select-none overflow-visible
+                                            ${(selectedNodeId === node.id || selectedIds.includes(node.id)) ? 'border-[#4a90d9]' : 'border-[#c4b5fd]'}
+                                            ${(dragConn && dropHoverId === node.id && dragConn.nodeId !== node.id)
+                                                ? 'shadow-lg'
+                                                : 'shadow-md'}`}
+                                        style={{ left: (node.pos_x || 0) + ox, top: (node.pos_y || 0) + oy, width: nodeWidth(node), height: NODE_H, zIndex: zIndexById.get(node.id) || 10 }}
+                                        onMouseDown={(e) => handleNodeMouseDown(e, node)}
+                                        onMouseUp={(e) => handleNodeMouseUp(e, node)}
+                                        onMouseEnter={() => { if (dragConn && dragConn.nodeId !== node.id) setDropHoverId(node.id); }}
+                                        onMouseLeave={() => { setDropHoverId((cur) => (cur === node.id ? null : cur)); }}
+                                        onContextMenu={(e) => handleNodeContextMenu(e, node)}
+                                    >
+                                        <div
+                                            className="flex-1 min-h-0 flex items-center justify-center bg-[#ede9fe] rounded-t-[6px] cursor-move"
+                                            onDoubleClick={(e) => handleRow2Click(e, node)}
+                                            title="参数解析器"
+                                        >
+                                            <ExtractorIcon className="w-5 h-5" />
+                                        </div>
+                                        <div
+                                            className="flex items-center justify-start px-[6px] flex-shrink-0 border-t border-[#e5e5e5] cursor-pointer relative"
+                                            style={{ height: ROW2_H }}
+                                            onDoubleClick={(e) => handleRow2Click(e, node)}
+                                        >
+                                            <span
+                                                className={`w-3 h-3 rounded-full cursor-crosshair border ${hasInput
+                                                    ? 'bg-[#34c46a] border-[#1f8f4c] ring-2 ring-[#34c46a]/25'
+                                                    : 'bg-gray-300 border-gray-500'}`}
+                                                title="输入（解析器只能接一条输入连线）"
+                                                onMouseDown={(e) => {
+                                                    e.stopPropagation();
+                                                    if (armedRef.current && armedRef.current !== node.id) {
+                                                        tryAddEdge(armedRef.current, { kind: 'output', index: armedIndexRef.current }, node.id, { kind: 'input', index: 0 });
+                                                        connHandledRef.current = true;
+                                                        setArmedFrom(null);
+                                                    }
+                                                }}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    e.preventDefault();
+                                                    handleRow2Click(e, node);
+                                                }}
+                                                onMouseUp={(e) => handleInputMouseUp(e, node)}
+                                                onContextMenu={(e) => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                    setMenu({ type: 'port', nodeId: node.id, port: 'in', x: e.clientX, y: e.clientY });
+                                                }}
+                                            />
+                                            {(node.snapshot?.outputList || []).map((p, i) => (
+                                                <span
+                                                    key={p.slotId || p.name || i}
+                                                    className={`absolute w-3 h-3 rounded-full border cursor-crosshair
+                                                        ${((dragConn && dragConn.nodeId === node.id && (dragConn.fromIndex || 0) === i) || (armedFrom === node.id && armedFromIndex === i))
+                                                            ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
+                                                            : 'bg-blue-300 border-blue-500'}`}
+                                                    style={{ right: 6 + i * EXTRACTOR_PORT_GAP, top: '50%', marginTop: -6 }}
+                                                    title={`${p.name || '输出参数'}（按住拖出连线）`}
+                                                    onMouseDown={(e) => handleOutputMouseDown(e, node, i)}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    onDoubleClick={(e) => e.stopPropagation()}
+                                                    onContextMenu={(e) => {
+                                                        e.preventDefault();
+                                                        e.stopPropagation();
+                                                        setMenu({ type: 'port', nodeId: node.id, port: 'out', x: e.clientX, y: e.clientY });
+                                                    }}
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
+                                );
+                            }
+
                             return (
                                 <div
                                     key={node.id}
@@ -1500,7 +1745,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         ${(dragConn && dropHoverId === node.id && dragConn.nodeId !== node.id)
                                             ? 'shadow-lg'
                                             : 'shadow-md'}`}
-                                    style={{ left: (node.pos_x || 0) + ox, top: (node.pos_y || 0) + oy, width: NODE_W, height: NODE_H, zIndex: zIndexById.get(node.id) || 10 }}
+                                    style={{ left: (node.pos_x || 0) + ox, top: (node.pos_y || 0) + oy, width: nodeWidth(node), height: NODE_H, zIndex: zIndexById.get(node.id) || 10 }}
                                     onMouseDown={(e) => handleNodeMouseDown(e, node)}
                                     onMouseUp={(e) => handleNodeMouseUp(e, node)}
                                     onMouseEnter={() => { if (dragConn && dragConn.nodeId !== node.id) setDropHoverId(node.id); }}
@@ -1515,7 +1760,9 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         <span className="flex-shrink-0 flex items-center justify-center" style={{ width: 14, height: 14 }}>
                                             {kind === 'flow'
                                                 ? <SoftwareFlowIcon className="w-3.5 h-3.5" />
-                                                : <SoftwareCommandIcon className="w-3.5 h-3.5" />}
+                                                : kind === 'extractor'
+                                                    ? <ExtractorIcon className="w-3.5 h-3.5" />
+                                                    : <SoftwareCommandIcon className="w-3.5 h-3.5" />}
                                         </span>
                                         <EllipsisText
                                             text={node.snapshot?.name || node.source?.name || '未知名称'}
@@ -1554,7 +1801,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                             onMouseDown={(e) => {
                                                 e.stopPropagation();
                                                 if (armedRef.current && armedRef.current !== node.id) {
-                                                    addEdge(armedRef.current, { kind: 'output', index: 0 }, node.id, { kind: 'input', index: 0 });
+                                                    tryAddEdge(armedRef.current, { kind: 'output', index: armedIndexRef.current }, node.id, { kind: 'input', index: 0 });
                                                     connHandledRef.current = true;
                                                     setArmedFrom(null);
                                                 }
@@ -1596,7 +1843,9 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             {/* 输入/输出浮窗 */}
                     {isActive && ioPanel && (panelNodeRaw || (panelEdge && panelFromNode && panelToNode)) && createPortal(
                 <IOSlotsPanel
-                    key={ioPanel.mode === 'edge' ? `edge_${ioPanel.edgeId}` : `${ioPanel.mode}_${ioPanel.nodeId}`}
+                    key={ioPanel.mode === 'edge'
+                        ? `edge_${ioPanel.edgeId}`
+                        : (ioPanel.mode === 'extractor-edge' ? `extractor_edge_${ioPanel.edgeId}` : `${ioPanel.mode}_${ioPanel.nodeId}`)}
                     mode={ioPanel.mode}
                     node={panelNode}
                     edge={panelEdge}
@@ -1615,9 +1864,46 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             height: r.height,
                         };
                     }}
-                    meta={panelMeta}
+                    meta={panelMetaUi}
                     portalTarget={portalEl}
                     placeholders={flowPlaceholders}
+                    extractorSourceNode={ioPanel?.sourceNodeId ? nodeMap.get(ioPanel.sourceNodeId) : null}
+                    onExtractorChange={(nextConfig) => {
+                        if (!ioPanel?.nodeId) return;
+                        mapNodes((n) => (n.id === ioPanel.nodeId
+                            ? { ...n, snapshot: { ...n.snapshot, extractor: nextConfig } }
+                            : n));
+                    }}
+                    onCreateExtractorOutput={(name, value) => {
+                        if (!ioPanel?.nodeId) return null;
+                        const slotId = makeSlotId('out');
+                        mapNodes((n) => {
+                            if (n.id !== ioPanel.nodeId) return n;
+                            const list = Array.isArray(n.snapshot?.outputList) ? n.snapshot.outputList : [];
+                            return {
+                                ...n,
+                                snapshot: {
+                                    ...n.snapshot,
+                                    outputList: [...list, { slotId, name, value: value || '<根据参数解析器>', type: 'literal', shape: 'scalar' }],
+                                },
+                            };
+                        });
+                        return slotId;
+                    }}
+                    onDeleteExtractorOutput={(key) => {
+                        if (!ioPanel?.nodeId || !key) return;
+                        mapNodes((n) => {
+                            if (n.id !== ioPanel.nodeId) return n;
+                            const list = Array.isArray(n.snapshot?.outputList) ? n.snapshot.outputList : [];
+                            return {
+                                ...n,
+                                snapshot: {
+                                    ...n.snapshot,
+                                    outputList: list.filter((p) => (p.slotId || p.name) !== key),
+                                },
+                            };
+                        });
+                    }}
                     onPlaceholderOverride={handlePlaceholderOverride}
                     aUnique={panelToNodeRaw?.node_type === 'output'}
                     blockedB={blockedB}
@@ -1631,7 +1917,13 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                         if (!panelEdgeKey) return;
                         const toId = panelEdge?.to_node_id;
                         const newTos = new Set((next.mapping || []).map((m) => m.to));
-                        updateEdgeMeta(panelEdgeKey, next);
+                        const nextMapping = (next.mapping || []).map((m) => ({
+                            ...m,
+                            fromSlotId: panelFromSlots[m.from]?.slotId || null,
+                            toSlotId: panelToSlots[m.to]?.slotId || null,
+                        }));
+                        const newToIds = new Set(nextMapping.map((m) => m.toSlotId).filter(Boolean));
+                        updateEdgeMeta(panelEdgeKey, { ...next, mapping: nextMapping });
                         // 一一对应：同一个输入槽只能属于一条连线
                         if (newTos.size > 0 && toId) {
                             const targetIsOutput = (nodeMap.get(toId) || null)?.node_type === 'output';
@@ -1644,7 +1936,10 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 } else if (otherTo !== toId) {
                                     return;
                                 }
-                                const filtered = (meta.mapping || []).filter((m) => !newTos.has(m.to));
+                                const filtered = (meta.mapping || []).filter((m) => {
+                                    if (m.toSlotId && newToIds.has(m.toSlotId)) return false;
+                                    return !newTos.has(m.to);
+                                });
                                 if (filtered.length !== (meta.mapping || []).length) {
                                     updateEdgeMeta(k, { ...meta, mapping: filtered });
                                 }
@@ -1673,7 +1968,55 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     onMouseDown={(e) => e.stopPropagation()}
                     onContextMenu={(e) => e.preventDefault()}
                 >
-                    {menu.type === 'output-node' ? (
+                    {menu.type === 'canvas' ? (
+                        <>
+                            {[
+                                ['command', '新建空白命令'],
+                                ['flow', '新建空白流程'],
+                                ['extractor', '新建参数解析器'],
+                            ].map(([kind, label]) => (
+                                <button
+                                    key={kind}
+                                    onClick={() => {
+                                        const { canvasX, canvasY } = menu;
+                                        setMenu(null);
+                                        onAddBlankAt?.(kind, canvasX, canvasY);
+                                    }}
+                                    className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                                >
+                                    <span className="w-4 h-4 flex items-center justify-center">
+                                        {kind === 'extractor'
+                                            ? <ExtractorIcon className="w-3.5 h-3.5" />
+                                            : kind === 'flow'
+                                                ? <SoftwareFlowIcon className="w-3.5 h-3.5" />
+                                                : <SoftwareCommandIcon className="w-3.5 h-3.5" />}
+                                    </span>
+                                    {label}
+                                </button>
+                            ))}
+                        </>
+                    ) : menu.type === 'extractor' ? (
+                        <>
+                            <button
+                                onClick={() => {
+                                    const parserNode = nodeMap.get(menu.nodeId);
+                                    setMenu(null);
+                                    if (parserNode) openParserPanel(parserNode, menu.x, menu.y);
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
+                                信息
+                            </button>
+                            <button
+                                onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
+                                删除
+                            </button>
+                        </>
+                    ) : menu.type === 'output-node' ? (
                         <>
                             <button
                                 onClick={() => {
@@ -1735,8 +2078,17 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             <button
                                 onClick={() => {
                                     const edgeId = menu.edgeId;
+                                    const edgeObj = (edges || []).find((e) => e.id === edgeId);
+                                    const fromNode = edgeObj ? nodeMap.get(edgeObj.from_node_id) : null;
+                                    const toNode = edgeObj ? nodeMap.get(edgeObj.to_node_id) : null;
                                     setMenu(null);
-                                    setIoPanel({ mode: 'edge', edgeId, x: menu.x, y: menu.y });
+                                    if (fromNode?.node_type === 'extractor') {
+                                        setIoPanel({ mode: 'edge', edgeId, x: menu.x, y: menu.y });
+                                    } else if (toNode?.node_type === 'extractor') {
+                                        setIoPanel({ mode: 'extractor-edge', edgeId, x: menu.x, y: menu.y });
+                                    } else {
+                                        setIoPanel({ mode: 'edge', edgeId, x: menu.x, y: menu.y });
+                                    }
                                 }}
                                 className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
@@ -1789,8 +2141,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             <button
                                 onClick={() => {
                                     const nodeId = menu.nodeId;
+                                    const hoverNode = nodeMap.get(nodeId);
                                     setMenu(null);
-                                    setIoPanel({ mode: 'node', nodeId, x: menu.x, y: menu.y });
+                                    if (hoverNode?.node_type === 'extractor') {
+                                        const parserNode = nodeMap.get(menu.nodeId);
+                                        if (parserNode) openParserPanel(parserNode, menu.x, menu.y);
+                                    } else {
+                                        setIoPanel({ mode: 'node', nodeId, x: menu.x, y: menu.y });
+                                    }
                                 }}
                                 className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
@@ -1843,6 +2201,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                         const pd = pendingDelete;
                         setPendingDelete(null);
                         if (!pd) return;
+                        // 删除前先标记本地结构变化，避免切回 Flow 时旧快照把节点重新加回来
+                        onBeforeStructureChange?.();
                         if (pd.type === 'port') {
                             const ids = (edges || [])
                                 .filter((e) => (pd.port === 'out' ? e.from_node_id === pd.nodeId : e.to_node_id === pd.nodeId))
@@ -1867,6 +2227,12 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                         }
                     }}
                 />
+            )}
+
+            {flowToast && (
+                <div className="absolute left-1/2 bottom-6 -translate-x-1/2 z-[2000003] px-3 py-2 rounded bg-[#3a1e1e] border border-[#9d4a4a] text-[#f0c8c8] text-[12px] shadow-xl whitespace-nowrap">
+                    {flowToast}
+                </div>
             )}
         </div>
     );
