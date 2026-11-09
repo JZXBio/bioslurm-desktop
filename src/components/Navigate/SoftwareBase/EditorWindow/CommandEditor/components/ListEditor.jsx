@@ -1,9 +1,19 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ListEditor.jsx
 import { useState, useRef, useMemo, useCallback } from 'react';
-import { normalizeColor, colorToCss } from '../utils';
-import { placeCaretAtEnd, insertPhSpanAtCaret, domToValue } from './ParamVarList/utils';
-import DefaultValueInput from './ParamVarList/DefaultValueInput';
+import TokenEditor from './TokenEditor';
 import PlaceholderInsertMenu from './ParamVarList/PlaceholderInsertMenu';
+
+function rangesFromText(text, placeholders) {
+    const names = new Set((placeholders || []).map((p) => p.name));
+    const ranges = [];
+    const re = /\[([A-Za-z0-9_]+)\]/g;
+    let m;
+    while ((m = re.exec(String(text || ''))) !== null) {
+        if (!names.has(m[1])) continue;
+        ranges.push({ name: m[1], start: m.index, end: m.index + m[0].length });
+    }
+    return ranges;
+}
 
 function ListItemCard({
     index,
@@ -12,10 +22,16 @@ function ListItemCard({
     placeholders,
     onUpdate,
     onRemove,
+    onPlaceholderValueChange,
+    onPlaceholderChoicesChange,
+    onPlaceholderDisplayChange,
+    onPlaceholderModeChange,
+    onPlaceholderColorChange,
+    onRemovePlaceholder,
+    disablePlaceholderPopover = false,
 }) {
-    const editableRef = useRef(null);
     const addBtnRef = useRef(null);
-    const phColorMapRef = useRef({});
+    const editorRef = useRef(null);
     const [insertMenu, setInsertMenu] = useState(null);
 
     const dv = useMemo(() => {
@@ -26,16 +42,6 @@ function ListItemCard({
         if (typeof v === 'string') return { text: v, ranges: [] };
         return { text: '', ranges: [] };
     }, [item.value]);
-
-    useMemo(() => {
-        const map = {};
-        for (const p of placeholders || []) {
-            if (!p || !p.name) continue;
-            map[p.name] = colorToCss(normalizeColor(p.color));
-        }
-        phColorMapRef.current = map;
-        return map;
-    }, [placeholders]);
 
     // 输入/输出列表都允许在「文件 / 文字」之间切换
     const showShapeToggle = true;
@@ -52,28 +58,16 @@ function ListItemCard({
     }, []);
 
     const handlePickPlaceholder = useCallback((phName) => {
-        const el = editableRef.current;
-        if (!el) return;
-        if (document.activeElement !== el) {
-            el.focus();
-            placeCaretAtEnd(el);
-        }
-        insertPhSpanAtCaret(el, phName, phColorMapRef.current);
-        const next = domToValue(el);
-        onUpdate(listKey, index, {
-            ...item,
-            shape: item.shape || 'path',
-            value: { text: next.text, ranges: next.ranges },
-        });
-    }, [listKey, index, onUpdate, item]);
+        editorRef.current?.insertToken?.(phName);
+    }, []);
 
-    const handleChangeValue = useCallback((next) => {
+    const handleChangeValue = useCallback((nextText) => {
         onUpdate(listKey, index, {
             ...item,
             shape: item.shape || 'path',
-            value: { text: next.text, ranges: next.ranges },
+            value: { text: nextText, ranges: rangesFromText(nextText, placeholders) },
         });
-    }, [listKey, index, onUpdate, item]);
+    }, [listKey, index, onUpdate, item, placeholders]);
 
     const handleChangeName = useCallback((e) => {
         onUpdate(listKey, index, {
@@ -147,12 +141,19 @@ function ListItemCard({
                 )}
 
                 <div className="flex-1 min-w-0">
-                    <DefaultValueInput
-                        value={dv}
-                        onChange={handleChangeValue}
+                    <TokenEditor
+                        editorApiRef={editorRef}
+                        compact
+                        value={dv.text}
                         placeholders={placeholders || []}
-                        onMount={(el) => { editableRef.current = el; }}
-                        hidePlaceholder
+                        onChange={handleChangeValue}
+                        onPlaceholderValueChange={onPlaceholderValueChange}
+                        onPlaceholderChoicesChange={onPlaceholderChoicesChange}
+                        onPlaceholderDisplayChange={onPlaceholderDisplayChange}
+                        onPlaceholderModeChange={onPlaceholderModeChange}
+                        onPlaceholderColorChange={onPlaceholderColorChange}
+                        onRemovePlaceholder={onRemovePlaceholder}
+                        disablePlaceholderPopover={disablePlaceholderPopover}
                     />
                 </div>
                 <button
@@ -186,6 +187,13 @@ export default function ListEditor({
     onAdd,
     onRemove,
     onUpdate,
+    onPlaceholderValueChange,
+    onPlaceholderChoicesChange,
+    onPlaceholderDisplayChange,
+    onPlaceholderModeChange,
+    onPlaceholderColorChange,
+    onRemovePlaceholder,
+    disablePlaceholderPopover = false,
 }) {
     return (
         <div className="flex flex-col gap-1.5">
@@ -202,6 +210,13 @@ export default function ListEditor({
                             placeholders={placeholders}
                             onUpdate={onUpdate}
                             onRemove={onRemove}
+                            onPlaceholderValueChange={onPlaceholderValueChange}
+                            onPlaceholderChoicesChange={onPlaceholderChoicesChange}
+                            onPlaceholderDisplayChange={onPlaceholderDisplayChange}
+                            onPlaceholderModeChange={onPlaceholderModeChange}
+                            onPlaceholderColorChange={onPlaceholderColorChange}
+                            onRemovePlaceholder={onRemovePlaceholder}
+                            disablePlaceholderPopover={disablePlaceholderPopover}
                         />
                     );
                 })

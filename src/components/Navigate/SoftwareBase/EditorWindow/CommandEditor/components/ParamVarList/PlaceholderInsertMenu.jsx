@@ -7,6 +7,17 @@ const INSERT_MENU_W = 240;
 const INSERT_ITEM_H = 26;
 const INSERT_MAX_ITEMS = 10;
 
+function displayFor(p) {
+    if (!p) return '';
+    const mode = String(p.mode || 'free');
+    const choices = Array.isArray(p.choices) ? p.choices.map((v) => String(v ?? '')) : [];
+    const label = (v) => (v === '__EMPTY__' ? '<空值>' : v === '__UNSELECTED__' ? '<未选择>' : v);
+    if (mode === 'free') return p.display || '';
+    if (mode === 'auto_match') return choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
+    const all = choices.length ? choices.map(label).join(' / ') : '<未选择>';
+    return `{ ${all} }`;
+}
+
 function PlaceholderInsertMenu({ placeholders, anchorRect, onPick, onClose }) {
     const rootRef = useRef(null);
 
@@ -107,16 +118,16 @@ function PlaceholderInsertMenu({ placeholders, anchorRect, onPick, onClose }) {
                             title={name}
                         >
                             <span
-                                className="inline-block flex-shrink-0"
-                                style={{
-                                    width: 8,
-                                    height: 8,
-                                    background: cCss,
-                                    border: '1px solid rgba(0,0,0,0.3)',
-                                }}
-                            />
-                            <span className="font-mono truncate flex-1 min-w-0">
+                                className="px-1 py-0.5 rounded text-[10px] font-mono font-semibold text-white shrink-0"
+                                style={{ background: cCss }}
+                            >
                                 {name}
+                            </span>
+                            <span
+                                className="px-1.5 py-0.5 rounded text-[10px] font-semibold text-white truncate max-w-[130px]"
+                                style={{ background: cCss }}
+                            >
+                                {displayFor(p) || '（空）'}
                             </span>
                         </button>
                     );

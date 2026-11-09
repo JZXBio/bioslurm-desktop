@@ -24,12 +24,14 @@ export default function FlowMetaPanel({
     onAddOutputNode,
     onUpdatePlaceholderMode,
     onUpdatePlaceholderChoices,
+    onUpdatePlaceholderDisplay,
     onRemovePlaceholder,
     onSetPlaceholderColor,
     onCommitPlaceholderColor,
     onListAdd,
     onListRemove,
     onListUpdate,
+    width = 260,
 }) {
     const panelRef = useRef(null);
     const [panelH, setPanelH] = useState(0);
@@ -105,7 +107,8 @@ export default function FlowMetaPanel({
     return (
         <div
             ref={panelRef}
-            className="w-[260px] flex-shrink-0 border-l border-[#e0e0e0] bg-[#f7f7f7] flex flex-col min-h-0 thin-scrollbar"
+            className="flex-shrink-0 border-l border-[#e0e0e0] bg-[#f7f7f7] flex flex-col min-h-0 thin-scrollbar"
+            style={{ width }}
         >
             <div style={{ height: effPhH }} className="flex-shrink-0 min-h-0 px-2 pt-2 flex flex-col">
                 <SectionBox
@@ -120,6 +123,7 @@ export default function FlowMetaPanel({
                         onAddPlaceholder={onAddPlaceholder}
                         onUpdatePlaceholderMode={onUpdatePlaceholderMode}
                         onUpdatePlaceholderChoices={onUpdatePlaceholderChoices}
+                        onUpdatePlaceholderDisplay={onUpdatePlaceholderDisplay}
                         onRemovePlaceholder={onRemovePlaceholder}
                         onSetPlaceholderColor={onSetPlaceholderColor}
                         onCommitPlaceholderColor={onCommitPlaceholderColor}
@@ -153,6 +157,15 @@ export default function FlowMetaPanel({
                         onAdd={onListAdd}
                         onRemove={onListRemove}
                         onUpdate={onListUpdate}
+                        onPlaceholderValueChange={(name, value) => {
+                            const ph = (placeholders || []).find((p) => p.name === name);
+                            if (ph) onUpdatePlaceholderChoices?.(ph.id, value);
+                        }}
+                        onPlaceholderChoicesChange={onUpdatePlaceholderChoices}
+                        onPlaceholderDisplayChange={onUpdatePlaceholderDisplay}
+                        onPlaceholderModeChange={onUpdatePlaceholderMode}
+                        onPlaceholderColorChange={onSetPlaceholderColor}
+                        onRemovePlaceholder={onRemovePlaceholder}
                     />
                 </SectionBox>
             </div>
@@ -183,6 +196,15 @@ export default function FlowMetaPanel({
                         onAdd={onListAdd}
                         onRemove={onListRemove}
                         onUpdate={onListUpdate}
+                        onPlaceholderValueChange={(name, value) => {
+                            const ph = (placeholders || []).find((p) => p.name === name);
+                            if (ph) onUpdatePlaceholderChoices?.(ph.id, value);
+                        }}
+                        onPlaceholderChoicesChange={onUpdatePlaceholderChoices}
+                        onPlaceholderDisplayChange={onUpdatePlaceholderDisplay}
+                        onPlaceholderModeChange={onUpdatePlaceholderMode}
+                        onPlaceholderColorChange={onSetPlaceholderColor}
+                        onRemovePlaceholder={onRemovePlaceholder}
                     />
                 </SectionBox>
             </div>

@@ -26,7 +26,7 @@ function kindOf(contentJson) {
     return 'command';
 }
 
-export default function NodePalette({ currentFlowId }) {
+export default function NodePalette({ currentFlowId, width = 240 }) {
     const { commands, fetchCommands } = useSoftwareCommandStore();
     const quickItems = useQuickUseStore((s) => s.items);
     const toggleQuick = useQuickUseStore((s) => s.toggle);
@@ -207,7 +207,7 @@ export default function NodePalette({ currentFlowId }) {
     };
 
     return (
-        <div className="w-[240px] flex-shrink-0 bg-[#f7f7f7] border-r border-[#e0e0e0] flex flex-col min-h-0">
+        <div className="flex-shrink-0 bg-[#f7f7f7] border-r border-[#e0e0e0] flex flex-col min-h-0" style={{ width }}>
             {/* 搜索区 */}
             <div className="px-2 pt-2 pb-1 flex-shrink-0">
                 <div className="flex items-center gap-1">

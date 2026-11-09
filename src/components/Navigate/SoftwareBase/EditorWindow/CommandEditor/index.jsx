@@ -6,7 +6,13 @@ import { WarningIcon } from '../../../../icons/System';
 
 import { TYPING_DEBOUNCE_MS } from './constants';
 import { deriveVariables, normalizeInitialContent } from './utils';
-import { normalizeColor, colorToCss } from './utils/naming';
+import {
+    normalizeColor,
+    colorToCss,
+    nextPlaceholderNumber,
+    makeUniquePlaceholderName,
+    presetColorAt,
+} from './utils/naming';
 import { useCommandHistory } from './hooks/useCommandHistory';
 import { useSelectionSync } from './hooks/useSelectionSync';
 import { useTagOperations } from './hooks/useTagOperations';
@@ -17,13 +23,13 @@ import { registerSave } from '../saveRegistry';
 import { ExtractRecordIcon } from '../../../../icons/Navigate';
 
 import Toolbar from './components/Toolbar';
-import EditorCanvas from './components/EditorCanvas';
-import ParamVarList from './components/ParamVarList';
+import EditorCanvas from './components/TokenEditor';
 import ListEditor from './components/ListEditor';
 import MainCommandList from './components/MainCommandList';
 import SectionBox from './components/SectionBox';
 import ScriptListEditor from './components/ScriptListEditor';
 import PlaceholderList from './components/ParamVarList/PlaceholderList';
+import PlaceholderRow from './components/ParamVarList/PlaceholderRow';
 
 import ConfirmDialog from '../../shared/ConfirmDialog';
 
@@ -103,6 +109,8 @@ export default function CommandEditor({
 
     const [formData, setFormData] = useState(initialFormData);
     const [formError, setFormError] = useState('');
+    const [caretHint, setCaretHint] = useState(null);
+    const [listPhPopover, setListPhPopover] = useState(null);
 
     // ---- 本层是否有未保存修改（子层内容不算；本层命令内容/名称/分类算） ----
     const dirtySignature = useMemo(() => JSON.stringify({
@@ -393,6 +401,68 @@ export default function CommandEditor({
         mutations.removePlaceholderCascade(id);
     }, [mutations]);
 
+    const handlePlaceholderValueChange = useCallback((name, value) => {
+        const ph = (formData.placeholders || []).find(p => p.name === name);
+        if (!ph) return;
+        mutations.updatePlaceholder(ph.id, value);
+    }, [formData.placeholders, mutations]);
+
+    const openListPlaceholder = useCallback((name, rect) => {
+        const ph = (formData.placeholders || []).find(p => p.name === name);
+        if (!ph) return;
+        const width = 300;
+        let left = rect.left;
+        if (typeof window !== 'undefined' && left + width > window.innerWidth - 8) {
+            left = Math.max(8, rect.right - width);
+        }
+        setListPhPopover({ ph, left, top: rect.bottom + 4 });
+    }, [formData.placeholders]);
+
+    const addPlaceholderAtCursor = useCallback((kind = 'free') => {
+        if (!selection.selectionState?.active) {
+            setFormError('请先在命令输入区放置光标或选择位置');
+            return false;
+        }
+        const mode = kind === 'extension' ? 'auto_match' : (kind === 'variable' ? 'pre_select' : 'free');
+        const list = formData.placeholders || [];
+        const n = nextPlaceholderNumber(list);
+        const name = makeUniquePlaceholderName(list, mode, n);
+        const token = `[${name}]`;
+        const text = formData.raw_command || '';
+        const start = Math.max(0, Math.min(selection.selectionState.start ?? text.length, text.length));
+        const end = Math.max(start, Math.min(selection.selectionState.end ?? start, text.length));
+        const nextText = text.slice(0, start) + token + text.slice(end);
+
+        const item = {
+            id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            name,
+            value: '',
+            display: mode === 'free' ? '_____' : '',
+            color: presetColorAt(n),
+            mode,
+            choices: [],
+        };
+
+        setFormDataSafe(prev => ({
+            ...prev,
+            placeholders: [...(prev.placeholders || []), item],
+        }));
+        ops.handleTextChange(nextText);
+        setCaretHint({ offset: start + token.length, nonce: Date.now() });
+        return true;
+    }, [formData, ops, selection.selectionState, setFormDataSafe, textareaRef]);
+
+    const insertExistingPlaceholderAtCursor = useCallback((name) => {
+        if (!selection.selectionState?.active) return false;
+        const text = formData.raw_command || '';
+        const start = Math.max(0, Math.min(selection.selectionState.start ?? text.length, text.length));
+        const end = Math.max(start, Math.min(selection.selectionState.end ?? start, text.length));
+        const token = `[${name}]`;
+        ops.handleTextChange(text.slice(0, start) + token + text.slice(end));
+        setCaretHint({ offset: start + token.length, nonce: Date.now() });
+        return true;
+    }, [formData.raw_command, ops, selection.selectionState, textareaRef]);
+
     const startEditArgGroupNote = useCallback((gid, currentNote) => {
         setEditingArgGroupId(gid);
         setEditingNoteValue(currentNote || '');
@@ -474,8 +544,6 @@ export default function CommandEditor({
         return list;
     }, [formData.tags]);
 
-    const paramVars = formData.tags.filter(t => t.type === 'param_var');
-
     const removeExecutorByKey = useCallback((key) => {
         const ids = formData.tags.filter(t => t.type === 'executor' && (t.text || '').trim() === key).map(t => t.id);
         if (ids.length === 0) return;
@@ -518,10 +586,6 @@ export default function CommandEditor({
             ],
         }));
     }, [formData, pushHistory, setFormDataSafe]);
-
-    const handleUpdateDefaultFromPanel = useCallback((tagId, value) => {
-        ops.updateParamVarDefault(tagId, value, { focusEditor: false });
-    }, [ops]);
 
     // 提取当前命令为一条独立记录（不改当前记录）
     const handleExtractRecord = useCallback(async () => {
@@ -616,6 +680,7 @@ export default function CommandEditor({
                     id: p.id,
                     name: p.name,
                     value: p.value || '',
+                    display: p.display || '',
                     color: safeColor,
                     mode: p.mode || 'free',
                     choices: Array.isArray(p.choices) ? [...p.choices] : [],
@@ -862,7 +927,7 @@ export default function CommandEditor({
                         <div className="flex-1 min-h-0 flex flex-col gap-2">
                             <div className="flex items-center gap-2">
                                 <div className="flex-1 min-w-0">
-                                    <Toolbar isScript={false} selectionInfo={selection.selectionInfo} onAddNormalTag={ops.createNormalTag} onAddParamVar={ops.handleAddParamVar} onAddArgGroup={ops.handleAddArgGroup} />
+                                    <Toolbar isScript={false} selectionInfo={selection.selectionInfo} onAddPlaceholder={addPlaceholderAtCursor} onAddArgGroup={ops.handleAddArgGroup} placeholders={sortedPlaceholders} onInsertExistingPlaceholder={insertExistingPlaceholderAtCursor} />
                                 </div>
                                 {hasPlaceholdersInCommand && (
                                     <button
@@ -890,6 +955,16 @@ export default function CommandEditor({
                                     editingArgGroupId={editingArgGroupId} editingNoteValue={editingNoteValue} setEditingNoteValue={setEditingNoteValue} startEditArgGroupNote={startEditArgGroupNote} commitArgGroupNote={commitArgGroupNote} cancelArgGroupNote={cancelArgGroupNote} deleteEditingArgGroup={deleteEditingArgGroup} updateTagField={ops.updateTagField}
                                     onChangeText={ops.handleTextChange} onSelect={selection.handleSelect} onKeyUp={selection.handleSelect} onMouseUp={selection.handleSelect} onMouseDown={selection.handleMouseDown} onFocus={selection.handleFocus} onBlur={selection.handleBlur} textareaRef={textareaRef}
                                     revealAll={revealAll}
+                                    onPlaceholderValueChange={handlePlaceholderValueChange}
+                                    onPlaceholderChoicesChange={mutations.updatePlaceholderChoices}
+                                    onPlaceholderDisplayChange={mutations.updatePlaceholderDisplay}
+                                    onPlaceholderModeChange={mutations.updatePlaceholderMode}
+                                    onPlaceholderColorChange={mutations.setPlaceholderColor}
+                                    onRemovePlaceholder={mutations.removePlaceholderCascade}
+                                    onUpdateTagField={ops.updateTagField}
+                                    onRemoveTag={ops.removeTag}
+                                    caretHint={caretHint}
+                                    onCaretHintApplied={() => setCaretHint(null)}
                                 />
                             </div>
                         </div>
@@ -925,6 +1000,7 @@ export default function CommandEditor({
                                         onAddPlaceholder={mutations.addPlaceholder}
                                         onUpdatePlaceholderMode={mutations.updatePlaceholderMode}
                                         onUpdatePlaceholderChoices={mutations.updatePlaceholderChoices}
+                                        onUpdatePlaceholderDisplay={mutations.updatePlaceholderDisplay}
                                         onRemovePlaceholder={handleRemovePlaceholder}
                                         onSetPlaceholderColor={mutations.setPlaceholderColor}
                                         onCommitPlaceholderColor={mutations.commitPlaceholderColor}
@@ -935,35 +1011,7 @@ export default function CommandEditor({
 
                         <div onMouseDown={(e) => handleColResizeStart('col2', e)} className="w-px bg-[#c8c8c8] hover:bg-[#4a90d9] hover:w-[3px] cursor-col-resize flex-shrink-0 transition-all relative z-10" style={{ margin: '0 -1px' }} />
 
-                        {/* 列 3 */}
-                        <div className={`flex flex-col min-w-0 ${colWidths.col3 === null ? 'flex-1' : ''}`} style={{ width: colWidths.col3 !== null ? colWidths.col3 : undefined }} data-col-key="col3">
-                            <SectionBox title="参数变量" count={paramVars.length} className="flex-1 min-h-0 px-2 pt-2">
-                                <div className="h-full overflow-y-auto pr-1 thin-scrollbar">
-                                    <ParamVarList
-                                        paramVars={paramVars}
-                                        placeholders={sortedPlaceholders}
-                                        hoveredTagId={hoveredTagId}
-                                        setHoveredTagId={setHoveredTagId}
-                                        scrollToTagId={scrollToTagId}
-                                        onScrollDone={() => setScrollToTagId(null)}
-                                        onRemoveTag={ops.removeTag}
-                                        onUpdateTagField={ops.updateTagField}
-                                        onUpdateDefault={handleUpdateDefaultFromPanel}
-                                        onAddPlaceholder={mutations.addPlaceholder}
-                                        onUpdatePlaceholderMode={mutations.updatePlaceholderMode}
-                                        onUpdatePlaceholderChoices={mutations.updatePlaceholderChoices}
-                                        onRemovePlaceholder={handleRemovePlaceholder}
-                                        onSetPlaceholderColor={mutations.setPlaceholderColor}
-                                        onCommitPlaceholderColor={mutations.commitPlaceholderColor}
-                                        hidePlaceholderList={true}
-                                    />
-                                </div>
-                            </SectionBox>
-                        </div>
-
-                        <div onMouseDown={(e) => handleColResizeStart('col3', e)} className="w-px bg-[#c8c8c8] hover:bg-[#4a90d9] hover:w-[3px] cursor-col-resize flex-shrink-0 transition-all relative z-10" style={{ margin: '0 -1px' }} />
-
-                        {/* 列 4 */}
+                        {/* 列 3：输入列表 */}
                         <div className={`flex flex-col min-w-0 ${colWidths.col4 === null ? 'flex-1' : ''}`} style={{ width: colWidths.col4 !== null ? colWidths.col4 : undefined }} data-col-key="col4">
                             <SectionBox
                                 title="输入列表"
@@ -978,7 +1026,7 @@ export default function CommandEditor({
                                 }
                             >
                                 <div className="h-full overflow-y-auto pr-1 thin-scrollbar">
-                                    <ListEditor listKey="inputList" list={formData.inputList || []} placeholders={formData.placeholders || []} onAdd={mutations.addListItem} onRemove={mutations.removeListItem} onUpdate={mutations.updateListItem} />
+                                    <ListEditor listKey="inputList" list={formData.inputList || []} placeholders={formData.placeholders || []} onAdd={mutations.addListItem} onRemove={mutations.removeListItem} onUpdate={mutations.updateListItem} onPlaceholderValueChange={handlePlaceholderValueChange} onPlaceholderChoicesChange={mutations.updatePlaceholderChoices} onPlaceholderDisplayChange={mutations.updatePlaceholderDisplay} onPlaceholderModeChange={mutations.updatePlaceholderMode} onPlaceholderColorChange={mutations.setPlaceholderColor} onRemovePlaceholder={mutations.removePlaceholderCascade} />
                                 </div>
                             </SectionBox>
                         </div>
@@ -989,7 +1037,7 @@ export default function CommandEditor({
                         <div className={`flex flex-col min-w-0 ${colWidths.col5 === null ? 'flex-1' : ''}`} style={{ width: colWidths.col5 !== null ? colWidths.col5 : undefined }} data-col-key="col5">
                             <SectionBox title="输出列表" count={(formData.outputList || []).length} onAdd={() => mutations.addListItem('outputList', { type: 'literal', value: '' })} addTitle="添加输出" className="flex-1 min-h-0 px-2 pt-2">
                                 <div className="h-full overflow-y-auto pr-1 thin-scrollbar">
-                                    <ListEditor listKey="outputList" list={formData.outputList || []} placeholders={formData.placeholders || []} onAdd={mutations.addListItem} onRemove={mutations.removeListItem} onUpdate={mutations.updateListItem} />
+                                    <ListEditor listKey="outputList" list={formData.outputList || []} placeholders={formData.placeholders || []} onAdd={mutations.addListItem} onRemove={mutations.removeListItem} onUpdate={mutations.updateListItem} onPlaceholderValueChange={handlePlaceholderValueChange} onPlaceholderChoicesChange={mutations.updatePlaceholderChoices} onPlaceholderDisplayChange={mutations.updatePlaceholderDisplay} onPlaceholderModeChange={mutations.updatePlaceholderMode} onPlaceholderColorChange={mutations.setPlaceholderColor} onRemovePlaceholder={mutations.removePlaceholderCascade} />
                                 </div>
                             </SectionBox>
                         </div>
@@ -1054,7 +1102,7 @@ export default function CommandEditor({
             }
 
             {formError && (
-                <div className="fixed inset-0 z-[999999] flex items-center justify-center pointer-events-none" style={{ animation: 'bioslurmFadeInOut 3s ease-in-out forwards' }}>
+                <div className="fixed inset-0 z-[3000000] flex items-center justify-center pointer-events-none" style={{ animation: 'bioslurmFadeInOut 3s ease-in-out forwards' }}>
                     <div
                         className={`px-4 py-2 rounded-lg shadow-2xl text-sm max-w-[420px] whitespace-pre-wrap break-words
                             ${formError.startsWith('✅')
@@ -1082,6 +1130,29 @@ export default function CommandEditor({
                     onConfirm={handleConfirmDeleteInEditor}
                     onCancel={handleCancelDeleteInEditor}
                 />
+            )}
+            {listPhPopover && createPortal(
+                <div
+                    data-list-ph-popover="true"
+                    className="fixed z-[2000000] bg-white border border-[#c8c8c8] rounded shadow-xl p-1.5 min-w-[280px]"
+                    style={{ left: listPhPopover.left, top: listPhPopover.top }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                >
+                    <div className="flex justify-end mb-1">
+                        <button type="button" className="text-[11px] text-[#999]" onClick={() => setListPhPopover(null)}>关闭</button>
+                    </div>
+                    <PlaceholderRow
+                        item={listPhPopover.ph}
+                        onUpdatePlaceholderMode={mutations.updatePlaceholderMode}
+                        onUpdatePlaceholderChoices={mutations.updatePlaceholderChoices}
+                        onUpdatePlaceholderDisplay={mutations.updatePlaceholderDisplay}
+                        onRemovePlaceholder={(id) => { mutations.removePlaceholderCascade(id); setListPhPopover(null); }}
+                        onSetPlaceholderColor={mutations.setPlaceholderColor}
+                        onCommitPlaceholderColor={mutations.commitPlaceholderColor}
+                        embeddedMenus
+                    />
+                </div>,
+                document.body
             )}
         </>
     );

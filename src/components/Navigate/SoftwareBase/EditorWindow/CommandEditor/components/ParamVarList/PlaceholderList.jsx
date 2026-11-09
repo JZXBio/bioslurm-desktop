@@ -6,6 +6,7 @@ function PlaceholderList({
     onAddPlaceholder,
     onUpdatePlaceholderMode,
     onUpdatePlaceholderChoices,
+    onUpdatePlaceholderDisplay,
     onRemovePlaceholder,
     onSetPlaceholderColor,
     onCommitPlaceholderColor,
@@ -24,6 +25,7 @@ function PlaceholderList({
                             item={p}
                             onUpdatePlaceholderMode={onUpdatePlaceholderMode}
                             onUpdatePlaceholderChoices={onUpdatePlaceholderChoices}
+                            onUpdatePlaceholderDisplay={onUpdatePlaceholderDisplay}
                             onRemovePlaceholder={onRemovePlaceholder}
                             onSetPlaceholderColor={onSetPlaceholderColor}
                             onCommitPlaceholderColor={onCommitPlaceholderColor}

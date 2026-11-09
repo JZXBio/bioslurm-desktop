@@ -1,4 +1,5 @@
 // src/components/Navigate/softwareBase/EditorWindow/FlowEditor/FlowCanvas.jsx
+// flow canvas
 import { useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { findNodeById } from '../../utils/tree';

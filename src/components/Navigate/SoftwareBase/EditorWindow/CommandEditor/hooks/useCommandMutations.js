@@ -222,9 +222,10 @@ export function useCommandMutations({
                 id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 name: makeUniquePlaceholderName(list, PLACEHOLDER_MODE.FREE),
                 value: '',
+                display: '_____',
                 color,
                 mode: PLACEHOLDER_MODE.FREE,
-                choices: ['__UNSELECTED__'],
+                choices: [],
             };
             const next = { ...prev, placeholders: [...list, newItem] };
             return applyPlaceholderNaming(next, 'raw_command');
@@ -242,6 +243,16 @@ export function useCommandMutations({
             };
             return applyPlaceholderNaming(next, 'raw_command');
         });
+    }, [formData, pushHistory, setFormData]);
+
+    const updatePlaceholderDisplay = useCallback((id, display) => {
+        pushHistory(formData);
+        setFormData(prev => ({
+            ...prev,
+            placeholders: (prev.placeholders || []).map(p =>
+                p.id === id ? { ...p, display: String(display ?? '') } : p
+            ),
+        }));
     }, [formData, pushHistory, setFormData]);
 
     const removePlaceholder = useCallback((id) => {
@@ -279,12 +290,8 @@ export function useCommandMutations({
                         ...p,
                         name: newName || p.name,
                         mode: nextMode,
-                        // 自由字符串清空；自动匹配只有空值；手动选择保证至少一项
-                        choices: nextMode === PLACEHOLDER_MODE.FREE
-                            ? []
-                            : (nextMode === PLACEHOLDER_MODE.AUTO_MATCH
-                                ? ['__EMPTY__']
-                                : ['__UNSELECTED__']),
+                        // 自由字符串清空；手动选择/自动匹配默认未选择
+                        choices: [],
                     };
                 }),
             };
@@ -407,6 +414,17 @@ export function useCommandMutations({
                 };
             });
 
+            const tokenText = `[${phName}]`;
+            let tokenPos = oldRaw.indexOf(tokenText);
+            while (tokenPos !== -1) {
+                patchedPvs.push({
+                    oldStart: tokenPos,
+                    oldEnd: tokenPos + tokenText.length,
+                    newText: '',
+                });
+                tokenPos = oldRaw.indexOf(tokenText, tokenPos + tokenText.length);
+            }
+
             const sortedPvsDesc = [...patchedPvs].sort(
                 (a, b) => b.oldStart - a.oldStart
             );
@@ -418,6 +436,8 @@ export function useCommandMutations({
                     pv.newText +
                     newCommandText.slice(pv.oldEnd);
             }
+
+            // 直接 token 已加入 patchedPvs，newCommandText 会统一删除并同步 tag 范围。
 
             const sortedPvsAsc = [...patchedPvs].sort(
                 (a, b) => a.oldStart - b.oldStart
@@ -506,6 +526,16 @@ export function useCommandMutations({
 
         const usedPlaceholderNames = new Set();
 
+        const collectTokens = (text) => {
+            const re = /\[([A-Za-z0-9_]+)\]/g;
+            let m;
+            while ((m = re.exec(String(text || ''))) !== null) {
+                usedPlaceholderNames.add(m[1]);
+            }
+        };
+
+        collectTokens(formData.raw_command);
+
         for (const t of formData.tags || []) {
             if (t.type !== 'param_var') continue;
             const ranges = t.defaultValue?.ranges;
@@ -519,6 +549,7 @@ export function useCommandMutations({
         const collectFromList = (list) => {
             for (const item of list || []) {
                 if (!item || item.type !== 'literal') continue;
+                collectTokens(item.value?.text);
                 const ranges = item.value?.ranges;
                 if (Array.isArray(ranges)) {
                     for (const r of ranges) {
@@ -599,6 +630,7 @@ export function useCommandMutations({
                     id: p.id,
                     name: p.name,
                     value: p.value || '',
+                    display: p.display || '',
                     color: safeColor,
                     mode: normalizePlaceholderMode(p.mode),
                     choices: Array.isArray(p.choices) ? [...p.choices] : [],
@@ -626,7 +658,7 @@ export function useCommandMutations({
 
     return {
         addScript, updateScript, removeScript, updateListItem, addListItem,
-        removeListItem, addPlaceholder, updatePlaceholder, updatePlaceholderMode,
+        removeListItem, addPlaceholder, updatePlaceholder, updatePlaceholderDisplay, updatePlaceholderMode,
         updatePlaceholderChoices, removePlaceholder, setPlaceholderColor,
         commitPlaceholderColor, saveCurrentCommand,
         updateTagField,

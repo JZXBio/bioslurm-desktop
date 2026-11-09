@@ -15,9 +15,10 @@ const choiceLabel = (v) => {
 function ChoiceMultiSelect({
     choices,
     onChange,
-    placeholder = '选择候选值…',
+    placeholder = '<未选择>',
     allowEmpty = true,
     mode,
+    embedded = false,
 }) {
     const isAutoMatch = mode === 'auto_match';
     const [open, setOpen] = useState(false);
@@ -85,8 +86,6 @@ function ChoiceMultiSelect({
     };
 
     const removeChoice = (v) => {
-        // 至少保留一个选项
-        if (list.length <= 1) return;
         onChange?.(list.filter((x) => x !== v));
     };
 
@@ -170,7 +169,57 @@ function ChoiceMultiSelect({
             </div>
 
             {/* 🔥 Portal 悬浮层 */}
-            {open && createPortal(
+            {open && embedded && (
+                <div className="absolute left-0 top-full mt-1 w-full z-[20] bg-white border border-[#c8c8c8] rounded shadow-xl overflow-hidden">
+                    <div className="p-1 border-b border-[#eeeeee]">
+                        <input
+                            ref={inputRef}
+                            type="text"
+                            value={input}
+                            onChange={(e) => setInput(e.target.value)}
+                            onKeyDown={handleInputKeyDown}
+                            placeholder="输入后回车加入…"
+                            className="w-full px-1.5 py-0.5 text-[11px] font-mono border border-[#d8d8d8] rounded focus:outline-none focus:border-[#4a90d9]"
+                        />
+                    </div>
+                    <div className="max-h-[150px] overflow-y-auto thin-scrollbar py-0.5">
+                        {allowEmpty && !hasEmpty && (
+                            <button type="button" onClick={() => addChoice(EMPTY_LABEL)} className="w-full text-left px-2 py-1 text-[11px] hover:bg-[#eef5fd]">&lt;空值&gt;</button>
+                        )}
+                        {sortedList.map((v, i) => (
+                            <div key={`embedded_${v}`} className="flex items-center gap-1 px-2 py-1 text-[11px] hover:bg-[#eef5fd]">
+                                {!isAutoMatch && (
+                                    <span className="flex items-center gap-0.5 shrink-0">
+                                        <button
+                                            type="button"
+                                            disabled={i === 0}
+                                            onClick={() => moveChoice(i, i - 1)}
+                                            className={`w-4 h-4 flex items-center justify-center rounded text-[9px] ${i === 0 ? 'text-[#ccc]' : 'text-[#777] hover:bg-[#e0e0e0]'}`}
+                                        >▲</button>
+                                        <button
+                                            type="button"
+                                            disabled={i === sortedList.length - 1}
+                                            onClick={() => moveChoice(i, i + 1)}
+                                            className={`w-4 h-4 flex items-center justify-center rounded text-[9px] ${i === sortedList.length - 1 ? 'text-[#ccc]' : 'text-[#777] hover:bg-[#e0e0e0]'}`}
+                                        >▼</button>
+                                    </span>
+                                )}
+                                <span className="flex-1 truncate">{choiceLabel(v)}</span>
+                                {!isAutoMatch && i === 0 && (
+                                    <span className="px-1 text-[9px] text-[#4a90d9] border border-[#4a90d9] rounded shrink-0">默认</span>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => removeChoice(v)}
+                                    className="w-4 text-[12px] text-[#bbb] hover:text-[#e05a5a]"
+                                >×</button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {open && !embedded && createPortal(
                 <div
                     id="choice-multi-select-portal"
                     className="fixed bg-white border border-[#c8c8c8] rounded shadow-2xl
@@ -213,26 +262,8 @@ function ChoiceMultiSelect({
                                 <span className="w-3 h-3 flex items-center justify-center text-[10px]">
                                     {hasEmpty ? '✓' : '＋'}
                                 </span>
-                                <span className="italic">空值</span>
+                                <span className="italic">&lt;空值&gt;</span>
                             </button>
-                        )}
-
-                        {!isAutoMatch && (
-                        <button
-                            onClick={() => addChoice(UNSELECTED)}
-                            disabled={list.includes(UNSELECTED)}
-                            className={`w-full text-left px-2 py-1.5 text-[11px]
-                                       flex items-center gap-1.5 transition-colors ${
-                                           list.includes(UNSELECTED)
-                                               ? 'text-[#bbbbbb] cursor-not-allowed'
-                                               : 'text-[#333333] hover:bg-[#4a90d9] hover:text-white'
-                                       }`}
-                        >
-                            <span className="w-3 h-3 flex items-center justify-center text-[10px]">
-                                {list.includes(UNSELECTED) ? '✓' : '＋'}
-                            </span>
-                            <span className="italic">未选择</span>
-                        </button>
                         )}
 
                         {sortedList.length > 0 && (

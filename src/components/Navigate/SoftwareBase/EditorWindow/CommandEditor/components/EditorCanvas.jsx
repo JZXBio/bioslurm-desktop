@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/EditorCanvas.jsx
 import { useRef, useEffect, useLayoutEffect, useCallback, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
     ALL_NORMAL_TAG_TYPES,
     ARG_GROUP_CONFIG,
@@ -45,9 +46,21 @@ function esc(s) {
 //   - 外层 span：铺 param_var 的红色底纹（方括号区域显示红色）
 //   - 名字 span：占位符自身颜色，左右 box-shadow 扩 2px（不占布局）
 // ============================================================
-function renderPlaceholderHTML(ph, groupInfo = null, paramVarBg = null, groupIds = '') {
+function renderPlaceholderHTML(ph, groupInfo = null, paramVarBg = null, groupIds = '', isHovered = false) {
     const colorCss = ph.colorCss;
     const name = ph.name || '';
+    const mode = String(ph.mode || 'free');
+    const choices = Array.isArray(ph.choices) ? ph.choices : [];
+    const choiceLabel = (v) => {
+        if (v === '__EMPTY__') return '<空值>';
+        if (v === '__UNSELECTED__') return '<未选择>';
+        return String(v ?? '');
+    };
+    const display = mode === 'free'
+        ? (ph.display || '')
+        : (mode === 'auto_match'
+            ? (choices.length ? `[ ${choices.map(choiceLabel).join(' / ')} ]` : '[ <未选择> ]')
+            : `{ ${choices.length ? choices.map(choiceLabel).join(' / ') : '<未选择>'} }`);
 
     const underlineStyle = groupInfo
         ? (
@@ -62,33 +75,44 @@ function renderPlaceholderHTML(ph, groupInfo = null, paramVarBg = null, groupIds
     return (
         '<span ' +
             'data-ph-name="' + esc(name) + '" ' +
+            'title="' + esc(display) + '" ' +
             (groupIds ? 'data-group-seg="' + esc(groupIds) + '" ' : '') +
             'style="' +
-                'display: inline;' +
-                'white-space: pre;' +
+                'display: inline-block;' +
+                'width: ' + (name.length + 2) + 'ch;' +
+                'height: 16px;' +
+                'line-height: 16px;' +
+                'vertical-align: middle;' +
+                'box-sizing: border-box;' +
+                'overflow: hidden;' +
+                'white-space: nowrap;' +
+                'text-align: center;' +
                 'background: ' + outerBg + ';' +
-                'box-shadow: none;' +
                 'font-family: inherit;' +
                 'font-size: inherit;' +
                 'font-weight: inherit;' +
-                'line-height: inherit;' +
                 'border-radius: 0;' +
                 'padding: 0;' +
                 'margin: 0;' +
                 underlineStyle +
                 (groupInfo ? 'padding-bottom: 2px;margin-bottom: -2px;' : '') +
+                (isHovered ? 'outline: 2px solid ' + colorCss + '; outline-offset: 1px; border-radius: 2px;' : '') +
             '">' +
-            '<span style="color: transparent;">[</span>' +
             '<span style="' +
+                'display: block;' +
+                'width: 100%;' +
                 'color: #fff;' +
                 'background: ' + colorCss + ';' +
-                'border-radius: 2px;' +
-                'padding: 0 1px;' +
-                'margin: 0 -1px;' +
                 'font-weight: bold;' +
-                'box-shadow: -4px 0 0 0 ' + colorCss + ', 4px 0 0 0 ' + colorCss + ';' +
-            '">' + esc(name) + '</span>' +
-            '<span style="color: transparent;">]</span>' +
+                'font-size: inherit;' +
+                'height: 16px;' +
+                'line-height: 16px;' +
+                'overflow: hidden;' +
+                'text-overflow: ellipsis;' +
+                'text-align: center;' +
+                'white-space: nowrap;' +
+                'box-sizing: border-box;' +
+            '">' + esc(display || '\u200b') + '</span>' +
         '</span>'
     );
 }
@@ -99,7 +123,7 @@ export default function EditorCanvas({
     executorOverlay, setExecutorOverlay, updateExecutorVersionRequirement, onRemoveExecutor,
     editingArgGroupId, editingNoteValue, setEditingNoteValue, startEditArgGroupNote, commitArgGroupNote, cancelArgGroupNote, deleteEditingArgGroup, updateTagField,
     onChangeText, onScrollExternal, onSelect, onKeyUp, onMouseUp, onMouseDown, onFocus, onBlur,
-    textareaRef, showToast,
+    textareaRef, showToast, onPlaceholderValueChange,
     revealAll = false,
 }) {
     const highlightRef = useRef(null);
@@ -108,6 +132,7 @@ export default function EditorCanvas({
     const [groupHotzones, setGroupHotzones] = useState({});
     const [phHotzones, setPhHotzones] = useState([]);
     const [hoveredPh, setHoveredPh] = useState(null);
+    const [phMenu, setPhMenu] = useState(null);
 
     const phMap = useMemo(() => {
         const map = new Map();
@@ -142,29 +167,8 @@ export default function EditorCanvas({
             const phStart = match.index;
             const phEnd = match.index + match[0].length;
 
-            // 找包住它的 param_var（取最内层）
-            let coveringPv = null;
-            for (const t of paramVarTags) {
-                if (t.start <= phStart && t.end >= phEnd) {
-                    if (!coveringPv || (t.end - t.start) < (coveringPv.end - coveringPv.start)) {
-                        coveringPv = t;
-                    }
-                }
-            }
-            if (!coveringPv) continue;   // 命令区手打，不渲染
-
-            // 算局部坐标（相对 defaultValue.text 起点）
-            const localStart = phStart - coveringPv.start;
-            const localEnd = localStart + (phEnd - phStart);
-
-            // 查 defaultValue.ranges 里是否有精确匹配
-            const ranges = (coveringPv.defaultValue && coveringPv.defaultValue.ranges) || [];
-            const isReal = ranges.some(
-                r => r.name === name && r.start === localStart && r.end === localEnd
-            );
-            if (!isReal) continue;   // param_var 内手打，不渲染
-
             list.push({
+                ...meta,
                 name,
                 start: phStart,
                 end: phEnd,
@@ -181,23 +185,37 @@ export default function EditorCanvas({
         const start = ta.selectionStart;
         const end = ta.selectionEnd;
 
-        for (const p of validPhRanges) {
-            if (Math.max(start, p.start) < Math.min(end, p.end) || (start === end && start > p.start && start < p.end)) {
-                if (e.key === 'Backspace' && start === p.end && end === p.end) {
-                    e.preventDefault();
-                    onChangeText(textValue.slice(0, p.start) + textValue.slice(p.end));
-                    return;
+        const touched = validPhRanges.filter((p) => {
+            if (start !== end) return start < p.end && end > p.start;
+            if (e.key === 'Backspace') return start > p.start && start <= p.end;
+            if (e.key === 'Delete') return start >= p.start && start < p.end;
+            return start > p.start && start < p.end;
+        });
+
+        if (touched.length > 0) {
+            if (e.key === 'Backspace' || e.key === 'Delete') {
+                e.preventDefault();
+                let from = start;
+                let to = end;
+                for (const p of touched) {
+                    from = Math.min(from, p.start);
+                    to = Math.max(to, p.end);
                 }
-                if (e.key === 'Delete' && start === p.start && end === p.start) {
-                    e.preventDefault();
-                    onChangeText(textValue.slice(0, p.start) + textValue.slice(p.end));
-                    return;
+                if (from === to) {
+                    from = touched[0].start;
+                    to = touched[0].end;
                 }
-                if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
-                    e.preventDefault();
-                }
+                onChangeText(textValue.slice(0, from) + textValue.slice(to));
+                setTimeout(() => {
+                    const el = textareaRef.current;
+                    if (el) el.setSelectionRange(from, from);
+                }, 0);
                 return;
             }
+            if (e.key.length === 1) {
+                e.preventDefault();
+            }
+            return;
         }
 
         const insideParam = tags.find(t =>
@@ -217,7 +235,7 @@ export default function EditorCanvas({
     const handleBeforeInput = useCallback((e) => {
         const ta = textareaRef.current;
         if (!ta) return;
-
+        if (e.inputType === 'insertFromPaste') return;
         const start = ta.selectionStart;
         const end = ta.selectionEnd;
 
@@ -241,6 +259,53 @@ export default function EditorCanvas({
             }
         }
     }, [tags, validPhRanges, showToast, textareaRef]);
+
+    const expandSelectionToPlaceholders = useCallback(() => {
+        const ta = textareaRef.current;
+        if (!ta) return;
+        let start = ta.selectionStart;
+        let end = ta.selectionEnd;
+        if (start === end) return;
+        let changed = false;
+        for (const p of validPhRanges) {
+            if (start < p.end && end > p.start) {
+                if (start > p.start) { start = p.start; changed = true; }
+                if (end < p.end) { end = p.end; changed = true; }
+            }
+        }
+        if (changed) ta.setSelectionRange(start, end);
+    }, [validPhRanges, textareaRef]);
+
+    const handleAtomicSelect = useCallback(() => {
+        expandSelectionToPlaceholders();
+        onSelect?.();
+    }, [expandSelectionToPlaceholders, onSelect]);
+
+    const handleAtomicKeyUp = useCallback((e) => {
+        expandSelectionToPlaceholders();
+        onKeyUp?.(e);
+    }, [expandSelectionToPlaceholders, onKeyUp]);
+
+    const handleAtomicMouseUp = useCallback((e) => {
+        expandSelectionToPlaceholders();
+        onMouseUp?.(e);
+    }, [expandSelectionToPlaceholders, onMouseUp]);
+
+    const handleCopyOrCut = useCallback(() => {
+        expandSelectionToPlaceholders();
+    }, [expandSelectionToPlaceholders]);
+
+    const handlePasteAtomic = useCallback(() => {
+        const ta = textareaRef.current;
+        if (!ta) return;
+        if (ta.selectionStart === ta.selectionEnd) {
+            const pos = ta.selectionStart;
+            const p = validPhRanges.find((r) => pos > r.start && pos < r.end);
+            if (p) ta.setSelectionRange(p.end, p.end);
+        } else {
+            expandSelectionToPlaceholders();
+        }
+    }, [expandSelectionToPlaceholders, validPhRanges, textareaRef]);
 
     const renderHighlightedHTML = useCallback(() => {
         const text = textValue || '';
@@ -482,9 +547,12 @@ export default function EditorCanvas({
                 onKeyDown={handleKeyDown}
                 onBeforeInput={handleBeforeInput}
                 onScroll={handleScroll}
-                onSelect={onSelect}
-                onKeyUp={onKeyUp}
-                onMouseUp={onMouseUp}
+                onSelect={handleAtomicSelect}
+                onKeyUp={handleAtomicKeyUp}
+                onMouseUp={handleAtomicMouseUp}
+                onCopy={handleCopyOrCut}
+                onCut={handleCopyOrCut}
+                onPaste={handlePasteAtomic}
                 onMouseDown={onMouseDown}
                 onFocus={onFocus}
                 onBlur={onBlur}
@@ -539,6 +607,21 @@ export default function EditorCanvas({
                             height: z.height,
                         })}
                         onMouseLeave={() => setHoveredPh(null)}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            const ph = phMap.get(z.name);
+                            if (!ph || String(ph.mode || '') !== 'pre_select') return;
+                            const choices = Array.isArray(ph.choices) ? ph.choices : [];
+                            if (choices.length === 0) return;
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setPhMenu({
+                                name: z.name,
+                                left: rect.left,
+                                top: rect.bottom + 4,
+                                choices,
+                                value: String(ph.value ?? ''),
+                            });
+                        }}
                     />
                 ))}
 
@@ -692,6 +775,36 @@ export default function EditorCanvas({
                     return <>{targets.map((t, i) => renderOne(t, i))}</>;
                 })()}
             </div>
+
+            {phMenu && createPortal(
+                <div
+                    data-ph-menu="true"
+                    className="fixed z-[2000000] bg-white border border-[#c8c8c8] rounded shadow-lg py-0.5 min-w-[120px] max-h-[200px] overflow-y-auto thin-scrollbar"
+                    style={{ left: phMenu.left, top: phMenu.top }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                >
+                    {phMenu.choices.map((choice) => {
+                        const label = choice === '__EMPTY__' ? '<空值>'
+                            : choice === '__UNSELECTED__' ? '<未选择>' : choice;
+                        return (
+                            <button
+                                key={choice}
+                                type="button"
+                                onClick={() => {
+                                    onPlaceholderValueChange?.(phMenu.name, choice);
+                                    setPhMenu(null);
+                                }}
+                                className={`w-full text-left px-2 py-1 text-[11px] hover:bg-[#eef5fd] ${
+                                    choice === phMenu.value ? 'text-[#4a90d9] font-semibold' : 'text-[#333333]'
+                                }`}
+                            >
+                                {label}
+                            </button>
+                        );
+                    })}
+                </div>,
+                document.body
+            )}
         </div>
     );
 }

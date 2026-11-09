@@ -9,7 +9,7 @@ import { normalizeDefaultValue, cloneDefaultValue } from '../../utils';
 //   - 纯文本节点里出现的 [p_x] 是"手打的"，不当占位符
 // ============================================================
 
-function buildDomFromValue(el, value, phColorMap) {
+function buildDomFromValue(el, value, phColorMap, phDisplayMap, onPlaceholderClick) {
     if (!el) return;
     el.innerHTML = '';
     const v = normalizeDefaultValue(value);
@@ -31,7 +31,7 @@ function buildDomFromValue(el, value, phColorMap) {
             el.appendChild(document.createTextNode(text.slice(cursor, r.start)));
         }
 
-        const span = makePhSpan(r.name, phColorMap);
+        const span = makePhSpan(r.name, phColorMap, phDisplayMap, onPlaceholderClick);
         el.appendChild(span);
 
         cursor = r.end;
@@ -68,11 +68,20 @@ function domToValue(el) {
     return { text, ranges };
 }
 
-function makePhSpan(name, phColorMap) {
+function makePhSpan(name, phColorMap, phDisplayMap, onPlaceholderClick) {
     const span = document.createElement('span');
     span.setAttribute('contenteditable', 'false');
     span.setAttribute('data-ph', name);
-    span.textContent = name;
+    span.textContent = (phDisplayMap && phDisplayMap[name]) || name;
+    span.title = name;
+    if (onPlaceholderClick) {
+        span.style.cursor = 'pointer';
+        span.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onPlaceholderClick(name, span.getBoundingClientRect());
+        });
+    }
 
     const colorCss = (phColorMap && phColorMap[name]) || '#9ca3af';
 
@@ -98,10 +107,11 @@ function makePhSpan(name, phColorMap) {
     return span;
 }
 
-function DefaultValueInput({ value, onChange, placeholders, onMount, hidePlaceholder = false }) {
+function DefaultValueInput({ value, onChange, placeholders, onMount, hidePlaceholder = false, onPlaceholderClick }) {
     const innerRef = useRef(null);
     const lastValueRef = useRef(null);
     const phColorMapRef = useRef({});
+    const phDisplayMapRef = useRef({});
     const [focused, setFocused] = useState(false);
 
     const phColorMap = useMemo(() => {
@@ -115,13 +125,32 @@ function DefaultValueInput({ value, onChange, placeholders, onMount, hidePlaceho
 
     phColorMapRef.current = phColorMap;
 
+    const phDisplayMap = useMemo(() => {
+        const map = {};
+        for (const p of placeholders || []) {
+            if (!p || !p.name) continue;
+            const mode = String(p.mode || 'free');
+            const choices = Array.isArray(p.choices) ? p.choices : [];
+            const label = (v) => (v === '__EMPTY__' ? '<空值>' : v === '__UNSELECTED__' ? '<未选择>' : String(v ?? ''));
+            if (mode === 'free') {
+                map[p.name] = p.display || '';
+            } else if (mode === 'auto_match') {
+                map[p.name] = choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
+            } else {
+                map[p.name] = `{ ${choices.length ? choices.map(label).join(' / ') : '<未选择>'} }`;
+            }
+        }
+        return map;
+    }, [placeholders]);
+    phDisplayMapRef.current = phDisplayMap;
+
     useLayoutEffect(() => {
         const el = innerRef.current;
         if (!el) return;
         const v = normalizeDefaultValue(value);
         const sig = JSON.stringify(v);
         if (sig === lastValueRef.current) return;
-        buildDomFromValue(el, v, phColorMapRef.current);
+        buildDomFromValue(el, v, phColorMapRef.current, phDisplayMapRef.current, onPlaceholderClick);
         lastValueRef.current = sig;
     }, [value]);
 
@@ -135,6 +164,15 @@ function DefaultValueInput({ value, onChange, placeholders, onMount, hidePlaceho
             if (css) span.style.background = css;
         });
     }, [phColorMap]);
+
+    useEffect(() => {
+        const el = innerRef.current;
+        if (!el) return;
+        el.querySelectorAll('[data-ph]').forEach((span) => {
+            const name = span.getAttribute('data-ph') || '';
+            span.textContent = phDisplayMap[name] || name;
+        });
+    }, [phDisplayMap]);
 
     useEffect(() => {
         onMount?.(innerRef.current);
@@ -190,9 +228,19 @@ function DefaultValueInput({ value, onChange, placeholders, onMount, hidePlaceho
         const cleanText = container.textContent || container.innerText;
         if (cleanText) {
             e.preventDefault();
-            e.clipboardData.setData('text/plain', cleanText);
+            e.clipboardData?.setData('text/plain', cleanText);
         }
     }, []);
+
+    const handleCut = useCallback((e) => {
+        handleCopy(e);
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+            const range = sel.getRangeAt(0);
+            range.deleteContents();
+            flushValue();
+        }
+    }, [handleCopy, flushValue]);
 
     return (
         <div
@@ -213,6 +261,7 @@ function DefaultValueInput({ value, onChange, placeholders, onMount, hidePlaceho
                 onPaste={handlePaste}
                 onKeyDown={handleKeyDown}
                 onCopy={handleCopy}
+                onCut={handleCut}
                 onFocus={() => setFocused(true)}
                 onBlur={() => { setFocused(false); flushValue(); }}
                 className="absolute inset-0 w-full h-full

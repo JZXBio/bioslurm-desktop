@@ -181,7 +181,6 @@ export function useTagOperations({
         });
 
         setTimeout(() => {
-            textarea.focus();
             textarea.setSelectionRange(realEnd, realEnd);
             scheduleSelectionSync();
         }, 0);
@@ -256,7 +255,6 @@ export function useTagOperations({
         });
 
         setTimeout(() => {
-            textarea.focus();
             textarea.setSelectionRange(realEnd, realEnd);
             scheduleSelectionSync();
         }, 0);
@@ -317,7 +315,6 @@ export function useTagOperations({
         });
 
         setTimeout(() => {
-            textarea.focus();
             textarea.setSelectionRange(realEnd, realEnd);
             scheduleSelectionSync();
         }, 0);

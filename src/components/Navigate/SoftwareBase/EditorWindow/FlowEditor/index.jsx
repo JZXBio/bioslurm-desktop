@@ -1,4 +1,5 @@
 // src/components/Navigate/softwareBase/EditorWindow/FlowEditor/index.jsx
+// flow node editor
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import NodePalette from './NodePalette';
 import FlowCanvas from './FlowCanvas';
@@ -125,6 +126,33 @@ export default function FlowEditor({
         name: initialData?.name || '',
         category: parseCategoryLabel(initialData?.category),
     });
+    const layoutRef = useRef(null);
+    const [panelWidths, setPanelWidths] = useState({ left: 240, right: 260 });
+
+    const startPanelResize = (side) => (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const startX = e.clientX;
+        const startWidth = panelWidths[side];
+        const total = layoutRef.current?.clientWidth || 1200;
+        const other = side === 'left' ? panelWidths.right : panelWidths.left;
+        const onMove = (ev) => {
+            const delta = side === 'left' ? ev.clientX - startX : startX - ev.clientX;
+            const max = Math.max(180, total - other - 360);
+            const next = Math.max(180, Math.min(max, startWidth + delta));
+            setPanelWidths((prev) => ({ ...prev, [side]: next }));
+        };
+        const onUp = () => {
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+    };
 
     // Flow 层的元数据（和原子命令的三项一致）
     const [placeholders, setPlaceholders] = useState(() => (Array.isArray(initialData?.placeholders) ? initialData.placeholders : []));
@@ -200,9 +228,10 @@ export default function FlowEditor({
                     id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                     name: `p_${n}`,
                     value: '',
+                    display: '_____',
                     color: { h: (n * 47) % 360, s: 95, l: 45 },
                     mode: 'free',
-                    choices: ['__UNSELECTED__'],
+                    choices: [],
                 },
             ];
         });
@@ -226,7 +255,7 @@ export default function FlowEditor({
             : oldName;
         const nextChoices = nextMode === 'free'
             ? []
-            : (nextMode === 'auto_match' ? ['__EMPTY__'] : ['__UNSELECTED__']);
+            : [];
 
         patchFlowPlaceholder(id, { mode: nextMode, choices: nextChoices, name: newName || undefined });
 
@@ -252,6 +281,7 @@ export default function FlowEditor({
         }
     }, [placeholders, patchFlowPlaceholder, replaceNodes, nodes, flowInputList, flowOutputList]);
     const updateFlowPlaceholderChoices = useCallback((id, choices) => patchFlowPlaceholder(id, { choices }), [patchFlowPlaceholder]);
+    const updateFlowPlaceholderDisplay = useCallback((id, display) => patchFlowPlaceholder(id, { display }), [patchFlowPlaceholder]);
     const setFlowPlaceholderColor = useCallback((id, color) => patchFlowPlaceholder(id, { color }), [patchFlowPlaceholder]);
     const commitFlowPlaceholderColor = useCallback((id, color) => patchFlowPlaceholder(id, { color }), [patchFlowPlaceholder]);
 
@@ -834,8 +864,13 @@ export default function FlowEditor({
                         </div>
                     </div>
 
-                    <div className="flex-1 flex overflow-hidden">
-                        <NodePalette currentFlowId={rootFlowId} />
+                    <div ref={layoutRef} className="flex-1 flex overflow-hidden">
+                        <NodePalette currentFlowId={rootFlowId} width={panelWidths.left} />
+                        <div
+                            onMouseDown={startPanelResize('left')}
+                            className="w-[5px] flex-shrink-0 cursor-col-resize bg-transparent hover:bg-[#4a90d9]/30 transition-colors relative z-10"
+                            title="拖动调整左侧宽度"
+                        />
                         {/* 🔥 传入实例 */}
                         <FlowCanvas
                             rootFlowId={rootFlowId}
@@ -846,7 +881,13 @@ export default function FlowEditor({
                             flowPlaceholders={placeholders}
                             isActive={tabActive !== false}
                         />
+                        <div
+                            onMouseDown={startPanelResize('right')}
+                            className="w-[5px] flex-shrink-0 cursor-col-resize bg-transparent hover:bg-[#4a90d9]/30 transition-colors relative z-10"
+                            title="拖动调整右侧宽度"
+                        />
                         <FlowMetaPanel
+                            width={panelWidths.right}
                             onAddInputNode={() => addCanvasComponent('inputList')}
                             onAddOutputNode={() => addCanvasComponent('outputList')}
                             placeholders={placeholders}
@@ -855,6 +896,7 @@ export default function FlowEditor({
                             onAddPlaceholder={addFlowPlaceholder}
                             onUpdatePlaceholderMode={updateFlowPlaceholderMode}
                             onUpdatePlaceholderChoices={updateFlowPlaceholderChoices}
+                            onUpdatePlaceholderDisplay={updateFlowPlaceholderDisplay}
                             onRemovePlaceholder={removeFlowPlaceholder}
                             onSetPlaceholderColor={setFlowPlaceholderColor}
                             onCommitPlaceholderColor={commitFlowPlaceholderColor}
@@ -913,7 +955,7 @@ export default function FlowEditor({
             </div>
 
             {formError && (
-                <div className="fixed inset-0 z-[999999] flex items-center justify-center pointer-events-none">
+                <div className="fixed inset-0 z-[3000000] flex items-center justify-center pointer-events-none">
                     <div
                         className={`px-4 py-2 rounded-lg shadow-2xl text-sm max-w-[420px] whitespace-pre-wrap break-words
                             ${formError.startsWith('✅')

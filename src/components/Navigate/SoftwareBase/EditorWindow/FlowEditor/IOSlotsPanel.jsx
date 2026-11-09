@@ -116,7 +116,7 @@ function placeholderDetails(text, list, overrides) {
 // 内容里的全局占位符 [p_x] -> 对应颜色的块（显示名字）
 const PH_TOKEN_SPLIT_RE = /(\[[A-Za-z0-9_]+\])/g;
 
-function renderPlaceholderText(text, colorMap) {
+function renderPlaceholderText(text, colorMap, phMap) {
     const value = text == null ? '' : String(text);
     if (value.indexOf('[') < 0) return value;
     const pieces = value.split(PH_TOKEN_SPLIT_RE);
@@ -125,10 +125,20 @@ function renderPlaceholderText(text, colorMap) {
         if (!m) return <span key={i}>{piece}</span>;
         const name = m[1];
         if (!colorMap || !colorMap[name]) return <span key={i}>{piece}</span>;
+        const p = phMap?.get?.(name);
+        let display = name;
+        if (p) {
+            const mode = normalizePhMode(p.mode);
+            const choices = Array.isArray(p.choices) ? p.choices.map((c) => String(c ?? '')) : [];
+            const label = (v) => (v === '__EMPTY__' ? '<空值>' : v === '__UNSELECTED__' ? '<未选择>' : v);
+            if (mode === 'free') display = p.display || '';
+            else if (mode === 'auto_match') display = choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
+            else display = `{ ${choices.length ? choices.map(label).join(' / ') : '<未选择>'} }`;
+        }
         const style = buildPhStyle(colorMap[name], { fontSize: 10, height: 15, padding: '0 3px' });
         return (
             <span key={i} style={style} title={name}>
-                {name}
+                {display}
             </span>
         );
     });
@@ -238,7 +248,7 @@ export default function IOSlotsPanel({
         ? midPhSource.filter((p) => p && p.name && normalizePhMode(p?.mode) === 'pre_select')
         : [];
     // 输入、输出都为空时不展示中间占位符列
-    const showMid = (listA.length > 0 || listB.length > 0) && midPhs.length > 0;
+    const showMid = false;
     const mPhColorMap = useMemo(() => {
         const map = {};
         for (const p of (aNode?.snapshot?.placeholders || [])) {
@@ -312,6 +322,8 @@ export default function IOSlotsPanel({
 
     const aPhList = useMemo(() => phListForNode(aNode), [aNode, placeholders]);
     const bPhList = useMemo(() => phListForNode(bNode), [bNode, placeholders]);
+    const aPhMap = useMemo(() => new Map(aPhList.filter((p) => p?.name).map((p) => [p.name, p])), [aPhList]);
+    const bPhMap = useMemo(() => new Map(bPhList.filter((p) => p?.name).map((p) => [p.name, p])), [bPhList]);
 
     const colorMapFromList = (list) => {
         const map = {};
@@ -748,7 +760,11 @@ export default function IOSlotsPanel({
                                 data-full={parts.content || ''}
                                 className="flex-1 min-w-0 truncate text-[12px] text-[#aaaaaa] font-mono"
                             >
-                                {renderPlaceholderText(parts.content, colorMapForRow)}
+                                {renderPlaceholderText(
+                                    parts.content,
+                                    colorMapForRow,
+                                    col === 'A' ? aPhMap : bPhMap
+                                )}
                             </span>
                         )}
 

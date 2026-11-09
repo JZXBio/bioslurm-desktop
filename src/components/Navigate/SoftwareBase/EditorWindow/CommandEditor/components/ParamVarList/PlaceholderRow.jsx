@@ -15,9 +15,11 @@ const PlaceholderRow = memo(function PlaceholderRow({
     item,
     onUpdatePlaceholderMode,
     onUpdatePlaceholderChoices,
+    onUpdatePlaceholderDisplay,
     onRemovePlaceholder,
     onSetPlaceholderColor,
     onCommitPlaceholderColor,
+    embeddedMenus = false,
 }) {
     const [picker, setPicker] = useState(null);
     
@@ -76,6 +78,9 @@ const PlaceholderRow = memo(function PlaceholderRow({
     }, [picker, item.id, item.color, onCommitPlaceholderColor]);
 
     const displayText = item.name || '...';
+    const valueLabel = mode === PLACEHOLDER_MODE.FREE
+        ? '提示内容：'
+        : (mode === PLACEHOLDER_MODE.PRE_SELECT ? '可选内容：' : '自动匹配：');
 
     const tagTitle = item.name
         ? (showChoices
@@ -85,7 +90,7 @@ const PlaceholderRow = memo(function PlaceholderRow({
 
     return (
         <>
-            <div ref={rowRef} className="flex items-center gap-1 text-xs w-full">
+            <div ref={rowRef} className={`flex items-center gap-1 text-xs w-full ${embeddedMenus ? 'flex-wrap' : ''}`}>
                 {/* 左侧颜色标签 */}
                 <span
                     className="flex-shrink-0 inline-flex items-center justify-center
@@ -126,22 +131,62 @@ const PlaceholderRow = memo(function PlaceholderRow({
                     ))}
                 </select>
 
+                {mode === PLACEHOLDER_MODE.FREE && (
+                    embeddedMenus ? (
+                        <div className="order-2 w-full mt-0.5 flex items-center gap-1">
+                            <span className="text-[10px] text-[#666] shrink-0">{valueLabel}</span>
+                            <input
+                                value={item.display || ''}
+                                onChange={(e) => onUpdatePlaceholderDisplay?.(item.id, e.target.value)}
+                                placeholder="展示内容"
+                                className="flex-1 h-[22px] px-1.5 text-[11px] bg-white border border-[#d8d8d8] rounded focus:outline-none focus:border-[#4a90d9]"
+                            />
+                        </div>
+                    ) : (
+                        <input
+                            value={item.display || ''}
+                            onChange={(e) => onUpdatePlaceholderDisplay?.(item.id, e.target.value)}
+                            placeholder="展示内容"
+                            className="flex-1 min-w-[60px] h-[22px] px-1.5 text-[11px] bg-white border border-[#d8d8d8] rounded focus:outline-none focus:border-[#4a90d9]"
+                        />
+                    )
+                )}
+
                 {/* 选择模式下的候选值 */}
                 {showChoices && (
-                    <div className="flex-1 min-w-[50px]">
-                        <ChoiceMultiSelect
-                            choices={choices}
-                            onChange={(next) => onUpdatePlaceholderChoices?.(item.id, next)}
-                            placeholder="选择候选值…"
-                            allowEmpty={true}
-                            mode={mode}
-                        />
-                    </div>
+                    embeddedMenus ? (
+                        <div className="order-2 w-full mt-0.5">
+                            <div className="flex items-center gap-1">
+                                <span className="text-[10px] text-[#666] shrink-0">{valueLabel}</span>
+                                <div className="flex-1 min-w-0">
+                                    <ChoiceMultiSelect
+                                        choices={choices}
+                                        onChange={(next) => onUpdatePlaceholderChoices?.(item.id, next)}
+                                        placeholder="选择候选值…"
+                                        allowEmpty={true}
+                                        mode={mode}
+                                        embedded={embeddedMenus}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="flex-1 min-w-[50px]">
+                            <ChoiceMultiSelect
+                                choices={choices}
+                                onChange={(next) => onUpdatePlaceholderChoices?.(item.id, next)}
+                                placeholder="选择候选值…"
+                                allowEmpty={true}
+                                mode={mode}
+                                embedded={embeddedMenus}
+                            />
+                        </div>
+                    )
                 )}
 
                 <button
                     onClick={() => onRemovePlaceholder?.(item.id)}
-                    className="flex-shrink-0 text-red-400 hover:text-red-600 text-[10px] w-4 h-4 flex items-center justify-center"
+                    className={`flex-shrink-0 text-red-400 hover:text-red-600 text-[10px] w-4 h-4 flex items-center justify-center ${embeddedMenus ? 'order-1 ml-auto' : ''}`}
                     title="删除"
                 >
                     ✕

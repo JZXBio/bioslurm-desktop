@@ -41,7 +41,7 @@ function normalizePlaceholder(p) {
     if (!p || typeof p !== 'object') {
         return {
             id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            name: '', value: '',
+            name: '', value: '', display: '',
             color: normalizeColorValue(null),
             mode: PLACEHOLDER_MODE.FREE,
             choices: [],
@@ -60,6 +60,7 @@ function normalizePlaceholder(p) {
     return {
         ...rest,
         value: p.value == null ? '' : String(p.value),
+        display: p.display == null ? '' : String(p.display),
         color: normalizeColorValue(p.color),
         mode, choices,
     };
