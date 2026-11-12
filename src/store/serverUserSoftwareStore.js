@@ -3,11 +3,29 @@ import { create } from 'zustand';
 import {
     scanSource as apiScanSource,
     getPathConfig as apiGetPathConfig,
-    addPath as apiAddPath,
-    removePath as apiRemovePath,
 } from '../services/scannerService';
 
 const SOURCES = ['conda', 'sif', 'docker', 'module', 'python', 'r'];
+
+const LEGACY_EXTRA_PREFIX = 'bioslurm_scanner_extra_';
+
+function getUserUuid() {
+    try { return localStorage.getItem('bioslurm_user_uuid') || ''; } catch { return ''; }
+}
+
+function uniquePaths(list) {
+    return Array.from(new Set((list || []).map((p) => String(p).trim()).filter(Boolean)));
+}
+
+function loadLegacyExtra(source) {
+    try {
+        const raw = localStorage.getItem(`${LEGACY_EXTRA_PREFIX}${source}`);
+        const arr = raw ? JSON.parse(raw) : [];
+        return uniquePaths(Array.isArray(arr) ? arr : []);
+    } catch {
+        return [];
+    }
+}
 
 function emptySourceState() {
     return { available: false, items: [], errors: [], loading: false, scanned: false };
@@ -35,35 +53,68 @@ const useServerUserSoftwareStore = create((set, get) => ({
 
     async loadPathConfig(source) {
         const res = await apiGetPathConfig(source);
-        if (res && res.success) {
-            set((state) => ({
-                pathConfig: { ...state.pathConfig, [source]: res.config },
-            }));
+        if (!res || !res.success) return;
+        const userUuid = getUserUuid();
+        const dbRes = userUuid
+            ? await window.electronAPI.softwareEnvPathList(userUuid, source)
+            : { success: true, records: [] };
+        const dbPaths = (dbRes?.records || []).map((r) => r.path);
+        let extra = uniquePaths([...(res.config?.extra || []), ...dbPaths]);
+
+        // 一次性迁移旧的 localStorage 地址
+        const legacy = loadLegacyExtra(source);
+        if (legacy.length && userUuid) {
+            for (const path of legacy) {
+                await window.electronAPI.softwareEnvPathAdd({ userUuid, source, path });
+                extra = uniquePaths([...extra, path]);
+            }
+            try { localStorage.removeItem(`${LEGACY_EXTRA_PREFIX}${source}`); } catch { /* ignore */ }
         }
+
+        set((state) => ({
+            pathConfig: { ...state.pathConfig, [source]: { ...res.config, extra } },
+        }));
     },
 
     async addPath(source, path) {
-        const res = await apiAddPath(source, path);
-        if (res && res.success) {
-            set((state) => ({
-                pathConfig: { ...state.pathConfig, [source]: res.config },
-            }));
+        const p = String(path || '').trim();
+        const userUuid = getUserUuid();
+        if (!p || !userUuid) return false;
+        const res = await window.electronAPI.softwareEnvPathAdd({ userUuid, source, path: p });
+        if (res?.success) {
+            set((state) => {
+                const current = state.pathConfig[source] || { defaults: [], extra: [] };
+                return {
+                    pathConfig: {
+                        ...state.pathConfig,
+                        [source]: { ...current, extra: uniquePaths([...(current.extra || []), p]) },
+                    },
+                };
+            });
             return true;
         }
         return false;
     },
 
     async removePath(source, path) {
-        const res = await apiRemovePath(source, path);
-        if (res && res.success) {
-            set((state) => ({
-                pathConfig: { ...state.pathConfig, [source]: res.config },
-                // 🔥 移除时顺手把它从禁用列表里清掉
-                disabledPaths: {
-                    ...state.disabledPaths,
-                    [source]: (state.disabledPaths[source] || []).filter((p) => p !== path),
-                },
-            }));
+        const p = String(path || '').trim();
+        const userUuid = getUserUuid();
+        if (!userUuid) return false;
+        const res = await window.electronAPI.softwareEnvPathRemove({ userUuid, source, path: p });
+        if (res?.success) {
+            set((state) => {
+                const current = state.pathConfig[source] || { defaults: [], extra: [] };
+                return {
+                    pathConfig: {
+                        ...state.pathConfig,
+                        [source]: { ...current, extra: (current.extra || []).filter((x) => x !== p) },
+                    },
+                    disabledPaths: {
+                        ...state.disabledPaths,
+                        [source]: (state.disabledPaths[source] || []).filter((x) => x !== p),
+                    },
+                };
+            });
             return true;
         }
         return false;

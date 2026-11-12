@@ -298,6 +298,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
     softwareCommandDelete: (id) => ipcRenderer.invoke('software-command:delete', id),
     softwareCommandCopy: (sourceId, overrides) => ipcRenderer.invoke('software-command:copy', sourceId, overrides),
     softwareCommandDuplicate: (id) => ipcRenderer.invoke('software-command:duplicate', id),
+    softwareInterfaceList: (search, userUuid) => ipcRenderer.invoke('software-interface:list', search, userUuid),
+    softwareInterfaceGet: (id) => ipcRenderer.invoke('software-interface:get', id),
+    softwareInterfaceSave: (data) => ipcRenderer.invoke('software-interface:save', data),
+    softwareInterfaceDelete: (id) => ipcRenderer.invoke('software-interface:delete', id),
+    softwareInterfaceCheck: (id) => ipcRenderer.invoke('software-interface:check', id),
+    softwareInterfaceProbeAddress: (payload) => ipcRenderer.invoke('software-interface:probe-address', payload),
+    softwareInterfaceProbeTool: (payload) => ipcRenderer.invoke('software-interface:probe-tool', payload),
+    softwareManualList: (userUuid, search) => ipcRenderer.invoke('software-manual:list', userUuid, search),
+    softwareManualGet: (id) => ipcRenderer.invoke('software-manual:get', id),
+    softwareManualSave: (data) => ipcRenderer.invoke('software-manual:save', data),
+    softwareManualDelete: (id) => ipcRenderer.invoke('software-manual:delete', id),
+    softwareEnvPathList: (userUuid, source) => ipcRenderer.invoke('software-envpath:list', userUuid, source),
+    softwareEnvPathAdd: (payload) => ipcRenderer.invoke('software-envpath:add', payload),
+    softwareEnvPathRemove: (payload) => ipcRenderer.invoke('software-envpath:remove', payload),
     
     // ============================================================
     // 文件传输

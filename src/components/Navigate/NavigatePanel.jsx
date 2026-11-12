@@ -4,6 +4,8 @@ import LocalCodeManager from './LocalCodeManager';
 import LocalAceCodeManager from './LocalAceCodeManager';
 import TransferHistory from './TransferHistory';
 import SoftwareBase from './SoftwareBase';
+import SoftwareInterfaceWorkspace from './SoftwareInterface/SoftwareInterfaceWorkspace';
+import SoftwareManualWorkspace from './SoftwareManual/SoftwareManualWorkspace';
 import useTransferStore from '../../store/transferStore';
 
 // 🔥 恢复你原本的图标引入 + 新增 SoftwareWorkspaceIcon
@@ -13,6 +15,8 @@ import {
     FileTransferIcon,
     FileTransferHistoryIcon,
     SoftwareWorkspaceIcon,
+    SoftwareInterfaceIcon,
+    SoftwareManualIcon,
 } from '../icons/Navigate';
 
 const NAV_GROUPS = [
@@ -20,9 +24,10 @@ const NAV_GROUPS = [
         id: 'bio-flow',
         title: '生物信息学流程',
         items: [
-            { id: 'soft-interface', type: 'soft-interface', label: '软件接口', icon: '🔌' },
             // 🔥 合并入口，使用新图标
             { id: 'workspace', type: 'cmd-script', label: '命令流程', icon: SoftwareWorkspaceIcon },
+            { id: 'soft-interface', type: 'soft-interface', label: '软件接口', icon: SoftwareInterfaceIcon },
+            { id: 'software-manual', type: 'software-manual', label: '软件帮助', icon: SoftwareManualIcon },
         ],
     },
     {
@@ -51,6 +56,7 @@ const LOCAL_HOST_GROUP = {
 
 const WINDOW_TITLE_MAP = {
     'soft-interface': '软件接口',
+    'software-manual': '软件帮助',
     'cmd-script':     '命令流程', // 🔥 改名
     'analysis-flow':  '命令流程', // 🔥 兜底
     'r-plot-entry':   'R作图',
@@ -133,7 +139,7 @@ function NavigatePanel({
                         onMinimize={minimizeActiveWindow}
                         onClose={() => closeWindow(w.id)}
                     >
-                        <SoftwareBase pageVisible={visible} />
+                        <SoftwareBase pageVisible={visible} pageActive={activeId === w.id} />
                     </WorkspaceWindow>
                 );
             case 'code-editor': 
@@ -143,12 +149,33 @@ function NavigatePanel({
             case 'transfer-history': 
                 return <TransferHistory visible={visible} active={activeId === w.id} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} server={currentServer} />;
             case 'soft-interface':
+                return (
+                    <WorkspaceWindow
+                        title={WINDOW_TITLE_MAP[w.type] || w.title}
+                        icon={SoftwareInterfaceIcon}
+                        onMinimize={minimizeActiveWindow}
+                        onClose={() => closeWindow(w.id)}
+                    >
+                        <SoftwareInterfaceWorkspace connected={connected} />
+                    </WorkspaceWindow>
+                );
+            case 'software-manual':
+                return (
+                    <WorkspaceWindow
+                        title={WINDOW_TITLE_MAP[w.type] || w.title}
+                        icon={SoftwareManualIcon}
+                        onMinimize={minimizeActiveWindow}
+                        onClose={() => closeWindow(w.id)}
+                    >
+                        <SoftwareManualWorkspace />
+                    </WorkspaceWindow>
+                );
             case 'r-plot-entry':
                 return <PlaceholderWindow title={WINDOW_TITLE_MAP[w.type] || w.title} icon={w.icon} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
             default:
                 return <PlaceholderWindow title={w.title} icon={w.icon} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
         }
-    }, [visible, activeId, minimizeActiveWindow, closeWindow, currentServer]);
+    }, [visible, activeId, minimizeActiveWindow, closeWindow, currentServer, connected]);
 
     return (
         <div

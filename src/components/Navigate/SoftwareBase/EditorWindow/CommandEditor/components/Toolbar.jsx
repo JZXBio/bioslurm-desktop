@@ -25,6 +25,7 @@ export default function Toolbar({
     selectionInfo,
     onAddPlaceholder,
     onAddArgGroup,
+    onAddMainCommand,
     placeholders = [],
     onInsertExistingPlaceholder,
 }) {
@@ -45,6 +46,21 @@ export default function Toolbar({
             </label>
 
             <div className="flex items-center gap-1.5">
+                <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onAddMainCommand?.()}
+                    disabled={!selectionInfo.validSingle}
+                    className={`px-2 py-0.5 text-xs rounded text-white transition-opacity ${
+                        !selectionInfo.validSingle ? 'opacity-40 cursor-not-allowed' : 'hover:opacity-90'
+                    }`}
+                    style={{ backgroundColor: '#4a90d9' }}
+                    title={!selectionInfo.validSingle
+                        ? '请选中一个完整字段'
+                        : '把选中的字段标记为主命令'}
+                >
+                    主命令
+                </button>
                 <button
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}

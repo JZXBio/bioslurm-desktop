@@ -19,10 +19,55 @@ import { FileSettingIcon } from '../../icons/Server';
 import 'xterm/css/xterm.css';
 
 const DRAG_THRESHOLD = 5;
-const JUMP_STEP = 1;
 const MARKER_OFFSET = -1;
 const HIGHLIGHT_BG = '#5a7fa8';
 const HIGHLIGHT_FG = '#ffffff';
+
+// 把粘贴内容拆成“可一次发送的 shell 命令组”，避免逐字符等待
+function splitPasteGroups(text) {
+    const lines = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    const groups = [];
+    let i = 0;
+    while (i < lines.length) {
+        if (!lines[i].trim()) { i += 1; continue; }
+        let end = i;
+        const first = lines[i];
+        const heredoc = first.match(/<<-?\s*(['"]?)([A-Za-z_][\w.-]*)\1/);
+        if (heredoc) {
+            const delimiter = heredoc[2];
+            let j = i + 1;
+            while (j < lines.length && lines[j].trim() !== delimiter) j += 1;
+            end = Math.min(j, lines.length - 1);
+        } else {
+            const opener = /^\s*(for|while|until|if|case|select)\b/.test(first)
+                ? first.trim().split(/\s+/)[0]
+                : (/^\s*[A-Za-z_]\w*\s*\(\s*\)\s*\{/.test(first) || /\{\s*$/.test(first) ? '{' : '');
+            if (opener) {
+                const closer = opener === 'for' || opener === 'while' || opener === 'until' || opener === 'select'
+                    ? 'done'
+                    : (opener === 'if' ? 'fi' : (opener === 'case' ? 'esac' : '}'));
+                let depth = 1;
+                let j = i + 1;
+                for (; j < lines.length; j += 1) {
+                    const t = lines[j].trim();
+                    if (new RegExp(`\\b${opener}\\b`).test(t)) depth += 1;
+                    if (new RegExp(`\\b${closer}\\b`).test(t) || (closer === '}' && t === '}')) {
+                        depth -= 1;
+                        if (depth <= 0) break;
+                    }
+                }
+                end = Math.min(j, lines.length - 1);
+            } else if (/\\$/.test(first)) {
+                let j = i + 1;
+                while (j < lines.length && /\\$/.test(lines[j - 1])) j += 1;
+                end = Math.min(j, lines.length - 1);
+            }
+        }
+        groups.push(lines.slice(i, end + 1));
+        i = end + 1;
+    }
+    return groups;
+}
 const HIGHLIGHT_DURATION = 5000;
 
 const INPUT_LINE_LAYER = 'bottom';
@@ -218,6 +263,13 @@ const TerminalContent = forwardRef(({
     const currentMarkIndexRef = useRef(-1);
     const currentDecorationRef = useRef(null);
     const highlightTimerRef = useRef(null);
+    const lastScrollTopRef = useRef(0);
+    const scrollEndTimerRef = useRef(null);
+    const lastJumpLineRef = useRef(null);
+    const lastPasteRef = useRef({ text: '', at: 0 });
+    const pasteQueueRef = useRef([]);
+    const pasteWaitingRef = useRef(false);
+    const pasteTimerRef = useRef(null);
 
     const hasJumpedRef = useRef(false);
     const isBrowsingHistoryRef = useRef(false);
@@ -335,7 +387,20 @@ const TerminalContent = forwardRef(({
 
     const syncMarkIndexToViewport = useCallback(() => {
         const aliveMarks = getAliveMarks();
-        currentMarkIndexRef.current = aliveMarks.length;
+        const t = term.current;
+        if (!t) {
+            currentMarkIndexRef.current = aliveMarks.length;
+            return;
+        }
+        let viewportTop = 0;
+        try { viewportTop = t.buffer?.active?.viewportY || 0; } catch (_) {}
+        let idx = 0;
+        for (let i = 0; i < aliveMarks.length; i += 1) {
+            const line = aliveMarks[i]?.marker?.line;
+            if (typeof line === 'number' && line <= viewportTop) idx = i + 1;
+            else break;
+        }
+        currentMarkIndexRef.current = idx;
     }, [getAliveMarks]);
 
     const scrollToMark = useCallback((mark) => {
@@ -374,54 +439,143 @@ const TerminalContent = forwardRef(({
         currentMarkIndexRef.current = getAliveMarks().length;
         isBrowsingHistoryRef.current = false;
         hasJumpedRef.current = false;
+        lastJumpLineRef.current = null;
         clearHighlight();
         setActiveCommand('');
         t.focus();
     }, [clearHighlight, getAliveMarks]);
 
+    const getViewportTop = useCallback(() => {
+        const t = term.current;
+        try {
+            if (t?.buffer?.active) return t.buffer.active.viewportY || 0;
+        } catch (_) {}
+        return lastScrollTopRef.current || 0;
+    }, []);
+
+    const jumpToRememberedPosition = useCallback(() => {
+        if (inAltBufferRef.current) return;
+        const t = term.current;
+        if (!t) return;
+        try {
+            const active = t.buffer?.active;
+            const target = Math.min(lastScrollTopRef.current || 0, active?.baseY || 0);
+            t.scrollToLine(target);
+        } catch (_) {}
+        isBrowsingHistoryRef.current = true;
+        hasJumpedRef.current = false;
+        lastJumpLineRef.current = null;
+        clearHighlight();
+        setActiveCommand('');
+        t.focus();
+    }, [clearHighlight]);
+
+    const isViewportAtBottom = useCallback(() => {
+        const t = term.current;
+        try {
+            const active = t?.buffer?.active;
+            if (!active) return false;
+            return active.viewportY >= active.baseY;
+        } catch (_) {
+            return false;
+        }
+    }, []);
+
     const jumpToPrevCommand = useCallback(() => {
         if (inAltBufferRef.current) return;
         const aliveMarks = getAliveMarks();
-        if (aliveMarks.length === 0) return;
+        const top = getViewportTop();
+        const atBottom = isViewportAtBottom();
 
-        const baseIdx = currentMarkIndexRef.current;
-        const safeBase = baseIdx < 0 ? aliveMarks.length : baseIdx;
-
-        let idx = safeBase - JUMP_STEP;
-        idx = Math.max(0, Math.min(aliveMarks.length - 1, idx));
+        // 连续点击时以上一次跳转到的命令为锚点，避免 scrollToLine 不移动视口导致卡住
+        const anchor = isBrowsingHistoryRef.current ? lastJumpLineRef.current : null;
+        let target = null;
+        if (typeof anchor === 'number') {
+            for (let i = aliveMarks.length - 1; i >= 0; i -= 1) {
+                const line = aliveMarks[i]?.marker?.line;
+                if (typeof line === 'number' && line < anchor) {
+                    target = aliveMarks[i];
+                    break;
+                }
+            }
+        } else if (atBottom && aliveMarks.length > 0) {
+            target = aliveMarks[aliveMarks.length - 1];
+        } else {
+            for (let i = aliveMarks.length - 1; i >= 0; i -= 1) {
+                const line = aliveMarks[i]?.marker?.line;
+                if (typeof line === 'number' && line <= top) {
+                    target = aliveMarks[i];
+                    break;
+                }
+            }
+        }
+        if (!target) {
+            // 已经在最顶部、第一个命令之上：上一条应保持不动，
+            // 不能回退到“上次滚动位置”而跳到最后。
+            const firstLine = aliveMarks[0]?.marker?.line;
+            if ((typeof anchor === 'number' && anchor <= firstLine) || (aliveMarks.length > 0 && typeof firstLine === 'number' && top <= firstLine)) {
+                term.current?.focus();
+                return;
+            }
+            jumpToRememberedPosition();
+            return;
+        }
 
         isBrowsingHistoryRef.current = true;
         hasJumpedRef.current = true;
-        currentMarkIndexRef.current = idx;
-        scrollToMark(aliveMarks[idx]);
+        const idx = aliveMarks.indexOf(target);
+        currentMarkIndexRef.current = idx >= 0 ? idx : currentMarkIndexRef.current;
+        lastJumpLineRef.current = target.marker.line;
+        scrollToMark(target);
         term.current?.focus();
-    }, [getAliveMarks, scrollToMark]);
+    }, [getAliveMarks, getViewportTop, scrollToMark, jumpToRememberedPosition]);
 
     const jumpToNextCommand = useCallback(() => {
         if (inAltBufferRef.current) return;
         const aliveMarks = getAliveMarks();
-        if (aliveMarks.length === 0) {
+        const top = getViewportTop();
+
+        const anchor = isBrowsingHistoryRef.current ? lastJumpLineRef.current : null;
+        let target = null;
+        if (typeof anchor === 'number') {
+            for (let i = 0; i < aliveMarks.length; i += 1) {
+                const line = aliveMarks[i]?.marker?.line;
+                if (typeof line === 'number' && line > anchor) {
+                    target = aliveMarks[i];
+                    break;
+                }
+            }
+        } else if (isViewportAtBottom()) {
+            // 已经在底部：下一条就是空命令输入处
+            lastJumpLineRef.current = null;
+            hasJumpedRef.current = false;
+            jumpToBottom();
+            return;
+        } else {
+            for (let i = 0; i < aliveMarks.length; i += 1) {
+                const line = aliveMarks[i]?.marker?.line;
+                if (typeof line === 'number' && line >= top) {
+                    target = aliveMarks[i];
+                    break;
+                }
+            }
+        }
+        if (!target) {
+            // 最后一条之后就是空命令输入处
+            lastJumpLineRef.current = null;
             hasJumpedRef.current = false;
             jumpToBottom();
             return;
         }
-
-        const baseIdx = currentMarkIndexRef.current;
-
-        if (baseIdx >= aliveMarks.length - 1) {
-            hasJumpedRef.current = false;
-            jumpToBottom();
-            return;
-        }
-
-        const idx = Math.min(aliveMarks.length - 1, baseIdx + JUMP_STEP);
 
         isBrowsingHistoryRef.current = true;
         hasJumpedRef.current = true;
-        currentMarkIndexRef.current = idx;
-        scrollToMark(aliveMarks[idx]);
+        const idx = aliveMarks.indexOf(target);
+        currentMarkIndexRef.current = idx >= 0 ? idx : currentMarkIndexRef.current;
+        lastJumpLineRef.current = target.marker.line;
+        scrollToMark(target);
         term.current?.focus();
-    }, [getAliveMarks, scrollToMark, jumpToBottom]);
+    }, [getAliveMarks, getViewportTop, scrollToMark, jumpToBottom, isViewportAtBottom]);
 
     // ============================================================
     // 订阅命令开始事件
@@ -439,29 +593,74 @@ const TerminalContent = forwardRef(({
 
             if (inAltBufferRef.current) return;
 
-            let marker = null;
-            try {
-                marker = t.registerMarker(MARKER_OFFSET);
-            } catch (err) {
-                console.warn('⚠️ registerMarker 失败:', err.message);
-            }
-
             const markObj = {
                 command: data.command || '',
                 cwd: data.cwd || '',
                 startedAt: data.startedAt || '',
-                marker,
+                marker: null,
                 _frozen: false,
             };
             commandMarksRef.current.push(markObj);
-            applyInputLineDecoration(markObj);
 
-            if (!isBrowsingHistoryRef.current) {
-                const aliveMarks = commandMarksRef.current.filter(
-                    (m) => !m._frozen && isMarkerAlive(m)
-                );
-                currentMarkIndexRef.current = aliveMarks.length;
-            }
+            // 立即定位命令第一行：不能依赖固定延迟，否则多行粘贴仍会落到 EOF
+            const placeMarker = () => {
+                if (term.current !== t) return;
+                let offset = MARKER_OFFSET;
+                try {
+                    const firstLine = String(data?.command || '').split(/\r?\n/)[0].trim();
+                    const firstToken = firstLine.split(/\s+/)[0];
+                    const active = t.buffer?.active;
+                    if (firstLine && active) {
+                        const cursorAbs = active.baseY + active.cursorY;
+                        let matchedY = -1;
+                        for (let y = active.length - 1; y >= 0; y -= 1) {
+                            const text = (active.getLine(y)?.translateToString(true) || '').trim();
+                            if (!text) continue;
+                            if (text === firstLine || text.endsWith(firstLine) || text.includes(firstLine)) {
+                                matchedY = y;
+                                break;
+                            }
+                        }
+                        // 某些 shell/prompt 会把命令行拆开，退化为按首 token 找提示行
+                        if (matchedY < 0 && firstToken) {
+                            for (let y = active.length - 1; y >= 0; y -= 1) {
+                                const text = (active.getLine(y)?.translateToString(true) || '').trim();
+                                if (!text) continue;
+                                if (
+                                    (text.includes(`$ ${firstToken}`) || text.includes(`# ${firstToken}`))
+                                    && /\s/.test(text)
+                                ) {
+                                    matchedY = y;
+                                    break;
+                                }
+                            }
+                        }
+                        // 最后兜底：找最近一条带提示符的命令行，绝不落到 EOF/输出行
+                        if (matchedY < 0) {
+                            for (let y = active.length - 1; y >= 0; y -= 1) {
+                                const text = (active.getLine(y)?.translateToString(true) || '').trim();
+                                if (/\$\s+\S/.test(text) || /#\s+\S/.test(text)) {
+                                    matchedY = y;
+                                    break;
+                                }
+                            }
+                        }
+                        if (matchedY >= 0) offset = matchedY - cursorAbs;
+                    }
+                    markObj.marker = t.registerMarker(offset);
+                    applyInputLineDecoration(markObj);
+                } catch (err) {
+                    console.warn('⚠️ registerMarker 失败:', err.message);
+                }
+
+                if (!isBrowsingHistoryRef.current) {
+                    const aliveMarks = commandMarksRef.current.filter(
+                        (m) => !m._frozen && isMarkerAlive(m)
+                    );
+                    currentMarkIndexRef.current = aliveMarks.length;
+                }
+            };
+            placeMarker();
         };
 
         // 🔥 坑 2：用返回的取消函数
@@ -548,6 +747,10 @@ const TerminalContent = forwardRef(({
             isBrowsingHistoryRef.current = false;
             hasJumpedRef.current = false;
             syncMarkIndexToViewport();
+            // 回车/输入后终端可能自动回到底部，记录这次自动滚动后的位置
+            setTimeout(() => {
+                try { lastScrollTopRef.current = t.buffer?.active?.viewportY || 0; } catch (_) {}
+            }, 0);
         };
 
         const el = t.element;
@@ -560,7 +763,16 @@ const TerminalContent = forwardRef(({
         try {
             scrollDisposable = t.onScroll(() => {
                 if (inAltBufferRef.current) return;
+                // 手动滚动、上一条/下一条跳转、回车/输入导致的自动滚动都记录，
+                // 后一次滚动位置覆盖前一次，保证兜底位置始终是最新可见位置。
+                if (scrollEndTimerRef.current) clearTimeout(scrollEndTimerRef.current);
+                scrollEndTimerRef.current = setTimeout(() => {
+                    try {
+                        lastScrollTopRef.current = t.buffer?.active?.viewportY || 0;
+                    } catch (_) {}
+                }, 120);
                 if (isBrowsingHistoryRef.current) return;
+                lastJumpLineRef.current = null;
                 syncMarkIndexToViewport();
                 pruneInputLineDecorations();
             });
@@ -570,6 +782,7 @@ const TerminalContent = forwardRef(({
             if (el) el.removeEventListener('mousedown', handleMouseDown);
             try { keyDisposable?.dispose?.(); } catch (_) {}
             try { scrollDisposable?.dispose?.(); } catch (_) {}
+            if (scrollEndTimerRef.current) clearTimeout(scrollEndTimerRef.current);
         };
     }, [isTerminalReady, clearHighlight, syncMarkIndexToViewport, pruneInputLineDecorations]);
 
@@ -692,12 +905,79 @@ const TerminalContent = forwardRef(({
         term.current?.focus?.();
     }, []);
 
+    const isDuplicatePaste = useCallback((text) => {
+        const normalized = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        if (!/[\r\n]/.test(normalized)) return false;
+        const now = Date.now();
+        const prev = lastPasteRef.current;
+        if (prev.text === normalized && now - prev.at < 300) return true;
+        lastPasteRef.current = { text: normalized, at: now };
+        return false;
+    }, []);
+
+    const sendNextPasteGroup = useCallback(() => {
+        if (pasteWaitingRef.current) return;
+        const group = pasteQueueRef.current.shift();
+        if (!group || group.length === 0) return;
+        pasteWaitingRef.current = true;
+        window.electronAPI?.sshSendData?.(terminalId, `${group.join('\r')}\r`);
+        if (pasteTimerRef.current) clearTimeout(pasteTimerRef.current);
+        // 某些环境没有 shell integration，避免队列永久卡住
+        pasteTimerRef.current = setTimeout(() => {
+            pasteWaitingRef.current = false;
+            sendNextPasteGroup();
+        }, 5000);
+    }, [terminalId]);
+
+    const enqueuePaste = useCallback((text) => {
+        const groups = splitPasteGroups(text);
+        if (groups.length === 0) return;
+        pasteQueueRef.current = groups;
+        pasteWaitingRef.current = false;
+        sendNextPasteGroup();
+    }, [sendNextPasteGroup]);
+
+    const cancelPasteQueue = useCallback(() => {
+        pasteQueueRef.current = [];
+        pasteWaitingRef.current = false;
+        if (pasteTimerRef.current) {
+            clearTimeout(pasteTimerRef.current);
+            pasteTimerRef.current = null;
+        }
+    }, []);
+
+    // 逐条粘贴：等待上一条真正执行完再发下一条
+    useEffect(() => {
+        const api = window.electronAPI;
+        if (!api?.onShellCommandEnd) return undefined;
+        const handler = (data) => {
+            if (data?.terminalId !== terminalId) return;
+            if (!pasteWaitingRef.current) return;
+            if (pasteTimerRef.current) {
+                clearTimeout(pasteTimerRef.current);
+                pasteTimerRef.current = null;
+            }
+            pasteWaitingRef.current = false;
+            setTimeout(() => sendNextPasteGroup(), 0);
+        };
+        const unsubscribe = api.onShellCommandEnd(handler);
+        return () => {
+            if (typeof unsubscribe === 'function') unsubscribe();
+            else api.offShellCommandEnd?.();
+        };
+    }, [terminalId, sendNextPasteGroup]);
+
     const handlePaste = useCallback(async () => {
         try {
             const res = await window.electronAPI?.clipboardReadText?.();
             const text = res?.text || '';
             if (text) {
-                window.electronAPI?.sshSendData?.(terminalId, text);
+                // 统一交给 xterm 的 onData 处理，避免自定义通道和原生 paste 双发
+                if (typeof term.current?.paste === 'function') {
+                    term.current.paste(text);
+                } else {
+                    window.electronAPI?.sshSendData?.(terminalId, text);
+                }
             }
         } catch (e) {
             console.warn('粘贴失败:', e);
@@ -823,7 +1103,8 @@ const TerminalContent = forwardRef(({
                     window.electronAPI?.clipboardReadText?.().then((res) => {
                         const text = res?.text || '';
                         if (text) {
-                            window.electronAPI?.sshSendData?.(terminalId, text);
+                            if (typeof t.paste === 'function') t.paste(text);
+                            else window.electronAPI?.sshSendData?.(terminalId, text);
                         }
                     }).catch(() => {});
                     return false;
@@ -1214,18 +1495,19 @@ const TerminalContent = forwardRef(({
         const t = term.current;
         if (!t) return;
         const onData = t.onData((data) => {
-            // 多行粘贴 → bracketed paste，避免 bash 逐行执行 / vim 阶梯缩进
-            if (data.length > 1 && data.includes('\n')) {
-                const wrapped = `\x1b[200~${data}\x1b[201~`;
-                window.electronAPI?.sshSendData?.(terminalId, wrapped);
+            if (data.length > 1 && /[\r\n]/.test(data)) {
+                if (isDuplicatePaste(data)) return;
+                cancelPasteQueue();
+                enqueuePaste(data);
                 return;
             }
+            cancelPasteQueue();
             window.electronAPI?.sshSendData?.(terminalId, data);
         });
         return () => {
             try { onData.dispose(); } catch (e) {}
         };
-    }, [sshConnected, terminalId, isTerminalReady]);
+    }, [sshConnected, terminalId, isTerminalReady, enqueuePaste, cancelPasteQueue]);
 
     const handleTerminalClick = () => {
         term.current?.focus();

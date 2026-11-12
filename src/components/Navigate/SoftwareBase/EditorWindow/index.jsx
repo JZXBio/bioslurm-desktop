@@ -52,6 +52,7 @@ export default function EditorWindow({
     onTabDirtyChange,
     onOpenSegment,
     onTabDraftChange,
+    hostRef,
 }) {
     const [host, setHost] = useState(null);
     const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -62,25 +63,20 @@ export default function EditorWindow({
     //    portal 到窗口根节点（data-sb-window-root），所以页面隐藏时编辑器一起隐藏；
     //    坐标仍按页面内容区（data-sb-workspace-root）计算，最大化时铺满整个窗口（连标题栏一起盖住）。
     useEffect(() => {
-        const win = document.querySelector('[data-sb-window-root]');
-        const page = document.querySelector('[data-sb-workspace-root]');
-        setHost(win || page || document.body);
-        if (win && page) {
-            const wr = win.getBoundingClientRect();
-            const pr = page.getBoundingClientRect();
-            setOffset({ x: pr.left - wr.left, y: pr.top - wr.top });
-        }
-    }, []);
+        if (!visible) return;
+        // 用页面自己的 ref 作为 portal 宿主，绝不全局 query 第一个窗口：
+        // 软件接口窗口也有 data-sb-window-root，全局查询会把编辑器挂错窗口。
+        const page = hostRef?.current || document.querySelector('[data-sb-workspace-root]');
+        setHost(page || document.body);
+        setOffset({ x: 0, y: 0 });
+    }, [visible, hostRef]);
 
     const isBody = host === document.body;
 
     useEffect(() => {
-        if (!host) return undefined;
+        if (!host || !visible) return undefined;
         const measure = () => {
-            const page = document.querySelector('[data-sb-workspace-root]');
-            if (page && page.clientWidth && page.clientHeight) {
-                setHostSize({ w: page.clientWidth, h: page.clientHeight });
-            } else if (host === document.body) {
+            if (host === document.body) {
                 setHostSize({ w: window.innerWidth, h: window.innerHeight });
             } else {
                 setHostSize({ w: host.clientWidth, h: host.clientHeight });
@@ -89,7 +85,7 @@ export default function EditorWindow({
         measure();
         window.addEventListener('resize', measure);
         return () => window.removeEventListener('resize', measure);
-    }, [host]);
+    }, [host, visible]);
 
     useEffect(() => {
         if (rect || !hostSize.w || !hostSize.h) return;

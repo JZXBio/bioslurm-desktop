@@ -12,12 +12,12 @@ const pathConfigStore = {
     python: { defaults: ['python3', 'python'], extra: [] },
     r: { defaults: ['Rscript'], extra: [] },
     docker: { defaults: [], extra: [] },
+    apptainer: { defaults: ['apptainer', '/usr/local/bin/apptainer', '/usr/bin/apptainer', 'singularity'], extra: [] },
 };
 
 function makeSshExec() {
     return async (command) => {
-        if (!getConnectedStatus()) return { success: false, error: '未连接', stdout: '', stderr: '', code: -1 };
-        try {
+        if (!getConnectedStatus()) return { success: false, error: '未连接', stdout: '', stderr: '', code: -1 };        try {
             const res = await executeCommand(command, { background: false, timeout: 60000 });
             return {
                 success: !!res.success, stdout: res.stdout || '', stderr: res.stderr || '',
@@ -29,9 +29,34 @@ function makeSshExec() {
     };
 }
 
+const MODULE_ENGINE_CMDS = {
+    conda: 'p="$CONDA_PREFIX"; [ -n "$p" ] || p=$(dirname "$(dirname "$(command -v conda)")"); printf "%s" "$p"',
+    python: 'command -v python || command -v python3',
+    r: 'command -v Rscript',
+    docker: 'command -v docker',
+};
+
+async function resolveModuleEntries(source, config, sshExec) {
+    const cmd = MODULE_ENGINE_CMDS[source];
+    if (!cmd) return config;
+    const resolveOne = async (entry) => {
+        if (!/^module\s+load\s+/.test(String(entry || ''))) return entry;
+        const res = await sshExec(`bash -lc ${shellQuote(`${entry} >/dev/null 2>&1 && ${cmd}`)}`);
+        const out = String(res.stdout || '').trim().split(/\r?\n/).filter(Boolean).pop();
+        return out || entry;
+    };
+    const defaults = [];
+    for (const entry of (config.defaults || [])) defaults.push(await resolveOne(entry));
+    const extra = [];
+    for (const entry of (config.extra || [])) extra.push(await resolveOne(entry));
+    return { ...config, defaults, extra };
+}
+
 export function registerScannerIpc() {
     ipcMain.handle('scanner:scan', async (_e, { source, config }) => {
-        return await runScanSource(makeSshExec(), source, config || pathConfigStore[source] || {});
+        const sshExec = makeSshExec();
+        const resolved = await resolveModuleEntries(source, config || pathConfigStore[source] || {}, sshExec);
+        return await runScanSource(sshExec, source, resolved);
     });
 
     ipcMain.handle('scanner:scan-all', async (_e, allConfig) => {
@@ -120,7 +145,7 @@ export function registerScannerIpc() {
             if (type === 'module') {
                 const check = await executeCommand('bash -lc "command -v module"', { background: false });
                 if (!check.stdout || check.stdout.includes('not found')) {
-                    return { success: true, packages: [] };
+                    return { success: false, error: '未检测到 module 引擎' };
                 }
 
                 const res = await executeCommand('bash -lc "module avail 2>&1"', { background: false, timeout: 120000 });

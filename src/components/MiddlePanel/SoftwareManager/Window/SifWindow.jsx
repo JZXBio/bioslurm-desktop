@@ -1,10 +1,11 @@
 // src/components/MiddlePanel/SoftwareManager/Window/SifWindow.jsx
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import SourcePanelShell from '../common/SourcePanelShell';
 import EmptyState from '../common/EmptyState';
 import { useSourceScan } from '../common/useSourceScan';
 import { SifIcon } from '../../../icons/System/software_scanner';
 import useServerUserSoftwareStore from '../../../../store/serverUserSoftwareStore';
+import PathManagerBar from '../common/PathManagerBar';
 
 // 自制提示框
 function Tooltip({ children, content }) {
@@ -21,11 +22,11 @@ function Tooltip({ children, content }) {
     );
 }
 
-function SifDetail({ sif }) {
+function SifDetail({ sif, engine = 'apptainer' }) {
     const [copiedText, setCopiedText] = useState(null);
 
-    const shellCmd = `apptainer shell ${sif.source_root}`;
-    const execCmd = `apptainer exec ${sif.source_root} <command>`;
+    const shellCmd = `${engine} shell ${sif.source_root}`;
+    const execCmd = `${engine} exec ${sif.source_root} <command>`;
 
     const copyCmd = (text) => {
         if (!navigator.clipboard) return;
@@ -68,17 +69,68 @@ function SifDetail({ sif }) {
     );
 }
 
-export default function SifWindow(props) {
-    const { data, pathConfig, refresh, addPath, removePath } = useSourceScan('sif');
+export default function SifWindow({ active = true, ...props }) {
+    const { data, pathConfig, refresh, addPath, removePath } = useSourceScan('sif', { active });
     const [selectedRootId, setSelectedRootId] = useState(null);
     const [expandedId, setExpandedId] = useState(null);
     const [copiedId, setCopiedId] = useState(null);
     const [keyword, setKeyword] = useState('');
+    const [engine, setEngine] = useState('apptainer');
+    const [engineAvailable, setEngineAvailable] = useState(false);
+    const [engineChecking, setEngineChecking] = useState(true);
+    const [enginePathStatus, setEnginePathStatus] = useState({});
 
     const disabledPaths = useServerUserSoftwareStore((s) => s.disabledPaths?.sif || []);
+    const apptainerConfig = useServerUserSoftwareStore((s) => s.pathConfig?.apptainer);
+    const loadPathConfig = useServerUserSoftwareStore((s) => s.loadPathConfig);
+    const addEnginePath = useServerUserSoftwareStore((s) => s.addPath);
+    const removeEnginePath = useServerUserSoftwareStore((s) => s.removePath);
     const setPathEnabled = useServerUserSoftwareStore((s) => s.setPathEnabled);
     const showAllPaths = useServerUserSoftwareStore((s) => s.showAllPaths);
     const showOnlyDefaults = useServerUserSoftwareStore((s) => s.showOnlyDefaults);
+
+    useEffect(() => {
+        if (active) loadPathConfig('apptainer');
+    }, [active, loadPathConfig]);
+
+    const engineCandidates = useMemo(() => Array.from(new Set([
+        ...(apptainerConfig?.extra || []),
+        ...(apptainerConfig?.defaults || []),
+        'apptainer',
+        'singularity',
+    ].filter(Boolean))), [apptainerConfig]);
+    const engineKey = engineCandidates.join('|');
+
+    useEffect(() => {
+        if (!active) return undefined;
+        let cancelled = false;
+        (async () => {
+            let foundBin = '';
+            for (const path of engineCandidates) {
+                const res = await window.electronAPI.softwareInterfaceProbeTool({ path, args: '--version' });
+                if (cancelled) return;
+                const found = !!res?.found;
+                setEnginePathStatus((prev) => ({
+                    ...prev,
+                    [path]: { checking: false, found, message: res?.message || '' },
+                }));
+                if (found && !foundBin) foundBin = res.target || path;
+            }
+            if (cancelled) return;
+            setEngine(foundBin || 'apptainer');
+            setEngineAvailable(!!foundBin);
+            setEngineChecking(false);
+        })();
+        return () => { cancelled = true; };
+    }, [active, engineKey]);
+
+    const engineDefaults = (apptainerConfig?.defaults?.length ? apptainerConfig.defaults : ['apptainer', 'singularity']);
+    const engineExtra = (apptainerConfig?.extra || []);
+    const visibleEngineDefaults = engineDefaults.filter((path) => {
+        if (engineExtra.includes(path)) return true;
+        const st = enginePathStatus[path];
+        return !st || st.checking || st.found;
+    });
 
     const roots = useMemo(() => {
         const list = [];
@@ -110,17 +162,19 @@ export default function SifWindow(props) {
 
     const handleCopy = useCallback((e, sif) => {
         e.stopPropagation(); 
-        const cmd = `apptainer shell ${sif.source_root}`;
+        const cmd = `${engine} shell ${sif.source_root}`;
         if (!navigator.clipboard) return;
         navigator.clipboard.writeText(cmd).then(() => {
             setCopiedId(sif.source_root);
             setTimeout(() => setCopiedId(null), 1200);
         });
-    }, []);
+    }, [engine]);
 
     const renderContent = () => {
         if (data.loading && !data.scanned) return <EmptyState icon="⏳" title="扫描中..." />;
-        if (roots.length === 0) return <EmptyState icon="🚫" title="没有可用的 SIF 文件" desc="请检查路径设置或添加新路径。" />;
+        if (engineChecking) return <EmptyState icon="⏳" title="正在检测启动引擎..." />;
+        if (!engineAvailable) return <EmptyState icon="🚫" title="暂无引擎" desc="请安装 Apptainer / Singularity，或在「引擎」行添加可执行文件路径。" />;
+        if (roots.length === 0) return <EmptyState icon="📦" title="没有可用的 SIF 文件" desc={`引擎 ${engine.split('/').pop()} 已就绪，请在「SIF 镜像路径」行添加镜像目录。`} />;
 
         return (
             <div className="absolute inset-0 flex flex-col overflow-hidden p-2 bg-[#fafafa]" onDoubleClick={(e) => e.stopPropagation()}>
@@ -159,7 +213,7 @@ export default function SifWindow(props) {
                                 {filteredRoots.map((sif, i) => {
                                     const isExpanded = expandedId === sif.id;
                                     const isCopied = copiedId === sif.source_root;
-                                    const defaultCmd = `apptainer shell ${sif.source_root}`;
+                                    const defaultCmd = `${engine} shell ${sif.source_root}`;
                                     const info = sif.info || {};
 
                                     return (
@@ -212,7 +266,7 @@ export default function SifWindow(props) {
                                             </div>
 
                                             {isExpanded && (
-                                                <SifDetail sif={sif} />
+                                                <SifDetail sif={sif} engine={engine} />
                                             )}
                                         </div>
                                     );
@@ -227,7 +281,28 @@ export default function SifWindow(props) {
 
     return (
         <SourcePanelShell
-            title="Apptainer (.sif)"
+            title="Apptainer/Singularity (.sif)"
+            headerContent={(
+                <PathManagerBar
+                    title="引擎"
+                    addLabel="添加引擎"
+                    placeholder="引擎名、路径或 module load 命令"
+                    statusMap={enginePathStatus}
+                    defaults={visibleEngineDefaults}
+                    extra={engineExtra}
+                    onAdd={async (p) => {
+                        await addEnginePath('apptainer', p);
+                        await loadPathConfig('apptainer');
+                    }}
+                    onRemove={async (p) => {
+                        await removeEnginePath('apptainer', p);
+                        await loadPathConfig('apptainer');
+                    }}
+                />
+            )}
+            pathTitle="SIF 镜像路径"
+            pathAddLabel="添加路径"
+            pathPlaceholder="SIF 镜像目录路径"
             icon={<SifIcon className="w-4 h-4" />}
             data={data}
             pathConfig={pathConfig}

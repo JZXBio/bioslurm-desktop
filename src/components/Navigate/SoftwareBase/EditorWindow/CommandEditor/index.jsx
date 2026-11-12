@@ -936,7 +936,7 @@ export default function CommandEditor({
                         <div className="flex-1 min-h-0 flex flex-col gap-2">
                             <div className="flex items-center gap-2">
                                 <div className="flex-1 min-w-0">
-                                    <Toolbar isScript={false} selectionInfo={selection.selectionInfo} onAddPlaceholder={addPlaceholderAtCursor} onAddArgGroup={ops.handleAddArgGroup} placeholders={sortedPlaceholders} onInsertExistingPlaceholder={insertExistingPlaceholderAtCursor} />
+                                    <Toolbar isScript={false} selectionInfo={selection.selectionInfo} onAddPlaceholder={addPlaceholderAtCursor} onAddArgGroup={ops.handleAddArgGroup} onAddMainCommand={() => ops.createNormalTag('executor')} placeholders={sortedPlaceholders} onInsertExistingPlaceholder={insertExistingPlaceholderAtCursor} />
                                 </div>
                                 {hasPlaceholdersInCommand && (
                                     <button
@@ -988,7 +988,7 @@ export default function CommandEditor({
                         <div className={`flex flex-col min-w-0 ${colWidths.col1 === null ? 'flex-1' : ''}`} style={{ width: colWidths.col1 !== null ? colWidths.col1 : undefined }} data-col-key="col1">
                             <div className="flex-[1] min-h-0 flex flex-col border-b border-[#c8c8c8]">
                                 <SectionBox title="主命令" count={mainCommands.length} onAdd={() => setMainAddOpen(true)} addTitle="添加主命令" className="flex-1 min-h-0 px-2 pt-2">
-                                    <MainCommandList mainCommands={mainCommands} hoveredTagId={hoveredTagId} setHoveredTagId={setHoveredTagId} onRemoveCommand={removeExecutorByKey} onAddCustom={handleAddExecutorByText} adding={mainAddOpen} onAddingChange={setMainAddOpen} />
+                                    <MainCommandList mainCommands={mainCommands} hoveredTagId={hoveredTagId} setHoveredTagId={setHoveredTagId} onRemoveCommand={removeExecutorByKey} onAddCustom={handleAddExecutorByText} onUpdateVersionCommand={(group, next) => group.tags.forEach(t => ops.updateVersionRequirement(t.id, next))} adding={mainAddOpen} onAddingChange={setMainAddOpen} />
                                 </SectionBox>
                             </div>
                             <div className="flex-[1] min-h-0 flex flex-col">

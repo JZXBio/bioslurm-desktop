@@ -434,6 +434,96 @@ export function createTables(db) {
         (err) => { if (err) console.warn('⚠️ idx_sc_root_src:', err.message); });
     db.run(`CREATE INDEX IF NOT EXISTS idx_sc_src      ON software_command(source_id)`,
         (err) => { if (err) console.warn('⚠️ idx_sc_src:', err.message); });
+
+    // ============================================================
+    // software_interface：本机软件接口
+    // ============================================================
+    db.run(`
+        CREATE TABLE IF NOT EXISTS software_interface (
+            id                  TEXT PRIMARY KEY,
+            user_uuid           TEXT DEFAULT '',
+            name                TEXT NOT NULL,
+            address             TEXT DEFAULT '',
+            note                TEXT DEFAULT '',
+            activation_type     TEXT DEFAULT 'local',
+            activation_config   TEXT DEFAULT '{}',
+            version             TEXT DEFAULT '',
+            version_source      TEXT DEFAULT 'manual',
+            check_mode          TEXT DEFAULT 'manual',
+            check_method        TEXT DEFAULT 'command',
+            check_config        TEXT DEFAULT '{}',
+            check_timeout_ms    INTEGER DEFAULT 8000,
+            check_status        TEXT DEFAULT 'unknown',
+            check_message       TEXT DEFAULT '',
+            check_target        TEXT DEFAULT '',
+            last_checked_at     TEXT,
+            created_at          TEXT NOT NULL,
+            updated_at          TEXT NOT NULL
+        )
+    `, (err) => {
+        if (err) console.error('❌ 创建 software_interface 表失败:', err.message);
+        else console.log('✅ software_interface 表已就绪');
+    });
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_software_interface_name
+            ON software_interface(name)`,
+        (err) => { if (err) console.warn('⚠️ idx_software_interface_name:', err.message); });
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_software_interface_user
+            ON software_interface(user_uuid)`,
+        (err) => { if (err) console.warn('⚠️ idx_software_interface_user:', err.message); });
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_software_interface_status
+            ON software_interface(check_status)`,
+        (err) => { if (err) console.warn('⚠️ idx_software_interface_status:', err.message); });
+
+    // ============================================================
+    // software_manual：软件帮助与版本信息
+    // ============================================================
+    db.run(`
+        CREATE TABLE IF NOT EXISTS software_manual (
+            id                      TEXT PRIMARY KEY,
+            user_uuid               TEXT NOT NULL,
+            software_interface_id   TEXT DEFAULT '',
+            name                    TEXT NOT NULL,
+            version                 TEXT DEFAULT '',
+            help_command            TEXT DEFAULT '',
+            help_content            TEXT DEFAULT '',
+            format                  TEXT DEFAULT 'text',
+            note                    TEXT DEFAULT '',
+            created_at              TEXT NOT NULL,
+            updated_at              TEXT NOT NULL
+        )
+    `, (err) => {
+        if (err) console.error('❌ 创建 software_manual 表失败:', err.message);
+        else console.log('✅ software_manual 表已就绪');
+    });
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_software_manual_user
+            ON software_manual(user_uuid)`,
+        (err) => { if (err) console.warn('⚠️ idx_software_manual_user:', err.message); });
+
+    // ============================================================
+    // software_envpath：用户追加的环境路径（conda/module/docker...）
+    // ============================================================
+    db.run(`
+        CREATE TABLE IF NOT EXISTS software_envpath (
+            id          TEXT PRIMARY KEY,
+            user_uuid   TEXT NOT NULL,
+            source      TEXT NOT NULL,
+            path        TEXT NOT NULL,
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL,
+            UNIQUE(user_uuid, source, path)
+        )
+    `, (err) => {
+        if (err) console.error('❌ 创建 software_envpath 表失败:', err.message);
+        else console.log('✅ software_envpath 表已就绪');
+    });
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_software_envpath_user_source
+            ON software_envpath(user_uuid, source)`,
+        (err) => { if (err) console.warn('⚠️ idx_software_envpath_user_source:', err.message); });
 }
 
 export function getLastConnectTime(serverId) {

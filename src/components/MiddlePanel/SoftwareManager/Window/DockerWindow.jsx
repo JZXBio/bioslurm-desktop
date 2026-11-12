@@ -289,8 +289,8 @@ export function DockerContent({ currentRoot }) {
     );
 }
 
-export default function DockerWindow(props) {
-    const { data, pathConfig, refresh, addPath, removePath } = useSourceScan('docker');
+export default function DockerWindow({ active = true, ...props }) {
+    const { data, pathConfig, refresh, addPath, removePath } = useSourceScan('docker', { active });
     const [selectedRootId, setSelectedRootId] = useState(null);
 
     const disabledPaths = useServerUserSoftwareStore((s) => s.disabledPaths?.docker || []);
@@ -326,7 +326,7 @@ export default function DockerWindow(props) {
 
     const renderContent = () => {
         if (data.loading && !data.scanned) return <EmptyState icon="⏳" title="扫描中..." />;
-        if (roots.length === 0) return <EmptyState icon="🚫" title="未检测到 Docker" desc="服务器上未安装 Docker。" />;
+        if (roots.length === 0) return <EmptyState icon="🚫" title="暂无引擎" desc="未找到 Docker，请在「引擎」行添加 docker 路径或 module load docker。" />;
 
         return (
             <div className="absolute inset-0 flex flex-col overflow-hidden p-2 bg-[#fafafa]" onDoubleClick={(e) => e.stopPropagation()}>
@@ -340,14 +340,20 @@ export default function DockerWindow(props) {
             title="Docker 镜像"
             icon={<DockerIcon className="w-4 h-4" />}
             data={data}
-            pathConfig={pathConfig}
+            pathConfig={{
+                ...pathConfig,
+                defaults: Array.from(new Set([
+                    ...(pathConfig?.defaults || []),
+                    ...roots.map((r) => r.source_root),
+                ].filter(Boolean))),
+            }}
             onRefresh={refresh}
             onAddPath={addPath}
             onRemovePath={removePath}
             disabledPaths={disabledPaths}
             onTogglePath={handleSelectPath}
             onShowAllPaths={() => showAllPaths('docker')}
-            onShowOnlyDefaults={() => showOnlyDefaults('docker', pathConfig.defaults)}
+            onShowOnlyDefaults={() => showOnlyDefaults('docker', roots.map((r) => r.source_root))}
             activeItem={currentRoot}
             {...props}
         >

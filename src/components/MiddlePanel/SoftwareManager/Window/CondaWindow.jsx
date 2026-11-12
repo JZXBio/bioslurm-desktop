@@ -136,8 +136,8 @@ function EnvRow({ env }) {
 // ============================================================
 // Conda 主窗口
 // ============================================================
-function CondaWindow(props) {
-    const { data, pathConfig, refresh, addPath, removePath } = useSourceScan('conda');
+function CondaWindow({ active = true, ...props }) {
+    const { data, pathConfig, refresh, addPath, removePath } = useSourceScan('conda', { active });
     const [homeDir, setHomeDir] = useState('');
     const [selectedRootId, setSelectedRootId] = useState(null);
     const [keyword, setKeyword] = useState('');
@@ -211,7 +211,7 @@ function CondaWindow(props) {
 
     const renderContent = () => {
         if (data.loading && !data.scanned) return <EmptyState icon="⏳" title="扫描中..." />;
-        if (!data.available) return <EmptyState icon="🐍" title="未检测到 Conda" desc="未找到 conda 根目录。" />;
+        if (!data.available) return <EmptyState icon="🐍" title="暂无引擎" desc="未找到 Conda 根目录，请在「引擎」行添加安装路径或 module load 命令。" />;
         if (roots.length === 0) return <EmptyState icon="🚫" title="没有可用环境" desc="请检查路径设置或添加新路径。" />;
 
         if (!currentRootData) return null;

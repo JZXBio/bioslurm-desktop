@@ -4,6 +4,12 @@ import PathManagerBar from './PathManagerBar';
 
 function SourcePanelShell({
     title,
+    pathTitle,
+    pathAddLabel,
+    pathPlaceholder,
+    pathStatusMap,
+    headerContent,
+    hidePathBar = false,
     icon,
     data,
     pathConfig,
@@ -124,8 +130,15 @@ function SourcePanelShell({
                 className="flex-1 min-h-0 flex flex-col overflow-hidden relative"
                 style={{ pointerEvents: isDragging ? 'none' : 'auto' }}
             >
+                {/* 窗口自定义顶栏（如 Apptainer 引擎） */}
+                {headerContent}
                 {/* 顶部的路径标签栏 */}
-                <PathManagerBar
+                {!hidePathBar && (
+                    <PathManagerBar
+                    title={pathTitle || '引擎'}
+                    addLabel={pathAddLabel || '添加引擎'}
+                    placeholder={pathPlaceholder || '引擎名、路径或 module load 命令'}
+                    statusMap={pathStatusMap}
                     defaults={pathConfig?.defaults || []}
                     extra={pathConfig?.extra || []}
                     onAdd={onAddPath}
@@ -141,6 +154,7 @@ function SourcePanelShell({
                     onDropdownItemClick={onDropdownItemClick}
                     activeItem={activeItem}
                 />
+                )}
 
                 {/* 下方内容区 */}
                 <div className="flex-1 relative overflow-hidden">

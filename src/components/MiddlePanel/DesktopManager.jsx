@@ -880,22 +880,22 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     break;
 
                 case 'conda':
-                    node = <CondaWindow onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
+                    node = <CondaWindow active={activeWindowId === window.id && !window.isMinimized} onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
                     break;
                 case 'python':
-                    node = <PythonWindow onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
+                    node = <PythonWindow active={activeWindowId === window.id && !window.isMinimized} onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
                     break;
                 case 'r':
-                    node = <RWindow onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
+                    node = <RWindow active={activeWindowId === window.id && !window.isMinimized} onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
                     break;
                 case 'sif':
-                    node = <SifWindow onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
+                    node = <SifWindow active={activeWindowId === window.id && !window.isMinimized} onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
                     break;
                 case 'module':
-                    node = <ModuleWindow onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
+                    node = <ModuleWindow active={activeWindowId === window.id && !window.isMinimized} onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
                     break;
                 case 'docker':
-                    node = <DockerWindow onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
+                    node = <DockerWindow active={activeWindowId === window.id && !window.isMinimized} onClose={() => callbacksRef.current.handleWindowClose(window.id)} onMinimize={() => callbacksRef.current.handleWindowMinimize(window.id)} />;
                     break;
 
                 case 'desktopConfig':
@@ -924,6 +924,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         return map;
     }, [
         windows,
+        activeWindowId,
         sshConnected,
         onDisconnect,
         server,

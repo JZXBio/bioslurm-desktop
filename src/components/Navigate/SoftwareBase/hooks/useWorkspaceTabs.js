@@ -146,7 +146,7 @@ export function useWorkspaceTabs({
         }, 2500);
     }, []);
 
-    const { fetchCommands } = useSoftwareCommandStore();
+    const fetchCommands = useSoftwareCommandStore((s) => s.fetchCommands);
 
     // ============================================================
     // 打开编辑器 tab（底层）
@@ -237,16 +237,13 @@ export function useWorkspaceTabs({
 
             return next;
         });
-
-        fetchCommands();
-    }, [fetchCommands]);
+    }, []);
 
     // 🔥 关闭整个编辑器窗口：关闭所有标签
     const closeAllTabs = useCallback(() => {
         setEditorTabs([]);
         setActiveTabId(null);
-        fetchCommands();
-    }, [fetchCommands]);
+    }, []);
 
     // ============================================================
     // tab 切换校验刷新

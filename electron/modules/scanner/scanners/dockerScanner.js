@@ -1,12 +1,16 @@
 // electron/modules/scanner/scanners/dockerScanner.js
 import { makeResult } from '../common/resultMerger.js';
 
-async function scanDocker(sshExec, _config = {}) {
+async function scanDocker(sshExec, config = {}) {
     const errors = [];
     try {
-        // 🔥 找出系统里所有的 docker 可执行文件路径（可能有多个）
-        const res = await sshExec(`which -a docker 2>/dev/null || true`);
-        const paths = (res.stdout || '').split('\n').map(s => s.trim()).filter(Boolean);
+        const configured = [...(config.defaults || []), ...(config.extra || [])]
+            .filter((p) => p && p.startsWith('/'));
+        // 找出系统里所有的 docker 可执行文件路径（可能有多个）
+        const res = configured.length ? null : await sshExec(`which -a docker 2>/dev/null || true`);
+        const paths = configured.length
+            ? configured
+            : (res.stdout || '').split('\n').map(s => s.trim()).filter(Boolean);
         
         // 去重
         const uniquePaths = Array.from(new Set(paths));

@@ -2,7 +2,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 
 function PathManagerBar({
-    title = '路径',
+    title = '引擎',
+    addLabel = '添加引擎',
+    placeholder = '引擎名、路径或 module load 命令',
+    statusMap = null,
     defaults = [],
     extra = [],
     onAdd,
@@ -43,6 +46,10 @@ function PathManagerBar({
             const results = {};
             for (const p of all) {
                 if (!p.includes('/') && !p.includes('~') && !p.includes('\\')) {
+                    results[p] = true;
+                    continue;
+                }
+                if (/^module\s+load\s+/.test(p)) {
                     results[p] = true;
                     continue;
                 }
@@ -134,7 +141,7 @@ function PathManagerBar({
                     <span className="text-xs text-[#666666]">{title}:</span>
                 </div>
 
-                {all.length === 0 && <span className="text-xs text-[#999999]">（默认）</span>}
+                {all.length === 0 && <span className="text-xs text-[#999999]">暂无引擎</span>}
 
                 {all.map((p) => {
                     const isExtra = extra.includes(p);
@@ -164,13 +171,15 @@ function PathManagerBar({
                         fullPath = matchedItem.source_root;
                     }
 
-                    // 🔥 判断是否只是一个简短命令（不包含 / 或 ~）
-                    const isCommand = !p.includes('/') && !p.includes('\\') && !p.includes('~');
-                    // 短标签只显示命令本身，长标签还是显示原路径（或截断）
-                    const displayLabel = isCommand ? p : (p.length > 25 ? '...' + p.slice(-20) : p);
+                    // 引擎显示短名称，完整路径放在 hover title 中
+                    const moduleName = p.match(/^module\s+load\s+(\S+)/)?.[1];
+                    const nameSource = moduleName || p;
+                    const displayLabel = nameSource.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() || nameSource;
                     
-                    // 🔥 hover 时显示的 title：带路径（如果和命令不同，则显示完整路径，否则就显示命令本身）
-                    const titleText = fullPath !== p ? `${p} (${fullPath})` : p;
+                    // 🔥 hover 时显示完整路径
+                    const titleText = fullPath;
+
+                    const engineStatus = statusMap?.[p];
 
                     return (
                         <span
@@ -183,7 +192,13 @@ function PathManagerBar({
                             }`}
                             onClick={() => handleToggle(p)}
                         >
-                            <span className="truncate max-w-[220px]">{displayLabel}</span>
+                            <span className="truncate max-w-[180px]">{displayLabel}</span>
+                            {statusMap && (!engineStatus || engineStatus.checking) && (
+                                <span className="text-[9px] text-[#999999]">检测中...</span>
+                            )}
+                            {statusMap && engineStatus && !engineStatus.checking && !engineStatus.found && (
+                                <span className="text-[9px] text-[#d9534f]">无效</span>
+                            )}
                             {isExtra && (
                                 <button
                                     onClick={(e) => { e.stopPropagation(); onRemove?.(p); }}
@@ -205,13 +220,13 @@ function PathManagerBar({
                                 if (e.key === 'Enter') handleAdd();
                                 if (e.key === 'Escape') { setAdding(false); setInput(''); }
                             }}
-                            placeholder="输入路径，Enter 确认" className="px-1.5 py-0.5 border border-[#4a90d9] rounded text-xs w-[220px] focus:outline-none" spellCheck={false}
+                            placeholder={placeholder} className="px-1.5 py-0.5 border border-[#4a90d9] rounded text-xs w-[260px] focus:outline-none" spellCheck={false}
                         />
                         <button onClick={handleAdd} className="text-xs text-[#4a90d9] hover:underline">添加</button>
                         <button onClick={() => { setAdding(false); setInput(''); }} className="text-xs text-[#999999] hover:text-[#333]">取消</button>
                     </span>
                 ) : (
-                    <button onClick={() => setAdding(true)} className="text-xs text-[#4a90d9] hover:underline">+ 添加路径</button>
+                    <button onClick={() => setAdding(true)} className="text-xs text-[#4a90d9] hover:underline">+ {addLabel}</button>
                 )}
 
                 <div className="flex-1" />

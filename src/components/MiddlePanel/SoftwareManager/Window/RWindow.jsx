@@ -136,8 +136,8 @@ function REnvCard({ root }) {
     );
 }
 
-function RWindow(props) {
-    const { data, pathConfig, refresh, addPath, removePath } = useSourceScan('r');
+function RWindow({ active = true, ...props }) {
+    const { data, pathConfig, refresh, addPath, removePath } = useSourceScan('r', { active });
     const [selectedRootId, setSelectedRootId] = useState(null);
 
     const disabledPaths = useServerUserSoftwareStore((s) => s.disabledPaths?.r || []);
@@ -188,7 +188,7 @@ function RWindow(props) {
 
     const renderContent = () => {
         if (data.loading && !data.scanned) return <EmptyState icon="⏳" title="扫描中..." />;
-        if (!data.available) return <EmptyState icon="📊" title="未检测到 R" desc="未找到 Rscript 解释器。" />;
+        if (!data.available) return <EmptyState icon="📊" title="暂无引擎" desc="未找到 Rscript，请在「引擎」行添加解释器路径或 module load 命令。" />;
         
         if (roots.length === 0) {
             return (

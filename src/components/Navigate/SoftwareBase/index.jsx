@@ -17,7 +17,7 @@ import { useHistory } from './hooks/useHistory';
 import { getSaveHandler } from './EditorWindow/saveRegistry';
 import useSoftwareCommandStore from '../../../store/softwareCommandStore';
 
-export default function SoftwareBase({ pageVisible = true }) {
+export default function SoftwareBase({ pageVisible = true, pageActive = true }) {
     const {
         filterTab, setFilterTab,
         viewMode, setViewMode,
@@ -358,6 +358,7 @@ export default function SoftwareBase({ pageVisible = true }) {
     }, [openFlowFromList, openCommandFromList]);
 
     const hasEditor = editorTabs.length > 0;
+    const rootRef = useRef(null);
 
     // 🔥 最小化后的浮窗：优先放进"命令流程"标题栏正中间，没有插槽时退回本页顶部居中
     const minimizedPill = hasEditor && editorMinimized ? (
@@ -371,7 +372,7 @@ export default function SoftwareBase({ pageVisible = true }) {
     ) : null;
 
     return (
-        <div data-sb-workspace-root className="flex h-full bg-[#fafafa] text-[#333] relative">
+        <div ref={rootRef} data-sb-workspace-root className="flex h-full bg-[#fafafa] text-[#333] relative">
             <LeftSidebar
                 keyword={keyword}
                 onKeywordChange={setKeyword}
@@ -404,7 +405,8 @@ export default function SoftwareBase({ pageVisible = true }) {
 
             {hasEditor && (
                 <EditorWindow
-                    visible={pageVisible}
+                    visible={pageVisible && pageActive}
+                    hostRef={rootRef}
                     tabs={editorTabs}
                     activeTabId={activeTabId}
                     onSelectTab={setActiveTabId}

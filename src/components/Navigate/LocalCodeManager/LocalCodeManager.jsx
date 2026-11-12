@@ -238,16 +238,28 @@ function LocalCodeManager({
             const persistedRoot = getPersistedRoot();
 
             if (persistedRoot) {
+                let exists = false;
                 try {
-                    await initRoot(persistedRoot);
-                    if (!cancelled) return;
-                } catch (e) {
-                    console.warn(
-                        '⚠️ [LocalCodeManager] 持久化路径失效，回退默认:',
-                        persistedRoot,
-                        e.message
-                    );
+                    const stat = await window.electronAPI.localFsStat(persistedRoot);
+                    exists = !!stat?.success;
+                } catch (_) {
+                    exists = false;
+                }
+                if (!exists) {
+                    // 旧路径已不存在：静默清掉，直接走默认目录，避免无意义的报错
                     clearPersistedRoot();
+                } else {
+                    try {
+                        await initRoot(persistedRoot);
+                        if (!cancelled) return;
+                    } catch (e) {
+                        console.warn(
+                            '⚠️ [LocalCodeManager] 持久化路径失效，回退默认:',
+                            persistedRoot,
+                            e.message
+                        );
+                        clearPersistedRoot();
+                    }
                 }
             }
 

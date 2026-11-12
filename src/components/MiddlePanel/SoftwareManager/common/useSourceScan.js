@@ -2,17 +2,24 @@
 import { useEffect, useCallback } from 'react';
 import useServerUserSoftwareStore from '../../../../store/serverUserSoftwareStore';
 
-export function useSourceScan(source) {
+export function useSourceScan(source, { active = true } = {}) {
     const data = useServerUserSoftwareStore((s) => s.data[source]);
     const pathConfig = useServerUserSoftwareStore((s) => s.pathConfig[source]);
-    const ensureScanned = useServerUserSoftwareStore((s) => s.ensureScanned);
+    const loadPathConfig = useServerUserSoftwareStore((s) => s.loadPathConfig);
     const scan = useServerUserSoftwareStore((s) => s.scan);
     const addPath = useServerUserSoftwareStore((s) => s.addPath);
     const removePath = useServerUserSoftwareStore((s) => s.removePath);
 
+    // 打开软件入口时强制重新扫描，而不是只在首次扫描后复用旧结果
     useEffect(() => {
-        ensureScanned(source);
-    }, [source, ensureScanned]);
+        if (!active) return undefined;
+        let cancelled = false;
+        (async () => {
+            await loadPathConfig(source);
+            if (!cancelled) await scan(source);
+        })();
+        return () => { cancelled = true; };
+    }, [source, active, loadPathConfig, scan]);
 
     const refresh = useCallback(() => {
         scan(source);
