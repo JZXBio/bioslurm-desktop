@@ -70,8 +70,17 @@ function buildPythonCommand(record, code) {
 function resolveCommand(record) {
     const name = String(record.name || '').trim();
     const address = String(record.address || '').trim();
+    const checkTarget = String(record.check_target || '').trim();
     if (!name) return '';
-    if (!address) return name;
+    if (!address) {
+        const activation = String(record.activation_type || 'local');
+        const targetIsExecutable = /[\\/]/.test(checkTarget)
+            && (checkTarget.endsWith(`/${name}`) || checkTarget.endsWith(`\\${name}`) || /[\\/][^\\/]+$/.test(checkTarget));
+        if (targetIsExecutable && (activation === 'local' || activation === 'direct' || activation === 'conda')) {
+            return checkTarget;
+        }
+        return name;
+    }
     if (address.endsWith(`/${name}`) || address.endsWith(`\\${name}`)) return address;
     return `${address.replace(/[\\/]+$/, '')}/${name}`;
 }
@@ -547,6 +556,7 @@ async function runHelpBatch(record, args, timeoutMs) {
 export async function detectHelpParameters({
     name,
     address,
+    check_target,
     activation_type = 'local',
     activation_config = {},
     check_config = {},
@@ -555,6 +565,7 @@ export async function detectHelpParameters({
     const record = {
         name: String(name || '').trim(),
         address: String(address || '').trim(),
+        check_target: String(check_target || '').trim(),
         activation_type,
         activation_config: activation_config || {},
         check_method: 'command',

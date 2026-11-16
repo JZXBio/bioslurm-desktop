@@ -961,7 +961,10 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         let helpContents = {};
                         if (deepCheckHelp) {
                             try {
-                                const helpRes = await window.electronAPI.softwareInterfaceDetectHelp(payload);
+                                const helpRes = await window.electronAPI.softwareInterfaceDetectHelp({
+                                    ...payload,
+                                    check_target: exists?.target || '',
+                                });
                                 if (session !== deepSessionRef.current) return;
                                 helpCommands = Array.isArray(helpRes?.commands) ? helpRes.commands : [];
                                 helpContents = helpRes?.contents && typeof helpRes.contents === 'object' ? helpRes.contents : {};
@@ -1071,6 +1074,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 const res = await window.electronAPI.softwareInterfaceDetectHelp({
                     name: record.name,
                     address: record.address || '',
+                    check_target: record.check_target || '',
                     activation_type: record.activation_type,
                     activation_config: record.activation_config || {},
                     check_config: record.check_config || {},
@@ -1787,6 +1791,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 const helpRes = await window.electronAPI.softwareInterfaceDetectHelp({
                     name: d.name,
                     address: d.address || '',
+                    check_target: d.check_target || '',
                     activation_type: d.activation_type,
                     activation_config: d.activation_config || {},
                     check_config: d.check_config || {},
