@@ -4,7 +4,7 @@ import LocalCodeManager from './LocalCodeManager';
 import LocalAceCodeManager from './LocalAceCodeManager';
 import TransferHistory from './TransferHistory';
 import SoftwareBase from './SoftwareBase';
-import SoftwareInterfaceWorkspace from './SoftwareInterface/SoftwareInterfaceWorkspace';
+import SoftwareInterfaceWorkspace from './SoftwareInterface';
 import useTransferStore from '../../store/transferStore';
 import useSoftwareCommandStore from '../../store/softwareCommandStore';
 

@@ -1,414 +1,30 @@
-// src/components/Navigate/SoftwareInterface/SoftwareInterfaceWorkspace.jsx
+// src/components/Navigate/SoftwareInterface/Workspace.jsx
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { createPortal } from 'react-dom';
 import useServerUserSoftwareStore from '../../../store/serverUserSoftwareStore';
-import { formatRelativeTime, formatCompactDateTime, formatDateTime } from '../SoftwareBase/utils/time';
+import { formatRelativeTime, formatDateTime } from '../SoftwareBase/utils/time';
 import { formatContentSize } from '../SoftwareBase/utils/size';
-import { RenameIcon, DeleteIcon } from '../../icons/ContextMenu';
 import PathManagerBar from '../../MiddlePanel/SoftwareManager/common/PathManagerBar';
+import SoftwareCard from './components/SoftwareCard';
+import SoftwareList from './components/SoftwareList';
+import SoftwareContextMenu from './components/SoftwareContextMenu';
+import {
+    ACTIVATION_OPTIONS,
+    EMPTY_SOFT,
+    EMPTY_DETECT,
+    SOFTWARE_LIST_COLUMNS,
+    normalizeLegacyActivation,
+    activationDetail,
+    activationSubDetail,
+    getHelpCommands,
+} from './utils/softwareMeta';
+import { collectFlowMainCommands, stripAnsi, detectHelpHeadings } from './utils/helpText';
+import { dedupeEnginePaths, enginePathLabel } from './utils/registerText';
 
-function dedupeEnginePaths(paths) {
-    const byLabel = new Map();
-    for (const path of paths || []) {
-        const label = path.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() || path;
-        const existing = byLabel.get(label);
-        // 同一显示名优先保留绝对路径，避免命令名与真实路径重复
-        if (!existing || (!existing.includes('/') && path.includes('/'))) {
-            byLabel.set(label, path);
-        }
-    }
-    return Array.from(byLabel.values());
-}
-
-function enginePathLabel(path) {
-    return String(path || '').replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() || String(path || '');
-}
-
-const DEFAULT_REGISTER_HELP_ARGS = ['-h', '--help'];
-const REGISTER_MARKER = '# BioSlurm Software Register';
-const REGISTER_JSON_FORMAT = 'bioslurm-software-register';
-
-function normalizeRegisterHelpArgs(value) {
-    let list = [];
-    if (Array.isArray(value)) list = value;
-    else if (typeof value === 'string') {
-        const text = value.trim();
-        if (text.startsWith('[')) {
-            try {
-                const parsed = JSON.parse(text);
-                if (Array.isArray(parsed)) list = parsed;
-            } catch (_) {
-                list = text.split(/[|,;\n]/);
-            }
-        } else {
-            list = text.split(/[|,;\n]/);
-        }
-    }
-    return Array.from(new Set(list.map((item) => String(item || '').trim()).filter(Boolean)));
-}
-
-function splitRegisterLine(line) {
-    const delimiter = line.includes('\t') ? '\t' : (line.includes('|') ? '|' : (line.includes(',') ? ',' : ''));
-    if (!delimiter) return [line];
-    const cells = [];
-    let current = '';
-    let quoted = false;
-    for (let i = 0; i < line.length; i += 1) {
-        const char = line[i];
-        if (char === '"') {
-            if (quoted && line[i + 1] === '"') {
-                current += '"';
-                i += 1;
-            } else {
-                quoted = !quoted;
-            }
-        } else if (char === delimiter && !quoted) {
-            cells.push(current);
-            current = '';
-        } else {
-            current += char;
-        }
-    }
-    cells.push(current);
-    return cells.map((cell) => cell.trim());
-}
-
-function registerRowFromCells(cells = []) {
-    const name = String(cells[0] || '').trim();
-    const versionMethod = String(cells[1] || '').trim() || '--version';
-    const helpRaw = cells.length > 2 ? cells.slice(2).join('|') : '';
-    const helpArgs = normalizeRegisterHelpArgs(helpRaw);
-    return {
-        command_name: name,
-        version_method: versionMethod,
-        help_args: helpArgs.length ? helpArgs : [...DEFAULT_REGISTER_HELP_ARGS],
-    };
-}
-
-function validateRegisterRow(row) {
-    const name = String(row.command_name || '').trim();
-    if (!name) return { ...row, error: '缺少主命令名' };
-    if (!/^[^\s/\\]+$/.test(name)) return { ...row, error: '主命令不能包含空格、斜杠或反斜杠' };
-    return { ...row, command_name: name, error: '' };
-}
-
-function parseSoftwareRegisterText(text) {
-    const source = String(text || '').replace(/^\uFEFF/, '').trim();
-    if (!source) return [];
-    if (source.startsWith('[') || source.startsWith('{')) {
-        const parsed = JSON.parse(source);
-        if (Array.isArray(parsed) || parsed?.format !== REGISTER_JSON_FORMAT) {
-            throw new Error(`JSON 缺少登记库标识，需要 "${REGISTER_JSON_FORMAT}"`);
-        }
-        const list = Array.isArray(parsed.records) ? parsed.records : [];
-        return list.map((item) => validateRegisterRow({
-            command_name: String(item?.command_name ?? item?.name ?? item?.command ?? '').trim(),
-            version_method: typeof item?.version_method === 'object'
-                ? JSON.stringify(item.version_method)
-                : String(item?.version_method ?? item?.version ?? '--version').trim() || '--version',
-            help_args: normalizeRegisterHelpArgs(item?.help_args ?? item?.help_commands ?? item?.help ?? DEFAULT_REGISTER_HELP_ARGS),
-        }));
-    }
-
-    const rawLines = source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    const marker = rawLines.shift() || '';
-    if (!/^#\s*BioSlurm\s+Software\s+Register$/i.test(marker)) {
-        throw new Error(`缺少登记库标识，首行必须是 "${REGISTER_MARKER}"`);
-    }
-    const lines = rawLines.filter((line) => !line.startsWith('#'));
-    if (lines.length === 0) return [];
-    const firstCells = splitRegisterLine(lines[0]);
-    const hasHeader = /^(command_name|name|command|软件名|主命令|命令名)$/i.test(firstCells[0]);
-    const body = hasHeader ? lines.slice(1) : lines;
-    const rows = [];
-    const seen = new Map();
-    for (const line of body) {
-        const cells = splitRegisterLine(line);
-        const row = validateRegisterRow(registerRowFromCells(cells));
-        if (!row.command_name) continue;
-        if (seen.has(row.command_name)) {
-            const index = rows.findIndex((item) => item.command_name === row.command_name);
-            if (index >= 0) rows[index] = row;
-        } else {
-            seen.set(row.command_name, true);
-            rows.push(row);
-        }
-    }
-    return rows;
-}
-
-const ACTIVATION_OPTIONS = [    ['local', '无（默认）'],
-    ['conda', 'Conda 环境'],
-    ['module', 'Environment Module'],
-    ['apptainer', 'Apptainer / Singularity'],
-    ['docker', 'Docker 镜像'],
-    ['direct', '手动进入环境'],
-];
-
-const EMPTY_SOFT = {
-    id: '', user_uuid: '', name: '', address: '', note: '',
-    activation_type: 'local', activation_config: {},
-    version: '', version_source: 'manual', check_mode: 'manual',
-    check_method: 'command', check_config: {}, check_timeout_ms: 8000,
-};
-
-function normalizeLegacyActivation(record) {
-    if (!record || (record.activation_type !== 'python' && record.activation_type !== 'r')) return record;
-    const ac = record.activation_config || {};
-    const fallbackPath = record.activation_type === 'python'
-        ? (ac.python || '')
-        : (ac.rscript || '');
-    return {
-        ...record,
-        activation_type: 'local',
-        address: record.address || fallbackPath,
-    };
-}
 let apptainerProbeCache = null;
 let pythonProbeCache = null;
 let rProbeCache = null;
-
-const ACTIVATION_LABELS = Object.fromEntries(ACTIVATION_OPTIONS);
-
-function activationDetail(record) {
-    const ac = record.activation_config || {};
-    switch (record.activation_type) {
-        case 'conda': return ac.env ? `Conda · ${ac.env}` : 'Conda 环境';
-        case 'python': return ac.python ? `Python · ${String(ac.python).split('/').filter(Boolean).pop()}` : 'Python 环境';
-        case 'r': return ac.rscript ? `R · ${String(ac.rscript).split('/').filter(Boolean).pop()}` : 'R 环境';
-        case 'module': return ac.module ? `Module · ${ac.module}` : 'Environment Module';
-        case 'docker': return ac.image ? `Docker · ${ac.image}` : 'Docker 镜像';
-        case 'apptainer': return ac.image ? `SIF · ${String(ac.image).split('/').filter(Boolean).pop()}` : 'Apptainer 镜像';
-        case 'direct': return ac.env_command ? '手动进入环境' : '直接运行';
-        default: return ACTIVATION_LABELS[record.activation_type] || '本地';
-    }
-}
-
-function activationSubDetail(record) {
-    const ac = record.activation_config || {};
-    switch (record.activation_type) {
-        case 'conda': return String(ac.env || '').trim();
-        case 'module': return String(ac.module || '').trim();
-        case 'docker': return String(ac.image || '').trim();
-        case 'apptainer': return String(ac.image || '').split('/').filter(Boolean).pop() || '';
-        default: return '';
-    }
-}
-
-function checkBadge(record) {
-    if (record.check_status === 'ok') return { label: '检测通过', cls: 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]' };
-    if (record.check_status === 'missing') return { label: '检测失败', cls: 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]' };
-    return { label: '未检测', cls: 'bg-[#f2f2f2] text-[#888] border-[#e0e0e0]' };
-}
-
-function getHelpCommands(record) {
-    const direct = Array.isArray(record?.help_commands) ? record.help_commands.filter(Boolean) : [];
-    if (direct.length) return direct;
-    const cc = record?.check_config || {};
-    const list = Array.isArray(cc.help_commands) ? cc.help_commands.filter(Boolean) : [];
-    if (list.length) return list;
-    const single = String(cc.help_command || '').trim();
-    return single ? [single] : [];
-}
-
-function collectFlowMainCommands(content, out = new Set()) {
-    if (!content || typeof content !== 'object') return out;
-    if (Array.isArray(content.tags)) {
-        content.tags.forEach((tag) => {
-            if (tag?.type === 'executor' && String(tag.text || '').trim()) {
-                out.add(String(tag.text).trim());
-            }
-        });
-    }
-    if (Array.isArray(content.nodes)) {
-        content.nodes.forEach((node) => collectFlowMainCommands(node?.snapshot, out));
-    }
-    if (Array.isArray(content.children)) {
-        content.children.forEach((child) => collectFlowMainCommands(child?.snapshot || child, out));
-    }
-    return out;
-}
-
-const ANSI_RE = new RegExp('\\x1B\\[[0-?]*[ -/]*[@-~]', 'g');
-
-function stripAnsi(text) {
-    return String(text || '').replace(ANSI_RE, '');
-}
-
-function detectHelpHeadings(lines) {
-    const known = /^(usage|options?|commands?|arguments?|flags?|parameters?|examples?|description|synopsis|notes?|environment|files?)\b/i;
-    const candidates = [];
-    (lines || []).forEach((line, index) => {
-        const raw = line.trim();
-        if (!raw || raw.length > 160) return;
-        if (/^[-]/.test(raw)) return;
-        const indent = (line.match(/^\s*/) || [''])[0].length;
-        const decorated = /^[*#=]{2,}\s+/.test(raw);
-        const label = raw.replace(/^[*#=]+\s*/, '').replace(/[:：]\s*$/, '').trim();
-        if (!label) return;
-        const isCaps = /^[A-Z][A-Z0-9 _/&()+-]{2,}$/.test(label) && (label.includes(' ') || label.length >= 6);
-        const isColonTitle = label.length >= 6 && /^[A-Z][A-Za-z0-9 _/&()+-]{2,}:\s*$/.test(raw);
-        const isKnown = known.test(label) && /^[A-Z]/.test(label);
-        const titleCase = /^[A-Z][A-Za-z0-9 _/&()+-]{2,59}$/.test(label)
-            && !/[.,;]$/.test(label)
-            && label.split(/\s+/).length <= 5;
-        if (isKnown || isCaps || decorated || isColonTitle || titleCase) {
-            const isUsageHeading = /^usage\b/i.test(label);
-            const isSectionHeading = isKnown || isCaps || decorated || isColonTitle;
-            candidates.push({
-                text: label,
-                index,
-                indent,
-                decorated,
-                kind: isUsageHeading ? 'usage' : (isSectionHeading ? 'section' : 'text'),
-            });
-        }
-    });
-    const minIndent = candidates.length ? Math.min(...candidates.map((item) => item.indent)) : 0;
-    // 主要参数的缩进层级：比它还深的文字通常是参数说明，不再放进导航
-    const parameterIndent = (lines || []).reduce((min, line) => {
-        const raw = line.trim();
-        if (!raw || !/^-{1,2}\S/.test(raw)) return min;
-        const indent = (line.match(/^\s*/) || [''])[0].length;
-        return Math.min(min, indent);
-    }, Number.POSITIVE_INFINITY);
-    const navigableCandidates = Number.isFinite(parameterIndent)
-        ? candidates.filter((item) => item.indent <= parameterIndent)
-        : candidates;
-    // 独立成段、无标点结束的基线下句子也可能是分组标题
-    const knownIndexes = new Set(candidates.map((item) => item.index));
-    (lines || []).forEach((line, index) => {
-        if (knownIndexes.has(index)) return;
-        const raw = line.trim();
-        if (!raw || raw.length < 8 || raw.length > 80) return;
-        const indent = (line.match(/^\s*/) || [''])[0].length;
-        if (indent !== minIndent) return;
-        if (Number.isFinite(parameterIndent) && indent > parameterIndent) return;
-        if (/^[-*#=]/.test(raw) || /[.,;:]$/.test(raw)) return;
-        const prevBlank = index === 0 || !String(lines[index - 1] || '').trim();
-        const nextBlank = index === lines.length - 1 || !String(lines[index + 1] || '').trim();
-        if (!prevBlank || !nextBlank) return;
-        navigableCandidates.push({ text: raw, index, indent, decorated: false, implicit: true, kind: 'text' });
-    });
-    const countByIndent = new Map();
-    const numbered = navigableCandidates.filter((item) => /^\d+[.、)]\s+/.test(item.text));
-    const numberedValues = Array.from(new Set(numbered.map((item) => Number(item.text.match(/^(\d+)/)?.[1])))).sort((a, b) => a - b);
-    const numberingComplete = numberedValues.length === 0
-        || numberedValues.every((value, index) => value === index + 1);
-    const finalCandidates = numberingComplete
-        ? navigableCandidates
-        : navigableCandidates.filter((item) => !/^\d+[.、)]\s+/.test(item.text));
-    finalCandidates.forEach((item) => {
-        countByIndent.set(item.indent, (countByIndent.get(item.indent) || 0) + 1);
-    });
-    const indents = Array.from(countByIndent.keys()).sort((a, b) => a - b);
-    const includeIndents = new Set();
-    const primaryIndents = new Set();
-    let total = 0;
-    let primaryTotal = 0;
-    for (const indent of indents) {
-        if (total >= 30) break;
-        const count = countByIndent.get(indent) || 0;
-        includeIndents.add(indent);
-        total += count;
-        if (primaryTotal <= 10) {
-            primaryIndents.add(indent);
-            primaryTotal += count;
-        }
-    }
-    const minIncludedIndent = indents.find((indent) => includeIndents.has(indent)) || 0;
-    const seen = new Set();
-    return finalCandidates
-        .filter((item) => includeIndents.has(item.indent))
-        .filter((item) => {
-            const key = `${item.text}::${item.index}`;
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
-        })
-        .map((item) => ({
-            text: item.text,
-            index: item.index,
-            primary: primaryIndents.has(item.indent),
-            level: Math.min(3, Math.max(0, Math.floor((item.indent - minIncludedIndent) / 2))),
-        }));
-}
-
-/*
-function parseHelpSections(output) {
-    const lines = stripAnsi(output).replace(/\r\n/g, '\n').split('\n');
-    const sections = [];
-    let current = { title: '帮助', entries: [], lines: [] };
-    const headerRe = /^\s*([A-Za-z][A-Za-z0-9 _/-]{1,30}):?\s*$/;
-    const knownHeader = /^(usage|options?|commands?|arguments?|flags?|parameters?|examples?|description|synopsis|notes?|environment|files?)\b/i;
-    const optionRe = /^\s*((?:-\S+(?:[ =]\S+)?)(?:,\s*-\S+(?:[ =]\S+)?)*)\s{2,}(.+)$/;
-
-    const parseEntry = (line) => {
-        const trimmed = line.trim();
-        if (!trimmed) return null;
-        // Tab 优先：第一列作为标签，其余列合并为描述
-        if (line.includes('\t')) {
-            const parts = line.split('\t').map((s) => s.trim());
-            const label = parts.shift() || '';
-            const desc = parts.filter(Boolean).join(' ');
-            if (label && desc) return { label, desc, raw: line };
-        }
-        const option = line.match(optionRe);
-        if (option) return { label: option[1].trim(), desc: option[2].trim(), raw: line };
-        // 至少两个空格视为列分隔，允许帮助文本中的缩进
-        const col = line.match(/^(\s*)(\S.*?)\s{2,}(.+)$/);
-        if (col) {
-            const label = col[2].trim();
-            const desc = col[3].trim();
-            if (label && desc && !/^[.,;:)]/.test(desc)) return { label, desc, raw: line };
-        }
-        return null;
-    };
-
-    for (const rawLine of lines) {
-        const line = rawLine.replace(/\s+$/, '');
-        const trimmed = line.trim();
-        if (!trimmed) {
-            if (current.entries.length || current.lines.some((l) => l.trim())) current.lines.push('');
-            continue;
-        }
-        const header = trimmed.match(headerRe);
-        if (header && knownHeader.test(trimmed) && !/^-/.test(trimmed)) {
-            if (current.entries.length || current.lines.some((l) => l.trim())) sections.push(current);
-            current = { title: header[1], entries: [], lines: [] };
-            continue;
-        }
-        const entry = parseEntry(line);
-        if (entry) {
-            current.entries.push(entry);
-        } else if (current.entries.length && /^\s+/.test(line)) {
-            const last = current.entries[current.entries.length - 1];
-            last.desc = `${last.desc} ${trimmed}`.trim();
-            last.raw = `${last.raw}\n${line}`;
-        } else {
-            current.lines.push(line);
-        }
-    }
-    if (current.entries.length || current.lines.some((l) => l.trim())) sections.push(current);
-    return sections;
-}
-*/
-
-const SOFTWARE_LIST_COLUMNS = [
-    { key: 'name', label: '命令', width: 150, minWidth: 90 },
-    { key: 'env', label: '运行环境', width: 110, minWidth: 80 },
-    { key: 'env_detail', label: '具体环境', width: 130, minWidth: 90 },
-    { key: 'version', label: '版本', width: 118, minWidth: 90 },
-    { key: 'target', label: '路径', width: 260, minWidth: 120 },
-    { key: 'check', label: '检测', width: 84, minWidth: 70 },
-    { key: 'time', label: '检测时间', width: 150, minWidth: 120 },
-    { key: 'note', label: '备注', width: 150, minWidth: 80 },
-];
-
-const EMPTY_DETECT = {    id: '', name: '', description: '', activation_type: 'local',
-    activation_config: {}, check_method: 'command', check_config: {}, check_timeout_ms: 8000,
-};
 
 // 修改前面的步骤后，后面的内容必须重新填写
 function clearAfterStep(draft, step) {
@@ -464,13 +80,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const [registerOpen, setRegisterOpen] = useState(false);
     const [registerCloseConfirm, setRegisterCloseConfirm] = useState(false);
     const [registerSection, setRegisterSection] = useState('engine');
-    const [registerTab, setRegisterTab] = useState('file');
-    const [registerText, setRegisterText] = useState('');
-    const [registerError, setRegisterError] = useState('');
-    const [registerMessage, setRegisterMessage] = useState('');
-    const [registerImporting, setRegisterImporting] = useState(false);
     const [engineDetect, setEngineDetect] = useState({ loading: false, error: '', engines: [], note: '' });
-    const registerFileRef = useRef(null);
     const [flowLoading, setFlowLoading] = useState(false);
     const [flowRecords, setFlowRecords] = useState([]);
     const [flowSearchInput, setFlowSearchInput] = useState('');
@@ -1790,11 +1400,6 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         setRegisterCloseConfirm(false);
         setRegisterMinimized(false);
         setRegisterSection('engine');
-        setRegisterTab('file');
-        setRegisterText('');
-        setRegisterError('');
-        setRegisterMessage('');
-        setRegisterImporting(false);
         setDeepFlow(null);
         setDeepCommands([]);
         setDeepCheckHelp(false);
@@ -2230,61 +1835,6 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             logs,
             progress: { done, total, found: foundCount },
         });
-    };
-
-    const importRegisterRecords = async (rows) => {
-        const validRows = (rows || []).filter((row) => !row.error);
-        if (validRows.length === 0) {
-            setRegisterError('没有可导入的记录');
-            return;
-        }
-        if (!window.electronAPI?.softwareRegisterUpsertBatch) {
-            setRegisterError('当前版本不支持登记库，请重启应用');
-            return;
-        }
-        setRegisterImporting(true);
-        setRegisterError('');
-        setRegisterMessage('');
-        try {
-            const res = await window.electronAPI.softwareRegisterUpsertBatch(validRows.map((row) => ({
-                command_name: row.command_name,
-                version_method: row.version_method,
-                help_args: row.help_args,
-            })));
-            if (!res?.success) throw new Error(res?.error || '导入失败');
-            setRegisterMessage(`导入完成：新增 ${res.inserted || 0} 条，更新 ${res.updated || 0} 条`);
-        } catch (error) {
-            setRegisterError(error.message || '导入失败');
-        } finally {
-            setRegisterImporting(false);
-        }
-    };
-
-    const handleRegisterFile = async (event) => {
-        const file = event.target.files?.[0];
-        event.target.value = '';
-        if (!file) return;
-        setRegisterError('');
-        setRegisterMessage('');
-        try {
-            const text = await file.text();
-            setRegisterText(text);
-            const rows = parseSoftwareRegisterText(text);
-            await importRegisterRecords(rows);
-        } catch (error) {
-            setRegisterError(error.message || '导入失败');
-        }
-    };
-
-    const importRegisterText = async () => {
-        setRegisterError('');
-        setRegisterMessage('');
-        try {
-            const rows = parseSoftwareRegisterText(registerText);
-            await importRegisterRecords(rows);
-        } catch (error) {
-            setRegisterError(`解析失败：${error.message}`);
-        }
     };
 
     const jumpToPendingFlow = () => {
@@ -3514,164 +3064,36 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 <section className={viewMode === 'list' ? 'flex-1 min-h-0 flex flex-col' : ''}>
                                     {viewMode === 'card' ? (
                                         <div className="flex flex-wrap gap-2">
-                                            {sortedSoftware.map((r) => {
-                                                const badge = checkBadge(r);
-                                                const detail = activationDetail(r);
-                                                return (
-                                                    <button
-                                                        key={r.id}
-                                                        type="button"
-                                                        data-software-id={r.id}
-                                                        onClick={(e) => selectSoftware(e, r)}
-                                                        onDoubleClick={() => openEditor('software', r)}
-                                                        onContextMenu={(e) => openContextMenu(e, r)}
-                                                        title={[
-                                                            `命令：${r.name || '未填写'}`,
-                                                            `版本：${r.version || '未知'}`,
-                                                            `地址：${r.check_target || r.address || 'PATH'}`,
-                                                            `环境：${detail}`,
-                                                            `检测：${badge.label}${r.check_message ? ` · ${r.check_message}` : ''}`,
-                                                            `备注：${r.note || '无'}`,
-                                                        ].join('\n')}
-                                                        className={`relative w-[260px] min-h-[116px] text-left border rounded-lg p-2.5 hover:border-[#4a90d9] hover:shadow-sm flex flex-col overflow-hidden ${selectedSoftware.includes(r.id) ? 'bg-[#f3f8ff] border-[#4a90d9]' : 'bg-white border-[#d8d8d8]'}`}
-                                                    >
-                                                        {lastSelectedSoftware === r.id && (
-                                                            <span className="absolute top-1.5 left-1.5 w-1.5 h-1.5 rounded-full bg-[#4a90d9]/65" title="最后选择" />
-                                                        )}
-                                                        <div className="flex items-center justify-between gap-2 w-full min-w-0">
-                                                            <span className="text-[12px] font-semibold text-[#333] truncate flex-1 min-w-0">{r.name}</span>
-                                                            {getHelpCommands(r).length > 0 && (
-                                                                <span
-                                                                    role="button"
-                                                                    tabIndex={0}
-                                                                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); openHelp(r); }}
-                                                                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); openHelp(r); } }}
-                                                                    className="shrink-0 px-1 py-0.5 rounded border border-[#d0d0d0] text-[10px] text-[#666] hover:border-[#4a90d9] hover:text-[#4a90d9] cursor-pointer"
-                                                                >帮助</span>
-                                                            )}
-                                                        </div>
-                                                        <div className="flex items-center gap-2 mt-1 w-full min-w-0">
-                                                            <span className="text-[10px] text-[#999] truncate flex-1 min-w-0">版本 {r.version || '未知'}</span>
-                                                        </div>
-                                                        <div className="flex items-center gap-1.5 mt-1 min-w-0">
-                                                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#eef5ff] text-[#3f7fbf] text-[10px]">
-                                                                {ACTIVATION_LABELS[r.activation_type] || '本地'}
-                                                            </span>
-                                                            {activationSubDetail(r) && (
-                                                                <span className="text-[10px] text-[#777] truncate">{activationSubDetail(r)}</span>
-                                                            )}
-                                                        </div>
-                                                        <div className="text-[11px] text-[#666] truncate mt-1 font-mono w-full max-w-full overflow-hidden" title={r.check_target || r.address || ''}>
-                                                            {r.check_target || r.address || 'PATH 中查找'}
-                                                        </div>
-                                                        <div className="flex items-center gap-2 mt-auto pt-1.5 min-w-0">
-                                                            <span className="text-[10px] text-[#aaa] truncate flex-1" title={r.note || ''}>{r.note || '无备注'}</span>
-                                                            <span className="text-[10px] text-[#999] shrink-0">
-                                                                {r.last_checked_at ? formatCompactDateTime(r.last_checked_at) : '未检测'}
-                                                            </span>
-                                                        </div>
-                                                    </button>
-                                                );
-                                            })}
+                                            {sortedSoftware.map((record) => (
+                                                <SoftwareCard
+                                                    key={record.id}
+                                                    record={record}
+                                                    selected={selectedSoftware.includes(record.id)}
+                                                    lastSelected={lastSelectedSoftware === record.id}
+                                                    onSelect={selectSoftware}
+                                                    onOpen={openEditor}
+                                                    onContextMenu={openContextMenu}
+                                                    onHelp={openHelp}
+                                                />
+                                            ))}
                                             {filteredSoftware.length === 0 && <div className="text-[12px] text-[#999]">暂无软件接口</div>}
                                         </div>
                                     ) : (
-                                        <div className="flex-1 min-h-0 flex flex-col bg-white">
-                                            <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden">
-                                                <div className="h-full flex flex-col" style={{ width: softwareTableWidth, minWidth: '100%' }}>
-                                                    <div className="flex bg-[#f8f8f8] border-b border-[#e0e0e0] select-none flex-shrink-0 py-2">
-                                                        {SOFTWARE_LIST_COLUMNS.map((col) => {
-                                                            const active = listSort.key === col.key;
-                                                            return (
-                                                                <div key={col.key} className="relative flex items-center group" style={{ width: listColWidths[col.key] }}>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => handleListSort(col.key)}
-                                                                        className={`flex items-center gap-1 text-xs w-full px-3 justify-start ${active ? 'text-[#4a90d9] font-semibold' : 'text-[#888]'}`}
-                                                                    >
-                                                                        <span className="truncate">{col.label}</span>
-                                                                        <span className={`text-[10px] ${active ? 'opacity-100' : 'opacity-30'}`}>
-                                                                            {active ? (listSort.direction === 'asc' ? '↑' : '↓') : '⇅'}
-                                                                        </span>
-                                                                    </button>
-                                                                    <div
-                                                                        className="absolute right-0 top-0 bottom-0 w-[6px] cursor-col-resize hover:bg-[#4a90d9]/30 z-20 flex items-center justify-center"
-                                                                        onMouseDown={(e) => handleListColResizeStart(col.key, e)}
-                                                                    >
-                                                                        <div className="w-[1px] h-3 bg-[#d0d0d0] group-hover:bg-[#a0a0a0]" />
-                                                                    </div>
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                    <div className="flex-1 min-h-0 overflow-y-auto">
-                                                    {sortedSoftware.map((r) => {
-                                                        const badge = checkBadge(r);
-                                                        const detail = activationDetail(r);
-                                                        const subDetail = activationSubDetail(r);
-                                                        return (
-                                                            <div
-                                                                key={r.id}
-                                                                data-software-id={r.id}
-                                                                onClick={(e) => selectSoftware(e, r)}
-                                                                onDoubleClick={() => openEditor('software', r)}
-                                                                onContextMenu={(e) => openContextMenu(e, r)}
-                                                                title={[
-                                                                    `命令：${r.name || '未填写'}`,
-                                                                    `版本：${r.version || '未知'}`,
-                                                                    `路径：${r.check_target || r.address || 'PATH'}`,
-                                                                    `环境：${detail}`,
-                                                                    `检测：${badge.label}${r.check_message ? ` · ${r.check_message}` : ''}`,
-                                                                    `备注：${r.note || '无'}`,
-                                                                ].join('\n')}
-                                                                className={`relative flex items-center border-b border-[#f0f0f0] last:border-0 hover:bg-[#f5f9ff] cursor-pointer h-[37px] ${selectedSoftware.includes(r.id) ? 'bg-[#f3f8ff]' : ''}`}
-                                                            >
-                                                                {lastSelectedSoftware === r.id && (
-                                                                    <span className="absolute left-1 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#4a90d9]/65" title="最后选择" />
-                                                                )}
-                                                                <div className="px-3 min-w-0" style={{ width: listColWidths.name }}>
-                                                                    <span className="text-[13px] font-medium text-[#1a1a1a] truncate block">{r.name || '未命名'}</span>
-                                                                </div>
-                                                                <div className="px-3 min-w-0" style={{ width: listColWidths.env }}>
-                                                                    <span className="inline-block px-1.5 py-[1px] rounded border bg-[#eef5ff] text-[#3f7fbf] border-[#d6e6f7] text-[10px] whitespace-nowrap">
-                                                                        {ACTIVATION_LABELS[r.activation_type] || '本地'}
-                                                                    </span>
-                                                                </div>
-                                                                <div className="px-3 min-w-0" style={{ width: listColWidths.env_detail }}>
-                                                                    <span className="text-[11px] text-[#666] truncate block" title={subDetail}>{subDetail}</span>
-                                                                </div>
-                                                                <div className="px-3 min-w-0 flex items-center gap-1" style={{ width: listColWidths.version }}>
-                                                                    <span className="text-[11px] text-[#666] truncate flex-1 min-w-0">{r.version || '未知'}</span>
-                                                                    {getHelpCommands(r).length > 0 && (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={(e) => { e.stopPropagation(); openHelp(r); }}
-                                                                            className="shrink-0 px-1 py-[1px] rounded border border-[#d0d0d0] text-[10px] text-[#666] hover:border-[#4a90d9] hover:text-[#4a90d9]"
-                                                                        >帮助</button>
-                                                                    )}
-                                                                </div>
-                                                                <div className="px-3 min-w-0" style={{ width: listColWidths.target }}>
-                                                                    <span className="text-[11px] text-[#666] font-mono truncate block">{r.check_target || r.address || 'PATH 中查找'}</span>
-                                                                </div>
-                                                                <div className="px-3 min-w-0" style={{ width: listColWidths.check }}>
-                                                                    <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] ${badge.cls}`}>{badge.label}</span>
-                                                                </div>
-                                                                <div className="px-3 min-w-0" style={{ width: listColWidths.time }}>
-                                                                    <span className="text-[11px] text-[#888] font-mono truncate block">
-                                                                        {r.last_checked_at ? formatCompactDateTime(r.last_checked_at) : '未检测'}
-                                                                    </span>
-                                                                </div>
-                                                                <div className="px-3 min-w-0" style={{ width: listColWidths.note }}>
-                                                                    <span className="text-[11px] text-[#999] truncate block" title={r.note || ''}>{r.note || '无备注'}</span>
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                    {sortedSoftware.length === 0 && <div className="p-2 text-[12px] text-[#999]">暂无软件接口</div>}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
+                                        <SoftwareList
+                                            records={sortedSoftware}
+                                            columns={SOFTWARE_LIST_COLUMNS}
+                                            widths={listColWidths}
+                                            sort={listSort}
+                                            tableWidth={softwareTableWidth}
+                                            selectedIds={selectedSoftware}
+                                            lastSelectedId={lastSelectedSoftware}
+                                            onSort={handleListSort}
+                                            onResizeStart={handleListColResizeStart}
+                                            onSelect={selectSoftware}
+                                            onOpen={openEditor}
+                                            onContextMenu={openContextMenu}
+                                            onHelp={openHelp}
+                                        />
                                     )}
                                 </section>
                             )}
@@ -3790,46 +3212,18 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 document.body
             )}
 
-            {ctxMenu && createPortal(
-                <div
-                    className="fixed z-[2000003] w-[140px] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
-                    style={{
-                        left: Math.min(ctxMenu.x, window.innerWidth - 148),
-                        top: Math.min(ctxMenu.y, window.innerHeight - 88),
-                    }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onContextMenu={(e) => e.preventDefault()}
-                >
-                    {(ctxMenu.ids || [ctxMenu.record?.id]).length === 1 && (
-                        <button
-                            type="button"
-                            onClick={() => { const r = ctxMenu.record; setCtxMenu(null); openEditor('software', r); }}
-                            className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
-                        >
-                            <span className="w-4 h-4 flex items-center justify-center"><RenameIcon className="w-3.5 h-3.5" /></span>
-                            编辑
-                        </button>
-                    )}
-                    <button
-                        type="button"
-                        onClick={() => {
-                            const ids = ctxMenu.ids || [ctxMenu.record.id];
-                            setCtxMenu(null);
-                            if (ids.length <= 1) {
-                                deleteRecord(ctxMenu.record);
-                                return;
-                            }
-                            const records = software.filter((item) => ids.includes(item.id));
-                            setPendingDelete({ records });
-                        }}
-                        className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 whitespace-nowrap hover:bg-[#4a90d9] hover:text-white"
-                    >
-                        <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
-                        删除{(ctxMenu.ids || []).length > 1 ? `(${ctxMenu.ids.length})` : ''}
-                    </button>
-                </div>,
-                document.body
-            )}
+            <SoftwareContextMenu
+                menu={ctxMenu}
+                onClose={() => setCtxMenu(null)}
+                onEdit={(record) => openEditor('software', record)}
+                onDelete={(record, ids) => {
+                    if (ids.length <= 1) {
+                        deleteRecord(record);
+                        return;
+                    }
+                    setPendingDelete({ records: software.filter((item) => ids.includes(item.id)) });
+                }}
+            />
             {pendingDelete && createPortal(
                 <div
                     className="fixed inset-0 z-[2147483600] bg-black/40 flex items-center justify-center"
@@ -4192,61 +3586,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                         )}
                                         {engineDetect.note && <div className="text-[11px] text-[#2f7d4a]">{engineDetect.note}</div>}
                                     </div>
-                                ) : (
-                                    <>
-                                        <div className="text-[11px] text-[#999]">测试中，仅用于自动检测已经存在软件接口的版本信息和帮助信息</div>
-                                        <div className="relative inline-flex self-start p-0.5 rounded-full bg-[#eef2f6] border border-[#d8e3ee]">
-                                            <span className={`absolute top-0.5 bottom-0.5 left-0.5 w-[76px] rounded-full bg-white shadow-sm transition-transform duration-200 ${registerTab === 'text' ? 'translate-x-[78px]' : 'translate-x-0'}`} />
-                                            <button
-                                                type="button"
-                                                onClick={() => setRegisterTab('file')}
-                                                className={`relative z-10 w-[76px] py-1 rounded-full text-[12px] transition-colors ${registerTab === 'file' ? 'text-[#2f6fae]' : 'text-[#777]'}`}
-                                            >文件导入</button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setRegisterTab('text')}
-                                                className={`relative z-10 w-[76px] py-1 rounded-full text-[12px] transition-colors ${registerTab === 'text' ? 'text-[#2f6fae]' : 'text-[#777]'}`}
-                                            >文本输入</button>
-                                        </div>
-
-                                        {registerTab === 'file' ? (
-                                            <div className="flex items-center justify-center py-8">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => registerFileRef.current?.click()}
-                                                    className="px-4 py-2 rounded bg-[#4a90d9] hover:bg-[#3a7bc8] text-white text-[12px]"
-                                                >选择文件</button>
-                                                <input
-                                                    ref={registerFileRef}
-                                                    type="file"
-                                                    accept=".json,.csv,.tsv,.txt,text/plain,application/json"
-                                                    onChange={handleRegisterFile}
-                                                    className="hidden"
-                                                />
-                                            </div>
-                                        ) : (
-                                            <>
-                                                <textarea
-                                                    value={registerText}
-                                                    onChange={(e) => setRegisterText(e.target.value)}
-                                                    spellCheck={false}
-                                                    className="w-full h-[180px] resize-y rounded border border-[#d8d8d8] bg-white p-2 font-mono text-[11px] text-[#333] outline-none focus:border-[#4a90d9]"
-                                                />
-                                                <div className="flex justify-end">
-                                                    <button
-                                                        type="button"
-                                                        onClick={importRegisterText}
-                                                        disabled={registerImporting || !registerText.trim()}
-                                                        className="px-3 py-1.5 rounded bg-[#4a90d9] text-white text-[12px] disabled:opacity-50"
-                                                    >{registerImporting ? '导入中...' : '导入登记库'}</button>
-                                                </div>
-                                            </>
-                                        )}
-
-                                        {registerError && <div className="text-[11px] text-[#b03030] whitespace-pre-wrap">{registerError}</div>}
-                                        {registerMessage && <div className="text-[11px] text-[#2f7d4a] whitespace-pre-wrap">{registerMessage}</div>}
-                                    </>
-                                )}
+                                ) : null}
                             </div>
                         </div>
 
