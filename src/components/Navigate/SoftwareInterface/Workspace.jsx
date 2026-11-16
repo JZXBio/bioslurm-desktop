@@ -9,6 +9,7 @@ import PathManagerBar from '../../MiddlePanel/SoftwareManager/common/PathManager
 import SoftwareCard from './components/SoftwareCard';
 import SoftwareList from './components/SoftwareList';
 import SoftwareContextMenu from './components/SoftwareContextMenu';
+import FlowPicker from './components/FlowPicker';
 import {
     ACTIVATION_OPTIONS,
     EMPTY_SOFT,
@@ -3248,135 +3249,29 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 </div>,
                 document.body
             )}
-            {flowPickerOpen && rootRef.current && createPortal(
-                <div
-                    className="absolute inset-0 z-[2147483606] bg-black/20"
-                    onMouseDown={() => setFlowPickerOpen(false)}
-                >
-                    <div
-                        className="absolute bg-white rounded-lg shadow-2xl overflow-hidden flex flex-col"
-                        style={{
-                            left: flowPickerWin.maximized ? 0 : flowPickerWin.x,
-                            top: flowPickerWin.maximized ? 0 : flowPickerWin.y,
-                            width: flowPickerWin.maximized ? '100%' : flowPickerWin.w,
-                            height: flowPickerWin.maximized ? '100%' : flowPickerWin.h,
-                            borderRadius: flowPickerWin.maximized ? 0 : undefined,
-                        }}
-                        onMouseDown={(e) => e.stopPropagation()}
-                    >
-                        <div
-                            className="px-3 py-1.5 border-b border-[#e0e0e0] bg-[#f5f5f5] flex items-center gap-2 cursor-move select-none shrink-0"
-                            onMouseDown={flowPickerWin.maximized ? undefined : startFlowPickerDrag}
-                        >
-                            <span className="text-[13px] font-semibold text-[#444] shrink-0">选择命令流程</span>
-                            <div className="flex-1 min-w-0 flex items-center gap-1 ml-2" onMouseDown={(e) => e.stopPropagation()}>
-                                <input
-                                    value={flowSearchInput}
-                                    onChange={(e) => setFlowSearchInput(e.target.value)}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            setFlowSearch(flowSearchInput.trim());
-                                        }
-                                    }}
-                                    placeholder="搜索命令流程..."
-                                    className="flex-1 min-w-0 h-[24px] px-2 text-[11px] border border-[#d0d0d0] rounded focus:outline-none focus:border-[#4a90d9] bg-white"
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => setFlowSearch(flowSearchInput.trim())}
-                                    className="shrink-0 h-[24px] px-2 text-[11px] rounded border border-[#4a90d9] text-[#4a90d9] bg-white hover:bg-[#eef5ff]"
-                                >搜索</button>
-                            </div>
-                            <div className="flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
-                                <button type="button" onClick={() => setFlowPickerWin((prev) => ({ ...prev, maximized: !prev.maximized }))} className="w-5 h-5 text-[#888] hover:text-[#333]" title={flowPickerWin.maximized ? '还原' : '最大化'}>{flowPickerWin.maximized ? '❐' : '□'}</button>
-                                <button type="button" onClick={() => setFlowPickerOpen(false)} className="w-5 h-5 text-[#888] hover:text-[#333]">✕</button>
-                            </div>
-                        </div>
-                        <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-2 bg-[#f3f4f6]">
-                            {flowLoading && <div className="px-2 py-2 text-[11px] text-[#999]">加载中...</div>}
-                            {!flowLoading && visibleFlows.length === 0 && (
-                                <div className="px-2 py-4 text-[11px] text-[#999] text-center">
-                                    {highestFlows.length === 0 ? '暂无命令或流程' : '没有匹配的命令或流程'}
-                                </div>
-                            )}
-                            {!flowLoading && visibleFlows.length > 0 && (
-                                <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-1.5">
-                                    {visibleFlows.map((record) => (
-                                        <button
-                                            key={record.id}
-                                            type="button"
-                                            onClick={() => selectFlow(record)}
-                                            onContextMenu={(e) => {
-                                                e.preventDefault();
-                                                e.stopPropagation();
-                                                setFlowCtxMenu({ x: e.clientX, y: e.clientY, record });
-                                            }}
-                                            onMouseEnter={(e) => {
-                                                if (flowDraggingRef.current) return;
-                                                const rect = e.currentTarget.getBoundingClientRect();
-                                                setFlowTooltip({
-                                                    record,
-                                                    left: Math.min(window.innerWidth - 280, rect.left + 8),
-                                                    top: Math.min(window.innerHeight - 150, rect.bottom + 4),
-                                                });
-                                            }}
-                                            onMouseLeave={() => setFlowTooltip(null)}
-                                            className={`w-full h-[30px] text-left px-2 rounded border flex items-center gap-2 hover:border-[#4a90d9] hover:bg-[#eef5ff] ${pendingFlow?.id === record.id ? 'bg-[#e5f0fa] border-[#4a90d9]' : 'bg-white border-[#e0e0e0]'}`}
-                                        >
-                                            <span className="flex-1 min-w-0 text-[12px] text-[#333] truncate">{record.name || '未命名'}</span>
-                                            {(record.command_type === 'flow' || Array.isArray(record.content_json?.nodes)) ? (
-                                                <span className="shrink-0 px-1.5 py-[1px] rounded border text-[10px] bg-[#e2d9ff] text-[#7B61FF] border-[#cdb8ff]">flow</span>
-                                            ) : (
-                                                <span className="shrink-0 px-1.5 py-[1px] rounded border text-[10px] bg-[#d1fae5] text-[#047857] border-[#6ee7b7]">unit</span>
-                                            )}
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                        {!flowPickerWin.maximized && (
-                            <div
-                                onMouseDown={startFlowPickerResize}
-                                className="absolute right-0 bottom-0 w-4 h-4 cursor-nwse-resize"
-                                title="调整大小"
-                            >
-                                <div className="absolute right-1 bottom-1 w-2 h-2 border-r border-b border-[#999]" />
-                            </div>
-                        )}
-                    </div>
-                    {flowTooltip && (
-                        <div
-                            className="fixed z-[2147483602] w-[260px] rounded bg-[#2b2b2b] text-white shadow-xl px-2.5 py-2 text-[11px] pointer-events-none"
-                            style={{ left: flowTooltip.left, top: flowTooltip.top }}
-                        >
-                            <div className="text-[12px] font-semibold truncate">{flowTooltip.record.name || '未命名'}</div>
-                            <div className="mt-1 text-[#d0d0d0] truncate">备注：{flowTooltip.record.content_json?.note || flowTooltip.record.note || '无'}</div>
-                            <div className="text-[#d0d0d0]">创建：{formatDateTime(flowTooltip.record.created_at)}</div>
-                            <div className="text-[#d0d0d0]">更新：{formatDateTime(flowTooltip.record.updated_at)}</div>
-                            <div className="text-[#d0d0d0]">大小：{formatContentSize(flowTooltip.record.content_size)}</div>
-                        </div>
-                    )}
-                    {flowCtxMenu && (
-                        <div
-                            data-flow-ctx-menu
-                            className="fixed z-[2147483603] w-[170px] bg-white border border-[#d0d0d0] rounded shadow-xl py-0"
-                            style={{
-                                left: Math.min(flowCtxMenu.x, window.innerWidth - 180),
-                                top: Math.min(flowCtxMenu.y, window.innerHeight - 50),
-                            }}
-                            onMouseDown={(e) => e.stopPropagation()}
-                        >
-                            <button
-                                type="button"
-                                onClick={() => openFlowInWorkspace(flowCtxMenu.record)}
-                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                            >跳转到该命令流程</button>
-                        </div>
-                    )}
-                </div>,
-                rootRef.current
-            )}
+            <FlowPicker
+                open={flowPickerOpen}
+                root={rootRef.current}
+                win={flowPickerWin}
+                setWin={setFlowPickerWin}
+                onClose={() => setFlowPickerOpen(false)}
+                onDragStart={startFlowPickerDrag}
+                onResizeStart={startFlowPickerResize}
+                searchInput={flowSearchInput}
+                setSearchInput={setFlowSearchInput}
+                onSearch={() => setFlowSearch(flowSearchInput.trim())}
+                loading={flowLoading}
+                rows={visibleFlows}
+                highestCount={highestFlows.length}
+                selectedFlow={pendingFlow}
+                onSelectFlow={selectFlow}
+                onContextMenu={(event, record) => setFlowCtxMenu({ x: event.clientX, y: event.clientY, record })}
+                draggingRef={flowDraggingRef}
+                setTooltip={setFlowTooltip}
+                tooltip={flowTooltip}
+                contextMenu={flowCtxMenu}
+                onOpenInWorkspace={openFlowInWorkspace}
+            />
             {registerOpen && !registerMinimized && rootRef.current && createPortal(
                 <div
                     className="absolute inset-0 z-[2147483604] bg-black/35 flex items-center justify-center p-4"
