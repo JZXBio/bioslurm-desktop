@@ -2,6 +2,8 @@
 import { executeCommand } from '../ssh/SSHCommandExecutor.js';
 import { getSoftwareInterface, updateSoftwareInterfaceCheck } from '../database/repositories/SoftwareInterfaceRepository.js';
 
+const LOCAL_SHELL_INIT = 'source ~/.bashrc >/dev/null 2>&1 || true; source ~/.bash_profile >/dev/null 2>&1 || true; ';
+
 function splitArgs(text) {
     const out = [];
     const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
@@ -64,6 +66,7 @@ function buildPythonCommand(record, code) {
         const appBin = quoteRemotePath(String(ac.apptainer_bin || ac.apptainer || 'apptainer'));
         return `${appBin} exec${mounts ? ` ${mounts}` : ''} ${shellQuote(image)} ${py}`;
     }
+    if (activation === 'local' || activation === 'direct') return `${LOCAL_SHELL_INIT}${py}`;
     return py;
 }
 
@@ -91,7 +94,9 @@ function buildCommand(record) {
     const args = splitArgs(cc.args || '').map(shellQuote).join(' ');
     const activation = String(record.activation_type || 'local');
     const method = String(record.check_method || 'command');
-    const envPrefix = String(ac.env_command || '').trim() ? `${String(ac.env_command).trim()} && ` : '';
+    const envPrefix = String(ac.env_command || '').trim()
+        ? `${String(ac.env_command).trim()} && `
+        : ((activation === 'local' || activation === 'direct') ? LOCAL_SHELL_INIT : '');
 
     if (method === 'python') {
         const module = String(cc.python_module || ac.module || record.address || '').trim();
@@ -142,7 +147,7 @@ function buildExistenceCheck(record) {
     const addressCheck = address ? `test -x ${quoteRemotePath(target)}` : `command -v ${shellQuote(name)}`;
     const prefixedCheck = String(ac.env_command || '').trim()
         ? `${String(ac.env_command).trim()} && ${addressCheck}`
-        : addressCheck;
+        : ((activation === 'local' || activation === 'direct') ? `${LOCAL_SHELL_INIT}${addressCheck}` : addressCheck);
 
     if (activation === 'conda') {
         const source = String(ac.command_source || 'auto');
@@ -503,7 +508,9 @@ export async function probeSoftwareHelp({
 function buildHelpBatchCommand(record, script) {
     const ac = record.activation_config || {};
     const activation = String(record.activation_type || 'local');
-    const envPrefix = String(ac.env_command || '').trim() ? `${String(ac.env_command).trim()} && ` : '';
+    const envPrefix = String(ac.env_command || '').trim()
+        ? `${String(ac.env_command).trim()} && `
+        : ((activation === 'local' || activation === 'direct') ? LOCAL_SHELL_INIT : '');
     const shell = `bash -lc ${shellQuote(script)}`;
     if (activation === 'conda') {
         const env = String(ac.env || '').trim();
