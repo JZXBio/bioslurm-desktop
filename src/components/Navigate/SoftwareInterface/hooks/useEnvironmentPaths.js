@@ -112,7 +112,7 @@ export default function useEnvironmentPaths({
         let cancelled = false;
         (async () => {
             await loadPathConfig('conda');
-            if (!cancelled && (newCondaWindow || (!condaData?.loading && !(condaData?.items || []).length))) await scanConda('conda');
+            if (!cancelled) await scanConda('conda');
         })();
         return () => { cancelled = true; };
     }, [hasCondaWindow, newCondaWindow, loadPathConfig, scanConda]);

@@ -308,6 +308,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     softwareInterfaceDetectDefaultEngines: (payload) => ipcRenderer.invoke('software-interface:detect-default-engines', payload),
     softwareInterfaceProbeEnvCommand: (payload) => ipcRenderer.invoke('software-interface:probe-env-command', payload),
     softwareInterfaceProbeVersion: (payload) => ipcRenderer.invoke('software-interface:probe-version', payload),
+    softwareInterfaceProbeBundle: (payload) => ipcRenderer.invoke('software-interface:probe-bundle', payload),
     softwareInterfaceProbeHelp: (payload) => ipcRenderer.invoke('software-interface:probe-help', payload),
     softwareInterfaceDetectHelp: (payload) => ipcRenderer.invoke('software-interface:detect-help', payload),
     softwareManualList: (userUuid, search) => ipcRenderer.invoke('software-manual:list', userUuid, search),

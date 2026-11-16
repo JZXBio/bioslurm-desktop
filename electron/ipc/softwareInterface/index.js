@@ -9,7 +9,7 @@ import {
     getSoftwareInterfaceHelpContent,
     saveSoftwareInterfaceHelpContent,
 } from '../../services/database/repositories/SoftwareInterfaceRepository.js';
-import { checkSoftwareInterface, probeSoftwareAddress, probeToolAddress, probeEnvironmentCommand, probeSoftwareVersion, probeSoftwareHelp, detectDefaultEngines, detectHelpParameters } from '../../services/softwareInterface/checker.js';
+import { checkSoftwareInterface, probeSoftwareAddress, probeToolAddress, probeEnvironmentCommand, probeSoftwareVersion, probeSoftwareHelp, probeSoftwareBundle, detectDefaultEngines, detectHelpParameters } from '../../services/softwareInterface/checker.js';
 import {
     listSoftwareEnvPaths,
     addSoftwareEnvPath,
@@ -58,6 +58,10 @@ export function registerSoftwareInterfaceIpc() {
     ipcMain.handle('software-interface:probe-version', async (_e, payload) => {
         try { return { success: true, ...(await probeSoftwareVersion(payload)) }; }
         catch (e) { return { success: false, found: false, version: '', message: e.message }; }
+    });
+    ipcMain.handle('software-interface:probe-bundle', async (_e, payload) => {
+        try { return await probeSoftwareBundle(payload); }
+        catch (e) { return { success: false, found: false, version: '', help_commands: [], help_contents: {}, message: e.message }; }
     });
     ipcMain.handle('software-interface:probe-help', async (_e, payload) => {
         try { return { success: true, ...(await probeSoftwareHelp(payload)) }; }

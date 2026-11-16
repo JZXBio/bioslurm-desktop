@@ -409,6 +409,7 @@ export async function probeSoftwareAddress({
 export async function probeSoftwareVersion({
     name,
     address,
+    check_target,
     activation_type = 'local',
     activation_config = {},
     check_config = {},
@@ -417,6 +418,7 @@ export async function probeSoftwareVersion({
     const record = {
         name: String(name || '').trim(),
         address: String(address || '').trim(),
+        check_target: String(check_target || '').trim(),
         activation_type,
         activation_config: activation_config || {},
         check_method: 'command',
@@ -505,6 +507,119 @@ export async function probeSoftwareHelp({
     };
 }
 
+export async function probeSoftwareBundle({
+    name,
+    address,
+    check_target,
+    activation_type = 'local',
+    activation_config = {},
+    check_config = {},
+    timeoutMs = 8000,
+} = {}) {
+    const record = {
+        name: String(name || '').trim(),
+        address: String(address || '').trim(),
+        check_target: String(check_target || '').trim(),
+        activation_type,
+        activation_config: activation_config || {},
+        check_method: 'command',
+        check_config: check_config || {},
+    };
+    if (!record.name) return { success: false, found: false, version: '', help_commands: [], help_contents: {}, message: '未配置软件命令' };
+
+    const base = `__BSB_${Date.now()}_${Math.random().toString(36).slice(2, 8)}__`;
+    const versionArgs = String(record.check_config.args || '').trim()
+        ? [String(record.check_config.args).trim()]
+        : ['--version', '-version', '-V', 'version'];
+    const helpArgs = ['<空>', '--help', '-h', '-help', 'help'];
+    const exe = quoteRemotePath(resolveCommand(record));
+    const lines = [];
+    const addSections = (kind, args) => {
+        args.forEach((arg, index) => {
+            lines.push(`printf '\\n${base}${kind}_${index}_S\\n'`);
+            const suffix = arg === '<空>' ? '' : ` ${shellQuote(arg)}`;
+            lines.push(`"$BIOSLURM_TARGET"${suffix} 2>&1`);
+            lines.push(`printf '\\n${base}${kind}_${index}_E:%s\\n' "$?"`);
+        });
+    };
+    lines.push(`BIOSLURM_TARGET=$(if [ -x ${exe} ]; then printf '%s' ${exe}; else command -v ${shellQuote(record.name)}; fi)`);
+    lines.push(`printf '\\n${base}PATH_0_S\\n'`);
+    lines.push(`printf '%s\\n' "$BIOSLURM_TARGET"`);
+    lines.push(`printf '\\n${base}PATH_0_E:%s\\n' "$?"`);
+    addSections('VER', versionArgs);
+    addSections('HELP', helpArgs);
+    const script = lines.join('\n');
+    const command = buildHelpBatchCommand(record, script);
+    const result = await executeCommand(`bash -lc ${shellQuote(command)}`, {
+        background: false,
+        timeout: Math.min(120000, Math.max(1000, Number(timeoutMs) || 8000) * 10),
+    });
+    const text = `${result.stdout || ''}\n${result.stderr || ''}`.replace(/\r\n/g, '\n');
+    const escape = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const readSection = (kind, index) => {
+        const start = `${base}${kind}_${index}_S`;
+        const end = `${base}${kind}_${index}_E`;
+        const match = text.match(new RegExp(`${escape(start)}\\n([\\s\\S]*?)${escape(end)}:(-?\\d+)`));
+        if (!match) return null;
+        return { output: String(match[1] || '').trim(), code: Number(match[2]) };
+    };
+    const pathResult = readSection('PATH', 0);
+    const target = pathResult?.output || '';
+    const found = !!target;
+    let version = '';
+    if (found) {
+        for (let index = 0; index < versionArgs.length; index += 1) {
+            const item = readSection('VER', index);
+            if (!item || item.code !== 0 || !item.output) continue;
+            const parsed = normalizeVersion(parseVersion(item.output, record.check_config));
+            const matched = parsed ? '' : (item.output.match(/\b(v?\d+\.\d+(?:\.\d+)?(?:[-+._][0-9A-Za-z]+)?)/i)?.[1] || '');
+            version = parsed || (matched ? normalizeVersion(matched) : '');
+            if (version) break;
+        }
+    }
+    const errorPattern = /(unrecognized option|invalid option|unknown option|illegal option|unrecognized command|unknown command|invalid command|command not found|no such file or directory|error:)/i;
+    const helpPattern = /(^|\n)\s*(usage|用法|options?|帮助|help)\b/i;
+    const helpCommands = [];
+    const helpContents = {};
+    const seen = new Set();
+    if (found) {
+        for (let index = 0; index < helpArgs.length; index += 1) {
+            const item = readSection('HELP', index);
+            if (!item || !item.output || errorPattern.test(item.output)) continue;
+            const key = item.output.replace(/\s+/g, ' ').trim();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const arg = helpArgs[index];
+            helpCommands.push(arg);
+            helpContents[arg] = {
+                content: item.output,
+                format: 'text',
+                updated_at: new Date().toISOString(),
+            };
+        }
+        if (helpCommands.length === 0) {
+            const bare = readSection('HELP', 0);
+            if (bare?.output && !errorPattern.test(bare.output) && (bare.code === 0 || helpPattern.test(bare.output))) {
+                helpCommands.push('<空>');
+                helpContents['<空>'] = {
+                    content: bare.output,
+                    format: 'text',
+                    updated_at: new Date().toISOString(),
+                };
+            }
+        }
+    }
+    return {
+        success: found,
+        found,
+        target,
+        version,
+        help_commands: helpCommands,
+        help_contents: helpContents,
+        message: found ? '' : (pathResult?.output || '未找到命令'),
+    };
+}
+
 function buildHelpBatchCommand(record, script) {
     const ac = record.activation_config || {};
     const activation = String(record.activation_type || 'local');
@@ -582,11 +697,12 @@ export async function detectHelpParameters({
     };
     if (!record.name) return { success: false, found: false, commands: [], message: '未配置软件命令' };
 
-    const errorPattern = /(unrecognized option|invalid option|unknown option|illegal option|command not found|no such file or directory|error:)/i;
+    const errorPattern = /(unrecognized option|invalid option|unknown option|illegal option|unrecognized command|unknown command|invalid command|command not found|no such file or directory|error:)/i;
     const helpPattern = /(^|\n)\s*(usage|用法|options?|帮助|help)\b/i;
     const isValidHelp = (output, code) => {
         if (!output || errorPattern.test(output)) return false;
-        return code === 0 || helpPattern.test(output);
+        // 显式帮助参数只要产生了输出就视为有效；很多工具帮助输出后返回非 0
+        return true;
     };
 
     const helpArgs = ['<空>', '--help', '-h', '-help', 'help'];

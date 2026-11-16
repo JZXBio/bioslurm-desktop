@@ -876,7 +876,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const runDeepDetect = async () => {
         if (deepDetect.loading) {
             deepCancelRef.current = true;
-            setDeepDetect((prev) => ({ ...prev, stopping: true, note: '正在终止...' }));
+            deepSessionRef.current += 1;
+            setDeepDetect((prev) => ({ ...prev, loading: false, stopping: false, note: '已终止' }));
             return;
         }
         if (engineDetect.loading || helpOnlyDetect.loading) return;
@@ -911,15 +912,26 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             const listRes = await window.electronAPI.softwareInterfaceList('', userUuid);
             if (listRes?.success) existingRecords = listRes.records || [];
         } catch (_) {}
-        const existingKeys = new Set((existingRecords || []).map((record) => recordKey(
+        const normalizeTarget = (value) => {
+            const path = String(value || '').trim();
+            return /[\\/]/.test(path) ? path.replace(/[\\/]+$/, '') : '';
+        };
+        const identityKey = (type, config, name, target) => `${recordKey(type, config, name)}|${normalizeTarget(target)}`;
+        const existingKeys = new Set((existingRecords || []).map((record) => identityKey(
             record.activation_type,
             record.activation_config || {},
-            record.name
+            record.name,
+            record.check_target
         )));
-        const existingTargets = new Set((existingRecords || [])
-            .map((record) => String(record.check_target || '').trim())
-            .filter((path) => path && /[\\/]/.test(path))
-            .map((path) => path.replace(/[\\/]+$/, '')));
+        const existingByKey = new Map();
+        for (const record of existingRecords || []) {
+            existingByKey.set(identityKey(
+                record.activation_type,
+                record.activation_config || {},
+                record.name,
+                record.check_target
+            ), record);
+        }
 
         deepCancelRef.current = false;
         const session = deepSessionRef.current + 1;
@@ -948,35 +960,65 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 let found = false;
                 let detail = '';
                 try {
-                    const exists = await window.electronAPI.softwareInterfaceProbeAddress(payload);
+                    const bundle = await window.electronAPI.softwareInterfaceProbeBundle(payload);
                     if (session !== deepSessionRef.current) return;
-                    found = !!exists?.found;
+                    found = !!bundle?.found;
                     if (found) {
                         foundCount += 1;
-                        const versionRes = await window.electronAPI.softwareInterfaceProbeVersion(payload);
-                        if (session !== deepSessionRef.current) return;
-                        const version = versionRes?.version || '';
+                        const version = bundle?.version || '';
                         if (version) versionCount += 1;
-                        let helpCommands = [];
-                        let helpContents = {};
-                        if (deepCheckHelp) {
-                            try {
-                                const helpRes = await window.electronAPI.softwareInterfaceDetectHelp({
-                                    ...payload,
-                                    check_target: exists?.target || '',
-                                });
-                                if (session !== deepSessionRef.current) return;
-                                helpCommands = Array.isArray(helpRes?.commands) ? helpRes.commands : [];
-                                helpContents = helpRes?.contents && typeof helpRes.contents === 'object' ? helpRes.contents : {};
-                            } catch (_) {}
-                        }
-                        const key = recordKey(job.type, job.config || {}, command);
-                        const targetPath = String(exists?.target || '').trim();
-                        const normalizedTarget = /[\\/]/.test(targetPath) ? targetPath.replace(/[\\/]+$/, '') : '';
+                        const helpCommands = deepCheckHelp && Array.isArray(bundle?.help_commands) ? bundle.help_commands : [];
+                        const helpContents = deepCheckHelp && bundle?.help_contents && typeof bundle.help_contents === 'object'
+                            ? bundle.help_contents
+                            : {};
+                        const key = identityKey(job.type, job.config || {}, command, bundle?.target || '');
+                        const targetPath = String(bundle?.target || '').trim();
                         let writeState = '';
-                        if (existingKeys.has(key) || (normalizedTarget && existingTargets.has(normalizedTarget))) {
+                        if (existingKeys.has(key)) {
                             existingCount += 1;
-                            writeState = '已存在';
+                            const existingRecord = existingByKey.get(key);
+                            if (existingRecord) {
+                                const previousCommands = getHelpCommands(existingRecord);
+                                const mergedCommands = Array.from(new Set([...previousCommands, ...helpCommands]));
+                                const mergedContents = {
+                                    ...(existingRecord.help_contents || {}),
+                                    ...helpContents,
+                                };
+                                const missingHelp = deepCheckHelp && mergedCommands.some(
+                                    (item) => !String(mergedContents[item]?.content || '').trim()
+                                );
+                                const missingVersion = !existingRecord.version && !!version;
+                                if ((missingHelp && helpCommands.length > 0) || missingVersion) {
+                                    try {
+                                        const saveRes = await window.electronAPI.softwareInterfaceSave({
+                                            ...existingRecord,
+                                            version: existingRecord.version || version,
+                                            version_source: existingRecord.version ? existingRecord.version_source : (version ? 'auto' : 'manual'),
+                                            help_commands: mergedCommands,
+                                            help_contents: mergedContents,
+                                            check_config: {
+                                                ...(existingRecord.check_config || {}),
+                                                help_commands: mergedCommands,
+                                                help_command: mergedCommands[0] || '',
+                                            },
+                                        });
+                                        if (saveRes?.success && saveRes.record) {
+                                            const savedRecord = saveRes.record;
+                                            existingByKey.set(key, savedRecord);
+                                            setSoftware((prev) => prev.map((item) => (item.id === savedRecord.id ? savedRecord : item)));
+                                            writeState = '已补全';
+                                        } else {
+                                            writeState = '已存在';
+                                        }
+                                    } catch (_) {
+                                        writeState = '已存在';
+                                    }
+                                } else {
+                                    writeState = '已存在';
+                                }
+                            } else {
+                                writeState = '已存在';
+                            }
                         } else {
                             try {
                                 const saveRes = await window.electronAPI.softwareInterfaceSave({
@@ -1003,11 +1045,11 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 });
                                 if (!saveRes?.success) throw new Error(saveRes?.error || '保存失败');
                                 existingKeys.add(key);
-                                if (normalizedTarget) existingTargets.add(normalizedTarget);
                                 savedCount += 1;
                                 writeState = '已写入';
                                 if (saveRes.record) {
                                     const savedRecord = saveRes.record;
+                                    existingByKey.set(key, savedRecord);
                                     setSoftware((prev) => [savedRecord, ...prev.filter((record) => record.id !== savedRecord.id)]);
                                 }
                             } catch (saveError) {
@@ -1016,7 +1058,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         }
                         detail = `${version ? `版本 ${version}` : '已找到命令'}${helpCommands.length ? `，帮助 ${helpCommands.join(' / ')}` : ''}，${writeState}`;
                     } else {
-                        detail = exists?.message || '未找到';
+                        detail = bundle?.message || '未找到';
                     }
                 } catch (error) {
                     detail = error.message || '检测失败';
@@ -1049,7 +1091,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const runHelpOnlyDetect = async () => {
         if (helpOnlyDetect.loading) {
             helpOnlyCancelRef.current = true;
-            setHelpOnlyDetect((prev) => ({ ...prev, stopping: true, note: '正在终止...' }));
+            helpOnlySessionRef.current += 1;
+            setHelpOnlyDetect((prev) => ({ ...prev, loading: false, stopping: false, note: '已终止' }));
             return;
         }
         if (engineDetect.loading || deepDetect.loading) return;
@@ -1770,6 +1813,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             const res = await window.electronAPI.softwareInterfaceProbeVersion({
                 name: d.name,
                 address: d.address || '',
+                check_target: d.check_target || '',
                 activation_type: d.activation_type,
                 activation_config: d.activation_config || {},
                 check_config: d.check_config || {},

@@ -228,7 +228,7 @@ export default function ActivationFields({
                             </span>
                             <button
                                 type="button"
-                                onClick={() => scanConda('conda')}
+                                onClick={async () => { await loadPathConfig('conda'); await scanConda('conda'); }}
                                 className="shrink-0 px-1.5 py-0.5 text-[11px] rounded border border-[#d8d8d8] bg-white text-[#666] hover:border-[#4a90d9] whitespace-nowrap"
                             >刷新</button>
                         </div>
