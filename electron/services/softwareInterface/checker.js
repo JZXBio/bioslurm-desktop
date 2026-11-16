@@ -617,9 +617,9 @@ export async function detectHelpParameters({
         } catch (_) {}
     }
     if (commands.length === 0
-        && bareResult.code === 0
         && bareResult.output
-        && !errorPattern.test(bareResult.output)) {
+        && !errorPattern.test(bareResult.output)
+        && (bareResult.code === 0 || helpPattern.test(bareResult.output))) {
         commands.push('<空>');
         contents['<空>'] = {
             content: bareResult.output,
