@@ -179,7 +179,7 @@ export default function LeftSidebar({
 
             {menu && createPortal(
                 <div
-                    className="fixed z-[1000010] min-w-[140px] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-1 select-none"
+                    className="fixed z-[1000010] min-w-[140px] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
                     style={{ left: menu.x, top: menu.y }}
                     onMouseDown={(e) => e.stopPropagation()}
                     onContextMenu={(e) => e.preventDefault()}

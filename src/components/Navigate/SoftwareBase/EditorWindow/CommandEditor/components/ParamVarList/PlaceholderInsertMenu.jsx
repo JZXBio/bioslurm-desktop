@@ -75,7 +75,7 @@ function PlaceholderInsertMenu({ placeholders, anchorRect, onPick, onClose }) {
             ref={rootRef}
             data-portal="true"
             className="fixed z-[200000] bg-[#2d2d30] border border-[#3d3d3d]
-                       rounded shadow-2xl py-1 select-none flex flex-col"
+                       rounded shadow-2xl py-0 select-none flex flex-col"
             style={{
                 left,
                 top,

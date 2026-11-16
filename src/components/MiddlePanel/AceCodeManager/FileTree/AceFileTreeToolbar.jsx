@@ -96,7 +96,7 @@ function DropdownBtn({
             {open && createPortal(
                 <div
                     ref={menuRef}
-                    className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-1"
+                    className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0"
                     style={{ top: pos.top, left: pos.left, minWidth: 180 }}
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => e.stopPropagation()}

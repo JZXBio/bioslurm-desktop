@@ -56,13 +56,13 @@ function AceFileTreeContextMenu({ x, y, node, onClose, onAction }) {
     return createPortal(
         <div
             ref={ref}
-            className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-1 select-none"
+            className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
             style={{ left, top, minWidth: menuWidth }}
             onContextMenu={(e) => e.preventDefault()}
         >
             {items.map((item, i) =>
                 item.key === 'divider' ? (
-                    <div key={`d_${i}`} className="border-t border-[#d0d0d0] my-1" />
+                    <div key={`d_${i}`} className="border-t border-[#d0d0d0] my-0" />
                 ) : (
                     <button
                         key={item.key}

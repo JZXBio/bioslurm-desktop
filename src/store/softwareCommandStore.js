@@ -8,6 +8,10 @@ const useSoftwareCommandStore = create((set, get) => ({
     searchKeyword: '',
     lastSavedCommandId: null,
     lastSavedFlowId: null,
+    pendingOpenRecord: null,
+
+    requestOpenRecord: (payload) => set({ pendingOpenRecord: payload }),
+    consumePendingOpen: () => set({ pendingOpenRecord: null }),
 
     setSearchKeyword: (kw) => set({ searchKeyword: kw }),
 

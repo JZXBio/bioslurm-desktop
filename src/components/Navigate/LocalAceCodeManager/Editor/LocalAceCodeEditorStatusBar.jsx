@@ -561,7 +561,7 @@ function LocalAceCodeEditorStatusBar({ onOpenHistory }) {
             {eolMenuOpen && eolPortalNode && createPortal(
                 <div
                     ref={eolMenuRef}
-                    className="absolute z-[100000] bg-[#252526] border border-[#3d3d3d] rounded shadow-2xl py-1"
+                    className="absolute z-[100000] bg-[#252526] border border-[#3d3d3d] rounded shadow-2xl py-0"
                     style={{
                         top: `${eolMenuPos.top}px`,
                         left: `${eolMenuPos.left}px`,

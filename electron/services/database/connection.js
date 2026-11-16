@@ -456,6 +456,8 @@ export function createTables(db) {
             check_status        TEXT DEFAULT 'unknown',
             check_message       TEXT DEFAULT '',
             check_target        TEXT DEFAULT '',
+            help_commands       TEXT DEFAULT '[]',
+            help_contents       TEXT DEFAULT '{}',
             last_checked_at     TEXT,
             created_at          TEXT NOT NULL,
             updated_at          TEXT NOT NULL
@@ -476,32 +478,6 @@ export function createTables(db) {
     db.run(`CREATE INDEX IF NOT EXISTS idx_software_interface_status
             ON software_interface(check_status)`,
         (err) => { if (err) console.warn('⚠️ idx_software_interface_status:', err.message); });
-
-    // ============================================================
-    // software_manual：软件帮助与版本信息
-    // ============================================================
-    db.run(`
-        CREATE TABLE IF NOT EXISTS software_manual (
-            id                      TEXT PRIMARY KEY,
-            user_uuid               TEXT NOT NULL,
-            software_interface_id   TEXT DEFAULT '',
-            name                    TEXT NOT NULL,
-            version                 TEXT DEFAULT '',
-            help_command            TEXT DEFAULT '',
-            help_content            TEXT DEFAULT '',
-            format                  TEXT DEFAULT 'text',
-            note                    TEXT DEFAULT '',
-            created_at              TEXT NOT NULL,
-            updated_at              TEXT NOT NULL
-        )
-    `, (err) => {
-        if (err) console.error('❌ 创建 software_manual 表失败:', err.message);
-        else console.log('✅ software_manual 表已就绪');
-    });
-
-    db.run(`CREATE INDEX IF NOT EXISTS idx_software_manual_user
-            ON software_manual(user_uuid)`,
-        (err) => { if (err) console.warn('⚠️ idx_software_manual_user:', err.message); });
 
     // ============================================================
     // software_envpath：用户追加的环境路径（conda/module/docker...）

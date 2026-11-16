@@ -14,7 +14,7 @@ import useTerminalThemeStore, {
     TERMINAL_THEME_LIST,
     isLightTheme,
 } from '../../../store/terminalThemeStore';
-import { CopyIcon, PasteIcon, SelectAllIcon } from '../../icons/ContextMenu';
+import { CopyIcon, PasteIcon, SelectAllIcon, ClearIcon } from '../../icons/ContextMenu';
 import { FileSettingIcon } from '../../icons/Server';
 import 'xterm/css/xterm.css';
 
@@ -375,6 +375,17 @@ const TerminalContent = forwardRef(({
             } catch (_) {}
         }
     }, []);
+
+    // 进入 vim/less 等备用屏幕时，隐藏 shell 输入行底纹和跳转高亮，
+    // 否则这些 decoration 会映射到备用屏幕的行上，出现错位高亮。
+    useEffect(() => {
+        if (!inAltBuffer) return;
+        clearHighlight();
+        for (const [, decoration] of inputLineDecorationsRef.current) {
+            try { decoration.dispose(); } catch (_) {}
+        }
+        inputLineDecorationsRef.current.clear();
+    }, [inAltBuffer, clearHighlight]);
 
     // ============================================================
     // 冻结命令标记（防御性）
@@ -967,6 +978,33 @@ const TerminalContent = forwardRef(({
         };
     }, [terminalId, sendNextPasteGroup]);
 
+    const handleClear = useCallback(() => {
+        const t = term.current;
+        if (!t) return;
+        clearHighlight();
+        for (const mark of commandMarksRef.current) {
+            try { mark.marker?.dispose?.(); } catch (_) {}
+        }
+        commandMarksRef.current = [];
+        currentMarkIndexRef.current = 0;
+        lastJumpLineRef.current = null;
+        lastScrollTopRef.current = 0;
+        hasJumpedRef.current = false;
+        isBrowsingHistoryRef.current = false;
+        for (const [, decoration] of inputLineDecorationsRef.current) {
+            try { decoration.dispose(); } catch (_) {}
+        }
+        inputLineDecorationsRef.current.clear();
+        setActiveCommand('');
+        try {
+            t.clear();
+        } catch (_) {
+            try { t.write('\x1b[2J\x1b[H'); } catch (_) {}
+        }
+        setContextMenu(null);
+        t.focus();
+    }, [clearHighlight]);
+
     const handlePaste = useCallback(async () => {
         try {
             const res = await window.electronAPI?.clipboardReadText?.();
@@ -1537,7 +1575,7 @@ const TerminalContent = forwardRef(({
                 ref={menuRef}
                 data-portal="true"
                 className="fixed z-[999999] bg-[#2d2d30] border border-[#3d3d3d]
-                           rounded shadow-2xl py-1 select-none"
+                           rounded shadow-2xl py-0 select-none"
                 style={{
                     left,
                     top,
@@ -1553,9 +1591,13 @@ const TerminalContent = forwardRef(({
                 <ContextMenuItem Icon={PasteIcon} onClick={handlePaste} disabled={!hasClipboardText} hint={hasClipboardText ? '' : '（剪贴板为空）'}>
                     粘贴
                 </ContextMenuItem>
-                <div className="border-t border-[#3d3d3d] my-1" />
+                <div className="border-t border-[#3d3d3d] my-0" />
                 <ContextMenuItem Icon={SelectAllIcon} onClick={() => { term.current?.selectAll?.(); setContextMenu(null); }}>
                     全选
+                </ContextMenuItem>
+                <div className="border-t border-[#3d3d3d] my-0" />
+                <ContextMenuItem Icon={ClearIcon} onClick={handleClear}>
+                    清空
                 </ContextMenuItem>
             </div>,
             document.body

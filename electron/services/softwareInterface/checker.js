@@ -32,11 +32,11 @@ function normalizeMounts(ac) {
 
 function modulePrefix(ac) {
     const parts = [];
-    if (ac.module_init) {
-        const init = String(ac.module_init).trim();
-        parts.push(/^source\s/.test(init) ? init : `source ${shellQuote(init)}`);
-    }
-    if (ac.module_use) parts.push(`module use ${shellQuote(ac.module_use)}`);
+    const usePaths = Array.isArray(ac.module_use_paths)
+        ? ac.module_use_paths
+        : String(ac.module_use || '').split(/\n+/);
+    Array.from(new Set(usePaths.map((p) => String(p).trim()).filter(Boolean)))
+        .forEach((path) => parts.push(`module use ${quoteRemotePath(path)}`));
     if (ac.module) parts.push(`module load ${shellQuote(ac.module)}`);
     return parts.length ? `${parts.join(' && ')} && ` : '';
 }
@@ -165,6 +165,10 @@ function buildExistenceCheck(record) {
     return prefixedCheck;
 }
 
+function normalizeVersion(value) {
+    return String(value || '').trim().replace(/^v(?=\d)/i, '');
+}
+
 function parseVersion(output, config) {
     const text = String(output || '');
     const mode = String(config.parse_mode || 'regex');
@@ -218,10 +222,87 @@ export async function probeContainerPaths({
     };
 }
 
+export async function detectDefaultEngines({ timeoutMs = 8000 } = {}) {
+    const groups = [
+        { id: 'python', label: 'Python', candidates: ['python3', 'python', 'python2'] },
+        { id: 'r', label: 'R', candidates: ['Rscript', 'R'] },
+    ];
+    const engines = [];
+    for (const group of groups) {
+        let groupFound = false;
+        for (const command of group.candidates) {
+            const script = `path=$(command -v '${command}' 2>/dev/null) || exit 1
+version=$('${command}' --version 2>&1 | head -n 1)
+printf '%s\\t%s\\n' "$path" "$version"`;
+            try {
+                const result = await executeCommand(`bash -lc ${shellQuote(script)}`, {
+                    background: false,
+                    timeout: Math.max(1000, Number(timeoutMs) || 8000),
+                });
+                const line = String(result.stdout || '').trim().split(/\r?\n/).filter(Boolean)[0] || '';
+                const [path = '', rawVersion = ''] = line.split('\t');
+                if (!path) continue;
+                groupFound = true;
+                const helpCommands = [];
+                const helpContents = {};
+                const seenHelpOutputs = new Set();
+                for (const arg of ['--help', '-h']) {
+                    try {
+                        const helpResult = await executeCommand(`bash -lc ${shellQuote(`${command} ${arg}`)}`, {
+                            background: false,
+                            timeout: Math.max(1000, Number(timeoutMs) || 8000),
+                        });
+                        const helpOutput = `${helpResult.stdout || ''}\n${helpResult.stderr || ''}`.trim();
+                        const helpKey = helpOutput.replace(/\s+/g, ' ').trim();
+                        if (helpOutput && !seenHelpOutputs.has(helpKey)) {
+                            seenHelpOutputs.add(helpKey);
+                            helpCommands.push(arg);
+                            helpContents[arg] = {
+                                content: helpOutput,
+                                format: 'text',
+                                updated_at: new Date().toISOString(),
+                            };
+                        }
+                    } catch (_) {}
+                }
+                const versionMatch = String(rawVersion || '').match(/\d+(?:\.\d+){1,3}/);
+                engines.push({
+                    id: `${group.id}:${command}`,
+                    group: group.id,
+                    label: group.label,
+                    found: true,
+                    command,
+                    path,
+                    version: versionMatch ? versionMatch[0] : String(rawVersion || '').trim(),
+                    raw_version: String(rawVersion || '').trim(),
+                    help_commands: helpCommands.length ? helpCommands : ['--help', '-h'],
+                    help_contents: helpContents,
+                    message: '已找到',
+                });
+            } catch (_) {}
+        }
+        if (!groupFound) {
+            engines.push({
+                id: group.id,
+                group: group.id,
+                label: group.label,
+                found: false,
+                command: '',
+                path: '',
+                version: '',
+                raw_version: '',
+                help_commands: [],
+                message: '未在 PATH 中找到',
+            });
+        }
+    }
+    return { success: true, engines, checkedAt: new Date().toISOString() };
+}
+
 export async function probeToolAddress({ path, args = 'info', timeoutMs = 8000 } = {}) {
     const exe = String(path || '').trim();
     if (!exe) return { success: false, found: false, message: '未填写工具路径', checkedAt: new Date().toISOString() };
-    const isModule = /^module\s+load\s+/.test(exe);
+    const isModule = /^(?:module\s+load|ml)\s+/.test(exe);
     const isModuleCmd = exe === 'module' || exe === 'ml';
     const isCommand = !isModule && !isModuleCmd && !/[\\/~]/.test(exe);
     const command = isModuleCmd
@@ -247,6 +328,24 @@ export async function probeToolAddress({ path, args = 'info', timeoutMs = 8000 }
         found: code === 0 || !!resolved,
         target: resolved || exe,
         message: (code === 0 || resolved) ? '地址有效' : ((result.stderr || result.stdout || '').trim().slice(0, 300) || '地址无效或工具不可用'),
+        checkedAt: new Date().toISOString(),
+    };
+}
+
+export async function probeEnvironmentCommand({ command = '', timeoutMs = 8000 } = {}) {
+    const text = String(command || '').trim();
+    if (!text) return { success: false, found: false, message: '未填写进入环境命令', checkedAt: new Date().toISOString() };
+    const result = await executeCommand(
+        `bash -lc ${shellQuote(`${text} >/dev/null 2>&1 && echo __BIOSLURM_ENV_OK__`)}`,
+        { background: false, timeout: Math.max(1000, Number(timeoutMs) || 8000) }
+    );
+    const code = typeof result.code === 'number' ? result.code : (result.success ? 0 : -1);
+    const ok = code === 0 && String(result.stdout || '').includes('__BIOSLURM_ENV_OK__');
+    return {
+        success: ok,
+        found: ok,
+        target: text,
+        message: ok ? '环境命令可用' : ((result.stderr || result.stdout || '').trim().slice(0, 300) || '环境命令执行失败'),
         checkedAt: new Date().toISOString(),
     };
 }
@@ -293,6 +392,250 @@ export async function probeSoftwareAddress({
     };
 }
 
+export async function probeSoftwareVersion({
+    name,
+    address,
+    activation_type = 'local',
+    activation_config = {},
+    check_config = {},
+    timeoutMs = 8000,
+} = {}) {
+    const record = {
+        name: String(name || '').trim(),
+        address: String(address || '').trim(),
+        activation_type,
+        activation_config: activation_config || {},
+        check_method: 'command',
+        check_config: check_config || {},
+    };
+    if (!record.name) return { success: false, found: false, version: '', message: '未配置软件命令' };
+    const candidates = String(record.check_config.args || '').trim()
+        ? [String(record.check_config.args).trim()]
+        : ['--version', '-version', '-V', 'version'];
+    const errors = [];
+    for (const args of candidates) {
+        const command = buildCommand({
+            ...record,
+            check_config: { ...record.check_config, args },
+        });
+        const result = await executeCommand(`bash -lc ${shellQuote(command)}`, {
+            background: false,
+            timeout: Math.max(1000, Number(timeoutMs) || 8000),
+        });
+        const output = `${result.stdout || ''}\n${result.stderr || ''}`.trim();
+        const code = typeof result.code === 'number' ? result.code : (result.success ? 0 : -1);
+        let version = code === 0 ? normalizeVersion(parseVersion(output, record.check_config)) : '';
+        if (code === 0 && !version) {
+            const matched = output.match(/\b(v?\d+\.\d+(?:\.\d+)?(?:[-+._][0-9A-Za-z]+)?)/i);
+            version = matched ? normalizeVersion(matched[1]) : '';
+        }
+        if (code === 0 && version) {
+            return {
+                success: true,
+                found: true,
+                version,
+                output: output.slice(0, 1000),
+                message: `检测到版本：${version}`,
+            };
+        }
+        errors.push(`${args}: ${output.slice(0, 160) || `退出码 ${code}`}`);
+    }
+    return {
+        success: false,
+        found: false,
+        version: '',
+        output: '',
+        message: `尝试 ${candidates.join(' / ')} 均未获取到版本`,
+        errors,
+    };
+}
+
+export async function probeSoftwareHelp({
+    name,
+    address,
+    activation_type = 'local',
+    activation_config = {},
+    check_config = {},
+    timeoutMs = 8000,
+} = {}) {
+    const record = {
+        name: String(name || '').trim(),
+        address: String(address || '').trim(),
+        activation_type,
+        activation_config: activation_config || {},
+        check_method: 'command',
+        check_config: check_config || {},
+    };
+    const rawHelp = String(record.check_config.help_command || '').trim();
+    if (!record.name) return { success: false, found: false, output: '', message: '未配置软件命令' };
+    if (!rawHelp) return { success: false, found: false, output: '', message: '未填写帮助参数' };
+    const help = rawHelp === '<空>' ? '' : rawHelp;
+    const command = buildCommand({
+        ...record,
+        check_config: { ...record.check_config, args: help },
+    });
+    const result = await executeCommand(`bash -lc ${shellQuote(command)}`, {
+        background: false,
+        timeout: Math.max(1000, Number(timeoutMs) || 8000),
+    });
+    const output = `${result.stdout || ''}\n${result.stderr || ''}`.trim();
+    const code = typeof result.code === 'number' ? result.code : (result.success ? 0 : -1);
+    return {
+        success: code === 0,
+        found: code === 0 || !!output,
+        output: output.slice(0, 50000),
+        command,
+        message: output ? '' : (code === 0 ? '没有帮助输出' : `帮助命令退出码 ${code}`),
+    };
+}
+
+function buildHelpBatchCommand(record, script) {
+    const ac = record.activation_config || {};
+    const activation = String(record.activation_type || 'local');
+    const envPrefix = String(ac.env_command || '').trim() ? `${String(ac.env_command).trim()} && ` : '';
+    const shell = `bash -lc ${shellQuote(script)}`;
+    if (activation === 'conda') {
+        const env = String(ac.env || '').trim();
+        const conda = String(ac.conda || 'conda');
+        return `${quoteRemotePath(conda)} run${env ? ` -n ${shellQuote(env)}` : ''} ${shell}`;
+    }
+    if (activation === 'module') {
+        return `${modulePrefix(ac)}${shell}`;
+    }
+    if (activation === 'docker') {
+        const image = String(ac.image || '').trim();
+        const dockerBin = String(ac.docker || 'docker');
+        const mounts = normalizeMounts(ac).flatMap((m) => ['-v', shellQuote(m)]).join(' ');
+        return `${quoteRemotePath(dockerBin)} run --rm${mounts ? ` ${mounts}` : ''} ${shellQuote(image)} sh -lc ${shellQuote(script)}`;
+    }
+    if (activation === 'apptainer' || activation === 'image') {
+        const image = String(ac.image || record.address || '').trim();
+        const mounts = normalizeMounts(ac).flatMap((m) => ['--bind', shellQuote(m)]).join(' ');
+        const appBin = quoteRemotePath(String(ac.apptainer_bin || ac.apptainer || 'apptainer'));
+        return `${appBin} exec${mounts ? ` ${mounts}` : ''} ${shellQuote(image)} sh -lc ${shellQuote(script)}`;
+    }
+    return `${envPrefix}${shell}`;
+}
+
+async function runHelpBatch(record, args, timeoutMs) {
+    const exe = quoteRemotePath(resolveCommand(record));
+    const script = args.map((arg, index) => {
+        const suffix = arg === '<空>' ? '' : ` ${shellQuote(arg)}`;
+        return `printf '\\n@@BSH_${index}_S@@\\n'; ${exe}${suffix} 2>&1; printf '\\n@@BSH_${index}_E@@%s\\n' "$?";`;
+    }).join('\n');
+    const command = buildHelpBatchCommand(record, script);
+    const result = await executeCommand(`bash -lc ${shellQuote(command)}`, {
+        background: false,
+        timeout: Math.min(120000, Math.max(1000, Number(timeoutMs) || 8000) * args.length),
+    });
+    const text = `${result.stdout || ''}\n${result.stderr || ''}`;
+    const parsed = {};
+    const regex = /@@BSH_(\d+)_S@@\n([\s\S]*?)@@BSH_\1_E@@(-?\d+)/g;
+    let match;
+    while ((match = regex.exec(text)) !== null) {
+        const index = Number(match[1]);
+        const arg = args[index];
+        if (!arg) continue;
+        parsed[arg] = {
+            output: String(match[2] || '').trim(),
+            code: Number(match[3]),
+        };
+    }
+    return Object.keys(parsed).length ? parsed : null;
+}
+
+export async function detectHelpParameters({
+    name,
+    address,
+    activation_type = 'local',
+    activation_config = {},
+    check_config = {},
+    timeoutMs = 8000,
+} = {}) {
+    const record = {
+        name: String(name || '').trim(),
+        address: String(address || '').trim(),
+        activation_type,
+        activation_config: activation_config || {},
+        check_method: 'command',
+        check_config: check_config || {},
+    };
+    if (!record.name) return { success: false, found: false, commands: [], message: '未配置软件命令' };
+
+    const errorPattern = /(unrecognized option|invalid option|unknown option|illegal option|command not found|no such file or directory|error:)/i;
+    const helpPattern = /(^|\n)\s*(usage|用法|options?|帮助|help)\b/i;
+    const isValidHelp = (output, code) => {
+        if (!output || errorPattern.test(output)) return false;
+        return code === 0 || helpPattern.test(output);
+    };
+
+    const helpArgs = ['<空>', '--help', '-h', '-help', 'help'];
+    let batchResults = null;
+    if (record.check_method !== 'python') {
+        try {
+            batchResults = await runHelpBatch(record, helpArgs, timeoutMs);
+        } catch (_) {}
+    }
+
+    const runOne = async (arg) => {
+        if (batchResults && batchResults[arg]) return batchResults[arg];
+        const command = buildCommand({
+            ...record,
+            check_config: { ...record.check_config, args: arg === '<空>' ? '' : arg },
+        });
+        const result = await executeCommand(`bash -lc ${shellQuote(command)}`, {
+            background: false,
+            timeout: Math.max(1000, Number(timeoutMs) || 8000),
+        });
+        return {
+            output: `${result.stdout || ''}\n${result.stderr || ''}`.trim(),
+            code: typeof result.code === 'number' ? result.code : (result.success ? 0 : -1),
+        };
+    };
+
+    const commands = [];
+    const contents = {};
+    const seen = new Set();
+    let bareResult = { output: '', code: -1 };
+    try {
+        bareResult = await runOne('<空>');
+    } catch (_) {}
+    for (const arg of ['--help', '-h', '-help', 'help']) {
+        try {
+            const result = await runOne(arg);
+            const key = result.output.replace(/\s+/g, ' ').trim();
+            if (isValidHelp(result.output, result.code)
+                && !seen.has(key)) {
+                seen.add(key);
+                commands.push(arg);
+                contents[arg] = {
+                    content: result.output,
+                    format: 'text',
+                    updated_at: new Date().toISOString(),
+                };
+            }
+        } catch (_) {}
+    }
+    if (commands.length === 0
+        && bareResult.code === 0
+        && bareResult.output
+        && !errorPattern.test(bareResult.output)) {
+        commands.push('<空>');
+        contents['<空>'] = {
+            content: bareResult.output,
+            format: 'text',
+            updated_at: new Date().toISOString(),
+        };
+    }
+    return {
+        success: commands.length > 0,
+        found: commands.length > 0,
+        commands,
+        contents,
+        message: commands.length > 0 ? '' : '未找到可用的帮助参数',
+    };
+}
+
 export async function checkSoftwareInterface(id) {
     const saved = await getSoftwareInterface(id);
     if (!saved) throw new Error('软件接口不存在');
@@ -326,7 +669,7 @@ export async function checkSoftwareInterface(id) {
     const result = await executeCommand(`bash -lc ${shellQuote(command)}`, { background: false, timeout });
     const output = `${result.stdout || ''}\n${result.stderr || ''}`.trim();
     const code = typeof result.code === 'number' ? result.code : (result.success ? 0 : -1);
-    let version = code === 0 ? parseVersion(output, record.check_config || {}) : '';
+    let version = code === 0 ? normalizeVersion(parseVersion(output, record.check_config)) : '';
     if (code === 0 && !version && record.check_method === 'python') {
         version = String(result.stdout || '').split(/\r?\n/).map((s) => s.trim()).find(Boolean) || '';
     }

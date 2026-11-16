@@ -27,7 +27,7 @@ function renderDetail(row) {
     return s !== null ? `${s} 脚本` : '';
 }
 
-export default function ListView({ rows, activeId, lastSavedId, onSelect, onOpen, onContextMenu }) {
+export default function ListView({ rows, activeId, lastSavedId, selectedIds = [], lastSelectedId = null, onSelect, onOpen, onContextMenu }) {
     const quickItems = useQuickUseStore((s) => s.items);
     const toggleQuick = useQuickUseStore((s) => s.toggle);
     const quickSet = useMemo(
@@ -39,6 +39,10 @@ export default function ListView({ rows, activeId, lastSavedId, onSelect, onOpen
     const [colWidths, setColWidths] = useState(DEFAULT_COL_WIDTHS);
     const resizingRef = useRef(null);
     const [sortConfig, setSortConfig] = useState({ key: 'updated_at', direction: 'desc' });
+    const tableWidth = useMemo(
+        () => LIST_COLUMNS.reduce((sum, col) => sum + (colWidths[col.key] || 0), 0),
+        [colWidths]
+    );
 
     const handleSort = useCallback((key) => {
         setSortConfig((prev) => {
@@ -132,7 +136,8 @@ export default function ListView({ rows, activeId, lastSavedId, onSelect, onOpen
     }
 
     return (
-        <div className="flex-1 flex flex-col min-h-0 bg-white">
+        <div className="flex-1 min-h-0 bg-white overflow-x-auto overflow-y-hidden">
+            <div className="h-full flex flex-col" style={{ width: tableWidth, minWidth: '100%' }}>
             {/* 表头 */}
             <div className="flex bg-[#f8f8f8] border-b border-[#e0e0e0] select-none flex-shrink-0 z-10 py-2">
                 {LIST_COLUMNS.map((col) => {
@@ -168,7 +173,7 @@ export default function ListView({ rows, activeId, lastSavedId, onSelect, onOpen
                         if (!row) return null;
                         const typeBadge = getTypeBadge(row);
                         const fullTitle = (row.hierarchy || [row.name]).join(' / ');
-                        const isActive = activeId === row.id;
+                        const isActive = activeId === (row.rowKey || row.id);
                         const isNew = !row.isInside && row.id === lastSavedId;
 
                         return (
@@ -181,13 +186,20 @@ export default function ListView({ rows, activeId, lastSavedId, onSelect, onOpen
                                 }}
                             >
                                 <div
+                                    data-command-id={row.rowKey || row.id}
+                                    style={(selectedIds.includes(row.rowKey || row.id) || isActive) ? { backgroundColor: '#f3f8ff' } : undefined}
                                     onClick={() => onSelect?.(row)}
                                     onDoubleClick={() => onOpen?.(row)}
                                     onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu?.(e, row); }}
-                                    className={`flex items-center border-b border-[#f0f0f0] select-none h-full cursor-pointer w-full
+                                    className={`relative flex items-center border-b border-[#f0f0f0] select-none h-full cursor-pointer w-full
                                         ${row.isInside ? 'bg-[#f9f9f9] opacity-80' : 'hover:bg-[#f5f9ff]'}
-                                        ${isActive ? 'bg-[#e5f0fa]' : 'bg-white'}`}
+                                        ${selectedIds.includes(row.rowKey || row.id)
+                                            ? 'bg-[#f3f8ff]'
+                                            : (isActive ? 'bg-[#e5f0fa]' : 'bg-white')}`}
                                 >
+                                    {lastSelectedId === (row.rowKey || row.id) && (
+                                        <span className="absolute left-1 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#4a90d9]/65" title="最后选择" />
+                                    )}
                                     <div className="flex-shrink-0 flex items-center px-3 gap-1" style={{ width: colWidths.kind }}>
                                         {isNew && (
                                             <span className="px-1 py-[1px] rounded-sm border text-[10px] font-medium bg-[#eff6ff] text-[#3b82f6] border-[#bfdbfe] whitespace-nowrap">新</span>
@@ -225,6 +237,7 @@ export default function ListView({ rows, activeId, lastSavedId, onSelect, onOpen
                         );
                     })}
                 </div>
+            </div>
             </div>
         </div>
     );

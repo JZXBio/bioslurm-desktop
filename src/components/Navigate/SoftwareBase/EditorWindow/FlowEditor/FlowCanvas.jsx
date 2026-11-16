@@ -1963,7 +1963,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             {menu && createPortal(
                 <div
                     ref={menuRef}
-                    className="fixed z-[1000000] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-1 min-w-[136px] select-none"
+                    className="fixed z-[1000000] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 min-w-[136px] select-none"
                     style={{ left: menu.x, top: menu.y }}
                     onMouseDown={(e) => e.stopPropagation()}
                     onContextMenu={(e) => e.preventDefault()}

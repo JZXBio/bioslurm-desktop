@@ -19,8 +19,8 @@ async function scanOneRscript(sshExec, rscript) {
     const cmd = `${shellQuote(realPath)} --version 2>&1 | head -n 1 || echo ""`;
     const infoRes = await sshExec(cmd);
     const versionText = (infoRes.stdout || '').trim();
-    // "R scripting front-end version 4.2.2" -> "4.2.2"
-    const version = versionText.replace(/^R scripting front-end version\s+/i, '').trim() || '未知';
+    // "R scripting front-end version 4.2.2" / "R version 4.3.1" -> "4.2.2"
+    const version = versionText.replace(/^(?:R scripting front-end|R) version\s+/i, '').trim() || '未知';
 
     return { rscript, realPath, version };
 }

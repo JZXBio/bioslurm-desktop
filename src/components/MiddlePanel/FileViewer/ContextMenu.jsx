@@ -57,7 +57,7 @@ export default function ContextMenu({ x, y, canCopy, isImage, onCopy, onRefresh,
         <div
             ref={menuRef}
             data-portal="true"
-            className="fixed bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-1 select-none"
+            className="fixed bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
             style={{ left, top, minWidth: `${menuWidth}px`, zIndex: 999999, boxShadow: '0 10px 40px rgba(0,0,0,0.25)' }}
             onMouseDown={(e) => e.stopPropagation()}
             onContextMenu={(e) => e.preventDefault()}
@@ -77,7 +77,7 @@ export default function ContextMenu({ x, y, canCopy, isImage, onCopy, onRefresh,
                 <span className="flex-1 min-w-0">{isImage ? '复制图片' : '复制'}</span>
             </button>
 
-            <div className="border-t border-[#d0d0d0] my-1" />
+            <div className="border-t border-[#d0d0d0] my-0" />
 
             <button
                 onClick={(e) => { e.stopPropagation(); onRefresh(); onClose(); }}

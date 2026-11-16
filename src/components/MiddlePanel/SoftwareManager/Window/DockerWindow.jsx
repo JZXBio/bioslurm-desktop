@@ -321,6 +321,10 @@ export default function DockerWindow({ active = true, ...props }) {
             setSelectedRootId(target.id);
             showAllPaths('docker');
             setPathEnabled('docker', pathStr, true);
+        } else if (roots.length === 1) {
+            // module load docker 这类引擎标签解析后只剩一个实际 docker 路径
+            setSelectedRootId(roots[0].id);
+            showAllPaths('docker');
         }
     }, [roots, showAllPaths, setPathEnabled]);
 

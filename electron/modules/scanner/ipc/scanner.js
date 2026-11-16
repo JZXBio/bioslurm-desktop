@@ -5,8 +5,17 @@ import { getConnectedStatus } from '../../../services/ssh/SSHConnectionPool.js';
 import { runScanSource, runScanAll } from '../scanners/scannerRegistry.js';
 import { shellQuote } from '../common/shellQuote.js';
 
-const pathConfigStore = {
-    conda: { defaults: ['~/miniconda3', '~/anaconda3', '/opt/conda'], extra: [] },
+function shellPath(p) {
+    const s = String(p || '');
+    if (s === '~') return '"$HOME"';
+    if (s.startsWith('~/')) {
+        const rest = s.slice(2).replace(/(["\\$`])/g, '\\$1');
+        return `"$HOME/${rest}"`;
+    }
+    return shellQuote(s);
+}
+
+const pathConfigStore = {    conda: { defaults: ['~/miniconda3', '~/anaconda3', '/opt/conda'], extra: [] },
     sif: { defaults: ['/opt/images', '~/images', '~/containers', '/shared/images'], extra: [] },
     module: { defaults: [], extra: [] },
     python: { defaults: ['python3', 'python'], extra: [] },
@@ -32,7 +41,7 @@ function makeSshExec() {
 const MODULE_ENGINE_CMDS = {
     conda: 'p="$CONDA_PREFIX"; [ -n "$p" ] || p=$(dirname "$(dirname "$(command -v conda)")"); printf "%s" "$p"',
     python: 'command -v python || command -v python3',
-    r: 'command -v Rscript',
+    r: 'command -v Rscript || command -v R',
     docker: 'command -v docker',
 };
 
@@ -40,7 +49,7 @@ async function resolveModuleEntries(source, config, sshExec) {
     const cmd = MODULE_ENGINE_CMDS[source];
     if (!cmd) return config;
     const resolveOne = async (entry) => {
-        if (!/^module\s+load\s+/.test(String(entry || ''))) return entry;
+        if (!/^(?:module\s+load|ml)\s+/.test(String(entry || ''))) return entry;
         const res = await sshExec(`bash -lc ${shellQuote(`${entry} >/dev/null 2>&1 && ${cmd}`)}`);
         const out = String(res.stdout || '').trim().split(/\r?\n/).filter(Boolean).pop();
         return out || entry;
@@ -92,7 +101,7 @@ export function registerScannerIpc() {
         }
     });
 
-    ipcMain.handle('scanner:env-packages', async (_e, { envPath, type }) => {
+    ipcMain.handle('scanner:env-packages', async (_e, { envPath, type, modulePaths = [], moduleFilterPath = '', moduleLoad = '' }) => {
         if (!envPath) return { success: false, error: '缺少 envPath' };
         if (!getConnectedStatus()) return { success: false, error: '未连接到服务器' };
 
@@ -130,7 +139,11 @@ export function registerScannerIpc() {
             if (type === 'r') {
                 const R_SCRIPT = `ip <- installed.packages()[, c("Package", "Version", "LibPath")]; cat(paste(ip[,1], ip[,2], ip[,3], sep="\\t"), sep="\\n")`.replace(/'/g, "'\\''");
                 const execCmd = (envPath.startsWith('/') || envPath.startsWith('~')) ? shellQuote(envPath) : `bash -lc "${envPath}"`;
-                const res = await executeCommand(`${execCmd} -e ${shellQuote(R_SCRIPT)} 2>/dev/null`, { background: false, timeout: 120000 });
+                const modulePrefix = moduleLoad ? `${moduleLoad} >/dev/null 2>&1; ` : '';
+                const res = await executeCommand(
+                    `bash -lc ${shellQuote(`${modulePrefix}${execCmd} -e ${shellQuote(R_SCRIPT)} 2>/dev/null`)}`,
+                    { background: false, timeout: 120000 }
+                );
                 if (res.code === 0 && res.stdout) {
                     const packages = [];
                     for (const line of (res.stdout || '').split('\n')) {
@@ -148,11 +161,70 @@ export function registerScannerIpc() {
                     return { success: false, error: '未检测到 module 引擎' };
                 }
 
-                const res = await executeCommand('bash -lc "module avail 2>&1"', { background: false, timeout: 120000 });
+                let selectedAbs = '';
+                if (moduleFilterPath) {
+                    try {
+                        const absRes = await executeCommand(
+                            `bash -lc ${shellQuote(`cd ${shellPath(moduleFilterPath)} >/dev/null 2>&1 && pwd -P`)}`,
+                            { background: false, timeout: 10000 }
+                        );
+                        selectedAbs = (absRes.stdout || '').trim();
+                    } catch (_) {}
+                }
+                if (moduleFilterPath && !selectedAbs) {
+                    return { success: false, error: '模块路径不存在或无法访问' };
+                }
+                const usePrefix = (Array.isArray(modulePaths) ? modulePaths : [])
+                    .filter(Boolean)
+                    .map((p) => `module use ${shellPath(p)}`)
+                    .join('; ');
+                // 选中具体模块目录时直接扫描该目录，避免 module avail 混入系统 MODULEPATH
+                if (selectedAbs) {
+                    const findRes = await executeCommand(
+                        `find ${shellQuote(selectedAbs)} -maxdepth 4 \\( -type f -o -type l \\) ! -name '.*' 2>/dev/null`,
+                        { background: false, timeout: 30000 }
+                    );
+                    const packages = [];
+                    for (const line of String(findRes.stdout || '').split('\n')) {
+                        const full = line.trim();
+                        if (!full) continue;
+                        const rel = full.slice(selectedAbs.replace(/\/$/, '').length + 1);
+                        if (!rel) continue;
+                        if (rel.split('/').some((part) => part.startsWith('.'))) continue;
+                        const parts = rel.split('/');
+                        const clean = (value) => value.replace(/\.(lua|tcl)$/i, '');
+                        const name = clean(parts[0]);
+                        const version = clean(parts.slice(1).join('/')) || '无版本';
+                        if (!name) continue;
+                        packages.push({ name, version, channel: 'module' });
+                    }
+                    packages.sort((a, b) => `${a.name}/${a.version}`.localeCompare(`${b.name}/${b.version}`));
+                    let version = '';
+                    try {
+                        const verRes = await executeCommand('bash -lc "module --version 2>&1 | head -n 1"', { background: false, timeout: 10000 });
+                        version = String(verRes.stdout || '').trim();
+                    } catch (_) {}
+                    return {
+                        success: true,
+                        packages,
+                        meta: { home: selectedAbs, modulePath: selectedAbs, version },
+                    };
+                }
+                const modulePathPrefix = (usePrefix ? `${usePrefix}; ` : '');
+                const availScript = `${modulePathPrefix}module avail 2>&1`;
+                const res = await executeCommand(`bash -lc ${shellQuote(availScript)}`, { background: false, timeout: 120000 });
                 const packages = [];
+                let sectionPath = '';
                 for (const raw of (res.stdout || '').split('\n')) {
                     const line = raw.trim();
+                    const header = line.match(/^-{3,}\s*(.*?)\s*-{3,}$/);
+                    if (header) {
+                        sectionPath = header[1].trim();
+                        continue;
+                    }
                     if (!line || line.startsWith('/') || line.startsWith('-') || line.includes('command not found')) continue;
+                    // 选中单个模块路径时，只保留该路径 section 下的模块
+                    if (selectedAbs && sectionPath && !sectionPath.includes(selectedAbs)) continue;
                     for (const t of line.split(/\s+/).filter(Boolean)) {
                         if (/^[A-Za-z0-9_.+-]+(\/[A-Za-z0-9_.+-]+)?$/.test(t)) {
                             const [name, version] = t.split('/');
@@ -160,7 +232,26 @@ export function registerScannerIpc() {
                         }
                     }
                 }
-                return { success: true, packages };
+                let meta = { version: '', home: '', modulePath: '' };
+                try {
+                    const metaScript = `${modulePathPrefix}echo "===MODULE_HOME==="; echo "$MODULESHOME"; echo "===MODULE_PATH==="; echo "$MODULEPATH"; echo "===MODULE_VERSION==="; module --version 2>&1 | head -n 2`;
+                    const metaRes = await executeCommand(
+                        `bash -lc ${shellQuote(metaScript)}`,
+                        { background: false, timeout: 15000 }
+                    );
+                    const out = metaRes.stdout || '';
+                    const section = (name) => {
+                        const re = new RegExp(`===${name}===\\r?\\n([\\s\\S]*?)(?=\\r?\\n===|$)`);
+                        const m = out.match(re);
+                        return m ? m[1].trim() : '';
+                    };
+                    meta = {
+                        home: section('MODULE_HOME'),
+                        modulePath: section('MODULE_PATH'),
+                        version: section('MODULE_VERSION').split(/\r?\n/)[0].trim(),
+                    };
+                } catch (_) {}
+                return { success: true, packages, meta };
             }
 
             if (type === 'docker') {

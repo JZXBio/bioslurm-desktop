@@ -854,7 +854,7 @@ function FileViewerContent({
             {contextMenu && createPortal(
                 <div
                     data-file-viewer-contextmenu="true"
-                    className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-1 min-w-[140px] select-none"
+                    className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 min-w-[140px] select-none"
                     style={{
                         left: contextMenu.x,
                         top: contextMenu.y,
@@ -877,7 +877,7 @@ function FileViewerContent({
                         <SelectAllIcon className="w-4 h-4 flex-shrink-0" />
                         <span>全选</span>
                     </button>
-                    <div className="border-t border-[#d0d0d0] my-1" />
+                    <div className="border-t border-[#d0d0d0] my-0" />
                     <button
                         onClick={handleMenuRefresh}
                         className="w-full flex items-center gap-2 text-left px-3 py-1.5 text-[13px] text-[#333333] hover:bg-[#4a90d9] hover:text-white transition-colors"

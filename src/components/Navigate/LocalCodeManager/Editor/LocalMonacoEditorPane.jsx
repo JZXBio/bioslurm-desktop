@@ -499,7 +499,7 @@ function LocalMonacoEditorPane() {
                     ref={menuRef}
                     data-portal="true"
                     className="fixed z-[999999] bg-[#2d2d30] border border-[#3d3d3d]
-                               rounded shadow-2xl py-1 select-none"
+                               rounded shadow-2xl py-0 select-none"
                     style={{
                         left: Math.min(contextMenu.x, window.innerWidth - 190),
                         top: Math.min(contextMenu.y, window.innerHeight - 150),
@@ -525,11 +525,11 @@ function LocalMonacoEditorPane() {
                     >
                         粘贴
                     </ContextItem>
-                    <div className="border-t border-[#3d3d3d] my-1" />
+                    <div className="border-t border-[#3d3d3d] my-0" />
                     <ContextItem Icon={SelectAllIcon} onClick={handleSelectAll}>
                         全选
                     </ContextItem>
-                    <div className="border-t border-[#3d3d3d] my-1" />
+                    <div className="border-t border-[#3d3d3d] my-0" />
                     <ContextItem Icon={BlockUnfoldIcon} onClick={handleUnfoldFully}>
                         完全展开当前块
                     </ContextItem>

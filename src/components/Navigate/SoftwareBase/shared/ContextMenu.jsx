@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { CopyIcon, DeleteIcon, RenameIcon } from '../../../icons/ContextMenu';
 
 
-export default function ContextMenu({ x, y, row, onClose, onEdit, onDuplicate, onDelete }) {
+export default function ContextMenu({ x, y, row, ids = [], onClose, onEdit, onDuplicate, onDelete }) {
     const rootRef = useRef(null);
 
     useEffect(() => {
@@ -38,25 +38,30 @@ export default function ContextMenu({ x, y, row, onClose, onEdit, onDuplicate, o
     const handle = (fn) => (e) => {
         e.stopPropagation();
         onClose?.();
-        fn?.(row);
+        fn?.(row, ids);
     };
+    const selectedCount = Array.isArray(ids) ? ids.length : 0;
 
     return createPortal(
         <div
             ref={rootRef}
             data-portal="true"
-            className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-1 select-none"
+            className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
             style={{ left, top, minWidth: menuWidth }}
             onMouseDown={(e) => e.stopPropagation()}
         >
-            <button onClick={handle(onEdit)} className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white">
-                <span className="w-4 h-4 flex items-center justify-center"><RenameIcon className="w-3.5 h-3.5" /></span> 编辑
-            </button>
-            <button onClick={handle(onDuplicate)} className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white">
-                <span className="w-4 h-4 flex items-center justify-center"><CopyIcon className="w-3.5 h-3.5" /></span> 复制
-            </button>
-            <button onClick={handle(onDelete)} className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white">
-                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span> 删除
+            {selectedCount <= 1 && (
+                <>
+                    <button onClick={handle(onEdit)} className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white">
+                        <span className="w-4 h-4 flex items-center justify-center"><RenameIcon className="w-3.5 h-3.5" /></span> 编辑
+                    </button>
+                    <button onClick={handle(onDuplicate)} className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white">
+                        <span className="w-4 h-4 flex items-center justify-center"><CopyIcon className="w-3.5 h-3.5" /></span> 复制
+                    </button>
+                </>
+            )}
+            <button onClick={handle(onDelete)} className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 whitespace-nowrap hover:bg-[#4a90d9] hover:text-white">
+                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span> 删除{selectedCount > 1 ? `(${selectedCount})` : ''}
             </button>
         </div>,
         document.body

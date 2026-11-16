@@ -79,6 +79,7 @@ export default function SifWindow({ active = true, ...props }) {
     const [engineAvailable, setEngineAvailable] = useState(false);
     const [engineChecking, setEngineChecking] = useState(true);
     const [enginePathStatus, setEnginePathStatus] = useState({});
+    const [engineRefreshKey, setEngineRefreshKey] = useState(0);
 
     const disabledPaths = useServerUserSoftwareStore((s) => s.disabledPaths?.sif || []);
     const apptainerConfig = useServerUserSoftwareStore((s) => s.pathConfig?.apptainer);
@@ -112,7 +113,7 @@ export default function SifWindow({ active = true, ...props }) {
                 const found = !!res?.found;
                 setEnginePathStatus((prev) => ({
                     ...prev,
-                    [path]: { checking: false, found, message: res?.message || '' },
+                    [path]: { checking: false, found, message: res?.message || '', target: res?.target || '' },
                 }));
                 if (found && !foundBin) foundBin = res.target || path;
             }
@@ -122,14 +123,35 @@ export default function SifWindow({ active = true, ...props }) {
             setEngineChecking(false);
         })();
         return () => { cancelled = true; };
-    }, [active, engineKey]);
+    }, [active, engineKey, engineRefreshKey]);
+
+    const refreshEngines = () => {
+        setEngineChecking(true);
+        setEnginePathStatus({});
+        setEngineRefreshKey((value) => value + 1);
+    };
 
     const engineDefaults = (apptainerConfig?.defaults?.length ? apptainerConfig.defaults : ['apptainer', 'singularity']);
     const engineExtra = (apptainerConfig?.extra || []);
-    const visibleEngineDefaults = engineDefaults.filter((path) => {
-        if (engineExtra.includes(path)) return true;
+    const visibleEngineDefaults = [];
+    const seenEngineTargets = new Set();
+    for (const path of engineDefaults) {
+        if (engineExtra.includes(path)) continue;
         const st = enginePathStatus[path];
-        return !st || st.checking || st.found;
+        if (st && !st.checking && !st.found) continue;
+        // 默认引擎按显示名去重，避免 apptainer 与 /usr/local/bin/apptainer 重复
+        const label = path.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() || path;
+        const key = label;
+        if (seenEngineTargets.has(key)) continue;
+        seenEngineTargets.add(key);
+        visibleEngineDefaults.push(path);
+    }
+    const defaultEngineLabels = new Set(visibleEngineDefaults.map((path) => (
+        path.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() || path
+    )));
+    const visibleEngineExtra = engineExtra.filter((path) => {
+        const label = path.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() || path;
+        return !defaultEngineLabels.has(label);
     });
 
     const roots = useMemo(() => {
@@ -288,8 +310,11 @@ export default function SifWindow({ active = true, ...props }) {
                     addLabel="添加引擎"
                     placeholder="引擎名、路径或 module load 命令"
                     statusMap={enginePathStatus}
+                    showValidStatus={true}
+                    selectable={false}
+                    onRefresh={refreshEngines}
                     defaults={visibleEngineDefaults}
-                    extra={engineExtra}
+                    extra={visibleEngineExtra}
                     onAdd={async (p) => {
                         await addEnginePath('apptainer', p);
                         await loadPathConfig('apptainer');
