@@ -462,6 +462,7 @@ export async function probeSoftwareVersion({
 export async function probeSoftwareHelp({
     name,
     address,
+    check_target,
     activation_type = 'local',
     activation_config = {},
     check_config = {},
@@ -470,6 +471,7 @@ export async function probeSoftwareHelp({
     const record = {
         name: String(name || '').trim(),
         address: String(address || '').trim(),
+        check_target: String(check_target || '').trim(),
         activation_type,
         activation_config: activation_config || {},
         check_method: 'command',
@@ -490,7 +492,7 @@ export async function probeSoftwareHelp({
     const output = `${result.stdout || ''}\n${result.stderr || ''}`.trim();
     const code = typeof result.code === 'number' ? result.code : (result.success ? 0 : -1);
     return {
-        success: code === 0,
+        success: code === 0 || !!output,
         found: code === 0 || !!output,
         output: output.slice(0, 50000),
         command,

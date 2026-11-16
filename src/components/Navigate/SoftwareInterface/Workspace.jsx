@@ -1936,6 +1936,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             const res = await window.electronAPI.softwareInterfaceProbeHelp({
                 name: record.name,
                 address: record.address || '',
+                check_target: record.check_target || '',
                 activation_type: record.activation_type,
                 activation_config: record.activation_config || {},
                 check_config: { ...(record.check_config || {}), help_command: command },
@@ -1946,7 +1947,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 command,
                 loading: false,
                 output: res?.output || '',
-                error: res?.success ? '' : (res?.message || '帮助获取失败'),
+                error: (res?.success || res?.output) ? '' : (res?.message || '帮助获取失败'),
             } : null));
             if (res?.output && record.id) {
                 const saved = await window.electronAPI.softwareManualSaveHelpContent({
@@ -1979,6 +1980,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 const res = await window.electronAPI.softwareInterfaceProbeHelp({
                     name: record.name,
                     address: record.address || '',
+                    check_target: record.check_target || '',
                     activation_type: record.activation_type,
                     activation_config: record.activation_config || {},
                     check_config: { ...(record.check_config || {}), help_command: command },
@@ -2000,7 +2002,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 return {
                     command,
                     output: res?.output || '',
-                    error: res?.success ? '' : (res?.message || '帮助获取失败'),
+                    error: (res?.success || res?.output) ? '' : (res?.message || '帮助获取失败'),
                     updatedAt,
                 };
             } catch (e) {
