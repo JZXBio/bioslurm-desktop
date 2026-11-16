@@ -40,7 +40,7 @@ export default function AutoDetectModal({
     openFlowPicker,
     activationDetail,
 }) {
-    if (!registerOpen || !registerMinimized || !root) return null;
+    if (!registerOpen || registerMinimized || !root) return null;
     return createPortal(
         <div
             className="absolute inset-0 z-[2147483604] bg-black/35 flex items-center justify-center p-4"
