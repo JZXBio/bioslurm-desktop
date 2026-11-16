@@ -3,13 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { createPortal } from 'react-dom';
 import useServerUserSoftwareStore from '../../../store/serverUserSoftwareStore';
-import { formatRelativeTime, formatDateTime } from '../SoftwareBase/utils/time';
+import { formatRelativeTime } from '../SoftwareBase/utils/time';
 import { formatContentSize } from '../SoftwareBase/utils/size';
 import PathManagerBar from '../../MiddlePanel/SoftwareManager/common/PathManagerBar';
 import SoftwareCard from './components/SoftwareCard';
 import SoftwareList from './components/SoftwareList';
 import SoftwareContextMenu from './components/SoftwareContextMenu';
 import FlowPicker from './components/FlowPicker';
+import AutoDetectModal from './components/AutoDetectModal';
+import HelpWindow from './components/HelpWindow';
 import {
     ACTIVATION_OPTIONS,
     EMPTY_SOFT,
@@ -3272,257 +3274,45 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 contextMenu={flowCtxMenu}
                 onOpenInWorkspace={openFlowInWorkspace}
             />
-            {registerOpen && !registerMinimized && rootRef.current && createPortal(
-                <div
-                    className="absolute inset-0 z-[2147483604] bg-black/35 flex items-center justify-center p-4"
-                >
-                    <div className="w-[720px] max-w-full h-[560px] max-h-[88%] bg-white rounded-lg shadow-2xl flex flex-col overflow-hidden">
-                        <div className="h-10 px-3 flex items-center justify-between border-b border-[#e0e0e0] bg-[#f7f7f7] flex-shrink-0">
-                            <span className="text-[13px] font-semibold text-[#333]">自动检测</span>
-                            <div className="flex items-center gap-1">
-                                <button type="button" onClick={() => { setDeepEnvPopup(null); setRegisterMinimized(true); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#e0e0e0] text-[#666]" title="最小化">
-                                    <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg>
-                                </button>
-                                <button type="button" onClick={requestCloseRegister} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#e0e0e0] text-[#666]" title="关闭">✕</button>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-1 min-h-0">
-                            <div className="w-[150px] flex-shrink-0 border-r border-[#e6e6e6] bg-[#fafafa] p-2 flex flex-col gap-1">
-                                {[
-                                    ['engine', '常用引擎检测'],
-                                    ['deep', '深度命令检测'],
-                                    ['help', '只检测帮助'],
-                                ].map(([id, label]) => (
-                                    <button
-                                        key={id}
-                                        type="button"
-                                        onClick={() => setRegisterSection(id)}
-                                        className={`w-full text-left px-2.5 py-2 rounded text-[12px] transition-colors flex items-center justify-between gap-1 ${registerSection === id ? 'bg-[#e8f1fb] text-[#2f6fae] font-medium' : 'text-[#666] hover:bg-[#f0f0f0]'}`}
-                                    >
-                                        <span className="truncate">{label}</span>
-                                        {(id === 'engine' ? engineDetect.loading : id === 'deep' ? deepDetect.loading : helpOnlyDetect.loading) && (
-                                            <span className="shrink-0 text-[10px] text-[#4a90d9]">
-                                                {(id === 'deep' && deepDetect.stopping) || (id === 'help' && helpOnlyDetect.stopping) ? '终止中' : '进行中'}
-                                            </span>
-                                        )}
-                                    </button>
-                                ))}
-                            </div>
-
-                            <div className="flex-1 min-w-0 min-h-0 overflow-y-auto thin-scrollbar p-3 flex flex-col gap-2">
-                                {registerSection === 'deep' ? (
-                                    <div className="flex flex-col gap-3">
-                                        <div className="flex items-center gap-2">
-                                            {deepFlow ? (
-                                                <span className="px-1 py-1.5 text-[12px] text-[#666]">已选择命令流程</span>
-                                            ) : (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => openFlowPicker('deep')}
-                                                    className="px-3 py-1.5 rounded border border-[#4a90d9] bg-[#4a90d9] text-white text-[12px] hover:bg-[#3a7bc8] hover:border-[#3a7bc8]"
-                                                >选择命令流程</button>
-                                            )}
-                                            {deepFlow && (
-                                                <div className="relative inline-flex items-center gap-2 max-w-full pl-2.5 pr-7 py-1.5 rounded border border-[#e0e0e0] bg-white min-w-[180px]">
-                                                    <span className="min-w-0 truncate text-[12px] text-[#333]" title={deepFlow.name}>{deepFlow.name}</span>
-                                                    <span className={`ml-auto shrink-0 px-1.5 py-0.5 rounded border text-[10px] leading-none ${deepFlow.record?.command_type === 'flow' || Array.isArray(deepFlow.record?.content_json?.nodes) ? 'bg-[#f3e8ff] border-[#e9d5ff] text-[#7c3aed]' : 'bg-[#e8f7ee] border-[#c8e6d3] text-[#2f7d4a]'}`}>
-                                                        {deepFlow.record?.command_type === 'flow' || Array.isArray(deepFlow.record?.content_json?.nodes) ? 'flow' : 'unit'}
-                                                    </span>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => { setDeepFlow(null); setDeepCommands([]); setDeepChecked({}); setDeepSubSelected({}); setDeepEnvPopup(null); setDeepDetect({ loading: false, error: '', note: '', logs: [], progress: null }); }}
-                                                        className="absolute top-0.5 right-0.5 w-4 h-4 flex items-center justify-center rounded text-[#999] hover:text-[#b03030] hover:bg-[#fdecec]"
-                                                        title="清除"
-                                                    >✕</button>
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        {deepFlow && (
-                                            <>
-                                                <div className="border border-[#e0e0e0] rounded p-2">
-                                                    <div className="text-[11px] text-[#888] mb-1.5">需要检测的主命令</div>
-                                                    <div className="flex flex-wrap gap-1 max-h-[120px] overflow-y-auto thin-scrollbar">
-                                                        {deepCommands.length === 0 ? (
-                                                            <span className="text-[11px] text-[#b03030]">{deepFlow.commands.length ? '已移除全部主命令' : '未找到可检测的主命令'}</span>
-                                                        ) : deepCommands.map((command) => (
-                                                            <span key={command} className="relative inline-flex items-center pl-1.5 pr-4 py-0.5 rounded bg-[#f3f6f9] border border-[#e0e8ef] text-[11px] font-mono text-[#444]">
-                                                                {command}
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => setDeepCommands((prev) => prev.filter((item) => item !== command))}
-                                                                    className="absolute top-0.5 right-0.5 w-3 h-3 flex items-center justify-center rounded text-[9px] leading-none text-[#999] hover:text-[#b03030] hover:bg-[#fdecec]"
-                                                                    title="移除"
-                                                                >✕</button>
-                                                            </span>
-                                                        ))}
-                                                    </div>
-                                                </div>
-
-                                                <div className="border border-[#e0e0e0] rounded p-2">
-                                                    <div className="text-[11px] text-[#888] mb-1.5">检测环境</div>
-                                                    <div className="grid grid-cols-2 gap-1.5">
-                                                        {deepEnvironments.map((env) => (
-                                                            <div key={env.key} className={`flex items-center gap-2 px-2 py-1.5 rounded border text-[12px] ${env.ready ? 'border-[#e0e0e0] bg-white text-[#333]' : 'border-[#eee] bg-[#f7f7f7] text-[#aaa]'}`}>
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={deepChecked[env.key] !== false}
-                                                                    disabled={!env.ready}
-                                                                    onChange={(e) => setDeepChecked((prev) => ({ ...prev, [env.key]: e.target.checked }))}
-                                                                />
-                                                                <button type="button" onClick={(e) => openDeepEnvPopup(env, e)} className="flex-1 min-w-0 text-left truncate hover:text-[#2f6fae]">
-                                                                    {env.label} <span className="text-[10px] text-[#999]">({deepSubCount(env.key).selected}/{deepSubCount(env.key).total})</span>
-                                                                </button>
-                                                                <span className={`shrink-0 text-[10px] ${deepEnvStatus(env).cls}`}>{deepEnvStatus(env).label}</span>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                </div>
-                                                <label className="flex items-center gap-2 self-start px-1 py-1 text-[11px] text-[#555] cursor-pointer select-none">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={deepCheckHelp}
-                                                        onChange={(e) => setDeepCheckHelp(e.target.checked)}
-                                                    />
-                                                    同时检测帮助命令
-                                                </label>
-                                            </>
-                                        )}
-
-                                        {deepDetect.progress && (
-                                            <div className="text-[11px] text-[#666]">
-                                                {deepDetect.loading ? '检测中' : '检测进度'}：{deepDetect.progress.done}/{deepDetect.progress.total}，已找到 {deepDetect.progress.found || 0} 个命令，新增 {deepDetect.progress.saved || 0} 条
-                                            </div>
-                                        )}
-                                        {deepDetect.logs.length > 0 && (
-                                            <div className="h-[190px] overflow-y-auto thin-scrollbar rounded border border-[#2d2d2d] bg-[#1f1f1f] p-2 font-mono text-[10px] leading-5 text-[#c9d6e3]">
-                                                {deepDetect.logs.map((line, index) => (
-                                                    <div key={`${index}_${line}`} className={line.includes('通过') ? 'text-[#8fd19e]' : line.includes('失败') ? 'text-[#e6a8a8]' : 'text-[#c9d6e3]'}>{line}</div>
-                                                ))}
-                                            </div>
-                                        )}
-                                        {deepDetect.error && <div className="text-[11px] text-[#b03030]">{deepDetect.error}</div>}
-                                        {deepDetect.note && <div className="text-[11px] text-[#888]">{deepDetect.note}</div>}
-                                    </div>
-                                ) : registerSection === 'help' ? (
-                                    <div className="flex flex-col gap-2">
-                                        <div className="text-[11px] text-[#888]">以下软件接口的帮助参数或帮助内容不完整，勾选后自动检测并保存。</div>
-                                        <div className="flex items-center gap-2">
-                                            <button
-                                                type="button"
-                                                onClick={() => setHelpOnlySelected({})}
-                                                className="text-[11px] text-[#4a90d9] hover:underline"
-                                            >全选</button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setHelpOnlySelected(Object.fromEntries(helpMissingSoftware.map((record) => [record.id, false])))}
-                                                className="text-[11px] text-[#999] hover:text-[#333]"
-                                            >清空</button>
-                                            <span className="ml-auto text-[10px] text-[#999]">
-                                                {helpMissingSoftware.filter((record) => helpOnlySelected[record.id] !== false).length}/{helpMissingSoftware.length}
-                                            </span>
-                                        </div>
-                                        <div className="max-h-[230px] overflow-y-auto thin-scrollbar border border-[#e0e0e0] rounded divide-y divide-[#f0f0f0]">
-                                            {helpMissingSoftware.length === 0 ? (
-                                                <div className="py-6 text-center text-[11px] text-[#999]">所有软件接口的帮助参数和帮助内容都完整</div>
-                                            ) : helpMissingSoftware.map((record) => (
-                                                <label key={record.id} className="flex items-center gap-2 px-2.5 py-2 text-[11px] hover:bg-[#f7fbff] cursor-pointer">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={helpOnlySelected[record.id] !== false}
-                                                        onChange={(e) => setHelpOnlySelected((prev) => ({ ...prev, [record.id]: e.target.checked }))}
-                                                    />
-                                                    <span className="font-medium text-[#333] truncate">{record.name || '未命名'}</span>
-                                                    <span className="ml-auto shrink-0 text-[#999] truncate max-w-[180px]" title={activationDetail(record)}>{activationDetail(record)}</span>
-                                                    <span className="shrink-0 text-[#999] font-mono">{record.version || '未知'}</span>
-                                                </label>
-                                            ))}
-                                        </div>
-                                        {helpOnlyDetect.progress && (
-                                            <div className="text-[11px] text-[#666]">
-                                                {helpOnlyDetect.loading ? '检测中' : '检测完成'}：{helpOnlyDetect.progress.done}/{helpOnlyDetect.progress.total}，已补全 {helpOnlyDetect.progress.found || 0} 项
-                                            </div>
-                                        )}
-                                        {helpOnlyDetect.logs.length > 0 && (
-                                            <div className="h-[140px] overflow-y-auto thin-scrollbar rounded border border-[#2d2d2d] bg-[#1f1f1f] p-2 font-mono text-[10px] leading-5 text-[#c9d6e3]">
-                                                {helpOnlyDetect.logs.map((line, index) => (
-                                                    <div key={`${index}_${line}`} className={line.includes('未找到') ? 'text-[#e6a8a8]' : 'text-[#c9d6e3]'}>{line}</div>
-                                                ))}
-                                            </div>
-                                        )}
-                                        {helpOnlyDetect.error && <div className="text-[11px] text-[#b03030]">{helpOnlyDetect.error}</div>}
-                                        {helpOnlyDetect.note && <div className="text-[11px] text-[#888]">{helpOnlyDetect.note}</div>}
-                                    </div>
-                                ) : registerSection === 'engine' ? (
-                                    <div className="flex flex-col gap-2">
-                                        <div className="text-[11px] text-[#888]">仅检测当前环境变量 PATH 中的 Python 和 R 引擎，检测到的结果会自动写入软件接口。</div>
-                                        {engineDetect.error && <div className="text-[11px] text-[#b03030]">{engineDetect.error}</div>}
-                                        {engineDetect.loading ? (
-                                            <div className="py-10 text-center text-[12px] text-[#777]">检测中...</div>
-                                        ) : engineDetect.engines.length === 0 ? (
-                                            <div className="py-10 text-center text-[12px] text-[#999]">点击自动检测开始</div>
-                                        ) : (
-                                            <div className="border border-[#e0e0e0] rounded overflow-hidden">
-                                                <div className="grid grid-cols-[70px_120px_1fr_100px_80px_70px] bg-[#f5f5f5] px-2 py-1.5 text-[11px] text-[#666] border-b border-[#e0e0e0]">
-                                                    <span>引擎</span><span>命令</span><span>路径</span><span>版本</span><span>帮助</span><span>状态</span>
-                                                </div>
-                                                {engineDetect.engines.map((engine) => (
-                                                    <div key={engine.id} className="grid grid-cols-[70px_120px_1fr_100px_80px_70px] items-center px-2 py-2 border-b border-[#f0f0f0] last:border-b-0 text-[11px]">
-                                                        <span className="font-medium text-[#333]">{engine.label}</span>
-                                                        <span className={`font-mono truncate ${engine.found ? 'text-[#2f7d4a]' : 'text-[#aaa]'}`} title={engine.command}>{engine.found ? engine.command : '未找到'}</span>
-                                                        <span className="font-mono text-[#555] truncate" title={engine.path}>{engine.path || '-'}</span>
-                                                        <span className="font-mono text-[#555] truncate" title={engine.version}>{engine.version || '-'}</span>
-                                                        <span className="font-mono text-[#555] truncate" title={(engine.help_commands || []).join(' ')}>{(engine.help_commands || []).join(' ') || '-'}</span>
-                                                        <span className={`truncate ${engine.status === '已新增' ? 'text-[#2f7d4a]' : engine.status === '失败' ? 'text-[#b03030]' : 'text-[#888]'}`}>{engine.status || '-'}</span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-                                        {engineDetect.note && <div className="text-[11px] text-[#2f7d4a]">{engineDetect.note}</div>}
-                                    </div>
-                                ) : null}
-                            </div>
-                        </div>
-
-                        <div className="px-3 py-2 border-t border-[#e0e0e0] bg-[#fafafa] flex items-center justify-end gap-2 flex-shrink-0">
-                            <button type="button" onClick={requestCloseRegister} className="px-3 py-1.5 rounded border border-[#c8c8c8] bg-white text-[12px] text-[#555]">取消</button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    if (otherDetectionRunning) return;
-                                    if (registerSection === 'deep') runDeepDetect();
-                                    else if (registerSection === 'help') runHelpOnlyDetect();
-                                    else runDefaultEngineDetect();
-                                }}
-                                disabled={otherDetectionRunning || (registerSection === 'engine' && engineDetect.loading) || (registerSection === 'deep' && deepDetect.stopping) || (registerSection === 'help' && helpOnlyDetect.stopping)}
-                                className="px-3 py-1.5 rounded bg-[#4a90d9] text-white text-[12px] disabled:opacity-50"
-                            >{otherDetectionRunning
-                                ? '检测进行中'
-                                : registerSection === 'engine' && engineDetect.loading
-                                    ? '检测中...'
-                                    : registerSection === 'deep' && deepDetect.loading
-                                        ? (deepDetect.stopping ? '终止中...' : '终止')
-                                        : registerSection === 'help' && helpOnlyDetect.loading
-                                            ? (helpOnlyDetect.stopping ? '终止中...' : '终止')
-                                            : '自动检测'}</button>
-                        </div>
-                    </div>
-                    {registerCloseConfirm && (
-                        <div className="absolute inset-0 z-[30] bg-black/40 flex items-center justify-center p-4">
-                            <div className="w-[360px] bg-white rounded-lg shadow-2xl p-4">
-                                <div className="text-[13px] font-semibold text-[#333]">检测正在进行</div>
-                                <div className="mt-2 text-[12px] text-[#666] leading-5">关闭窗口会终止当前检测，是否继续？</div>
-                                <div className="mt-4 flex items-center justify-end gap-2">
-                                    <button type="button" onClick={() => setRegisterCloseConfirm(false)} className="px-3 py-1.5 rounded border border-[#c8c8c8] bg-white text-[12px] text-[#555]">继续检测</button>
-                                    <button type="button" onClick={confirmCloseRegister} className="px-3 py-1.5 rounded bg-[#d9534f] text-white text-[12px]">终止并关闭</button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-                </div>,
-                rootRef.current
-            )}
+            <AutoDetectModal
+                root={rootRef.current}
+                registerOpen={registerOpen}
+                registerMinimized={registerMinimized}
+                registerCloseConfirm={registerCloseConfirm}
+                setRegisterCloseConfirm={setRegisterCloseConfirm}
+                registerSection={registerSection}
+                setRegisterSection={setRegisterSection}
+                engineDetect={engineDetect}
+                runDefaultEngineDetect={runDefaultEngineDetect}
+                deepDetect={deepDetect}
+                setDeepDetect={setDeepDetect}
+                deepFlow={deepFlow}
+                setDeepFlow={setDeepFlow}
+                deepCommands={deepCommands}
+                setDeepCommands={setDeepCommands}
+                deepCheckHelp={deepCheckHelp}
+                setDeepCheckHelp={setDeepCheckHelp}
+                deepEnvironments={deepEnvironments}
+                deepChecked={deepChecked}
+                setDeepChecked={setDeepChecked}
+                setDeepSubSelected={setDeepSubSelected}
+                deepSubCount={deepSubCount}
+                deepEnvStatus={deepEnvStatus}
+                openDeepEnvPopup={openDeepEnvPopup}
+                setDeepEnvPopup={setDeepEnvPopup}
+                helpOnlyDetect={helpOnlyDetect}
+                helpMissingSoftware={helpMissingSoftware}
+                helpOnlySelected={helpOnlySelected}
+                setHelpOnlySelected={setHelpOnlySelected}
+                runHelpOnlyDetect={runHelpOnlyDetect}
+                runDeepDetect={runDeepDetect}
+                requestCloseRegister={requestCloseRegister}
+                confirmCloseRegister={confirmCloseRegister}
+                otherDetectionRunning={otherDetectionRunning}
+                setRegisterMinimized={setRegisterMinimized}
+                openFlowPicker={openFlowPicker}
+                activationDetail={activationDetail}
+            />
             {deepEnvPopup && registerOpen && !registerMinimized && createPortal(
                 <div
                     data-deep-env-popup
@@ -3582,169 +3372,28 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 </div>,
                 document.body
             )}
-            {helpModal && rootRef.current && createPortal(
-                <div
-                    className="absolute inset-0 z-[2147483600] bg-black/30"
-                    onMouseDown={() => setHelpModal(null)}
-                >
-                    <div
-                        className="absolute bg-white rounded-lg shadow-2xl overflow-hidden flex flex-col pointer-events-auto"
-                        style={{
-                            left: helpWin.maximized ? 0 : helpWin.x,
-                            top: helpWin.maximized ? 0 : helpWin.y,
-                            width: helpWin.maximized ? '100%' : helpWin.w,
-                            height: helpWin.maximized ? '100%' : helpWin.h,
-                            borderRadius: helpWin.maximized ? 0 : undefined,
-                        }}
-                        onMouseDown={(e) => e.stopPropagation()}
-                    >
-                        <div
-                            className="px-4 py-2.5 border-b border-[#e0e0e0] flex items-center gap-3 cursor-move select-none shrink-0"
-                            onMouseDown={helpWin.maximized ? undefined : startHelpDrag}
-                        >
-                            <span className="text-[14px] font-semibold text-[#333]">{helpModal.name} · 帮助</span>
-                            {helpModal.version && <span className="text-[11px] text-[#999]">v{String(helpModal.version).replace(/^v/i, '')}</span>}
-                            <span className="text-[11px] text-[#888] font-mono">{helpModal.command}</span>
-                            <div className="ml-auto flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
-                                <button
-                                    type="button"
-                                    onClick={() => setHelpWin((prev) => ({ ...prev, maximized: !prev.maximized }))}
-                                    className="w-5 h-5 text-[#888] hover:text-[#333]"
-                                    title={helpWin.maximized ? '还原' : '最大化'}
-                                >{helpWin.maximized ? '❐' : '□'}</button>
-                                <button type="button" onClick={() => setHelpModal(null)} className="w-5 h-5 text-[#888] hover:text-[#333]">✕</button>
-                            </div>
-                        </div>
-                        {helpModal.commands?.length > 0 && (
-                            <div className="px-4 py-1.5 border-b border-[#e5e5e5] bg-[#fafafa] flex flex-wrap items-center gap-1">
-                                {helpModal.commands.map((command) => (
-                                    <button
-                                        key={command}
-                                        type="button"
-                                        onClick={() => switchHelpCommand(command)}
-                                        className={`px-2 py-0.5 rounded border text-[11px] font-mono ${helpModal.command === command ? 'bg-[#e5f0fa] border-[#4a90d9] text-[#2f6fae]' : 'bg-white border-[#d8d8d8] text-[#666] hover:border-[#4a90d9] hover:text-[#4a90d9]'}`}
-                                    >{command}{helpRefreshing[command] ? ' 检测中...' : ''}</button>
-                                ))}
-                            </div>
-                        )}
-                        <div className="flex-1 min-h-0 flex bg-[#fcfcfc]">
-                            <aside className="w-[180px] shrink-0 border-r border-[#e5e5e5] bg-[#fafafa] overflow-y-auto p-2">
-                                <button
-                                    type="button"
-                                    onClick={() => scrollHelpEdge('top')}
-                                    className={`block w-full text-left px-2 py-1 rounded text-[11px] ${helpTocActive === 'top' ? 'bg-[#e5f0fa] text-[#2f6fae]' : 'text-[#444] hover:bg-[#eef5ff] hover:text-[#4a90d9]'}`}
-                                >Top</button>
-                                {helpHeadings.length > 0 ? helpHeadings.map((heading) => (
-                                    <button
-                                        key={`${heading.index}-${heading.text}`}
-                                        type="button"
-                                        onClick={() => scrollToHelpHeading(heading.index)}
-                                        className={`block w-full text-left px-2 py-1 rounded text-[11px] truncate ${heading.primary ? 'font-semibold text-[#222]' : 'font-normal text-[#777]'} ${helpTocActive === heading.index ? 'bg-[#e5f0fa] text-[#2f6fae]' : 'hover:bg-[#eef5ff] hover:text-[#4a90d9]'}`}
-                                        style={{ paddingLeft: 8 + heading.level * 10 }}
-                                        title={heading.text}
-                                    >{heading.text}</button>
-                                )) : (
-                                    <div className="px-2 py-1 text-[11px] text-[#aaa]">无小标题</div>
-                                )}
-                                <button
-                                    type="button"
-                                    onClick={() => scrollHelpEdge('bottom')}
-                                    className={`mt-2 block w-full text-left px-2 py-1 rounded text-[11px] ${helpTocActive === 'bottom' ? 'bg-[#e5f0fa] text-[#2f6fae]' : 'text-[#444] hover:bg-[#eef5ff] hover:text-[#4a90d9]'}`}
-                                >Bottom</button>
-                            </aside>
-                            <div
-                                ref={helpBodyRef}
-                                className="flex-1 min-h-0 overflow-auto p-3 select-text cursor-text"
-                                onContextMenu={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    setHelpMenu({
-                                        x: e.clientX,
-                                        y: e.clientY,
-                                        selected: window.getSelection()?.toString() || '',
-                                        all: stripAnsi(helpModal.output),
-                                    });
-                                }}
-                            >
-                            {helpModal.loading && <div className="text-[12px] text-[#888]">正在获取帮助...</div>}
-                            {!helpModal.loading && helpModal.error && (
-                                <div className="text-[12px] text-[#b03030] mb-2">{helpModal.error}</div>
-                            )}
-                            {!helpModal.loading && helpModal.output && (() => {
-                                const lines = helpLines;
-                                const navHeadingMap = new Map(helpHeadings.map((heading) => [heading.index, heading]));
-                                return (
-                                    <div className="text-[12px] leading-5 font-mono whitespace-pre" style={{ tabSize: 8 }}>
-                                        {lines.map((line, index) => {
-                                            const trimmed = line.trim();
-                                            const indent = (line.match(/^\s*/) || [''])[0].length;
-                                            const navHeading = navHeadingMap.get(index);
-                                            const isUsage = /^(usage|USAGE)\b/.test(trimmed);
-                                            const isDecorated = /^[*#=]{2,}\s+/.test(trimmed);
-                                            const isHeader = !isUsage && (
-                                                isDecorated
-                                                || (/^[A-Z]/.test(trimmed) && /^(options?|commands?|arguments?|flags?|parameters?|examples?|description|synopsis|notes?|environment|files?)\b/i.test(trimmed))
-                                                || (/^[A-Z][A-Z0-9 _/-]{2,}:?$/.test(trimmed) && trimmed.length <= 40)
-                                            );
-                                            const isOption = /^\s*-{1,2}[A-Za-z0-9?]/.test(line);
-                                            const isColon = trimmed.startsWith(':');
-                                            let cls = 'text-[#333]';
-                                            if (navHeading) cls = navHeading.primary ? 'text-[#222] font-semibold' : 'text-[#666]';
-                                            else if (isUsage) cls = 'text-[#2f7d4a] font-bold';
-                                            else if (isHeader) cls = 'text-[#1f5f99] font-bold';
-                                            else if (isOption) cls = 'text-[#3f7fbf] font-semibold';
-                                            else if (isColon) cls = 'text-[#7a5aa0] font-semibold';
-                                            else if (indent >= 4) cls = 'text-[#999]';
-                                            else if (indent >= 1) cls = 'text-[#666]';
-                                            const flash = helpFlashLine === index ? 'bg-[#fff2b8]' : '';
-                                            if (isOption) {
-                                                const m = line.match(/^(\s*)(-{1,2}\S+)(.*)$/);
-                                                if (m) {
-                                                    return (
-                                                        <div key={index} ref={(el) => { helpLineRefs.current[index] = el; }} className={`transition-colors duration-500 ${flash}`}>
-                                                            <span className="text-[#3f7fbf] font-semibold">{m[1]}{m[2]}</span>
-                                                            <span className="text-[#777]">{m[3]}</span>
-                                                        </div>
-                                                    );
-                                                }
-                                            }
-                                            return <div key={index} ref={(el) => { helpLineRefs.current[index] = el; }} className={`transition-colors duration-500 ${cls} ${flash}`}>{line || ' '}</div>;
-                                        })}
-                                    </div>
-                                );
-                            })()}
-                            {!helpModal.loading && !helpModal.output && !helpModal.error && (
-                                <div className="text-[12px] text-[#888]">没有帮助输出</div>
-                            )}
-                        </div>
-                        </div>
-                        <div className="px-4 py-2 border-t border-[#e0e0e0] bg-[#fafafa] flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-2 min-w-0">
-                                <button
-                                    type="button"
-                                    onClick={refreshAllHelp}
-                                    disabled={Object.keys(helpRefreshing).length > 0}
-                                    className="px-2 py-1 text-[11px] rounded border border-[#4a90d9] text-[#4a90d9] bg-white hover:bg-[#eef5ff] disabled:opacity-50"
-                                >重新检测</button>
-                                <span className="text-[10px] text-[#999] truncate">
-                                    上次更新：{helpModal.updatedAt ? formatDateTime(helpModal.updatedAt) : '未知'}
-                                </span>
-                            </div>
-                            <button type="button" onClick={() => setHelpModal(null)} className="px-4 py-1.5 text-[12px] border border-[#c8c8c8] rounded bg-white shrink-0">关闭</button>
-                        </div>
-                        {!helpWin.maximized && (
-                            <div
-                                onMouseDown={startHelpResize}
-                                className="absolute right-0 bottom-0 w-4 h-4 cursor-nwse-resize"
-                                title="调整大小"
-                            >
-                                <div className="absolute right-1 bottom-1 w-2 h-2 border-r border-b border-[#999]" />
-                            </div>
-                        )}
-                    </div>
-                </div>,
-                rootRef.current
-            )}
+            <HelpWindow
+                root={rootRef.current}
+                helpModal={helpModal}
+                helpWin={helpWin}
+                setHelpWin={setHelpWin}
+                setHelpModal={setHelpModal}
+                startHelpDrag={startHelpDrag}
+                startHelpResize={startHelpResize}
+                switchHelpCommand={switchHelpCommand}
+                helpRefreshing={helpRefreshing}
+                refreshAllHelp={refreshAllHelp}
+                helpHeadings={helpHeadings}
+                helpTocActive={helpTocActive}
+                scrollHelpEdge={scrollHelpEdge}
+                scrollToHelpHeading={scrollToHelpHeading}
+                helpBodyRef={helpBodyRef}
+                helpLines={helpLines}
+                helpFlashLine={helpFlashLine}
+                helpLineRefs={helpLineRefs}
+                setHelpMenu={setHelpMenu}
+                stripAnsi={stripAnsi}
+            />
             {helpMenu && createPortal(
                 <div
                     data-help-context-menu
