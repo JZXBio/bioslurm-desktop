@@ -17,7 +17,7 @@ function inputKey(item, index) {
 
 function placeholderMap(snapshot, config) {
     const values = {};
-    for (const placeholder of snapshot?.placeholders || []) {
+    for (const placeholder of [...(config?.flowPlaceholders || []), ...(snapshot?.placeholders || [])]) {
         if (!placeholder?.name) continue;
         if (placeholder.value !== undefined && placeholder.value !== '') {
             values[placeholder.name] = String(placeholder.value);
@@ -30,7 +30,7 @@ function placeholderMap(snapshot, config) {
     for (const [name, value] of Object.entries(pre)) {
         if (value !== undefined && value !== '') values[name] = String(value);
     }
-    const inputList = Array.isArray(snapshot?.inputList) ? snapshot.inputList : [];
+    const inputList = [...(config?.flowInputList || []), ...(Array.isArray(snapshot?.inputList) ? snapshot.inputList : [])];
     inputList.forEach((item, index) => {
         const value = config?.sampleInputs?.[inputKey(item, index)];
         if (value === undefined || value === '') return;

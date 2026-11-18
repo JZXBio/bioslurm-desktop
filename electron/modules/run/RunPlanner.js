@@ -27,7 +27,12 @@ function makeTask(runId, sampleIndex, seq, entry, config, sampleValues) {
     const nodeId = String(entry.snapshot?.id || entry.snapshot?.node_id || `node_${seq + 1}`);
     const { command, unresolved } = resolveCommand(
         entry.snapshot,
-        { ...config, sampleInputs: sampleValues },
+        {
+            ...config,
+            sampleInputs: sampleValues,
+            flowPlaceholders: entry.flowPlaceholders || [],
+            flowInputList: entry.flowInputList || [],
+        },
         sampleValues,
         entry.snapshot?.resources || config.resources
     );
@@ -47,13 +52,15 @@ function makeTask(runId, sampleIndex, seq, entry, config, sampleValues) {
 export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const flow = snapshot.flow || config.flow_snapshot || {};
     const entries = collectCommandNodes(flow);
+    const flowPlaceholders = Array.isArray(flow?.placeholders) ? flow.placeholders : [];
+    const flowInputList = Array.isArray(flow?.inputList) ? flow.inputList : [];
     const sampleInputs = buildSampleInputs(config);
     const samples = sampleInputs.map((sample, sampleIndex) => {
         const tasks = entries.map((entry, seq) => makeTask(
             runId,
             sampleIndex,
             seq,
-            entry,
+            { ...entry, flowPlaceholders, flowInputList },
             config,
             sample.values
         ));
