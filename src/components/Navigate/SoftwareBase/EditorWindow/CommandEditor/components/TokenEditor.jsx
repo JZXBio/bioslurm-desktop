@@ -131,7 +131,7 @@ function buildHtml(text, placeholders, resourceRanges, placeholderRanges) {
             const end = m.index + m[0].length;
             if (!Array.isArray(resourceRanges) || !resourceRanges.some((range) => range.name === name && range.start === m.index && range.end === end)) continue;
             html += esc(text.slice(last, m.index));
-            html += `<span data-res-name="${esc(name)}" contenteditable="false" title="性能预设标签，可整体删除" style="display:inline;padding:0 4px;border-radius:3px;background:#ececec;color:#555;font-weight:600;font-size:inherit;line-height:inherit;white-space:nowrap;user-select:text;">${esc(RESOURCE_TOKEN_LABELS[name] || name)}</span>&#8203;`;
+            html += `<span data-res-name="${esc(name)}" contenteditable="false" style="display:inline;padding:0 4px;border-radius:3px;background:#ececec;color:#555;font-weight:600;font-size:inherit;line-height:inherit;white-space:nowrap;user-select:text;">${esc(RESOURCE_TOKEN_LABELS[name] || name)}</span>&#8203;`;
             last = m.index + m[0].length;
             continue;
         }
