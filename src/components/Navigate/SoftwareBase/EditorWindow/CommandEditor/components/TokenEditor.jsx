@@ -1150,18 +1150,16 @@ export default function TokenEditor({
                     <div className="text-[11px] font-semibold text-[#333] mb-1.5">
                         资源标签：{RESOURCE_TOKEN_LABELS[resourcePopover.name] || resourcePopover.name}
                     </div>
-                    <div className="grid grid-cols-3 gap-1 text-[10px]">
-                        <div className="rounded bg-[#f5f5f5] px-1.5 py-1">
-                            <div className="text-[#999]">CPU</div>
-                            <div className="font-mono text-[11px] text-[#333]">{resourceValues.cpu}</div>
-                        </div>
-                        <div className="rounded bg-[#f5f5f5] px-1.5 py-1">
-                            <div className="text-[#999]">RAM</div>
-                            <div className="font-mono text-[11px] text-[#333]">{resourceValues.memoryGb > 0 ? `${resourceValues.memoryGb}G` : 0}</div>
-                        </div>
-                        <div className="rounded bg-[#f5f5f5] px-1.5 py-1">
-                            <div className="text-[#999]">GPU</div>
-                            <div className="font-mono text-[11px] text-[#333]">{resourceValues.gpu}</div>
+                    <div className="grid grid-cols-1 gap-1 text-[10px]">
+                        <div className="rounded bg-[#f5f5f5] px-1.5 py-1 flex items-center justify-between">
+                            <div className="text-[#999]">{resourcePopover.name}</div>
+                            <div className="font-mono text-[11px] text-[#333]">
+                                {resourcePopover.name === 'RAM'
+                                    ? (resourceValues.memoryGb > 0 ? `${resourceValues.memoryGb}G` : 0)
+                                    : resourcePopover.name === 'GPU'
+                                        ? resourceValues.gpu
+                                        : resourceValues.cpu}
+                            </div>
                         </div>
                     </div>
                     <div className="flex justify-start mt-1.5 pt-1.5 border-t border-[#eee]">
