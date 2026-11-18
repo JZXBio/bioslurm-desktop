@@ -91,6 +91,7 @@ export default function CommandEditor({
     onSaved,
     onNameChange,
     tabId,
+    tabActive = true,
     onDirtyChange,
     onDraftChange,
 }) {
@@ -520,6 +521,7 @@ export default function CommandEditor({
     }, [editingArgGroupId, ops]);
 
     useEffect(() => {
+        if (!tabActive) return undefined;
         const applyFn = (snapshot) => applySnapshot(snapshot, {
             setFormData: setFormDataSafe,
             prevValueRef,
@@ -552,7 +554,7 @@ export default function CommandEditor({
         };
         document.addEventListener('keydown', handleKeyDown, true);
         return () => document.removeEventListener('keydown', handleKeyDown, true);
-    }, [undo, redo, applySnapshot, setFormDataSafe, selection.setSelectionState, selection.setSelectionInfo]);
+    }, [tabActive, undo, redo, applySnapshot, setFormDataSafe, selection.setSelectionState, selection.setSelectionInfo]);
 
     const mainCommands = useMemo(() => {
         const map = new Map();
