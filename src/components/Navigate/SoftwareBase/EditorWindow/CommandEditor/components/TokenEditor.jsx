@@ -1046,7 +1046,7 @@ export default function TokenEditor({
                 style={{
                     ...(compact
                         ? { whiteSpace: 'pre', wordBreak: 'normal', lineHeight: '24px', fontFamily: 'Consolas, "Courier New", monospace' }
-                        : { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 4, fontFamily: 'Consolas, "Courier New", monospace' }),
+                        : { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 3, fontFamily: 'Consolas, "Courier New", monospace' }),
                     zIndex: 2,
                     cursor: 'text',
                     caretColor: '#333',
