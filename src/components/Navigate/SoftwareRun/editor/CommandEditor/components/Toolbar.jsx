@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { ARG_GROUP_CONFIG } from '../constants';
 import { normalizeColor, colorToCss } from '../utils/naming';
+import ResourcePresetMenu from './ResourcePresetMenu';
 
 const PLACEHOLDER_BUTTONS = [
     { kind: 'free', label: '自由字符串' },
@@ -28,6 +29,9 @@ export default function Toolbar({
     onAddMainCommand,
     placeholders = [],
     onInsertExistingPlaceholder,
+    resources,
+    onResourceChange,
+    onInsertResource,
 }) {
     const [notice, setNotice] = useState('');
 
@@ -134,6 +138,14 @@ export default function Toolbar({
                         </div>
                     )}
                 </div>
+            </div>
+
+            <div className="ml-auto">
+                <ResourcePresetMenu
+                    resources={resources}
+                    onChange={onResourceChange}
+                    onInsert={onInsertResource}
+                />
             </div>
         </div>
     );

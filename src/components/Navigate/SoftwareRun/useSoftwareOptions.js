@@ -69,10 +69,6 @@ export default function useSoftwareOptions({
             [],
             flow && activeFlow?.name ? [activeFlow.name] : []
         );
-        const hasFlowNodes = Array.isArray(flowContent?.nodes) && flowContent.nodes.length > 0;
-        if (entries.length === 0 && activeFlow?.name && hasFlowNodes) {
-            entries.push({ name: activeFlow.name, hierarchy: activeFlow.name, parentHierarchy: '' });
-        }
         return entries.map((entry, index) => {
             const options = [...(interfacesByName.get(entry.name) || [])].sort(compareSoftwareOptions);
             return {

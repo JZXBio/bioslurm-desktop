@@ -11,6 +11,7 @@ function briefSnapshot(s) {
         ph: (s.placeholders || []).map(p => `${p.name || '?'}@${p.start}-${p.end}`),
         in: (s.inputList || []).length,
         out: (s.outputList || []).length,
+        res: s.resources || null,
     };
 }
 
@@ -47,6 +48,12 @@ function isSnapshotEqual(a, b) {
         if ((x.name || '') !== (y.name || '')) return false;
         if ((x.content || '') !== (y.content || '')) return false;
     }
+
+    const ar = a.resources || {};
+    const br = b.resources || {};
+    if ((ar.cpu ?? 1) !== (br.cpu ?? 1)) return false;
+    if ((ar.memoryGb ?? 0) !== (br.memoryGb ?? 0)) return false;
+    if ((ar.gpu ?? 0) !== (br.gpu ?? 0)) return false;
 
     return true;
 }

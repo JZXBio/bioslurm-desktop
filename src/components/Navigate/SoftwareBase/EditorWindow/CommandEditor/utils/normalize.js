@@ -136,6 +136,8 @@ export function normalizeInitialContent(initialData) {
             note: c.note || '',
             scripts,
             placeholders: Array.isArray(c.placeholders) ? c.placeholders : [],
+            resources: c.resources && typeof c.resources === 'object' ? c.resources : {},
+            resourceRanges: Array.isArray(c.resourceRanges) ? c.resourceRanges : undefined,
         });
     }
 
@@ -147,6 +149,8 @@ export function normalizeInitialContent(initialData) {
         note: c.note || '',
         scripts: Array.isArray(c.scripts) ? c.scripts : [],
         placeholders: Array.isArray(c.placeholders) ? c.placeholders : [],
+        resources: c.resources && typeof c.resources === 'object' ? c.resources : {},
+        resourceRanges: Array.isArray(c.resourceRanges) ? c.resourceRanges : undefined,
     });
 }
 

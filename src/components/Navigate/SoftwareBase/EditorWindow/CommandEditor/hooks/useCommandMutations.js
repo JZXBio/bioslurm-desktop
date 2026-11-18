@@ -291,6 +291,10 @@ export function useCommandMutations({
                         ...p,
                         name: newName || p.name,
                         mode: nextMode,
+                        // 自由字符串默认显示下划线占位；手动选择/自动匹配仍走未选择
+                        display: nextMode === PLACEHOLDER_MODE.FREE && !String(p.display || '').trim()
+                            ? '_____'
+                            : p.display,
                         // 自由字符串清空；手动选择/自动匹配默认未选择
                         choices: [],
                     };
@@ -579,6 +583,10 @@ export function useCommandMutations({
 
         const contentJson = {
             raw_command: formData.raw_command,
+            resources: formData.resources || { cpu: 1, memoryGb: 0, gpu: 0 },
+            resourceRanges: Array.isArray(formData.resourceRanges)
+                ? formData.resourceRanges.map(r => ({ name: r.name, start: r.start, end: r.end }))
+                : [],
             tags: formData.tags.map(t => {
                 if (t.type !== 'param_var') return t;
                 const { referenceValues, referenceValue, notes, ...cleanTag } = t;
@@ -637,6 +645,9 @@ export function useCommandMutations({
                     color: safeColor,
                     mode: normalizePlaceholderMode(p.mode),
                     choices: Array.isArray(p.choices) ? [...p.choices] : [],
+                    ranges: Array.isArray(p.ranges)
+                        ? p.ranges.map((r) => ({ start: r.start, end: r.end }))
+                        : [],
                 };
             }),
         };

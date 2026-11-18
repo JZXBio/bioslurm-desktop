@@ -13,6 +13,7 @@
         "preview": "vite preview",
         "electron": "electron .",
         "start": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+        "start:no-sandbox": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron . --no-sandbox\"",
         "dist": "npm run build && electron-builder"
     },
     "dependencies": {

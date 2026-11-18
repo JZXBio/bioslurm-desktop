@@ -202,6 +202,33 @@ export function renamePlaceholder(content, oldName, newName) {
         changedOwners.push(ownerKey);
     });
 
+    // 占位符对象里的 occurrence ranges 也要跟着改名
+    const renameRanges = (list) => (Array.isArray(list) ? list.map((p) => {
+        if (!p || !Array.isArray(p.ranges) || p.ranges.length === 0) return p;
+        let changed = false;
+        const ranges = p.ranges.map((r) => {
+            if (!r || r.name !== oldName) return r;
+            changed = true;
+            return { ...r, name: newName };
+        });
+        return changed ? { ...p, ranges } : p;
+    }) : list);
+
+    const patchNodes = (nodes) => (Array.isArray(nodes) ? nodes.map((n) => {
+        const snapshot = n && n.snapshot;
+        if (!snapshot || typeof snapshot !== 'object') return n;
+        const placeholders = renameRanges(snapshot.placeholders);
+        const children = patchNodes(snapshot.nodes);
+        if (placeholders === snapshot.placeholders && children === snapshot.nodes) return n;
+        return { ...n, snapshot: { ...snapshot, placeholders, nodes: children } };
+    }) : nodes);
+
+    next = {
+        ...next,
+        placeholders: renameRanges(next.placeholders),
+        nodes: patchNodes(next.nodes),
+    };
+
     return { content: next, changedOwners };
 }
 

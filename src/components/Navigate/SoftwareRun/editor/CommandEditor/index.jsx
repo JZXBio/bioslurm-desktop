@@ -6,7 +6,8 @@ import useQuickUseStore from '../../../../../store/quickUseStore';
 import { WarningIcon } from '../../../../icons/System';
 
 import { TYPING_DEBOUNCE_MS } from './constants';
-import { deriveVariables, normalizeInitialContent } from './utils';
+import { deriveVariables, normalizeInitialContent, ensurePlaceholderRanges, ensureResourceRanges } from './utils';
+import { normalizeResources } from './utils/resources';
 import {
     normalizeColor,
     colorToCss,
@@ -101,6 +102,7 @@ export default function CommandEditor({
 
     const initialFormData = useMemo(() => {
         const normalized = normalizeInitialContent(initialData);
+        const normalizedPlaceholders = ensurePlaceholderRanges(normalized.raw_command || '', normalized.placeholders || []);
         return {
             id: initialData?.id || '',
             name: initialData?.name || '',
@@ -109,6 +111,9 @@ export default function CommandEditor({
             id: initialData?.id || normalized.id || '',
             name: initialData?.name || normalized.name || '',
             category: parseCategoryLabel(initialData?.category) || normalized.category || '',
+            placeholders: normalizedPlaceholders,
+            resourceRanges: ensureResourceRanges(normalized.raw_command || '', normalized.resourceRanges),
+            resources: normalizeResources(initialData?.resources || normalized.resources),
         };
     }, []); // eslint-disable-line
 
@@ -128,6 +133,8 @@ export default function CommandEditor({
         outputList: formData.outputList || [],
         scripts: formData.scripts || [],
         note: formData.note || '',
+        resources: formData.resources || {},
+        resourceRanges: formData.resourceRanges || [],
     }), [formData]);
 
     const latestSignatureRef = useRef(dirtySignature);
@@ -441,7 +448,11 @@ export default function CommandEditor({
             ...prev,
             placeholders: [...(prev.placeholders || []), item],
         }));
-        ops.handleTextChange(nextText);
+        ops.handleTextChange(nextText, {
+            id: item.id,
+            start,
+            end: start + token.length,
+        });
         setCaretHint({ offset: start + token.length, nonce: Date.now() });
         return true;
     }, [formData, ops, selection.selectionState, setFormDataSafe, textareaRef]);
@@ -452,10 +463,32 @@ export default function CommandEditor({
         const start = Math.max(0, Math.min(selection.selectionState.start ?? text.length, text.length));
         const end = Math.max(start, Math.min(selection.selectionState.end ?? start, text.length));
         const token = `[${name}]`;
-        ops.handleTextChange(text.slice(0, start) + token + text.slice(end));
+        ops.handleTextChange(text.slice(0, start) + token + text.slice(end), {
+            name,
+            start,
+            end: start + token.length,
+        });
         setCaretHint({ offset: start + token.length, nonce: Date.now() });
         return true;
     }, [formData.raw_command, ops, selection.selectionState, textareaRef]);
+
+    const insertResourceAtCursor = useCallback((tokenName) => {
+        if (!selection.selectionState?.active) {
+            setFormError('请先在命令输入区放置光标或选择位置');
+            return false;
+        }
+        const text = formData.raw_command || '';
+        const start = Math.max(0, Math.min(selection.selectionState.start ?? text.length, text.length));
+        const end = Math.max(start, Math.min(selection.selectionState.end ?? start, text.length));
+        const token = `{{${tokenName}}}`;
+        ops.handleTextChange(text.slice(0, start) + token + text.slice(end), null, {
+            name: tokenName,
+            start,
+            end: start + token.length,
+        });
+        setCaretHint({ offset: start + token.length, nonce: Date.now() });
+        return true;
+    }, [formData.raw_command, ops, selection.selectionState]);
 
     const startEditArgGroupNote = useCallback((gid, currentNote) => {
         setEditingArgGroupId(gid);
@@ -607,6 +640,8 @@ export default function CommandEditor({
                 name: (formData.name || '').trim() || '未命名',
                 category: formData.category || '',
                 raw_command: formData.raw_command || '',
+                resources: normalizeResources(formData.resources),
+                resourceRanges: Array.isArray(formData.resourceRanges) ? formData.resourceRanges.map(r => ({ name: r.name, start: r.start, end: r.end })) : [],
                 tags: formData.tags || [],
                 variables: formData.variables || [],
                 inputList: formData.inputList || [],
@@ -651,6 +686,8 @@ export default function CommandEditor({
             name: formData.name,
             category: formData.category,
             raw_command: formData.raw_command,
+            resources: normalizeResources(formData.resources),
+            resourceRanges: Array.isArray(formData.resourceRanges) ? formData.resourceRanges.map(r => ({ name: r.name, start: r.start, end: r.end })) : [],
             tags: formData.tags.map(t => {
                 if (t.type !== 'param_var') return t;
                 const { referenceValues, referenceValue, notes, ...cleanTag } = t;
@@ -701,6 +738,9 @@ export default function CommandEditor({
                     color: safeColor,
                     mode: p.mode || 'free',
                     choices: Array.isArray(p.choices) ? [...p.choices] : [],
+                    ranges: Array.isArray(p.ranges)
+                        ? p.ranges.map((r) => ({ start: r.start, end: r.end }))
+                        : [],
                 };
             }),
         };
@@ -951,7 +991,7 @@ export default function CommandEditor({
                         <div className="flex-1 min-h-0 flex flex-col gap-2">
                             <div className="flex items-center gap-2">
                                 <div className="flex-1 min-w-0">
-                                    <Toolbar isScript={false} selectionInfo={selection.selectionInfo} onAddPlaceholder={addPlaceholderAtCursor} onAddArgGroup={ops.handleAddArgGroup} onAddMainCommand={() => ops.createNormalTag('executor')} placeholders={sortedPlaceholders} onInsertExistingPlaceholder={insertExistingPlaceholderAtCursor} />
+                                    <Toolbar isScript={false} selectionInfo={selection.selectionInfo} onAddPlaceholder={addPlaceholderAtCursor} onAddArgGroup={ops.handleAddArgGroup} onAddMainCommand={() => ops.createNormalTag('executor')} placeholders={sortedPlaceholders} onInsertExistingPlaceholder={insertExistingPlaceholderAtCursor} resources={formData.resources} onResourceChange={(next) => setFormDataSafe((prev) => ({ ...prev, resources: next }))} onInsertResource={insertResourceAtCursor} />
                                 </div>
                                 {hasPlaceholdersInCommand && (
                                     <button
@@ -974,10 +1014,10 @@ export default function CommandEditor({
                             </div>
                             <div className="flex-1 min-h-0 relative">
                                 <EditorCanvas
-                                    textValue={formData.raw_command || ''} tags={formData.tags} placeholders={formData.placeholders || []} lines={selection.lines} isScript={false} maximized={false} placeholder="python train.py ..." fillHeight={true} showToast={(msg) => setFormError(msg)}
+                                    textValue={formData.raw_command || ''} tags={formData.tags} placeholders={formData.placeholders || []} resourceRanges={formData.resourceRanges} lines={selection.lines} isScript={false} maximized={false} placeholder="python train.py ..." fillHeight={true} showToast={(msg) => setFormError(msg)}
                                     selectionState={selection.selectionState} isFocused={selection.isFocused} hoveredTagId={hoveredTagId} setHoveredTagId={setHoveredTagId} onTagClick={(tagId) => setScrollToTagId(tagId)} executorOverlay={executorOverlay} setExecutorOverlay={setExecutorOverlay} updateExecutorVersionRequirement={ops.updateVersionRequirement} onRemoveExecutor={ops.removeTag}
                                     editingArgGroupId={editingArgGroupId} editingNoteValue={editingNoteValue} setEditingNoteValue={setEditingNoteValue} startEditArgGroupNote={startEditArgGroupNote} commitArgGroupNote={commitArgGroupNote} cancelArgGroupNote={cancelArgGroupNote} deleteEditingArgGroup={deleteEditingArgGroup} updateTagField={ops.updateTagField}
-                                    onChangeText={ops.handleTextChange} onSelect={selection.handleSelect} onKeyUp={selection.handleSelect} onMouseUp={selection.handleSelect} onMouseDown={selection.handleMouseDown} onFocus={selection.handleFocus} onBlur={selection.handleBlur} textareaRef={textareaRef}
+                                    onChangeText={ops.handleTextChange} onSelect={selection.handleSelect} onSelectOffsets={selection.applySelectionOffsets} onKeyUp={selection.handleSelect} onMouseUp={selection.handleSelect} onMouseDown={selection.handleMouseDown} onFocus={selection.handleFocus} onBlur={selection.handleBlur} textareaRef={textareaRef}
                                     revealAll={revealAll}
                                     onPlaceholderValueChange={handlePlaceholderValueChange}
                                     onPlaceholderChoicesChange={mutations.updatePlaceholderChoices}

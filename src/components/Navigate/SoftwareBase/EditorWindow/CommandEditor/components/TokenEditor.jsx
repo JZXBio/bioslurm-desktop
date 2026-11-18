@@ -7,9 +7,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { normalizeColor, colorToCss } from '../utils/naming';
+import { RESOURCE_TOKEN_LABELS } from '../utils/resources';
 import PlaceholderRow from './ParamVarList/PlaceholderRow';
 
-const PH_RE = /\[([A-Za-z0-9_]+)\]/g;
+const RESOURCE_OR_PH_RE = /\{\{(CPU|RAM|GPU)\}\}|\[([A-Za-z0-9_]+)\]/g;
 const EMPTY_TAGS = [];
 
 function esc(s) {
@@ -27,6 +28,9 @@ function serializeNode(node) {
     if (node.hasAttribute && node.hasAttribute('data-ph-boundary')) return '';
     if (node.hasAttribute && node.hasAttribute('data-ph-name')) {
         return `[${node.getAttribute('data-ph-name')}]`;
+    }
+    if (node.hasAttribute && node.hasAttribute('data-res-name')) {
+        return `{{${node.getAttribute('data-res-name')}}}`;
     }
     if (node.tagName === 'BR') return '\n';
     return Array.from(node.childNodes).map(serializeNode).join('');
@@ -54,9 +58,20 @@ function locateRawPoint(root, rawOffset) {
         for (const child of Array.from(parent.childNodes)) {
             if (point) return;
             if (child.nodeType === Node.TEXT_NODE) {
-                const len = child.nodeValue.length;
+                const value = child.nodeValue || '';
+                const visible = value.replace(/\u200b/g, '');
+                const len = visible.length;
                 if (remaining <= len) {
-                    point = { node: child, offset: remaining };
+                    let offset = 0;
+                    let seen = 0;
+                    while (offset < value.length) {
+                        if (value[offset] !== '\u200b') {
+                            if (seen === remaining) break;
+                            seen += 1;
+                        }
+                        offset += 1;
+                    }
+                    point = { node: child, offset };
                     return;
                 }
                 remaining -= len;
@@ -66,6 +81,14 @@ function locateRawPoint(root, rawOffset) {
                 }
                 if (child.hasAttribute && child.hasAttribute('data-ph-name')) {
                     const len = `[${child.getAttribute('data-ph-name')}]`.length;
+                    if (remaining < len) {
+                        const idx = Array.from(parent.childNodes).indexOf(child);
+                        point = { node: parent, offset: remaining <= 0 ? idx : idx + 1 };
+                        return;
+                    }
+                    remaining -= len;
+                } else if (child.hasAttribute && child.hasAttribute('data-res-name')) {
+                    const len = `{{${child.getAttribute('data-res-name')}}}`.length;
                     if (remaining < len) {
                         const idx = Array.from(parent.childNodes).indexOf(child);
                         point = { node: parent, offset: remaining <= 0 ? idx : idx + 1 };
@@ -93,18 +116,34 @@ function displayTextOf(p) {
     return `{ ${all} }`;
 }
 
-function buildHtml(text, placeholders) {
+function buildHtml(text, placeholders, resourceRanges, placeholderRanges) {
     const map = new Map();
     for (const p of placeholders || []) {
         if (p && p.name) map.set(p.name, p);
     }
     let html = '';
     let last = 0;
-    PH_RE.lastIndex = 0;
+    RESOURCE_OR_PH_RE.lastIndex = 0;
     let m;
-    while ((m = PH_RE.exec(text)) !== null) {
-        const p = map.get(m[1]);
+    while ((m = RESOURCE_OR_PH_RE.exec(text)) !== null) {
+        if (m[1]) {
+            const name = m[1];
+            const end = m.index + m[0].length;
+            if (!Array.isArray(resourceRanges) || !resourceRanges.some((range) => range.name === name && range.start === m.index && range.end === end)) continue;
+            html += esc(text.slice(last, m.index));
+            html += `<span data-res-name="${esc(name)}" contenteditable="false" title="性能预设标签，可整体删除" style="display:inline;padding:0 4px;border-radius:3px;background:#ececec;color:#555;font-weight:600;font-size:inherit;line-height:inherit;white-space:nowrap;user-select:text;">${esc(RESOURCE_TOKEN_LABELS[name] || name)}</span>&#8203;`;
+            last = m.index + m[0].length;
+            continue;
+        }
+        const p = map.get(m[2]);
         if (!p) continue;
+        const localRanges = Array.isArray(placeholderRanges) ? placeholderRanges : null;
+        const end = m.index + m[0].length;
+        if (localRanges) {
+            if (!localRanges.some((range) => range.name === p.name && range.start === m.index && range.end === end)) continue;
+        } else if (!Array.isArray(p.ranges) || !p.ranges.some((range) => range.start === m.index && range.end === end)) {
+            continue;
+        }
         html += esc(text.slice(last, m.index));
         const display = displayTextOf(p);
         const color = colorToCss(normalizeColor(p.color));
@@ -119,11 +158,14 @@ export default function TokenEditor({
     value,
     textValue,
     placeholders = [],
+    resourceRanges,
+    placeholderRanges,
     tags = EMPTY_TAGS,
     onChange,
     onChangeText,
     textareaRef,
     onSelect,
+    onSelectOffsets,
     onPlaceholderValueChange,
     onPlaceholderChoicesChange,
     onPlaceholderDisplayChange,
@@ -146,6 +188,7 @@ export default function TokenEditor({
     const emitChange = onChange || onChangeText;
     const rootRef = useRef(null);
     const hostRef = useRef(null);
+    const scrollRafRef = useRef(0);
     const skipBuildRef = useRef(false);
     const htmlRef = useRef('');
     const suppressClickRef = useRef(false);
@@ -155,8 +198,10 @@ export default function TokenEditor({
     const [hoveredNoteId, setHoveredNoteId] = useState(null);
     const [focused, setFocused] = useState(false);
     const [groupLines, setGroupLines] = useState([]);
+    const [selectionBoxes, setSelectionBoxes] = useState([]);
+    const [scrollTick, setScrollTick] = useState(0);
 
-    const html = useMemo(() => buildHtml(rawValue, placeholders), [rawValue, placeholders]);
+    const html = useMemo(() => buildHtml(rawValue, placeholders, resourceRanges, placeholderRanges), [rawValue, placeholders, resourceRanges, placeholderRanges]);
 
     const syncHiddenSelection = useCallback(() => {
         const root = rootRef.current;
@@ -182,8 +227,9 @@ export default function TokenEditor({
         const end = rawOffsetAt(root, activeRange.endContainer, activeRange.endOffset);
         ta.value = rawValue;
         try { ta.setSelectionRange(start, end); } catch { /* ignore */ }
-        onSelect?.();
-    }, [onSelect, rawValue, textareaRef]);
+        if (onSelectOffsets) onSelectOffsets(start, end);
+        else onSelect?.();
+    }, [onSelect, onSelectOffsets, rawValue, textareaRef]);
 
     useLayoutEffect(() => {
         const root = rootRef.current;
@@ -226,7 +272,7 @@ export default function TokenEditor({
         onCaretHintApplied?.();
     }, [caretHint, html, onCaretHintApplied]);
 
-    const emit = useCallback(() => {
+    const emit = useCallback((patches = null) => {
         const root = rootRef.current;
         if (!root) return;
         const pmap = new Map((placeholders || []).map((p) => [p.name, p]));
@@ -242,7 +288,7 @@ export default function TokenEditor({
         });
         skipBuildRef.current = true;
         htmlRef.current = root.innerHTML;
-        emitChange?.(serializeNode(root));
+        emitChange?.(serializeNode(root), null, null, patches);
         syncHiddenSelection();
         if (repaired) {
             const sel = window.getSelection();
@@ -262,10 +308,17 @@ export default function TokenEditor({
     const insertToken = useCallback((name) => {
         const root = rootRef.current;
         if (!root || !name) return false;
-        const sel = window.getSelection();
-        if (!sel || sel.rangeCount === 0) return false;
-        const range = sel.getRangeAt(0);
-        if (!root.contains(range.commonAncestorContainer)) return false;
+        let sel = window.getSelection();
+        let range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+        if (!range || !root.contains(range.commonAncestorContainer)) {
+            root.focus();
+            range = document.createRange();
+            range.selectNodeContents(root);
+            range.collapse(false);
+            sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
         if (range.collapsed) {
             const n = range.startContainer;
             const el = n.nodeType === Node.ELEMENT_NODE ? n : n.parentNode;
@@ -303,6 +356,36 @@ export default function TokenEditor({
         return () => document.removeEventListener('mousedown', onDown, true);
     }, [popover, noteEditor]);
 
+    const syncSelectionOverlay = useCallback(() => {
+        const root = rootRef.current;
+        const host = hostRef.current;
+        if (!root || !host) return;
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0) {
+            setSelectionBoxes([]);
+            return;
+        }
+        const range = sel.getRangeAt(0);
+        if (range.collapsed || !root.contains(range.commonAncestorContainer)) {
+            setSelectionBoxes([]);
+            return;
+        }
+        const base = host.getBoundingClientRect();
+        const fontSize = parseFloat(window.getComputedStyle(root).fontSize) || 14;
+        const height = Math.max(16, fontSize * 1.55);
+        const boxes = [];
+        for (const rect of Array.from(range.getClientRects())) {
+            if (rect.width <= 0 || rect.height <= 0) continue;
+            boxes.push({
+                left: rect.left - base.left,
+                top: rect.top - base.top + (rect.height - height) / 2,
+                width: rect.width,
+                height,
+            });
+        }
+        setSelectionBoxes(boxes);
+    }, []);
+
     useEffect(() => {
         const onSelectionChange = () => {
             const root = rootRef.current;
@@ -310,17 +393,56 @@ export default function TokenEditor({
             const sel = window.getSelection();
             if (sel && sel.rangeCount > 0 && root.contains(sel.getRangeAt(0).commonAncestorContainer)) {
                 syncHiddenSelection();
+                syncSelectionOverlay();
             }
         };
         document.addEventListener('selectionchange', onSelectionChange);
         return () => document.removeEventListener('selectionchange', onSelectionChange);
-    }, [syncHiddenSelection]);
+    }, [syncHiddenSelection, syncSelectionOverlay]);
+
+    useLayoutEffect(() => {
+        syncSelectionOverlay();
+    }, [html, scrollTick, syncSelectionOverlay]);
+
+    const syncLineScroll = useCallback(() => {
+        if (scrollRafRef.current) return;
+        scrollRafRef.current = requestAnimationFrame(() => {
+            scrollRafRef.current = 0;
+            setScrollTick((value) => value + 1);
+        });
+    }, []);
+
+    const handleWheel = useCallback((event) => {
+        const root = rootRef.current;
+        if (!root || event.ctrlKey || event.metaKey) return;
+        if (root.scrollHeight <= root.clientHeight) return;
+        const raw = event.deltaMode === 1
+            ? event.deltaY * 16
+            : event.deltaMode === 2
+                ? event.deltaY * root.clientHeight
+                : event.deltaY;
+        if (!raw) return;
+        event.preventDefault();
+        root.scrollTop += Math.max(-48, Math.min(48, raw * 0.4));
+    }, []);
+
+    useEffect(() => {
+        const root = rootRef.current;
+        if (!root) return undefined;
+        root.addEventListener('wheel', handleWheel, { passive: false });
+        return () => root.removeEventListener('wheel', handleWheel);
+    }, [handleWheel]);
+
+    useLayoutEffect(() => () => {
+        if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
+    }, []);
 
     useLayoutEffect(() => {
         const root = rootRef.current;
         const host = hostRef.current;
         if (!root || !host) return;
         const base = host.getBoundingClientRect();
+        const fontSize = parseFloat(window.getComputedStyle(root).fontSize) || 14;
         const lines = [];
         for (const tag of tags || []) {
             if (tag.type !== 'arg_group' || tag.start == null || tag.end == null) continue;
@@ -338,7 +460,7 @@ export default function TokenEditor({
                 if (r.width <= 0 || r.height <= 0) continue;
                 lines.push({
                     left: r.left - base.left,
-                    top: r.bottom - base.top - 3,
+                    top: r.top - base.top + Math.min(r.height, fontSize * 1.4) - 3,
                     width: r.width,
                     tagId: tag.id,
                     note: tag.note || '',
@@ -357,7 +479,7 @@ export default function TokenEditor({
             }
         }
         setGroupLines(merged);
-    }, [html, tags]);
+    }, [html, tags, scrollTick]);
 
     const selectionTouchesPlaceholder = useCallback(() => {
         const sel = window.getSelection();
@@ -389,6 +511,16 @@ export default function TokenEditor({
         sel.addRange(range);
     }, []);
 
+    const moveCaretBeforeChip = useCallback((chip) => {
+        if (!chip) return;
+        const range = document.createRange();
+        range.setStartBefore(chip);
+        range.collapse(true);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+    }, []);
+
     const handleBeforeInput = (e) => {
         if (selectionTouchesPlaceholder()) {
             e.preventDefault();
@@ -403,6 +535,17 @@ export default function TokenEditor({
         const root = rootRef.current;
         if (!root) return;
         for (const chip of Array.from(root.querySelectorAll('[data-ph-name]'))) {
+            if (!range.intersectsNode(chip)) continue;
+            const chipRange = document.createRange();
+            chipRange.selectNode(chip);
+            if (range.compareBoundaryPoints(Range.START_TO_START, chipRange) > 0) {
+                range.setStartBefore(chip);
+            }
+            if (range.compareBoundaryPoints(Range.END_TO_END, chipRange) < 0) {
+                range.setEndAfter(chip);
+            }
+        }
+        for (const chip of Array.from(root.querySelectorAll('[data-res-name]'))) {
             if (!range.intersectsNode(chip)) continue;
             const chipRange = document.createRange();
             chipRange.selectNode(chip);
@@ -452,6 +595,33 @@ export default function TokenEditor({
             }
             return;
         }
+        if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            const sel = window.getSelection();
+            if (sel && sel.rangeCount > 0) {
+                const range = sel.getRangeAt(0);
+                if (range.collapsed) {
+                    let target = null;
+                    const node = range.startContainer;
+                    const offset = range.startOffset;
+                    if (node.nodeType === Node.ELEMENT_NODE) {
+                        target = e.key === 'Backspace' ? node.childNodes[offset - 1] : node.childNodes[offset];
+                    } else if (node.nodeType === Node.TEXT_NODE) {
+                        target = e.key === 'Backspace'
+                            ? (offset === 0 ? node.previousSibling : null)
+                            : (offset === node.nodeValue.length ? node.nextSibling : null);
+                    }
+                    if (target?.nodeType === Node.TEXT_NODE && target.nodeValue === '\u200b') {
+                        target = e.key === 'Backspace' ? target.previousSibling : target.nextSibling;
+                    }
+                    if (target?.nodeType === Node.ELEMENT_NODE && target.hasAttribute?.('data-res-name')) {
+                        e.preventDefault();
+                        target.remove();
+                        emit();
+                        return;
+                    }
+                }
+            }
+        }
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             const sel = window.getSelection();
             if (!sel || sel.rangeCount === 0) return;
@@ -476,14 +646,14 @@ export default function TokenEditor({
             if (node.nodeType === Node.TEXT_NODE) {
                 if (e.key === 'ArrowLeft' && offset > 0 && node.nodeValue[offset - 1] === '\u200b') {
                     e.preventDefault();
-                    setCaretAt(node, offset);
+                    setCaretAt(node, offset - 1);
                     return;
                 }
                 if (e.key === 'ArrowLeft' && offset === 0) {
                     const prev = node.previousSibling;
                     if (prev?.nodeType === Node.TEXT_NODE && prev.nodeValue.endsWith('\u200b')) {
                         e.preventDefault();
-                        setCaretAt(prev, prev.nodeValue.length);
+                        setCaretAt(prev, Math.max(0, prev.nodeValue.length - 1));
                         return;
                     }
                     if (prev?.nodeType === Node.ELEMENT_NODE && prev.hasAttribute('data-ph-boundary')) {
@@ -493,12 +663,17 @@ export default function TokenEditor({
                     }
                     if (prev?.nodeType === Node.ELEMENT_NODE && prev.hasAttribute('data-ph-name')) {
                         e.preventDefault();
-                        moveCaretAfterChip(prev);
+                        moveCaretBeforeChip(prev);
                         return;
                     }
                 }
                 if (e.key === 'ArrowRight' && offset === node.nodeValue.length) {
                     const next = node.nextSibling;
+                    if (next?.nodeType === Node.TEXT_NODE && next.nodeValue.startsWith('\u200b')) {
+                        e.preventDefault();
+                        setCaretAt(next, 1);
+                        return;
+                    }
                     if (next?.nodeType === Node.ELEMENT_NODE && next.hasAttribute('data-ph-boundary')) {
                         e.preventDefault();
                         setCaretAt(next, 0);
@@ -506,11 +681,7 @@ export default function TokenEditor({
                     }
                     if (next?.nodeType === Node.ELEMENT_NODE && next.hasAttribute('data-ph-name')) {
                         e.preventDefault();
-                        const before = document.createRange();
-                        before.setStartBefore(next);
-                        before.collapse(true);
-                        sel.removeAllRanges();
-                        sel.addRange(before);
+                        moveCaretAfterChip(next);
                         return;
                     }
                 }
@@ -634,21 +805,37 @@ export default function TokenEditor({
         sel.removeAllRanges();
         sel.addRange(range);
 
-        const tokenRe = /\[([A-Za-z0-9_]+)\]/g;
+        const root = rootRef.current;
+        const caretRaw = root
+            ? rawOffsetAt(root, range.startContainer, range.startOffset)
+            : null;
+        const insertStart = caretRaw == null ? 0 : Math.max(0, caretRaw - text.length);
         const names = new Set((placeholders || []).map((p) => p.name));
+        const placeholderPatches = [];
+        const tokenRe = /\[([A-Za-z0-9_]+)\]/g;
         let m;
-        let hasKnownToken = false;
         while ((m = tokenRe.exec(text)) !== null) {
-            if (names.has(m[1])) { hasKnownToken = true; break; }
+            if (!names.has(m[1])) continue;
+            placeholderPatches.push({
+                name: m[1],
+                start: insertStart + m.index,
+                end: insertStart + m.index + m[0].length,
+            });
         }
+        const resourcePatches = [];
+        const resourceRe = /\{\{(CPU|RAM|GPU)\}\}/g;
+        while ((m = resourceRe.exec(text)) !== null) {
+            resourcePatches.push({
+                name: m[1],
+                start: insertStart + m.index,
+                end: insertStart + m.index + m[0].length,
+            });
+        }
+        const hasPatches = placeholderPatches.length > 0 || resourcePatches.length > 0;
 
-        if (hasKnownToken) {
-            const root = rootRef.current;
-            const caretRaw = root
-                ? rawOffsetAt(root, range.startContainer, range.startOffset)
-                : null;
+        if (hasPatches) {
             pendingCaretRef.current = caretRaw;
-            emit();
+            emit({ placeholders: placeholderPatches, resources: resourcePatches });
             skipBuildRef.current = false;
         } else {
             emit();
@@ -681,27 +868,77 @@ export default function TokenEditor({
     };
 
     const handleDoubleClick = (e) => {
-        const chip = e.target.closest?.('[data-ph-name]');
-        if (!chip) return;
+        const chip = e.target.closest?.('[data-ph-name], [data-res-name]');
+        if (chip) {
+            e.preventDefault();
+            const range = document.createRange();
+            range.selectNode(chip);
+            const apply = () => {
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+                syncHiddenSelection();
+            };
+            apply();
+            setTimeout(apply, 0);
+            return;
+        }
+        const doc = document;
+        const pointRange = doc.caretRangeFromPoint?.(e.clientX, e.clientY)
+            || (doc.caretPositionFromPoint
+                ? (() => {
+                    const pos = doc.caretPositionFromPoint(e.clientX, e.clientY);
+                    if (!pos) return null;
+                    const range = document.createRange();
+                    range.setStart(pos.offsetNode, pos.offset);
+                    range.collapse(true);
+                    return range;
+                })()
+                : null);
+        const node = pointRange?.startContainer;
+        if (!node || node.nodeType !== Node.TEXT_NODE) return;
+        const text = node.nodeValue || '';
+        const isWord = (ch) => !!ch && ch !== '\u200b' && !/\s/.test(ch);
+        let start = pointRange.startOffset;
+        let end = start;
+        while (start > 0 && isWord(text[start - 1])) start -= 1;
+        while (end < text.length && isWord(text[end])) end += 1;
+        if (end <= start) return;
         e.preventDefault();
-        const range = document.createRange();
-        range.selectNode(chip);
-        const sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(range);
+        const wordRange = document.createRange();
+        wordRange.setStart(node, start);
+        wordRange.setEnd(node, end);
+        const apply = () => {
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(wordRange);
+            syncHiddenSelection();
+        };
+        apply();
+        setTimeout(apply, 0);
     };
 
     const popPh = popover ? (placeholders || []).find((p) => p.name === popover.name) : null;
 
     return (
         <div ref={hostRef} className={`relative w-full rounded ${compact ? 'border border-transparent bg-white token-editor-compact-scroll' : 'border border-[#d0d0d0] bg-[#fdfdfd]'}`} style={{ height: compact ? 26 : (fillHeight ? '100%' : 320), overflow: 'hidden' }}>
+            <style>{`.token-editor-input::selection, .token-editor-input *::selection { background: transparent; color: inherit; }`}</style>
             {compact && (
                 <style>{`
                     .token-editor-compact-scroll .token-editor-input::-webkit-scrollbar { display: none; height: 0; }
                     .token-editor-compact-scroll .token-editor-input { scrollbar-width: none; -ms-overflow-style: none; }
                 `}</style>
             )}
-            <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 2 }}>
+            <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 1 }}>
+                {selectionBoxes.map((box, index) => (
+                    <div
+                        key={index}
+                        className="absolute bg-[#2f6fd0]/80"
+                        style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+                    />
+                ))}
+            </div>
+            <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 3 }}>
                 {groupLines.map((l, i) => (
                     <div
                         key={i}
@@ -775,10 +1012,16 @@ export default function TokenEditor({
                 suppressContentEditableWarning
                 spellCheck={false}
                 className={`token-editor-input absolute inset-0 outline-none font-mono text-[#333] ${compact ? 'px-1 py-0 text-[11px] overflow-x-auto overflow-y-hidden' : 'overflow-auto px-3 py-3 text-sm'}`}
-                style={compact
-                    ? { whiteSpace: 'pre', wordBreak: 'normal', lineHeight: '24px', fontFamily: 'Consolas, "Courier New", monospace' }
-                    : { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 2.4, fontFamily: 'Consolas, "Courier New", monospace' }}
+                style={{
+                    ...(compact
+                        ? { whiteSpace: 'pre', wordBreak: 'normal', lineHeight: '24px', fontFamily: 'Consolas, "Courier New", monospace' }
+                        : { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 4, fontFamily: 'Consolas, "Courier New", monospace' }),
+                    zIndex: 2,
+                    cursor: 'text',
+                    caretColor: '#333',
+                }}
                 onInput={emit}
+                onScroll={syncLineScroll}
                 onBeforeInput={handleBeforeInput}
                 onCompositionStart={handleCompositionStart}
                 onKeyDown={handleKeyDown}
@@ -798,7 +1041,7 @@ export default function TokenEditor({
                 }}
                 onDoubleClick={handleDoubleClick}
                 onFocus={() => { setFocused(true); onFocus?.(); }}
-                onBlur={() => { setFocused(false); onBlur?.(); }}
+                onBlur={() => { setFocused(false); setSelectionBoxes([]); onBlur?.(); }}
             />
 
             <textarea

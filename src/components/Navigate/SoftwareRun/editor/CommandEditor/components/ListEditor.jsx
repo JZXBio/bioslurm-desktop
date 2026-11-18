@@ -146,6 +146,7 @@ function ListItemCard({
                         compact
                         value={dv.text}
                         placeholders={placeholders || []}
+                        placeholderRanges={dv.ranges}
                         onChange={handleChangeValue}
                         onPlaceholderValueChange={onPlaceholderValueChange}
                         onPlaceholderChoicesChange={onPlaceholderChoicesChange}

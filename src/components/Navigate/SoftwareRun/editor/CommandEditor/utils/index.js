@@ -61,6 +61,50 @@ export function updateTagRange(tag, diff) {
 }
 
 // ============================================================
+// 占位符出现位置
+//   - 只有记录在 ranges 里的 [p_x] 才是真正插入的占位符
+//   - 手输的同名 token 没有 range，不会渲染
+// ============================================================
+export function ensurePlaceholderRanges(text, placeholders) {
+    return (placeholders || []).map((p) => {
+        if (!p) return p;
+        if (Array.isArray(p.ranges)) return p;
+        return { ...p, ranges: [] };
+    });
+}
+
+export function updatePlaceholderRanges(placeholders, diff, text) {
+    const source = String(text || '');
+    return (placeholders || []).map((p) => {
+        if (!p || !Array.isArray(p.ranges) || p.ranges.length === 0) return p;
+        const token = `[${p.name}]`;
+        const ranges = p.ranges
+            .map((range) => updateTagRange(range, diff))
+            .filter((range) => range && source.slice(range.start, range.end) === token);
+        return { ...p, ranges };
+    });
+}
+
+export function ensureResourceRanges(text, ranges) {
+    return Array.isArray(ranges) ? ranges : [];
+}
+
+export function updateResourceRanges(ranges, diff, text) {
+    if (!Array.isArray(ranges) || ranges.length === 0) return ranges;
+    const source = String(text || '');
+    return ranges
+        .map((range) => {
+            const shifted = updateTagRange(range, diff);
+            if (!shifted) return null;
+            const token = `{{${range.name}}}`;
+            return source.slice(shifted.start, shifted.end) === token
+                ? { ...range, ...shifted }
+                : null;
+        })
+        .filter(Boolean);
+}
+
+// ============================================================
 // 字符边界
 // ============================================================
 export function isBoundaryChar(ch) {
@@ -271,10 +315,13 @@ export function cloneFormData(data) {
         inputList: (data.inputList || []).map(cloneListItem),
         outputList: (data.outputList || []).map(cloneListItem),
         scripts: (data.scripts || []).map(x => ({ ...x })),
+        resources: data.resources ? { ...data.resources } : {},
+        resourceRanges: Array.isArray(data.resourceRanges) ? data.resourceRanges.map(r => ({ ...r })) : data.resourceRanges,
         placeholders: (data.placeholders || []).map(x => ({
             ...x,
             color: x.color ? { ...x.color } : x.color,
             choices: Array.isArray(x.choices) ? [...x.choices] : x.choices,
+            ranges: Array.isArray(x.ranges) ? x.ranges.map(r => ({ ...r })) : x.ranges,
         })),
     };
 }
