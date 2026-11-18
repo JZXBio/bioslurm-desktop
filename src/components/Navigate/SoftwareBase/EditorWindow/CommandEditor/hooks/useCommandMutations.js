@@ -139,6 +139,34 @@ function stripPlaceholderFromListItem(item, phName) {
     };
 }
 
+function shiftRangesAfterDeletions(ranges, deletions) {
+    const sorted = [...deletions].sort((a, b) => a.start - b.start);
+    return (ranges || []).map((range) => {
+        let start = range.start;
+        let end = range.end;
+        for (const del of sorted) {
+            const len = del.end - del.start;
+            if (end <= del.start) break;
+            if (start >= del.end) {
+                start -= len;
+                end -= len;
+                continue;
+            }
+            if (start <= del.start && end >= del.end) {
+                end -= len;
+                continue;
+            }
+            if (start >= del.start && end <= del.end) {
+                start = del.start;
+                end = del.start;
+                continue;
+            }
+            end -= Math.min(end, del.end) - del.start;
+        }
+        return { ...range, start, end };
+    }).filter((range) => range.end > range.start);
+}
+
 export function useCommandMutations({
     formData,
     setFormData,
@@ -420,13 +448,16 @@ export function useCommandMutations({
             });
 
             const tokenText = `[${phName}]`;
+            const rawPatches = [];
             let tokenPos = oldRaw.indexOf(tokenText);
             while (tokenPos !== -1) {
-                patchedPvs.push({
+                const patch = {
                     oldStart: tokenPos,
                     oldEnd: tokenPos + tokenText.length,
                     newText: '',
-                });
+                };
+                patchedPvs.push(patch);
+                rawPatches.push({ start: patch.oldStart, end: patch.oldEnd });
                 tokenPos = oldRaw.indexOf(tokenText, tokenPos + tokenText.length);
             }
 
@@ -506,9 +537,12 @@ export function useCommandMutations({
                 tags: shiftedTags,
                 inputList: cleanList(prev.inputList),
                 outputList: cleanList(prev.outputList),
-                placeholders: (prev.placeholders || []).filter(
-                    p => p.id !== phId
-                ),
+                placeholders: (prev.placeholders || [])
+                    .filter(p => p.id !== phId)
+                    .map(p => ({
+                        ...p,
+                        ranges: shiftRangesAfterDeletions(p.ranges, rawPatches),
+                    })),
             };
         });
     }, [formData, setFormData, pushHistory, removePlaceholder]);
