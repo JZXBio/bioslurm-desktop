@@ -859,7 +859,7 @@ export default function TokenEditor({
             e.preventDefault();
             e.stopPropagation();
             const rect = resChip.getBoundingClientRect();
-            const width = 260;
+            const width = 200;
             let left = rect.left;
             if (typeof window !== 'undefined' && left + width > window.innerWidth - 8) {
                 left = Math.max(8, rect.right - width);
@@ -1143,7 +1143,7 @@ export default function TokenEditor({
             {resourcePopover && createPortal(
                 <div
                     data-res-popover="true"
-                    className="fixed z-[2000000] bg-white border border-[#c8c8c8] rounded shadow-xl p-2 w-[260px]"
+                    className="fixed z-[2000000] bg-white border border-[#c8c8c8] rounded shadow-xl p-2 w-[200px]"
                     style={{ left: resourcePopover.left, top: resourcePopover.top }}
                     onMouseDown={(e) => e.stopPropagation()}
                 >
