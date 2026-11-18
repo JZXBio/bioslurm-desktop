@@ -1,6 +1,7 @@
 // electron/modules/run/RunService.js
 import crypto from 'crypto';
 import { getSoftwareRun, saveSoftwareRun } from '../../services/database/repositories/SoftwareRunRepository.js';
+import { getCommandById } from '../../services/database/repositories/SoftwareCommandRepository.js';
 import { getServerConnectId, getUserUuid } from '../../services/ssh/SSHConnectionPool.js';
 import {
     createRunSession,
@@ -47,7 +48,14 @@ export async function startRun(recordOrId) {
     }
 
     const id = makeRunId();
-    const snapshot = buildRunSnapshot(record);
+    if (!config.flow_snapshot && record.command_flow_id) {
+        const flowRecord = await getCommandById(record.command_flow_id);
+        const content = typeof flowRecord?.content_json === 'string'
+            ? (() => { try { return JSON.parse(flowRecord.content_json); } catch { return null; } })()
+            : flowRecord?.content_json;
+        if (content) config.flow_snapshot = content;
+    }
+    const snapshot = buildRunSnapshot({ ...record, config });
     const plan = buildRunPlan({ runId: id, config, snapshot });
     const planErrors = validatePlan(plan);
     if (planErrors.length > 0) throw new Error(planErrors.join('；'));
