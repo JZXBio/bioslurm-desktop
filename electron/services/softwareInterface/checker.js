@@ -630,7 +630,8 @@ function buildHelpBatchCommand(record, script) {
     if (activation === 'conda') {
         const env = String(ac.env || '').trim();
         const conda = String(ac.conda || 'conda');
-        return `${quoteRemotePath(conda)} run${env ? ` -n ${shellQuote(env)}` : ''} ${shell}`;
+        // 不要加载 login/profile，否则 .bashrc 里的 conda activate base 会覆盖目标环境
+        return `${quoteRemotePath(conda)} run${env ? ` -n ${shellQuote(env)}` : ''} bash --noprofile --norc -c ${shellQuote(script)}`;
     }
     if (activation === 'module') {
         return `${modulePrefix(ac)}${shell}`;

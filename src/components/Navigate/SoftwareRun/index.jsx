@@ -1,0 +1,1876 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import FileTypeIcon from '../../MiddlePanel/FileManager/components/FileIcon';
+import { ACTIVATION_LABELS, activationSubDetail } from '../SoftwareInterface/utils/softwareMeta';
+import RunCard, { StatusBadge } from './RunCard';
+import FlowPickerModal from './FlowPickerModal';
+import CommandConfigTable from './CommandConfigTable';
+import MatrixModal from './MatrixModal';
+import InputConfigSection from './InputConfigSection';
+import RunFlowViewer from './RunFlowViewer';
+import ConfirmDialog from '../SoftwareBase/shared/ConfirmDialog';
+import useSoftwareOptions from './useSoftwareOptions';
+import useRunList from './useRunList';
+import {
+    RUN_TABS, RUN_STEPS, ensureRunDirOnce, makeDefaultDraft, splitRunPath,
+    normalizeInputMode, matrixParseError, shellSingleQuote, parseMatrix, joinRunPath,
+    isFlowRecord, absolutizePath, shellQuotePath, getUserId, formatTime,
+} from './runModel';
+
+
+function FileIcon({ className = 'w-4 h-4' }) {
+    return (
+        <svg viewBox="0 0 20 20" className={className} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
+            <path d="M5 2.5h7l3.5 3.5v11.5h-10.5z" />
+            <path d="M12 2.5V6h3.5" />
+        </svg>
+    );
+}
+
+export default function SoftwareRunWorkspace({ visible = true }) {
+    const [viewMode, setViewMode] = useState('card');
+    const [tab, setTab] = useState('all');
+    const [flowViewerOpen, setFlowViewerOpen] = useState(false);
+    const [flowViewerPath, setFlowViewerPath] = useState([]);
+    const [selectedRunIds, setSelectedRunIds] = useState([]);
+    const [lastRunId, setLastRunId] = useState(null);
+    const [runSelectionBox, setRunSelectionBox] = useState(null);
+    const runListRef = useRef(null);
+    const runDragRef = useRef(null);
+    const suppressRunClickRef = useRef(false);
+    const userUuid = useMemo(getUserId, []);
+    const {
+        loading,
+        error,
+        setError,
+        setSelectedId,
+        load,
+        visibleRuns,
+    } = useRunList({ visible, userUuid, tab });
+    const [createOpen, setCreateOpen] = useState(false);
+    const [editorWin, setEditorWin] = useState({ x: 120, y: 80, w: 520, h: 260, maximized: false, minimized: false });
+    const [titleBarSlot, setTitleBarSlot] = useState(null);
+    const runRootRef = useRef(null);
+
+    const selectRun = (run, event) => {
+        if (suppressRunClickRef.current) {
+            suppressRunClickRef.current = false;
+            return;
+        }
+        const ctrl = event?.ctrlKey || event?.metaKey;
+        const shift = event?.shiftKey;
+        let next;
+        if (ctrl) {
+            next = selectedRunIds.includes(run.id)
+                ? selectedRunIds.filter((id) => id !== run.id)
+                : [...selectedRunIds, run.id];
+        } else if (shift) {
+            next = selectedRunIds.includes(run.id) ? selectedRunIds : [...selectedRunIds, run.id];
+        } else {
+            next = [run.id];
+        }
+        setSelectedRunIds(next);
+        setSelectedId(next[next.length - 1] || null);
+        setLastRunId(run.id);
+    };
+
+    const openRunMenu = (event, run) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setBlankRunMenu(null);
+        const inSelection = selectedRunIds.includes(run.id);
+        const ids = inSelection ? [...selectedRunIds] : [run.id];
+        if (!inSelection) {
+            setSelectedRunIds([run.id]);
+            setSelectedId(run.id);
+            setLastRunId(run.id);
+        }
+        setRunMenu({ x: event.clientX, y: event.clientY, run, ids });
+    };
+
+    const deleteRuns = async (ids) => {
+        const unique = [...new Set(ids || [])].filter(Boolean);
+        if (unique.length === 0) return;
+        setDeleteRunsConfirm(null);
+        setRunMenu(null);
+        const results = await Promise.all(unique.map(async (id) => {
+            try {
+                const res = await window.electronAPI?.softwareRunDelete?.(id);
+                return res?.success ? null : (res?.error || '删除失败');
+            } catch (e) {
+                return e.message || '删除失败';
+            }
+        }));
+        const failed = results.filter(Boolean);
+        setSelectedRunIds((prev) => prev.filter((id) => !unique.includes(id)));
+        setSelectedId((prev) => (unique.includes(prev) ? null : prev));
+        setLastRunId((prev) => (unique.includes(prev) ? null : prev));
+        await load();
+        if (failed.length > 0) setError(failed[0]);
+    };
+
+    const openBlankRunMenu = (event) => {
+        if (event.target.closest?.('[data-run-id]')) return;
+        event.preventDefault();
+        setRunMenu(null);
+        setBlankRunMenu({ x: event.clientX, y: event.clientY });
+    };
+
+    const handleRunAreaMouseDown = (event) => {
+        if (event.button !== 0) return;
+        if (event.target.closest?.('input,textarea,select,a')) return;
+        const item = event.target.closest?.('[data-run-id]');
+        const baseIds = [...selectedRunIds];
+        runDragRef.current = {
+            down: true,
+            startX: event.clientX,
+            startY: event.clientY,
+            baseIds,
+            dragged: false,
+            startedOnItem: !!item,
+        };
+    };
+
+    useEffect(() => {
+        const onMove = (event) => {
+            const drag = runDragRef.current;
+            if (!drag?.down) return;
+            const dx = Math.abs(event.clientX - drag.startX);
+            const dy = Math.abs(event.clientY - drag.startY);
+            if (!drag.dragged && dx < 4 && dy < 4) return;
+            drag.dragged = true;
+            event.preventDefault();
+            const left = Math.min(drag.startX, event.clientX);
+            const top = Math.min(drag.startY, event.clientY);
+            const width = Math.abs(event.clientX - drag.startX);
+            const height = Math.abs(event.clientY - drag.startY);
+            setRunSelectionBox({ left, top, width, height });
+            const container = runListRef.current;
+            if (!container) return;
+            const hits = [];
+            container.querySelectorAll('[data-run-id]').forEach((el) => {
+                const rect = el.getBoundingClientRect();
+                if (rect.right >= left && rect.left <= left + width && rect.bottom >= top && rect.top <= top + height) {
+                    hits.push(el.getAttribute('data-run-id'));
+                }
+            });
+            const toggle = event.ctrlKey || event.metaKey;
+            const additive = event.shiftKey;
+            let next;
+            if (toggle) {
+                next = [...drag.baseIds];
+                hits.forEach((id) => {
+                    const index = next.indexOf(id);
+                    if (index >= 0) next.splice(index, 1);
+                    else next.push(id);
+                });
+            } else if (additive) {
+                next = [...new Set([...drag.baseIds, ...hits])];
+            } else {
+                next = hits;
+            }
+            setSelectedRunIds(next);
+            setSelectedId(next[next.length - 1] || null);
+            const hovered = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('[data-run-id]');
+            const hoveredId = hovered?.getAttribute('data-run-id');
+            if (hoveredId && next.includes(hoveredId)) setLastRunId(hoveredId);
+            else if (next.length > 0) setLastRunId(next[next.length - 1]);
+        };
+        const onUp = () => {
+            const drag = runDragRef.current;
+            if (!drag?.down) return;
+            if (drag.dragged) {
+                suppressRunClickRef.current = true;
+                setTimeout(() => { suppressRunClickRef.current = false; }, 60);
+            } else if (!drag.startedOnItem) {
+                setSelectedRunIds([]);
+                setSelectedId(null);
+            }
+            runDragRef.current = { ...drag, down: false };
+            setRunSelectionBox(null);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        return () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+    }, [selectedRunIds, setSelectedId]);
+
+    useEffect(() => {
+        const onKey = (event) => {
+            const tag = String(event.target?.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable) return;
+            if ((event.key === 'Delete' || event.key === 'Backspace') && selectedRunIds.length > 0 && !flowViewerOpen && !createOpen) {
+                event.preventDefault();
+                setDeleteRunsConfirm([...selectedRunIds]);
+                return;
+            }
+            if (!(event.ctrlKey || event.metaKey) || String(event.key).toLowerCase() !== 'a') return;
+            if (flowViewerOpen || createOpen) return;
+            const root = runListRef.current;
+            if (!root || root.offsetParent === null) return;
+            event.preventDefault();
+            const ids = visibleRuns.map((run) => run.id);
+            setSelectedRunIds(ids);
+            setSelectedId(ids[ids.length - 1] || null);
+            setLastRunId(ids[ids.length - 1] || null);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [visibleRuns, setSelectedId, flowViewerOpen, createOpen, selectedRunIds]);
+    const [draft, setDraft] = useState(makeDefaultDraft);
+    const [step, setStep] = useState(1);
+    const [commandSelections, setCommandSelections] = useState({});
+    const [preSelections, setPreSelections] = useState({});
+    const [inputValues, setInputValues] = useState({});
+    const [inputMeta, setInputMeta] = useState({});
+    const [matrixModal, setMatrixModal] = useState(null);
+    const [matrixLibrary, setMatrixLibrary] = useState([]);
+    const [matrixMenu, setMatrixMenu] = useState(null);
+    const [inputTooltip, setInputTooltip] = useState(null);
+    const [commandMenu, setCommandMenu] = useState(null);
+    const pendingSelectionRef = useRef({});
+    const [runMenu, setRunMenu] = useState(null);
+    const [blankRunMenu, setBlankRunMenu] = useState(null);
+    const [deleteRunsConfirm, setDeleteRunsConfirm] = useState(null);
+    const [draftId, setDraftId] = useState('');
+    const [flowPickerOpen, setFlowPickerOpen] = useState(false);
+    const [flowSearch, setFlowSearch] = useState('');
+    const [selectedFlowRecord, setSelectedFlowRecord] = useState(null);
+    const [flowSnapshot, setFlowSnapshot] = useState(null);
+    const [flowViewerRect, setFlowViewerRect] = useState(null);
+    const [pathPicker, setPathPicker] = useState({ open: false, mode: 'dir', target: null, path: '', input: '', entries: [], loading: false, error: '', history: [] });
+    const [pickerMenu, setPickerMenu] = useState(null);
+    const [pickerNewFolder, setPickerNewFolder] = useState(null);
+    const [pickerFilter, setPickerFilter] = useState('');
+    const [pickerShowFolders, setPickerShowFolders] = useState(true);
+    const [pickerShowFiles, setPickerShowFiles] = useState(true);
+    const [homeDir, setHomeDir] = useState('');
+    const [pickerPanelWidth, setPickerPanelWidth] = useState(170);
+    const pickerScrollRef = useRef(null);
+    const filteredPickerEntries = useMemo(() => {
+        const keyword = pickerFilter.trim().toLowerCase();
+        return pathPicker.entries.filter((entry) => {
+            if (entry.isDirectory ? !pickerShowFolders : !pickerShowFiles) return false;
+            if (!keyword) return true;
+            return String(entry.name || '').toLowerCase().includes(keyword);
+        });
+    }, [pathPicker.entries, pickerFilter, pickerShowFolders, pickerShowFiles]);
+    const pickerVirtualizer = useVirtualizer({
+        count: filteredPickerEntries.length,
+        getScrollElement: () => pickerScrollRef.current,
+        estimateSize: () => 30,
+        overscan: 10,
+    });
+    const [saving, setSaving] = useState(false);
+    const {
+        visibleFlows,
+        activeFlow,
+        commandItems,
+        inputFields,
+        placeholderHints,
+        preSelectFields,
+    } = useSoftwareOptions({
+        visible,
+        userUuid,
+        flowSearch,
+        selectedFlowRecord,
+        draftFlowId: draft.flowId,
+        flowSnapshot,
+    });
+    useEffect(() => {
+        if (!draft.flowId) {
+            setCommandSelections({});
+            setPreSelections({});
+            pendingSelectionRef.current = {};
+            return;
+        }
+        const pending = pendingSelectionRef.current || {};
+        const hasPending = Object.keys(pending).length > 0;
+        if (hasPending && commandItems.length === 0) return;
+        const next = {};
+        commandItems.forEach((item) => {
+            if (hasPending) {
+                const saved = pending[item.hierarchy];
+                if (saved && item.options.some((option) => option.id === saved)) next[item.key] = saved;
+            } else if (item.options[0]) {
+                next[item.key] = item.options[0].id;
+            }
+        });
+        pendingSelectionRef.current = {};
+        setCommandSelections(next);
+    }, [commandItems, draft.flowId]);
+
+    useEffect(() => {
+        const frame = runRootRef.current?.closest?.('[data-sb-window-root]');
+        setTitleBarSlot(frame?.querySelector?.('[data-sb-titlebar-slot]') || null);
+    }, []);
+
+    const saveRun = async (closeAfter = false) => {
+        const value = draft.name.trim() || '未命名作业';
+        if (saving) return false;
+        setSaving(true);
+        setError('');
+        try {
+            const res = await window.electronAPI.softwareRunSave({
+                id: draftId || undefined,
+                user_uuid: userUuid,
+                name: value,
+                status: 'pending',
+                command_flow_id: draft.flowId,
+                command_flow_name: draft.flowName,
+                config: {
+                    intermediate_dir: draft.intermediate.trim(),
+                    input_files: Object.values(inputValues).filter(Boolean).join('\n'),
+                    inputs: inputValues,
+                    input_meta: inputMeta,
+                    run_mode: draft.runMode,
+                    note: draft.note,
+                    flow_snapshot: flowSnapshot || (activeFlow?.content_json ? JSON.parse(JSON.stringify(activeFlow.content_json)) : null),
+                    commands: commandItems
+                        .map((item) => {
+                            const software = item.options.find((option) => option.id === commandSelections[item.key]);
+                            if (!software) return null;
+                            return {
+                                name: item.name,
+                                hierarchy: item.hierarchy,
+                                software_interface_id: software.id,
+                                path: software.check_target || software.address || '',
+                            };
+                        })
+                        .filter(Boolean),
+                    pre_selections: preSelections,
+                },
+            });
+            if (!res?.success) throw new Error(res?.error || '保存作业失败');
+            setDraftId(res.record?.id || draftId);
+            if (!draft.name.trim()) setDraft((prev) => ({ ...prev, name: value }));
+            await load();
+            if (res.record?.id) {
+                setSelectedId(res.record.id);
+                setSelectedRunIds([res.record.id]);
+                setLastRunId(res.record.id);
+            }
+            if (closeAfter) {
+                setCreateOpen(false);
+                setFlowViewerOpen(false);
+                setDraftId('');
+                setDraft(makeDefaultDraft());
+                setStep(1);
+                setCommandSelections({});
+                setPreSelections({});
+                setInputValues({});
+                setInputMeta({});
+                setSelectedFlowRecord(null);
+                setFlowSnapshot(null);
+            }
+            return true;
+        } catch (e) {
+            setError(e.message || '保存作业失败');
+            return false;
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const openCreate = () => {
+        const next = makeDefaultDraft();
+        if (homeDir) {
+            next.intermediate = absolutizePath(next.intermediate, homeDir);
+        }
+        setDraftId('');
+        setDraft(next);
+        setStep(1);
+        setCommandSelections({});
+        setPreSelections({});
+        setInputValues({});
+        setInputMeta({});
+        setSelectedFlowRecord(null);
+        setFlowSnapshot(null);
+        setFlowSearch('');
+        setEditorWin((prev) => ({ ...prev, x: 120, y: 80, w: 620, h: 430, maximized: false, minimized: false }));
+        setFlowViewerOpen(false);
+        setCreateOpen(true);
+    };
+
+    const openRunEditor = async (run) => {        const config = run.config || {};
+        setRunMenu(null);
+        setDraftId(run.id);
+        setDraft({
+            name: run.name || '',
+            intermediate: config.intermediate_dir || '',
+            flowId: run.command_flow_id || '',
+            flowName: run.command_flow_name || '',
+            runMode: config.run_mode || 'direct',
+            note: config.note || '',
+        });
+        setInputValues(config.inputs || {});
+        setFlowSnapshot(config.flow_snapshot || null);
+        setInputMeta(config.input_meta || {});
+        setMatrixLibrary(Object.entries(config.input_meta || {})
+            .filter(([, meta]) => meta?.columns > 0 && meta?.matrix)
+            .map(([key, meta], index) => ({
+                id: meta.matrixId || `saved_${key}`,
+                label: meta.path ? String(meta.path).split('/').pop() : `矩阵 ${index + 1}`,
+                path: meta.path || '',
+                text: meta.matrix,
+                rows: meta.rows || 0,
+                columns: meta.columns,
+                warning: meta.warning || '',
+                skipHeader: !!meta.skipHeader,
+                skipFirstColumn: !!meta.skipFirstColumn,
+                ignoreComments: meta.ignoreComments !== false,
+            collapseDelimiter: meta.collapseDelimiter !== false,
+                delimiter: meta.delimiter || 'auto',
+                customDelimiter: meta.customDelimiter || '',
+            })));
+        pendingSelectionRef.current = Array.isArray(config.commands)
+            ? Object.fromEntries(config.commands
+                .filter((item) => item.hierarchy && item.software_interface_id)
+                .map((item) => [item.hierarchy, item.software_interface_id]))
+            : {};
+        setCommandSelections({});
+        setPreSelections(config.pre_selections || {});
+        setStep(1);
+        setSelectedFlowRecord(null);
+        setEditorWin((prev) => ({ ...prev, x: 120, y: 80, w: 620, h: 430, maximized: false, minimized: false }));
+        setCreateOpen(true);
+        if (run.command_flow_id) {
+            try {
+                const res = await window.electronAPI.softwareCommandGet(run.command_flow_id);
+                if (res?.success && res.record) {
+                    setSelectedFlowRecord(res.record);
+                    if (!config.flow_snapshot && res.record.content_json) {
+                        setFlowSnapshot(JSON.parse(JSON.stringify(res.record.content_json)));
+                    }
+                }
+            } catch { /* ignore */ }
+        }
+    };
+
+    useEffect(() => {
+        if (!runMenu) return undefined;
+        const close = () => setRunMenu(null);
+        window.addEventListener('mousedown', close);
+        return () => window.removeEventListener('mousedown', close);
+    }, [runMenu]);
+
+    useEffect(() => {
+        if (!blankRunMenu) return undefined;
+        const close = () => setBlankRunMenu(null);
+        window.addEventListener('mousedown', close);
+        return () => window.removeEventListener('mousedown', close);
+    }, [blankRunMenu]);
+
+    useEffect(() => {
+        if (!commandMenu) return undefined;
+        const close = (event) => {
+            if (event?.target?.closest?.('[data-command-menu]')) return;
+            setCommandMenu(null);
+        };
+        window.addEventListener('mousedown', close, true);
+        return () => window.removeEventListener('mousedown', close, true);
+    }, [commandMenu]);
+
+    useEffect(() => {
+        if (!matrixMenu) return undefined;
+        const close = (event) => {
+            if (event?.target?.closest?.('[data-matrix-menu]')) return;
+            setMatrixMenu(null);
+        };
+        window.addEventListener('mousedown', close, true);
+        return () => window.removeEventListener('mousedown', close, true);
+    }, [matrixMenu]);
+
+    const patchDraft = (patch) => setDraft((prev) => ({ ...prev, ...patch }));
+
+    const ensureRunDir = useCallback(async () => {
+        const home = await ensureRunDirOnce();
+        if (home) setHomeDir(home);
+        return home;
+    }, []);
+
+    useEffect(() => {
+        if (visible) ensureRunDir();
+    }, [visible, ensureRunDir]);
+
+    useEffect(() => {
+        if (!homeDir) return;
+        setDraft((prev) => {
+            const intermediate = absolutizePath(prev.intermediate, homeDir);
+            if (intermediate === prev.intermediate) return prev;
+            return { ...prev, intermediate };
+        });
+    }, [homeDir]);
+
+    const toDisplayPath = (path) => path;
+
+    const toAbsolutePath = (path) => {
+        if (homeDir && (path === '~' || path.startsWith('~/'))) {
+            return `${homeDir}${path.slice(1)}`;
+        }
+        return path;
+    };
+
+    const loadPickerPath = async (path, pushHistory = true) => {
+        const targetPath = absolutizePath(path || '~', homeDir);
+        setPathPicker((prev) => ({
+            ...prev,
+            loading: true,
+            error: '',
+            input: targetPath,
+            history: pushHistory && prev.path && prev.path !== targetPath
+                ? [...prev.history, prev.path].slice(-20)
+                : prev.history,
+        }));
+        try {
+            const res = await window.electronAPI.sshListFiles(targetPath);
+            if (!res?.success) throw new Error(res?.error || '读取目录失败');
+            const entries = (res.files || [])
+                .filter((item) => item.filename !== '.' && item.filename !== '..')
+                .map((item) => ({
+                    ...item,
+                    name: item.name || item.filename,
+                    isDirectory: !!item.isDirectory,
+                    path: item.path || joinRunPath(targetPath, item.name || item.filename),
+                }))
+                .sort((a, b) => {
+                    if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+                    return String(a.name).localeCompare(String(b.name));
+                });
+            setPathPicker((prev) => ({ ...prev, loading: false, entries, path: targetPath, input: targetPath }));
+            return true;
+        } catch (e) {
+            setPathPicker((prev) => ({
+                ...prev,
+                loading: false,
+                entries: prev.entries,
+                error: e.message || '读取目录失败',
+                input: prev.path || targetPath,
+            }));
+            return false;
+        }
+    };
+
+    const commitPickerPath = async () => {
+        const raw = String(pathPicker.input || '').trim();
+        if (!raw) {
+            setPathPicker((prev) => ({ ...prev, input: prev.path }));
+            return;
+        }
+        const expanded = raw === '~'
+            ? homeDir
+            : (raw.startsWith('~/') ? `${homeDir}${raw.slice(1)}` : raw);
+        const absolute = expanded.startsWith('/') ? expanded : joinRunPath(pathPicker.path, expanded);
+        if (absolute === pathPicker.path) return;
+        const ok = await loadPickerPath(absolute, true);
+        if (!ok) setPathPicker((prev) => ({ ...prev, input: prev.path }));
+    };
+
+    const openPathPicker = async (target) => {
+        if (!homeDir) await ensureRunDir();
+        const [dir] = splitRunPath(draft[target]);
+        const absolute = toAbsolutePath(dir);
+        setPickerFilter('');
+        setPickerShowFolders(true);
+        setPickerShowFiles(true);
+        setPathPicker({ open: true, mode: 'dir', target, path: absolute, input: absolute, entries: [], loading: false, error: '', history: [] });
+        loadPickerPath(absolute, false);
+    };
+
+    const openInputPicker = async (key) => {
+        if (!homeDir) await ensureRunDir();
+        const current = inputValues[key] || '';
+        const [dir] = current ? splitRunPath(current) : [homeDir || '~'];
+        const absolute = toAbsolutePath(dir);
+        const mode = inputMetaOf(key).mode === 'multi_files' ? 'files' : 'file';
+        setPickerFilter('');
+        setPickerShowFolders(true);
+        setPickerShowFiles(true);
+        setPathPicker({ open: true, mode, target: key, path: absolute, input: absolute, entries: [], loading: false, error: '', history: [] });
+        loadPickerPath(absolute, false);
+    };
+
+    const openMatrixPicker = async (key) => {
+        if (!homeDir) await ensureRunDir();
+        const current = matrixModal?.path || inputValues[key] || '';
+        const [dir] = current ? splitRunPath(current) : [homeDir || '~'];
+        const absolute = toAbsolutePath(dir);
+        setPickerFilter('');
+        setPickerShowFolders(true);
+        setPickerShowFiles(true);
+        setPathPicker({ open: true, mode: 'matrix', target: key, path: absolute, input: absolute, entries: [], loading: false, error: '', history: [] });
+        loadPickerPath(absolute, false);
+    };
+
+    const openMatrixModal = (field, source = 'text', entry = null) => {
+        const base = entry || null;
+        setMatrixModal({
+            key: field.key,
+            field,
+            source,
+            matrixId: base?.id || '',
+            path: base?.path || '',
+            text: base?.text ?? '',
+            rows: base?.rows ?? 0,
+            columns: base?.columns ?? 0,
+            error: '',
+            warning: '',
+            skipHeader: base ? !!base.skipHeader : false,
+            skipFirstColumn: base ? !!base.skipFirstColumn : false,
+            ignoreComments: base ? base.ignoreComments !== false : true,
+            collapseDelimiter: base ? base.collapseDelimiter !== false : true,
+            delimiter: base?.delimiter || 'auto',
+            customDelimiter: base?.customDelimiter || '',
+        });
+        if (source === 'file') {
+            setTimeout(() => openMatrixPicker(field.key), 0);
+        }
+    };
+
+    const updateMatrixModalParse = (patch) => {
+        setMatrixModal((prev) => {
+            const next = { ...prev, ...patch };
+            const parsed = parseMatrix(next.text || '', next);
+            return { ...next, rows: parsed.rows, columns: parsed.columns, warning: matrixParseError(parsed), error: '' };
+        });
+    };
+
+    const applyMatrixModal = () => {
+        if (!matrixModal) return;
+        const parsed = parseMatrix(matrixModal.text || '', matrixModal);
+        if (parsed.columns <= 0) {
+            setMatrixModal((prev) => ({ ...prev, error: '矩阵为空或无法解析列' }));
+            return;
+        }
+        const matrixId = matrixModal.matrixId || `matrix_${Date.now()}`;
+        const entry = {
+            id: matrixId,
+            label: matrixModal.path ? String(matrixModal.path).split('/').pop() : `矩阵 ${matrixLibrary.length + 1}`,
+            path: matrixModal.path || '',
+            text: matrixModal.text || '',
+            rows: matrixModal.rows || parsed.rows,
+            columns: parsed.columns,
+            warning: matrixParseError(parsed),
+            skipHeader: !!matrixModal.skipHeader,
+            skipFirstColumn: !!matrixModal.skipFirstColumn,
+            ignoreComments: matrixModal.ignoreComments !== false,
+            collapseDelimiter: matrixModal.collapseDelimiter !== false,
+            delimiter: matrixModal.delimiter || 'auto',
+            customDelimiter: matrixModal.customDelimiter || '',
+        };
+        setMatrixLibrary((prev) => (
+            prev.some((item) => item.id === matrixId)
+                ? prev.map((item) => (item.id === matrixId ? entry : item))
+                : [...prev, entry]
+        ));
+        setInputValues((prev) => ({ ...prev, [matrixModal.key]: matrixModal.path || '' }));
+        applyInputMatrix(matrixModal.key, matrixModal.text || '', matrixModal.path ? 'file' : 'manual', parsed.rows, matrixModal);
+        setInputMeta((prev) => {
+            const next = { ...prev };
+            Object.keys(next).forEach((key) => {
+                if (next[key]?.matrixId !== matrixId) return;
+                next[key] = {
+                    ...next[key],
+                    matrixId,
+                    columns: entry.columns,
+                    rows: entry.rows,
+                    matrix: entry.text,
+                    skipHeader: entry.skipHeader,
+                    skipFirstColumn: entry.skipFirstColumn,
+                    ignoreComments: entry.ignoreComments,
+                    collapseDelimiter: entry.collapseDelimiter,
+                    delimiter: entry.delimiter,
+                    customDelimiter: entry.customDelimiter,
+                };
+            });
+            next[matrixModal.key] = {
+                ...(next[matrixModal.key] || {}),
+                mode: 'multi_matrix',
+                matrixId,
+                columns: entry.columns,
+                rows: entry.rows,
+                matrix: entry.text,
+                skipHeader: entry.skipHeader,
+                skipFirstColumn: entry.skipFirstColumn,
+                ignoreComments: entry.ignoreComments,
+                collapseDelimiter: entry.collapseDelimiter,
+                delimiter: entry.delimiter,
+                customDelimiter: entry.customDelimiter,
+            };
+            return next;
+        });
+        setMatrixModal(null);
+    };
+
+    const clearMatrixForField = (field) => {
+        setInputMeta((prev) => ({
+            ...prev,
+            [field.key]: {
+                ...(prev[field.key] || {}),
+                mode: 'multi_matrix',
+                matrixId: '',
+                matrix: '',
+                rows: 0,
+                columns: 0,
+                column: 1,
+                error: '',
+            },
+        }));
+        setInputValues((prev) => ({ ...prev, [field.key]: '' }));
+        setMatrixMenu(null);
+    };
+
+    const removeMatrixFromLibrary = (entry) => {
+        setMatrixLibrary((prev) => prev.filter((item) => item.id !== entry.id));
+        setInputMeta((prev) => Object.fromEntries(Object.entries(prev).map(([key, meta]) => (
+            meta?.matrixId === entry.id
+                ? [key, { ...meta, matrixId: '', matrix: '', rows: 0, columns: 0, column: 1, error: '' }]
+                : [key, meta]
+        ))));
+    };
+
+    const deleteMatrixFromModal = () => {
+        if (!matrixModal?.matrixId) return;
+        removeMatrixFromLibrary({ id: matrixModal.matrixId });
+        setMatrixModal(null);
+    };
+
+    const chooseMatrixForField = (field, entry) => {
+        const conflict = Object.entries(inputMeta).find(([key, meta]) => (
+            key !== field.key
+            && normalizeInputMode(meta?.mode) === 'multi_matrix'
+            && meta.columns > 0
+            && meta.columns !== entry.columns
+        ));
+        setInputValues((prev) => ({ ...prev, [field.key]: entry.path || '' }));
+        setInputMeta((prev) => ({
+            ...prev,
+            [field.key]: {
+                ...(prev[field.key] || {}),
+                mode: 'multi_matrix',
+                matrixId: entry.id,
+                matrix: entry.text,
+                rows: entry.rows,
+                columns: entry.columns,
+                warning: entry.warning || '',
+                skipHeader: !!entry.skipHeader,
+                skipFirstColumn: !!entry.skipFirstColumn,
+                ignoreComments: entry.ignoreComments !== false,
+                collapseDelimiter: entry.collapseDelimiter !== false,
+                delimiter: entry.delimiter || 'auto',
+                customDelimiter: entry.customDelimiter || '',
+                column: 1,
+                error: conflict ? `多输入列数必须一致：当前 ${entry.columns} 列，其他 ${conflict[1].columns} 列` : '',
+            },
+        }));
+        setMatrixMenu(null);
+    };
+
+    const inputMetaOf = (key) => {
+        const meta = inputMeta[key] || {};
+        return {
+            mode: normalizeInputMode(meta.mode),
+            column: meta.column || 1,
+            columns: meta.columns || 0,
+            rows: meta.rows || 0,
+            matrixId: meta.matrixId || '',
+            matrix: meta.matrix || '',
+            skipHeader: !!meta.skipHeader,
+            skipFirstColumn: !!meta.skipFirstColumn,
+            ignoreComments: meta.ignoreComments !== false,
+            collapseDelimiter: meta.collapseDelimiter !== false,
+            delimiter: meta.delimiter || 'auto',
+            customDelimiter: meta.customDelimiter || '',
+            files: Array.isArray(meta.files) ? meta.files : [],
+            warning: meta.warning || '',
+            error: meta.error || '',
+        };
+    };
+
+    const applyInputMatrix = (key, text, source = 'manual', rowCount = 0, options = {}) => {
+        const parsed = parseMatrix(text, options);
+        const columns = parsed.columns;
+        const rows = rowCount || parsed.rows;
+        const conflict = Object.entries(inputMeta).find(([otherKey, meta]) => (
+            otherKey !== key
+            && normalizeInputMode(meta?.mode) === 'multi_matrix'
+            && meta.columns > 0
+            && columns > 0
+            && meta.columns !== columns
+        ));
+        setInputMeta((prev) => ({
+            ...prev,
+            [key]: {
+                ...(prev[key] || {}),
+                mode: 'multi_matrix',
+                columns,
+                rows,
+                matrix: text,
+                source,
+                skipHeader: !!options.skipHeader,
+                skipFirstColumn: !!options.skipFirstColumn,
+                ignoreComments: options.ignoreComments !== false,
+                collapseDelimiter: options.collapseDelimiter !== false,
+                delimiter: options.delimiter || 'auto',
+                customDelimiter: options.customDelimiter || '',
+                column: Math.min(prev[key]?.column || 1, Math.max(columns, 1)),
+                warning: matrixParseError(parsed),
+                error: conflict ? `多输入列数必须一致：当前 ${columns} 列，其他 ${conflict[1].columns} 列` : '',
+            },
+        }));
+    };
+
+    const selectAllPickerFolders = () => {
+        const folders = filteredPickerEntries.filter((entry) => entry.isDirectory).map((entry) => entry.path);
+        if (folders.length === 0) return;
+        setInputMeta((prev) => {
+            const current = prev[pathPicker.target]?.files || [];
+            const merged = [...current, ...folders.filter((folder) => !current.includes(folder))];
+            return { ...prev, [pathPicker.target]: { ...(prev[pathPicker.target] || {}), files: merged } };
+        });
+    };
+
+    const selectAllPickerFiles = () => {
+        const files = filteredPickerEntries.filter((entry) => !entry.isDirectory).map((entry) => entry.path);
+        if (files.length === 0) return;
+        setInputMeta((prev) => {
+            const current = prev[pathPicker.target]?.files || [];
+            const merged = [...current, ...files.filter((file) => !current.includes(file))];
+            return { ...prev, [pathPicker.target]: { ...(prev[pathPicker.target] || {}), files: merged } };
+        });
+    };
+
+    const startPickerResize = (event) => {        event.preventDefault();
+        const startX = event.clientX;
+        const startWidth = pickerPanelWidth;
+        const onMove = (moveEvent) => {
+            const next = Math.max(120, Math.min(360, startWidth - (moveEvent.clientX - startX)));
+            setPickerPanelWidth(next);
+        };
+        const onUp = () => {
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+    };
+
+    const selectInputFile = async (entry) => {
+        if (!entry || entry.isDirectory) return;
+        const key = pathPicker.target;
+        if (pathPicker.mode === 'matrix') {
+            setPathPicker((prev) => ({ ...prev, open: false }));
+            try {
+                const res = await window.electronAPI.sshExec(`head -n 100 -- ${shellSingleQuote(entry.path)}`);
+                if (!res?.success) throw new Error(res?.stderr || '读取矩阵失败');
+                let rowCount = 0;
+                try {
+                    const countRes = await window.electronAPI.sshExec(`wc -l < ${shellSingleQuote(entry.path)}`);
+                    rowCount = Number(String(countRes?.stdout || '').trim()) || 0;
+                } catch { /* ignore */ }
+                const parsed = parseMatrix(res.stdout || '');
+                setMatrixModal((prev) => ({
+                    ...(prev || {}),
+                    key,
+                    path: entry.path,
+                    text: res.stdout || '',
+                    rows: rowCount || parsed.rows,
+                    columns: parsed.columns,
+                    skipHeader: false,
+                    skipFirstColumn: false,
+                    ignoreComments: true,
+                    collapseDelimiter: true,
+                    delimiter: 'auto',
+                    customDelimiter: '',
+                    warning: matrixParseError(parsed),
+                    error: '',
+                }));
+            } catch (e) {
+                setMatrixModal((prev) => ({ ...(prev || {}), key, error: e.message || '读取矩阵失败' }));
+            }
+            return;
+        }
+        setInputValues((prev) => ({ ...prev, [key]: entry.path }));
+        const mode = inputMetaOf(key).mode;
+        if (mode === 'multi_files') {
+            setInputMeta((prev) => {
+                const current = Array.isArray(prev[key]?.files) ? prev[key].files : [];
+                const files = current.includes(entry.path) ? current : [...current, entry.path];
+                return { ...prev, [key]: { ...(prev[key] || {}), mode: 'multi_files', files } };
+            });
+            return;
+        }
+        setPathPicker((prev) => ({ ...prev, open: false }));
+        if (mode === 'multi_matrix') {
+            try {
+                const res = await window.electronAPI.sshExec(`head -n 100 -- ${shellSingleQuote(entry.path)}`);
+                if (!res?.success) throw new Error(res?.stderr || '读取矩阵失败');
+                let rowCount = 0;
+                try {
+                    const countRes = await window.electronAPI.sshExec(`wc -l < ${shellSingleQuote(entry.path)}`);
+                    rowCount = Number(String(countRes?.stdout || '').trim()) || 0;
+                } catch { /* ignore */ }
+                applyInputMatrix(key, res.stdout || '', 'file', rowCount);
+            } catch (e) {
+                setInputMeta((prev) => ({
+                    ...prev,
+                    [key]: { ...(prev[key] || { mode: 'multi_matrix' }), mode: 'multi_matrix', error: e.message || '读取矩阵失败' },
+                }));
+            }
+        }
+    };
+
+    const backPickerDirectory = () => {
+        const previous = pathPicker.history[pathPicker.history.length - 1];
+        if (!previous) return;
+        setPathPicker((prev) => ({ ...prev, history: prev.history.slice(0, -1) }));
+        loadPickerPath(previous, false);
+    };
+
+    const homePickerDirectory = () => {
+        if (homeDir) loadPickerPath(homeDir);
+    };
+
+    const createPickerFolder = async () => {
+        const value = String(pickerNewFolder?.name || '').trim();
+        if (!value || value.includes('/') || !window.electronAPI?.sshExec) return;
+        const path = joinRunPath(pathPicker.path, value);
+        await window.electronAPI.sshExec(`mkdir -p -- ${shellQuotePath(path)}`);
+        setPickerNewFolder(null);
+        loadPickerPath(pathPicker.path, false);
+    };
+
+    const choosePath = () => {
+        if (!pathPicker.target) return;
+        const [, base] = splitRunPath(draft[pathPicker.target]);
+        patchDraft({ [pathPicker.target]: joinRunPath(toDisplayPath(pathPicker.path), base) });
+        setPathPicker((prev) => ({ ...prev, open: false }));
+    };
+
+    const defaultPath = (target) => {
+        const [, base] = splitRunPath(draft[target]);
+        patchDraft({ [target]: joinRunPath(homeDir ? `${homeDir}/.bioslurm/run` : '~/.bioslurm/run', base) });
+    };
+
+    const chooseRunFlow = async (record) => {
+        let fresh = record;
+        try {
+            const res = await window.electronAPI.softwareCommandGet(record.id);
+            if (res?.success && res.record) fresh = res.record;
+        } catch { /* ignore */ }
+        setSelectedFlowRecord(fresh);
+        setFlowSnapshot(fresh?.content_json ? JSON.parse(JSON.stringify(fresh.content_json)) : null);
+        setCommandSelections({});
+        setPreSelections({});
+        setInputValues({});
+        setInputMeta({});
+        patchDraft({ flowId: fresh.id, flowName: fresh.name || '' });
+        setFlowPickerOpen(false);
+    };
+
+    const clearRunFlow = () => {
+        setSelectedFlowRecord(null);
+        setFlowSnapshot(null);
+        setCommandSelections({});
+        setPreSelections({});
+        setInputValues({});
+        setInputMeta({});
+        patchDraft({ flowId: '', flowName: '' });
+    };
+
+    const goStep = (next) => {
+        if (next < 1 || next > 5) return;
+        setStep(next);
+    };
+
+    const startEditorDrag = (event) => {
+        if (editorWin.maximized || event.target.closest('button,input')) return;
+        event.preventDefault();
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const start = { x: editorWin.x, y: editorWin.y };
+        const bounds = runRootRef.current?.getBoundingClientRect();
+        const maxX = Math.max(0, (bounds?.width || 800) - editorWin.w);
+        const maxY = Math.max(0, (bounds?.height || 600) - editorWin.h);
+        const onMove = (ev) => {
+            setEditorWin((prev) => ({
+                ...prev,
+                x: Math.max(0, Math.min(maxX, start.x + ev.clientX - startX)),
+                y: Math.max(0, Math.min(maxY, start.y + ev.clientY - startY)),
+            }));
+        };
+        const onUp = () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+    };
+
+    const startEditorResize = (event) => {
+        if (editorWin.maximized) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const start = { w: editorWin.w, h: editorWin.h };
+        const bounds = runRootRef.current?.getBoundingClientRect();
+        const maxW = Math.max(360, (bounds?.width || 800) - editorWin.x);
+        const maxH = Math.max(220, (bounds?.height || 600) - editorWin.y);
+        const onMove = (ev) => {
+            setEditorWin((prev) => ({
+                ...prev,
+                w: Math.max(360, Math.min(maxW, start.w + ev.clientX - startX)),
+                h: Math.max(220, Math.min(maxH, start.h + ev.clientY - startY)),
+            }));
+        };
+        const onUp = () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+    };
+
+    const toggleEditorMaximized = () => {
+        setEditorWin((prev) => ({ ...prev, maximized: !prev.maximized }));
+    };
+
+    const [intermediateDir, intermediateBase] = splitRunPath(draft.intermediate);
+    const pickerFolderCount = filteredPickerEntries.filter((entry) => entry.isDirectory).length;
+    const pickerFileCount = filteredPickerEntries.length - pickerFolderCount;
+    const stepComplete = (value) => {
+        if (value === 1) return !!draft.name.trim() && !!draft.intermediate.trim();
+        if (value === 2) return !!draft.flowId && commandItems.length > 0 && commandItems.every((item) => !!commandSelections[item.key]);
+        if (value === 3) {
+            if (inputFields.length === 0) return true;
+            let multiColumns = [];
+            for (const field of inputFields) {
+                const meta = inputMeta[field.key] || {};
+                const mode = normalizeInputMode(meta.mode);
+                if (mode === 'ignore') continue;
+                if (mode === 'single_file' || mode === 'single_text') {
+                    if (!String(inputValues[field.key] || '').trim()) return false;
+                } else if (mode === 'multi_files') {
+                    if (!Array.isArray(meta.files) || meta.files.length === 0) return false;
+                } else if (mode === 'multi_matrix') {
+                    if (!meta || meta.columns <= 0 || meta.error) return false;
+                    multiColumns = [...multiColumns, meta.columns];
+                }
+            }
+            return new Set(multiColumns).size <= 1;
+        }
+        if (value === 4) return !!draft.runMode;
+        return true;
+    };
+    const allComplete = [1, 2, 3, 4, 5].every(stepComplete);
+
+    return (
+        <div ref={runRootRef} className="relative h-full w-full flex min-h-0 overflow-hidden bg-[#fafafa]">
+            <aside className="w-64 shrink-0 border-r border-[#d0d0d0] bg-[#f0f0f0] flex flex-col min-h-0">
+                <div className="p-2 pb-1 flex gap-1 flex-shrink-0">
+                    <button
+                        type="button"
+                        onClick={openCreate}
+                        className="flex-1 py-1.5 rounded text-[12px] text-white transition-colors whitespace-nowrap shadow-sm bg-[#4a90d9] hover:bg-[#3a7bc8]"
+                    >+ 新作业</button>
+                </div>
+            </aside>
+
+            <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col">
+                <div className="h-10 px-3 flex items-center gap-2 border-b border-[#d0d0d0] bg-[#fafafa] flex-shrink-0">
+                    <div className="flex items-center rounded border border-[#d0d0d0] overflow-hidden">
+                        {RUN_TABS.map((item, index) => (
+                            <button
+                                key={item.value}
+                                type="button"
+                                onClick={() => setTab(item.value)}
+                                className={`px-2 h-[22px] text-[12px] ${tab === item.value ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#666] hover:bg-[#eee]'} ${index > 0 ? 'border-l border-[#d0d0d0]' : ''}`}
+                            >{item.label}</button>
+                        ))}
+                    </div>
+                    <span className="text-[12px] text-[#999]">{loading ? '加载中...' : visibleRuns.length}</span>
+                    <div className="ml-auto flex items-center gap-1">
+                        <button
+                            type="button"
+                            onClick={() => setViewMode('card')}
+                            className={`px-2 h-[22px] text-[12px] rounded border ${viewMode === 'card' ? 'bg-[#4a90d9] text-white border-[#4a90d9]' : 'bg-white text-[#666] border-[#d0d0d0]'}`}
+                        >卡片</button>
+                        <button
+                            type="button"
+                            onClick={() => setViewMode('list')}
+                            className={`px-2 h-[22px] text-[12px] rounded border ${viewMode === 'list' ? 'bg-[#4a90d9] text-white border-[#4a90d9]' : 'bg-white text-[#666] border-[#d0d0d0]'}`}
+                        >列表</button>
+                    </div>
+                </div>
+
+                {error && <div className="px-3 py-2 text-[11px] text-[#b03030]">{error}</div>}
+
+                <div ref={runListRef} onMouseDown={handleRunAreaMouseDown} onContextMenu={openBlankRunMenu} className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-3">
+                    {!loading && visibleRuns.length === 0 ? (
+                        <div className="h-full min-h-[180px] flex items-center justify-center text-[13px] text-[#999]">暂无作业</div>
+                    ) : viewMode === 'card' ? (
+                        <div className="flex flex-wrap gap-2">
+                            {visibleRuns.map((run) => (
+                                <RunCard key={run.id} run={run} selected={selectedRunIds.includes(run.id)} lastSelected={lastRunId === run.id} onSelect={selectRun} onOpen={openRunEditor} onContextMenu={openRunMenu} />
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="bg-white border border-[#e0e0e0] rounded overflow-hidden">
+                            <div className="grid grid-cols-[1fr_100px_180px_180px_220px] bg-[#f8f8f8] border-b border-[#e0e0e0] px-3 py-2 text-[11px] text-[#888]">
+                                <span>作业</span><span>状态</span><span>命令流程</span><span>创建时间</span><span>错误信息</span>
+                            </div>
+                            {visibleRuns.map((run) => (
+                                <button
+                                    key={run.id}
+                                    type="button"
+                                    data-run-id={run.id}
+                                    onClick={(event) => selectRun(run, event)}
+                                    onDoubleClick={() => openRunEditor(run)}
+                                    onContextMenu={openRunMenu}
+                                    style={lastRunId === run.id ? { boxShadow: 'inset 0 0 0 1px #4a90d9' } : undefined}
+                                    className={`relative grid grid-cols-[1fr_100px_180px_180px_220px] w-full text-left px-3 py-2 border-b border-[#f0f0f0] last:border-0 text-[11px] hover:bg-[#f5f9ff] ${selectedRunIds.includes(run.id) ? 'bg-[#f3f8ff]' : ''}`}
+                                >
+                                    <span className="truncate font-medium text-[#333]">
+                                        {run.name}
+                                    </span>
+                                    <span><StatusBadge status={run.status} /></span>
+                                    <span className="truncate text-[#666]">{run.command_flow_name || '-'}</span>
+                                    <span className="text-[#888]">{formatTime(run.created_at)}</span>
+                                    <span className="truncate text-[#999]">{run.error_message || '-'}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {createOpen && editorWin.minimized && (titleBarSlot
+                ? createPortal(
+                    <button
+                        type="button"
+                        onClick={() => setEditorWin((prev) => ({ ...prev, minimized: false }))}
+                        className="h-6 px-3 rounded-full bg-[#4a90d9] text-white text-[11px] leading-none shadow hover:bg-[#3a7bc8] whitespace-nowrap"
+                    >{draftId ? '编辑作业' : '新作业'}</button>,
+                    titleBarSlot
+                )
+                : (
+                    <button
+                        type="button"
+                        onClick={() => setEditorWin((prev) => ({ ...prev, minimized: false }))}
+                        className="absolute top-1.5 left-1/2 -translate-x-1/2 z-[120] h-6 px-3 rounded-full bg-[#4a90d9] text-white text-[11px] leading-none shadow hover:bg-[#3a7bc8] whitespace-nowrap"
+                    >{draftId ? '编辑作业' : '新作业'}</button>
+                )
+            )}
+
+            {createOpen && !editorWin.minimized && (
+                <div
+                    className="absolute z-[100] bg-white border border-[#b8b8b8] rounded-lg shadow-2xl flex flex-col overflow-hidden"
+                    style={{
+                        left: editorWin.maximized ? 0 : editorWin.x,
+                        top: editorWin.maximized ? 0 : editorWin.y,
+                        width: editorWin.maximized ? '100%' : editorWin.w,
+                        height: editorWin.maximized ? '100%' : editorWin.h,
+                        borderRadius: editorWin.maximized ? 0 : undefined,
+                    }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                >
+                    <div
+                        className="h-8 px-2 flex items-center justify-between gap-2 bg-[#efefef] border-b border-[#d8d8d8] select-none cursor-move flex-shrink-0"
+                        onMouseDown={startEditorDrag}
+                        onDoubleClick={toggleEditorMaximized}
+                    >
+                        <span className="text-[12px] font-semibold text-[#555]">{draftId ? '编辑作业' : '新作业'}</span>
+                        <div className="flex items-center gap-1" onMouseDown={(event) => event.stopPropagation()}>
+                            <button type="button" onClick={() => setEditorWin((prev) => ({ ...prev, minimized: true }))} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title="最小化">
+                                <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg>
+                            </button>
+                            <button type="button" onClick={toggleEditorMaximized} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title={editorWin.maximized ? '还原' : '最大化'}>
+                                {editorWin.maximized ? (
+                                    <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg>
+                                ) : (
+                                    <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
+                                )}
+                            </button>
+                            <button type="button" onClick={() => setCreateOpen(false)} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666]" title="关闭">
+                                <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-4 flex flex-col gap-3">
+                        <div className="flex items-center">
+                            {RUN_STEPS.map(([value, label], index) => {
+                                const current = step === value;
+                                const complete = stepComplete(value);
+                                const reachable = true;
+                                return (
+                                    <div
+                                        key={value}
+                                        onClick={() => { if (reachable && !current) goStep(value); }}
+                                        className={`relative h-[34px] flex items-center justify-center pl-7 pr-5 text-[12px] font-medium -ml-1 first:ml-0 ${reachable && !current ? 'cursor-pointer' : ''}`}
+                                        style={{
+                                            clipPath: 'polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%, 10px 50%)',
+                                            background: current ? '#4a90d9' : complete ? '#d7e8fa' : '#fff4d6',
+                                            color: current ? '#fff' : complete ? '#2f6aa8' : '#8a6d1d',
+                                            width: 100,
+                                            minWidth: 100,
+                                            zIndex: RUN_STEPS.length - index,
+                                        }}
+                                    >
+                                        <span
+                                            className="absolute left-[20px] text-[11px]"
+                                            style={{ color: complete ? (current ? '#fff' : '#2f6aa8') : '#d99a1a' }}
+                                        >{complete ? '✓' : '!'}</span>
+                                        <span>{label}</span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <div className="flex flex-col gap-3 px-[17px]">
+                        {step === 1 && (
+                            <div className="flex flex-col gap-2">
+                                <label className="text-[12px] text-[#666]">作业名称</label>
+                                <input
+                                    autoFocus
+                                    value={draft.name}
+                                    onChange={(event) => patchDraft({ name: event.target.value })}
+                                    placeholder="请输入作业名称"
+                                    className="w-full px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
+                                />
+                                <label className="text-[12px] text-[#666]">中间文件地址</label>
+                                <div className="flex items-center gap-1 min-w-0">
+                                    <div className="flex-1 min-w-0 flex items-center border border-[#d0d0d0] rounded bg-white overflow-hidden focus-within:border-[#4a90d9]">
+                                        <input
+                                            value={intermediateDir}
+                                            onChange={(event) => patchDraft({ intermediate: joinRunPath(event.target.value, intermediateBase) })}
+                                            className="flex-1 min-w-0 h-[28px] px-2 text-[12px] font-mono outline-none"
+                                        />
+                                        <div className="shrink-0 h-[28px] px-2 flex items-center border-l border-[#e0e0e0] bg-[#f5f5f5] text-[11px] font-mono text-[#666]">{intermediateBase}</div>
+                                    </div>
+                                    <button type="button" onClick={() => defaultPath('intermediate')} className="shrink-0 px-2 h-[28px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:border-[#4a90d9] whitespace-nowrap">默认地址</button>
+                                    <button type="button" onClick={() => openPathPicker('intermediate')} className="shrink-0 px-2 h-[28px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:border-[#4a90d9] whitespace-nowrap">选择</button>
+                                </div>
+                            </div>
+                        )}
+
+                        {step === 2 && (
+                            <div className="flex flex-col gap-2">
+                                {!draft.flowId ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => { setFlowSearch(''); setFlowPickerOpen(true); }}
+                                        className="self-start px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white hover:bg-[#3a7bc8]"
+                                    >选择命令流程</button>
+                                ) : (
+                                    <>
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <span className="shrink-0 px-1 py-1.5 text-[12px] text-[#666]">{isFlowRecord(activeFlow) ? '已选择命令流程' : '已选择单元命令'}</span>
+                                            <div className="relative inline-flex items-center gap-2 min-w-[180px] max-w-[280px] pl-2.5 pr-7 py-1.5 rounded border border-[#e0e0e0] bg-[#f4f8fc]">
+                                                <span className="min-w-0 truncate text-[12px] text-[#333]" title={draft.flowName}>{draft.flowName || '未命名'}</span>
+                                                <span className={`ml-auto shrink-0 px-1.5 py-0.5 rounded border text-[10px] leading-none ${isFlowRecord(activeFlow) ? 'bg-[#f3e8ff] border-[#e9d5ff] text-[#7c3aed]' : 'bg-[#d1fae5] text-[#047857] border-[#6ee7b7]'}`}>{isFlowRecord(activeFlow) ? 'flow' : 'unit'}</span>
+                                                <button type="button" onClick={clearRunFlow} className="absolute top-0.5 right-0.5 w-4 h-4 flex items-center justify-center rounded text-[#999] hover:text-[#b03030] hover:bg-[#fdecec]" title="清除">✕</button>
+                                            </div>
+                                            {flowSnapshot && (
+                                                <button type="button" onClick={() => { setFlowViewerPath([]); setFlowViewerOpen(true); }} className="shrink-0 px-2 h-[26px] text-[11px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] hover:bg-[#eef5ff]">流程视图</button>
+                                            )}
+                                        </div>
+                                        <CommandConfigTable
+                                            commandItems={commandItems}
+                                            activeFlow={activeFlow}
+                                            selections={commandSelections}
+                                            onOpenMenu={(item, event) => {
+                                                const rect = event.currentTarget.getBoundingClientRect();
+                                                setCommandMenu({
+                                                    item,
+                                                    left: Math.max(8, Math.min(rect.left, window.innerWidth - 440)),
+                                                    top: Math.min(rect.bottom + 2, window.innerHeight - 280),
+                                                });
+                                            }}
+                                        />
+                                    </>
+                                )}
+                            </div>
+                        )}
+
+                        {step === 3 && (
+                            <InputConfigSection
+                                inputFields={inputFields}
+                                inputValues={inputValues}
+                                setInputValues={setInputValues}
+                                inputMetaOf={inputMetaOf}
+                                placeholderHints={placeholderHints}
+                                matrixLibrary={matrixLibrary}
+                                openInputPicker={openInputPicker}
+                                setMatrixMenu={setMatrixMenu}
+                                setInputTooltip={setInputTooltip}
+                                setInputMeta={setInputMeta}
+                                preSelectFields={preSelectFields}
+                                preSelections={preSelections}
+                                setPreSelections={setPreSelections}
+                                onOpenHierarchy={(field) => {
+                                    setFlowViewerPath(field.parentIds || []);
+                                    setFlowViewerOpen(true);
+                                    window.dispatchEvent(new CustomEvent('bioslurm-run-flow-open-path', {
+                                        detail: { path: field.parentIds || [] },
+                                    }));
+                                }}
+                            />
+                        )}
+
+                        {step === 4 && (
+                            <div className="flex flex-col gap-2">
+                                <div className="text-[12px] text-[#666]">运行方式</div>
+                                <select
+                                    value={draft.runMode}
+                                    onChange={(event) => patchDraft({ runMode: event.target.value })}
+                                    className="w-[220px] px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9] bg-white"
+                                >
+                                    <option value="direct">直接运行</option>
+                                    <option value="background">后台运行</option>
+                                </select>
+                            </div>
+                        )}
+
+                        {step === 5 && (
+                            <div className="flex flex-col gap-2">
+                                <div className="text-[12px] text-[#666]">备注</div>
+                                <textarea
+                                    value={draft.note}
+                                    onChange={(event) => patchDraft({ note: event.target.value })}
+                                    rows={3}
+                                    placeholder="作业备注"
+                                    className="w-full px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9] resize-none"
+                                />
+                                <div className="text-[12px] text-[#666]">信息</div>
+                                <div className="border border-[#e0e0e0] rounded-md bg-[#fafafa] p-2 flex flex-col gap-1 text-[11px] text-[#555] select-text">
+                                    <div>作业名称：{draft.name || '-'}</div>
+                                    <div>中间目录：{draft.intermediate || '-'}</div>
+                                    <div>命令流程：{draft.flowName || '-'}</div>
+                                    <div>输入参数：{Object.values(inputValues).filter(Boolean).length} / {inputFields.length} 个</div>
+                                    <div>运行方式：{draft.runMode === 'background' ? '后台运行' : '直接运行'}</div>
+                                </div>
+                            </div>
+                        )}
+                        </div>
+                    </div>
+
+                    <div className="px-4 py-2 border-t border-[#e0e0e0] bg-[#fafafa] flex items-center justify-end gap-2 flex-shrink-0">
+                        {step > 1 && (
+                            <button type="button" onClick={() => goStep(step - 1)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">上一步</button>
+                        )}
+                        {step < 5 && (
+                            <button type="button" onClick={() => goStep(step + 1)} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">下一步</button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => saveRun(false)}
+                            disabled={saving}
+                            className="px-3 py-1.5 text-[12px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-50"
+                        >{saving ? '保存中...' : '保存'}</button>
+                        {allComplete && (
+                            <button type="button" onClick={() => saveRun(true)} disabled={saving} className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50">执行</button>
+                        )}
+                        <button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
+                    </div>
+
+                    {!editorWin.maximized && (
+                        <div
+                            onMouseDown={startEditorResize}
+                            className="absolute right-0 bottom-0 w-4 h-4 cursor-nwse-resize"
+                            title="调整大小"
+                        >
+                            <div className="absolute right-1 bottom-1 w-2 h-2 border-r border-b border-[#999]" />
+                        </div>
+                    )}
+                </div>
+            )}
+            {runMenu && (
+                <div
+                    className="fixed z-[150] w-[150px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0"
+                    style={{ left: Math.min(runMenu.x, window.innerWidth - 160), top: Math.min(runMenu.y, window.innerHeight - 80) }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onClick={(event) => event.stopPropagation()}
+                >
+                    <button
+                        type="button"
+                        onClick={() => openRunEditor(runMenu.run)}
+                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
+                    >编辑</button>
+                    <div className="h-px bg-[#eee]" />
+                    <button
+                        type="button"
+                        onClick={() => setDeleteRunsConfirm(runMenu.ids)}
+                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#c0392b] hover:bg-[#fdf0ee]"
+                    >删除{runMenu.ids?.length > 1 ? `选中（${runMenu.ids.length}）` : ''}</button>
+                </div>
+            )}
+
+            {blankRunMenu && (
+                <div
+                    className="fixed z-[150] w-[120px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0"
+                    style={{ left: Math.min(blankRunMenu.x, window.innerWidth - 130), top: Math.min(blankRunMenu.y, window.innerHeight - 40) }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                >
+                    <button
+                        type="button"
+                        onClick={() => { setBlankRunMenu(null); setLastRunId(null); load(); }}
+                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
+                    >刷新</button>
+                </div>
+            )}
+
+            {deleteRunsConfirm && (
+                <ConfirmDialog
+                    title="删除作业"
+                    message={`确定删除选中的 ${deleteRunsConfirm.length} 个作业吗？此操作不可恢复。`}
+                    confirmText="删除"
+                    danger
+                    onCancel={() => setDeleteRunsConfirm(null)}
+                    onConfirm={() => deleteRuns(deleteRunsConfirm)}
+                />
+            )}
+
+            {commandMenu && createPortal(
+                <div
+                    data-command-menu
+                    className="fixed z-[220] w-[420px] max-h-[280px] overflow-y-auto thin-scrollbar bg-white border border-[#d0d0d0] rounded-lg shadow-2xl py-1"
+                    style={{ left: commandMenu.left, top: commandMenu.top }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                >
+                    <button
+                        type="button"
+                        onClick={() => { setCommandSelections((prev) => ({ ...prev, [commandMenu.item.key]: '' })); setCommandMenu(null); }}
+                        className="w-full text-left px-2.5 py-1.5 text-[11px] text-[#999] hover:bg-[#eef5ff]"
+                    >未配置</button>
+                    {commandMenu.item.options.map((option) => (
+                        <button
+                            key={option.id}
+                            type="button"
+                            onClick={() => { setCommandSelections((prev) => ({ ...prev, [commandMenu.item.key]: option.id })); setCommandMenu(null); }}
+                            className="w-full text-left px-2.5 py-1.5 hover:bg-[#eef5ff] flex flex-col gap-0.5"
+                        >
+                            <span className="flex items-center gap-1">
+                                <span className="px-1 py-[1px] rounded border text-[10px] bg-[#eef5ff] text-[#3f7fbf] border-[#d6e6f7]">
+                                    {ACTIVATION_LABELS[option.activation_type] || '本地'}
+                                </span>
+                                {activationSubDetail(option) && (
+                                    <span className="px-1 py-[1px] rounded border text-[10px] bg-[#eaf7ee] text-[#2f7d4a] border-[#c8e6d3]">
+                                        {activationSubDetail(option)}
+                                    </span>
+                                )}
+                            </span>
+                            <span className="text-[10px] font-mono text-[#666] truncate" title={option.check_target || option.address || ''}>
+                                {option.check_target || option.address || '无路径'}
+                            </span>
+                        </button>
+                    ))}
+                </div>,
+                runRootRef.current || document.body
+            )}
+
+            {inputTooltip && createPortal(
+                <div
+                    className="fixed z-[230] w-[220px] bg-white border border-[#d0d0d0] rounded shadow-xl p-2 text-[11px] text-[#444] pointer-events-none"
+                    style={{ left: Math.max(8, Math.min(inputTooltip.x, window.innerWidth - 230)), top: Math.min(inputTooltip.y, window.innerHeight - 150) }}
+                >
+                    <div className="font-mono text-[#333]">[{inputTooltip.name}]</div>
+                    <div>类型：{inputTooltip.field.shape === 'path' ? '文件' : '文字'}</div>
+                    <div>名称：{inputTooltip.field.name || '<空>'}</div>
+                    <div className="h-px bg-[#eee] my-1.5" />
+                    <div className="text-[#777]">
+                        占位符类型：{({
+                            free: '自由字符串',
+                            pre_select: '执行前手动选择参数',
+                            auto_match: '执行时自动匹配扩展名',
+                        })[placeholderHints[inputTooltip.name]?.mode] || '自由字符串'}
+                    </div>
+                    {Array.isArray(placeholderHints[inputTooltip.name]?.choices) && placeholderHints[inputTooltip.name].choices.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                            {placeholderHints[inputTooltip.name].choices.map((choice, index) => (
+                                <span key={`${choice}-${index}`} className="px-1 py-[1px] rounded border border-[#d6e6f7] bg-[#eef5ff] text-[#3f7fbf] font-mono text-[10px]">
+                                    {choice === '__EMPTY__' ? '<空值>' : choice === '__UNSELECTED__' ? '<未选择>' : choice}
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                </div>,
+                runRootRef.current || document.body
+            )}
+
+            {matrixMenu && createPortal(
+                <div
+                    data-matrix-menu
+                    className="fixed z-[225] w-[250px] bg-white border border-[#d0d0d0] rounded-lg shadow-2xl"
+                    style={{ left: matrixMenu.left, top: Math.min(matrixMenu.top, window.innerHeight - 220) }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                >
+                    <button
+                        type="button"
+                        onClick={() => clearMatrixForField(matrixMenu.field)}
+                        className="w-full text-left px-2.5 py-0.5 text-[10px] text-[#333] hover:bg-[#eef5ff]"
+                    >未选择</button>
+                    {matrixLibrary.length === 0 ? (
+                        <div className="px-2.5 py-1.5 text-[10px] text-[#aaa]">暂无矩阵</div>
+                    ) : matrixLibrary.map((entry) => (
+                        <div key={entry.id} className="flex items-center gap-1 px-2.5 hover:bg-[#eef5ff]">
+                            <button
+                                type="button"
+                                onClick={() => chooseMatrixForField(matrixMenu.field, entry)}
+                                className="flex-1 min-w-0 text-left py-0.5 flex items-center gap-1"
+                            >
+                                <span className="min-w-0 text-[10px] text-[#333] truncate">{entry.label}</span>
+                                <span className="shrink-0 px-1 rounded bg-[#eef5ff] text-[#4a90d9] text-[9px]">{entry.warning ? '列数不一致' : `${entry.rows}行×${entry.columns}列`}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => { setMatrixMenu(null); openMatrixModal(matrixMenu.field, 'both', entry); }}
+                                className="shrink-0 px-1 text-[9px] text-[#4a90d9] hover:underline"
+                                title="编辑矩阵"
+                            >编辑</button>
+                            <button
+                                type="button"
+                                onClick={() => removeMatrixFromLibrary(entry)}
+                                className="shrink-0 w-4 h-4 flex items-center justify-center rounded text-[10px] text-[#999] hover:text-[#b03030] hover:bg-[#fdecec]"
+                                title="删除矩阵"
+                            >✕</button>
+                        </div>
+                    ))}
+                    <div className="h-px bg-[#eee] my-0" />
+                    <button
+                        type="button"
+                        onClick={() => { const field = matrixMenu.field; setMatrixMenu(null); openMatrixModal(field, 'both'); }}
+                        className="w-full text-left px-2.5 py-1 text-[11px] text-[#4a90d9] hover:bg-[#eef5ff]"
+                    >载入新矩阵</button>
+                </div>,
+                runRootRef.current || document.body
+            )}
+
+            {matrixModal && createPortal(
+                <MatrixModal
+                    modal={matrixModal}
+                    onClose={() => setMatrixModal(null)}
+                    onPatch={updateMatrixModalParse}
+                    onOpenFile={openMatrixPicker}
+                    onApply={applyMatrixModal}
+                    onDelete={deleteMatrixFromModal}
+                />,
+                runRootRef.current || document.body
+            )}
+
+            {runSelectionBox && createPortal(
+                <div
+                    className="fixed border border-[#4a90d9] bg-[#4a90d9]/10 pointer-events-none z-[90000]"
+                    style={{
+                        left: runSelectionBox.left,
+                        top: runSelectionBox.top,
+                        width: runSelectionBox.width,
+                        height: runSelectionBox.height,
+                    }}
+                />,
+                document.body
+            )}
+
+            {flowViewerOpen && (
+            <RunFlowViewer
+                open={flowViewerOpen}
+                content={flowSnapshot || activeFlow?.content_json}
+                name={draft.flowName}
+                titleBarSlot={titleBarSlot}
+                initialPath={flowViewerPath}
+                initialRect={flowViewerRect}
+                onRectChange={setFlowViewerRect}
+                onClose={() => setFlowViewerOpen(false)}
+                onSaveSnapshot={(snapshot) => {
+                    setFlowSnapshot(snapshot);
+                    if (snapshot?.name) patchDraft({ flowName: snapshot.name });
+                }}
+            />
+            )}
+
+            <FlowPickerModal
+                open={flowPickerOpen}
+                flows={visibleFlows}
+                search={flowSearch}
+                onSearch={setFlowSearch}
+                onClose={() => setFlowPickerOpen(false)}
+                onSelect={chooseRunFlow}
+                selectedId={selectedFlowRecord?.id}
+            />
+
+            {pathPicker.open && (
+                <div className="absolute inset-0 z-[240] bg-black/25 flex items-center justify-center" onMouseDown={() => setPathPicker((prev) => ({ ...prev, open: false }))}>
+                    <div
+                        className={`${pathPicker.mode === 'files' ? 'w-[690px]' : 'w-[520px]'} h-[460px] bg-white rounded-lg shadow-2xl flex flex-col overflow-hidden`}
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onClick={() => setPickerMenu(null)}
+                    >
+                        <div className="h-9 px-3 flex items-center justify-between border-b border-[#e0e0e0] bg-[#f5f5f5] flex-shrink-0">
+                            <span className="text-[12px] font-semibold text-[#555]">{pathPicker.mode === 'file' ? '选择输入文件' : pathPicker.mode === 'matrix' ? '选择矩阵文件' : '选择目录'}</span>
+                            <button type="button" onClick={() => setPathPicker((prev) => ({ ...prev, open: false }))} className="w-6 h-6 text-[#888] hover:text-[#333]">✕</button>
+                        </div>
+
+                        <div className="px-3 py-2 flex items-center gap-1.5 border-b border-[#eee] flex-shrink-0">
+                            <button type="button" onClick={homePickerDirectory} className="px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9]" title="返回家目录">家目录</button>
+                            <button type="button" onClick={backPickerDirectory} disabled={pathPicker.history.length === 0} className="px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9] disabled:opacity-40" title="上一次路径">上一次</button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const [parent] = splitRunPath(pathPicker.path.replace(/\/+$/, '') || '/');
+                                    loadPickerPath(parent || '/');
+                                }}
+                                className="px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9]"
+                            >上级</button>
+                            <input
+                                value={pathPicker.input}
+                                onChange={(event) => setPathPicker((prev) => ({ ...prev, input: event.target.value }))}
+                                onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                                onBlur={commitPickerPath}
+                                className="flex-1 min-w-0 px-2 h-[26px] text-[11px] font-mono border border-[#e0e0e0] rounded-md bg-white focus:border-[#4a90d9] outline-none"
+                            />
+                            <button type="button" onClick={commitPickerPath} className="shrink-0 px-2 h-[26px] text-[11px] rounded-md border border-[#4a90d9] bg-white text-[#4a90d9] hover:bg-[#eef5ff]">跳转</button>
+                            <button type="button" onClick={() => loadPickerPath(pathPicker.path, false)} className="shrink-0 px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9]">刷新</button>
+                        </div>
+
+                        <div className="flex-1 min-h-0 flex">
+                        <div className="flex-1 min-w-0 flex flex-col">
+
+                        <div className="px-3 py-1.5 flex items-center gap-1 border-b border-[#f0f0f0] flex-shrink-0">
+                            <span className="text-[10px] text-[#999] shrink-0">过滤：</span>
+                            <input
+                                value={pickerFilter}
+                                onChange={(event) => setPickerFilter(event.target.value)}
+                                placeholder="输入文件名过滤..."
+                                className="flex-1 min-w-0 h-[24px] px-2 text-[11px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
+                            />
+                            <label className="shrink-0 flex items-center gap-1 text-[10px] text-[#666] cursor-pointer">
+                                <input type="checkbox" checked={pickerShowFolders} onChange={(event) => setPickerShowFolders(event.target.checked)} />
+                                文件夹
+                            </label>
+                            <label className="shrink-0 flex items-center gap-1 text-[10px] text-[#666] cursor-pointer">
+                                <input type="checkbox" checked={pickerShowFiles} onChange={(event) => setPickerShowFiles(event.target.checked)} />
+                                文件
+                            </label>
+                        </div>
+
+                        <div
+                            ref={pickerScrollRef}
+                            className="flex-1 min-w-0 overflow-y-auto thin-scrollbar px-1.5 py-1"
+                            onContextMenu={(event) => {
+                                event.preventDefault();
+                                setPickerMenu({ x: event.clientX, y: event.clientY, entry: null });
+                            }}
+                        >
+                            {pathPicker.loading && <div className="p-2 text-[11px] text-[#999]">加载中...</div>}
+                            {!pathPicker.loading && pathPicker.error && <div className="p-2 text-[11px] text-[#b03030]">{pathPicker.error}</div>}
+                            {!pathPicker.loading && !pathPicker.error && filteredPickerEntries.length === 0 && (
+                                <div className="p-2 text-[11px] text-[#999]">{pickerFilter.trim() ? '没有匹配的文件' : '当前目录为空'}</div>
+                            )}
+                            {!pathPicker.loading && !pathPicker.error && pathPicker.entries.length > 0 && (
+                                <div style={{ height: pickerVirtualizer.getTotalSize(), position: 'relative' }}>
+                                    {pickerVirtualizer.getVirtualItems().map((virtualItem) => {
+                                        const entry = filteredPickerEntries[virtualItem.index];
+                                        if (!entry) return null;
+                                        return (
+                                            <button
+                                                key={entry.path || entry.name}
+                                                type="button"
+                                                style={{ position: 'absolute', top: virtualItem.start, left: 0, right: 0, height: virtualItem.size }}
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    if (entry.isDirectory) loadPickerPath(entry.path, true);
+                                                    else if (pathPicker.mode === 'file' || pathPicker.mode === 'matrix' || pathPicker.mode === 'files') selectInputFile(entry);
+                                                }}
+                                                onContextMenu={(event) => {
+                                                    event.preventDefault();
+                                                    event.stopPropagation();
+                                                    setPickerMenu({ x: event.clientX, y: event.clientY, entry });
+                                                }}
+                                                className={`w-full flex items-center gap-2 px-2 rounded text-[12px] text-left hover:bg-[#eef5ff] ${entry.isDirectory || ['file', 'matrix', 'files'].includes(pathPicker.mode) ? 'text-[#444] cursor-pointer' : 'text-[#999] cursor-default'}`}
+                                            >
+                                                {entry.isDirectory ? (
+                                                    <FileTypeIcon file={{ ...entry, isDirectory: true }} size={16} />
+                                                ) : (
+                                                    <FileIcon className="w-4 h-4 shrink-0 text-[#aaa]" />
+                                                )}
+                                                <span className="truncate">{entry.name}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                        </div>
+                        {pathPicker.mode === 'files' && (
+                            <>
+                            <div
+                                onMouseDown={startPickerResize}
+                                className="w-[5px] shrink-0 cursor-col-resize bg-[#f0f0f0] hover:bg-[#dbeafe] relative group"
+                                title="拖拽调整宽度"
+                            >
+                                <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-[#e0e0e0] group-hover:bg-[#4a90d9]" />
+                            </div>
+                            <div className="shrink-0 border-l border-[#e0e0e0] bg-[#fafafa] flex flex-col" style={{ width: pickerPanelWidth }}>
+                                <div className="px-2 py-1.5 text-[11px] text-[#666] border-b border-[#eee] flex items-center justify-between gap-2">
+                                    <span>已选择文件 ({(inputMeta[pathPicker.target]?.files || []).length})</span>
+                                    <div className="shrink-0 flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setInputMeta((prev) => ({ ...prev, [pathPicker.target]: { ...(prev[pathPicker.target] || {}), files: [] } }))}
+                                            className="text-[10px] text-[#b03030] hover:underline"
+                                        >清空</button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setInputMeta((prev) => {
+                                                const next = [...(prev[pathPicker.target]?.files || [])];
+                                                next.sort((a, b) => String(a).split('/').pop().localeCompare(String(b).split('/').pop(), 'zh-CN'));
+                                                return { ...prev, [pathPicker.target]: { ...(prev[pathPicker.target] || {}), files: next } };
+                                            })}
+                                            className="text-[10px] text-[#4a90d9] hover:underline"
+                                        >默认排序</button>
+                                    </div>
+                                </div>
+                                <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-1 flex flex-col gap-1">
+                                    {(inputMeta[pathPicker.target]?.files || []).map((file, index, files) => {
+                                        const isDirectory = file.endsWith('/') || pathPicker.entries.some((entry) => entry.path === file && entry.isDirectory);
+                                        return (
+                                        <div key={file} className="flex items-center gap-1 px-1 py-0.5 rounded bg-white border border-[#eee]">
+                                            {isDirectory
+                                                ? <FileTypeIcon file={{ path: file, isDirectory: true }} size={14} />
+                                                : <FileIcon className="w-3.5 h-3.5 shrink-0 text-[#aaa]" />}
+                                            <span className="flex-1 min-w-0 truncate text-[10px] font-mono text-[#555]" title={file}>{file}</span>
+                                            <button
+                                                type="button"
+                                                disabled={index === 0}
+                                                onClick={() => setInputMeta((prev) => {
+                                                    const next = [...(prev[pathPicker.target]?.files || [])];
+                                                    [next[index - 1], next[index]] = [next[index], next[index - 1]];
+                                                    return { ...prev, [pathPicker.target]: { ...(prev[pathPicker.target] || {}), files: next } };
+                                                })}
+                                                className="shrink-0 text-[10px] text-[#888] disabled:opacity-30"
+                                            >↑</button>
+                                            <button
+                                                type="button"
+                                                disabled={index === files.length - 1}
+                                                onClick={() => setInputMeta((prev) => {
+                                                    const next = [...(prev[pathPicker.target]?.files || [])];
+                                                    [next[index], next[index + 1]] = [next[index + 1], next[index]];
+                                                    return { ...prev, [pathPicker.target]: { ...(prev[pathPicker.target] || {}), files: next } };
+                                                })}
+                                                className="shrink-0 text-[10px] text-[#888] disabled:opacity-30"
+                                            >↓</button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setInputMeta((prev) => ({
+                                                    ...prev,
+                                                    [pathPicker.target]: {
+                                                        ...(prev[pathPicker.target] || {}),
+                                                        files: (prev[pathPicker.target]?.files || []).filter((item) => item !== file),
+                                                    },
+                                                }))}
+                                                className="shrink-0 text-[10px] text-[#b03030]"
+                                            >✕</button>
+                                        </div>
+                                        );
+                                    })}
+                                    {(inputMeta[pathPicker.target]?.files || []).length === 0 && (
+                                        <div className="text-[10px] text-[#aaa] p-1">尚未选择文件</div>
+                                    )}
+                                </div>
+                            </div>
+                            </>
+                        )}
+                        </div>
+
+                        <div className="px-3 py-2 border-t border-[#e0e0e0] bg-[#fafafa] flex items-center gap-2 flex-shrink-0">
+                            <div className="mr-auto flex items-center gap-2">
+                                {pathPicker.mode === 'files' && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={selectAllPickerFolders}
+                                            className="px-2 py-1.5 text-[12px] rounded border border-[#d0d0d0] bg-white text-[#555] hover:border-[#4a90d9]"
+                                            title="导入当前文件夹全部文件夹"
+                                        >导入全部文件夹 ({pickerFolderCount})</button>
+                                        <button
+                                            type="button"
+                                            onClick={selectAllPickerFiles}
+                                            className="px-2 py-1.5 text-[12px] rounded border border-[#d0d0d0] bg-white text-[#555] hover:border-[#4a90d9]"
+                                            title="导入当前文件夹全部文件"
+                                        >导入全部文件 ({pickerFileCount})</button>
+                                    </>
+                                )}
+                            </div>
+                            <button type="button" onClick={() => setPathPicker((prev) => ({ ...prev, open: false }))} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
+                            {pathPicker.mode === 'files' && (
+                                <button type="button" onClick={() => setPathPicker((prev) => ({ ...prev, open: false }))} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">完成</button>
+                            )}
+                            {pathPicker.mode === 'dir' && (
+                                <button type="button" onClick={choosePath} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">选择当前目录</button>
+                            )}
+                        </div>
+                    </div>
+
+                    {pickerMenu && (
+                        <div
+                            className="fixed z-[160] w-[150px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0"
+                            style={{ left: Math.min(pickerMenu.x, window.innerWidth - 160), top: Math.min(pickerMenu.y, window.innerHeight - 90) }}
+                            onMouseDown={(event) => event.stopPropagation()}
+                            onClick={(event) => event.stopPropagation()}
+                        >
+                            <button
+                                type="button"
+                                onClick={() => { setPickerNewFolder({ name: '' }); setPickerMenu(null); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
+                            >新建文件夹</button>
+                            {pathPicker.mode === 'files' && pickerMenu.entry?.isDirectory && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const folder = pickerMenu.entry.path;
+                                        setInputMeta((prev) => {
+                                            const current = prev[pathPicker.target]?.files || [];
+                                            const files = current.includes(folder) ? current : [...current, folder];
+                                            return { ...prev, [pathPicker.target]: { ...(prev[pathPicker.target] || {}), files } };
+                                        });
+                                        setPickerMenu(null);
+                                    }}
+                                    className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
+                                >导入右侧</button>
+                            )}
+                        </div>
+                    )}
+
+                    {pickerNewFolder && (
+                        <div className="fixed inset-0 z-[170] bg-black/20 flex items-center justify-center" onMouseDown={(event) => { event.stopPropagation(); setPickerNewFolder(null); }}>
+                            <div className="w-[320px] bg-white rounded-lg shadow-2xl p-3" onMouseDown={(event) => event.stopPropagation()}>
+                                <div className="text-[12px] font-semibold text-[#555]">新建文件夹</div>
+                                <input
+                                    autoFocus
+                                    value={pickerNewFolder.name}
+                                    onChange={(event) => setPickerNewFolder({ name: event.target.value })}
+                                    onKeyDown={(event) => { if (event.key === 'Enter') createPickerFolder(); }}
+                                    placeholder="文件夹名称"
+                                    className="mt-2 w-full px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
+                                />
+                                <div className="mt-3 flex justify-end gap-2">
+                                    <button type="button" onClick={() => setPickerNewFolder(null)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
+                                    <button type="button" onClick={createPickerFolder} disabled={!pickerNewFolder.name.trim()} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white disabled:opacity-50">创建</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                </div>
+            )}
+        </div>
+    );
+}

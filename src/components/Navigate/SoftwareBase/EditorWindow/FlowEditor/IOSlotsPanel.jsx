@@ -690,10 +690,8 @@ export default function IOSlotsPanel({
                 const item = list[idx];
                 const mapped = (mapping || []).some((m) => (col === 'A' ? m.from === idx : m.to === idx));
                 const parts = rowParts(item, idx);
-                const slotOwner = col === 'A' ? aNode : bNode;
-                if (slotOwner?.node_type === 'extractor' && !parts.content) {
-                    parts.content = '<根据参数解析器>';
-                }
+                if (parts.content === '<根据参数解析器>') parts.content = '';
+
                 const dragging = dragRow && dragRow.col === col && dragRow.key === idx;
 
 

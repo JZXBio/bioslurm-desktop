@@ -65,12 +65,12 @@ export default function SoftwareList({
                                         `检测：${badge.label}${record.check_message ? ` · ${record.check_message}` : ''}`,
                                         `备注：${record.note || '无'}`,
                                     ].join('\n')}
-                                    style={selectedIds.includes(record.id) ? { backgroundColor: '#f3f8ff' } : undefined}
+                                    style={{
+                                        ...(selectedIds.includes(record.id) ? { backgroundColor: '#f3f8ff' } : {}),
+                                        ...(lastSelectedId === record.id ? { boxShadow: 'inset 0 0 0 1px #4a90d9' } : {}),
+                                    }}
                                     className="relative flex items-center border-b border-[#f0f0f0] last:border-0 hover:bg-[#f5f9ff] cursor-pointer h-[37px]"
                                 >
-                                    {lastSelectedId === record.id && (
-                                        <span className="absolute left-1 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#4a90d9]/65" title="最后选择" />
-                                    )}
                                     <div className="px-3 min-w-0" style={{ width: widths.name }}>
                                         <span className="text-[13px] font-medium text-[#1a1a1a] truncate block">{record.name || '未命名'}</span>
                                     </div>

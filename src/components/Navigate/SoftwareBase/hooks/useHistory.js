@@ -57,6 +57,12 @@ export function useHistory() {
         }
     }, [historyGroups]);
 
+    useEffect(() => {
+        const reload = () => setHistoryGroups(loadHistoryFromLS());
+        window.addEventListener('bioslurm-softwarebase-history-changed', reload);
+        return () => window.removeEventListener('bioslurm-softwarebase-history-changed', reload);
+    }, []);
+
     const pushHistory = useCallback(({
         rootId, rootName, rootKind,
         path, segments, kind, nodeId, title,

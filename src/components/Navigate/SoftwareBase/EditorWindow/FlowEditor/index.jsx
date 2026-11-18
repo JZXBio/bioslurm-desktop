@@ -11,6 +11,7 @@ import { useDeleteInEditor } from '../../hooks/useDeleteInEditor';
 import { registerSave } from '../saveRegistry';
 import { makeEdgeKey } from './utils/edgeKey';
 import { ExtractRecordIcon } from '../../../../icons/Navigate';
+import { addExtractedHistory } from '../../historyStorage';
 
 import ConfirmDialog from '../../shared/ConfirmDialog';
 
@@ -630,6 +631,11 @@ export default function FlowEditor({
             });
             if (res?.success) {
                 useSoftwareCommandStore.getState().fetchCommands?.();
+                addExtractedHistory({
+                    id: res.id || res.record?.id,
+                    name: res.name || `${snapshot.name || '未命名'} (复制)`,
+                    kind: 'flow',
+                });
                 setFormError('✅ 已提取为单独记录');
             } else {
                 setFormError('提取失败: ' + (res?.error || '未知'));

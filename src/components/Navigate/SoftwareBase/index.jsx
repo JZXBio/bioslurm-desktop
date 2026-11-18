@@ -25,7 +25,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
         depthMode, setDepthMode,
     } = useFilterState();
 
-    const { rows, loading } = useSoftwareList({ filterTab, keyword, depthMode });
+    const { rows, loading, refetch } = useSoftwareList({ filterTab, keyword, depthMode });
 
     const {
         historyGroups,
@@ -157,6 +157,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
     const [contextMenu, setContextMenu] = useState({ x: null, y: null, row: null, ids: [] });
     const [selectedRowIds, setSelectedRowIds] = useState([]);
     const [lastSelectedRowId, setLastSelectedRowId] = useState(null);
+    const [blankContextMenu, setBlankContextMenu] = useState(null);
     const multiSelectEnabled = filterTab === 'unit' || filterTab === 'flow';
 
     const handleSelect = useCallback((row) => {
@@ -172,7 +173,6 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
     const handleClearSelection = useCallback(() => {
         setActiveRowId(null);
         setSelectedRowIds([]);
-        setLastSelectedRowId(null);
     }, []);
 
     useEffect(() => {
@@ -238,6 +238,20 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
     const closeContextMenu = useCallback(() => {
         setContextMenu({ x: null, y: null, row: null });
     }, []);
+
+    const handleBlankContextMenu = useCallback((event) => {
+        if (event.target.closest?.('[data-command-id]')) return;
+        event.preventDefault();
+        setContextMenu({ x: null, y: null, row: null, ids: [] });
+        setBlankContextMenu({ x: event.clientX, y: event.clientY });
+    }, []);
+
+    useEffect(() => {
+        if (!blankContextMenu) return undefined;
+        const close = () => setBlankContextMenu(null);
+        window.addEventListener('mousedown', close);
+        return () => window.removeEventListener('mousedown', close);
+    }, [blankContextMenu]);
 
     const { duplicateCommand, deleteCommand } = useSoftwareCommandStore();
 
@@ -475,6 +489,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                 onClearSelection={handleClearSelection}
                 onOpen={handleOpen}
                 onContextMenu={handleContextMenu}
+                onBlankContextMenu={handleBlankContextMenu}
             />
 
             {hasEditor && (
@@ -542,6 +557,24 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                             </button>
                         </div>
                     </div>
+                </div>,
+                document.body
+            )}
+
+            {blankContextMenu && createPortal(
+                <div
+                    className="fixed z-[999999] w-[120px] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
+                    style={{
+                        left: Math.min(blankContextMenu.x, window.innerWidth - 130),
+                        top: Math.min(blankContextMenu.y, window.innerHeight - 40),
+                    }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                >
+                    <button
+                        type="button"
+                        onClick={() => { setBlankContextMenu(null); setLastSelectedRowId(null); refetch(); }}
+                        className="w-full text-left px-3 py-1 text-[13px] leading-5 hover:bg-[#4a90d9] hover:text-white"
+                    >刷新</button>
                 </div>,
                 document.body
             )}

@@ -1,0 +1,2236 @@
+// src/components/Navigate/softwareBase/EditorWindow/FlowEditor/FlowCanvas.jsx
+// flow canvas
+import { useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { findNodeById } from '../../utils/tree';
+import { ArrowRightIcon, ExtractRecordIcon, EditPageIcon, SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon } from '../../../../icons/Navigate';
+import IOSlotsPanel from './IOSlotsPanel';
+import EllipsisText from '../../shared/EllipsisText';
+import { setDragging } from '../../shared/dragState';
+import ConfirmDialog from '../../shared/ConfirmDialog';
+import { makeEdgeKey, edgeKeyTo } from './utils/edgeKey';
+import { mappingSlotIndex, outputSlotsOf, inputSlotsOf, makeSlotId } from '../CommandEditor/utils/slots';
+import { CopyIcon, DeleteIcon, PropertiesIcon } from '../../../../icons/ContextMenu';
+import { KeyboardIcon, PencilIcon } from '../../../../icons/System';
+import useSoftwareCommandStore from '../../../../../store/softwareCommandStore';
+
+const NODE_W = 220;
+const INPUT_NODE_W = 64;
+const EXTRACTOR_NODE_W = 64;
+const EXTRACTOR_PORT_GAP = 18;
+
+const nodeOutputCount = () => 1;
+
+const nodeWidth = (n) => {
+    if (n?.node_type === 'input') return INPUT_NODE_W;
+    if (n?.node_type === 'extractor') {
+        return EXTRACTOR_NODE_W + Math.max(0, nodeOutputCount(n) - 1) * EXTRACTOR_PORT_GAP;
+    }
+    return NODE_W;
+};
+const NODE_H = 64;
+const ROW2_H = 30;
+const DOT = 12;
+const MIN_SCALE = 0.2;
+const MAX_SCALE = 2;
+const SCALE_STEP = 0.1;
+const PAD = 240;
+
+// 画布视图设置（星点开关/间距/大小/灰度）持久化
+const VIEW_LS_KEY = 'bioslurm_flow_canvas_view';
+const DEFAULT_VIEW = {
+    showGrid: true,
+    gridSize: 20,
+    gridDot: 1,
+    gridColor: '#cfcfcf',
+    bgColor: '#fafafa',
+};
+
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+function loadCanvasView() {
+    try {
+        const raw = localStorage.getItem(VIEW_LS_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (!parsed || typeof parsed !== 'object') return DEFAULT_VIEW;
+        return {
+            showGrid: parsed.showGrid !== false,
+            gridSize: Number.isFinite(parsed.gridSize) ? Math.min(96, Math.max(8, parsed.gridSize)) : DEFAULT_VIEW.gridSize,
+            gridDot: Number.isFinite(parsed.gridDot) ? Math.min(10, Math.max(1, parsed.gridDot)) : DEFAULT_VIEW.gridDot,
+            gridColor: HEX_RE.test(String(parsed.gridColor || '')) ? parsed.gridColor : DEFAULT_VIEW.gridColor,
+            bgColor: HEX_RE.test(String(parsed.bgColor || '')) ? parsed.bgColor : DEFAULT_VIEW.bgColor,
+        };
+    } catch {
+        return DEFAULT_VIEW;
+    }
+}
+
+// kind 推导（五级）
+function deriveNodeKind(node) {
+    if (node?.source?.kind === 'flow' || node?.source?.kind === 'command' || node?.source?.kind === 'extractor') {
+        return node.source.kind;
+    }
+    if (node?.snapshot?.kind === 'flow' || node?.snapshot?.kind === 'command' || node?.snapshot?.kind === 'extractor') {
+        return node.snapshot.kind;
+    }
+    const cat = node?.source?.category;
+    if (cat) {
+        try {
+            const parsed = typeof cat === 'string' ? JSON.parse(cat) : cat;
+            if (parsed?.kind === 'flow') return 'flow';
+        } catch {}
+    }
+    if (Array.isArray(node?.snapshot?.nodes)) return 'flow';
+    return 'command';
+}
+
+function clamp(v, min, max) {
+    if (max < min) return min;
+    return Math.min(Math.max(v, min), max);
+}
+
+// 快照体积缓存：同一个 snapshot 对象只序列化一次
+const sizeCache = new WeakMap();
+function snapshotBytes(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') return 0;
+    const hit = sizeCache.get(snapshot);
+    if (hit != null) return hit;
+    let bytes = 0;
+    try {
+        bytes = new Blob([JSON.stringify(snapshot)]).size;
+    } catch {
+        bytes = 0;
+    }
+    sizeCache.set(snapshot, bytes);
+    return bytes;
+}
+
+function boundsOf(list) {
+    if (!Array.isArray(list) || list.length === 0) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const n of list) {
+        const x = n.pos_x || 0;
+        const y = n.pos_y || 0;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x + NODE_W);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y + NODE_H);
+    }
+    return { minX, minY, maxX, maxY };
+}
+
+// 圆点中心（世界坐标）
+const inDot = (n) => ({ x: (n.pos_x || 0) + 6 + DOT / 2, y: (n.pos_y || 0) + NODE_H - ROW2_H / 2 });
+const outDot = (n, index = 0) => {
+    if (n?.node_type === 'extractor') {
+        const count = Math.max(1, nodeOutputCount(n));
+        const i = Math.max(0, Math.min(index, count - 1));
+        return {
+            x: (n.pos_x || 0) + nodeWidth(n) - 12 - i * EXTRACTOR_PORT_GAP,
+            y: (n.pos_y || 0) + NODE_H - ROW2_H / 2,
+        };
+    }
+    return { x: (n.pos_x || 0) + nodeWidth(n) - 6 - DOT / 2, y: (n.pos_y || 0) + NODE_H - ROW2_H / 2 };
+};
+
+export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], flowOutputList = [], flowPlaceholders = [], onBeforeStructureChange, onAddBlankAt, registerViewportCenter, isActive = true, onOpenChild }) {
+    const {
+        nodes, edges, addNode, updateNodesPositions, addEdge,
+        setSelectedNode, setSelectedEdge, clearSelection,
+        removeNodes, removeEdge, removeEdges, removeEdgesBetween, duplicateNode, selectedNodeId, selectedEdgeId,
+        edgeMeta, updateEdgeMeta, updateNodeOverrides, mapNodes,
+    } = flowGraph;
+
+    const containerRef = useRef(null);
+    const { saveCommand: saveCommandRecord, fetchCommands } = useSoftwareCommandStore();
+
+    // 节点堆叠顺序：数组末尾在最上层（数量有限，不会无限增长）
+    const [zOrder, setZOrder] = useState([]);
+
+    useEffect(() => {
+        const ids = (nodes || []).map((n) => n.id);
+        setZOrder((prev) => {
+            const idSet = new Set(ids);
+            const kept = prev.filter((id) => idSet.has(id));
+            const known = new Set(kept);
+            const added = ids.filter((id) => !known.has(id));
+            if (kept.length === prev.length && added.length === 0) return prev;
+            return [...kept, ...added];   // 新节点追加到末尾 = 最上层
+        });
+    }, [nodes]);
+
+    const zIndexById = useMemo(() => {
+        const map = new Map();
+        zOrder.forEach((id, i) => map.set(id, 10 + i));
+        return map;
+    }, [zOrder]);
+
+    const bringToFront = useCallback((id) => {
+        setZOrder((prev) => {
+            if (prev[prev.length - 1] === id) return prev;
+            return [...prev.filter((x) => x !== id), id];
+        });
+    }, []);
+
+    const scrollRef = useRef(null);
+    const canvasRef = useRef(null);
+
+    const [scale, setScale] = useState(1);
+    const [viewSize, setViewSize] = useState({ w: 0, h: 0 });
+    const [draggingNode, setDraggingNode] = useState(null);
+
+    const [dragConn, setDragConn] = useState(null);
+    const [preview, setPreview] = useState(null);
+    // 单击输出点后的“已选中”状态（输出点显示红色边框），再点另一个元素即可连线
+    const [armedFrom, setArmedFrom] = useState(null);
+    const [armedFromIndex, setArmedFromIndex] = useState(0);
+    const [flowToast, setFlowToast] = useState('');
+    const flowToastTimerRef = useRef(null);
+    // 拖拽连线时悬停到的可接收元素（用于加阴影）
+    const [dropHoverId, setDropHoverId] = useState(null);
+
+    const [panning, setPanning] = useState(null);
+    const [menu, setMenu] = useState(null);
+    const menuRef = useRef(null);
+
+    // 输入/输出浮窗
+    const [ioPanel, setIoPanel] = useState(null);
+    // 浮窗位置也算编辑状态：切 tab 回来要回到原处
+    const [ioPanelPos, setIoPanelPos] = useState(null);
+
+    // 画布设置：星点开关 / 间距 / 大小 / 灰度（localStorage 持久化）
+    const [initialView] = useState(loadCanvasView);
+    const [showGrid, setShowGrid] = useState(initialView.showGrid);
+    const [gridSize, setGridSize] = useState(initialView.gridSize);
+    const [gridDot, setGridDot] = useState(initialView.gridDot);
+    const [gridColor, setGridColor] = useState(initialView.gridColor);
+    const [bgColor, setBgColor] = useState(initialView.bgColor);
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [shortcutOpen, setShortcutOpen] = useState(false);
+    const settingsRef = useRef(null);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(VIEW_LS_KEY, JSON.stringify({
+                showGrid, gridSize, gridDot, gridColor, bgColor,
+            }));
+        } catch { /* ignore */ }
+    }, [showGrid, gridSize, gridDot, gridColor, bgColor]);
+
+    useEffect(() => {
+        if (!settingsOpen) return undefined;
+        const close = (e) => {
+            if (settingsRef.current && settingsRef.current.contains(e.target)) return;
+            setSettingsOpen(false);
+        };
+        document.addEventListener('mousedown', close, true);
+        return () => document.removeEventListener('mousedown', close, true);
+    }, [settingsOpen]);
+
+    // 圈选 / 批量删除
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [selectedEdgeIds, setSelectedEdgeIds] = useState([]);
+    const [activeEdgeId, setActiveEdgeId] = useState(null);
+    const [marquee, setMarquee] = useState(null);
+    const [pendingDelete, setPendingDelete] = useState(null);   // { type:'nodes', ids } | { type:'edge', edgeId }
+
+    const dragConnRef = useRef(null);
+    dragConnRef.current = dragConn;
+    const previewRef = useRef(null);
+    previewRef.current = preview;
+    const armedRef = useRef(null);
+    armedRef.current = armedFrom;
+    const armedIndexRef = useRef(0);
+    armedIndexRef.current = armedFromIndex;
+    const connHandledRef = useRef(false);
+    const scaleRef = useRef(scale);
+    scaleRef.current = scale;
+
+    const showFlowToast = useCallback((message) => {
+        setFlowToast(message);
+        if (flowToastTimerRef.current) clearTimeout(flowToastTimerRef.current);
+        flowToastTimerRef.current = setTimeout(() => setFlowToast(''), 2400);
+    }, []);
+
+    useEffect(() => () => {
+        if (flowToastTimerRef.current) clearTimeout(flowToastTimerRef.current);
+    }, []);
+
+    const tryAddEdge = useCallback((fromNodeId, fromSlot, toNodeId, toSlot) => {
+        const sourceNode = (nodes || []).find((n) => n.id === fromNodeId);
+        const targetNode = (nodes || []).find((n) => n.id === toNodeId);
+        if (sourceNode?.node_type === 'input' && targetNode?.node_type === 'output') {
+            showFlowToast('输入元素不能直接连接输出元素');
+            return false;
+        }
+        if (targetNode?.node_type === 'extractor') {
+            if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow') {
+                showFlowToast('解析器只能连接普通命令或 Flow 元素');
+                return false;
+            }
+            if ((edges || []).some((e) => e.to_node_id === toNodeId)) {
+                showFlowToast('解析器只能有一个输入连线');
+                return false;
+            }
+        }
+        if (sourceNode?.node_type === 'extractor' && targetNode?.node_type === 'extractor') {
+            showFlowToast('解析器不能连接另一个解析器');
+            return false;
+        }
+        return addEdge(fromNodeId, fromSlot, toNodeId, toSlot);
+    }, [nodes, edges, addEdge, showFlowToast]);
+
+    const nodeMovedRef = useRef(false);
+    const connMovedRef = useRef(false);    const dragBoundsRef = useRef(null);
+    const clickTimerRef = useRef(null);
+
+    useEffect(() => () => {
+        if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
+    }, []);
+
+    // ---------- 视口尺寸 ----------
+    useEffect(() => {
+        const el = scrollRef.current;
+        if (!el) return undefined;
+        const measure = () => setViewSize({ w: el.clientWidth, h: el.clientHeight });
+        measure();
+        let ro = null;
+        if (typeof ResizeObserver !== 'undefined') {
+            ro = new ResizeObserver(measure);
+            ro.observe(el);
+        }
+        window.addEventListener('resize', measure);
+        return () => {
+            if (ro) ro.disconnect();
+            window.removeEventListener('resize', measure);
+        };
+    }, []);
+
+    // 节点 id → 节点，避免在连线循环里反复 find
+    const nodeMap = useMemo(() => {
+        const map = new Map();
+        (nodes || []).forEach((n) => map.set(n.id, n));
+        return map;
+    }, [nodes]);
+
+    // ---------- 动态画布边界（拖动节点时冻结，画布不动） ----------
+    const liveBounds = useMemo(() => boundsOf(nodes), [nodes]);
+    const bounds = draggingNode ? (dragBoundsRef.current || liveBounds) : liveBounds;
+
+    const canvas = useMemo(() => {
+        if (!bounds) {
+            return { w: Math.max(1, viewSize.w), h: Math.max(1, viewSize.h), ox: 0, oy: 0 };
+        }
+        const ox = Math.max(0, PAD - bounds.minX);
+        const oy = Math.max(0, PAD - bounds.minY);
+        return {
+            w: Math.max(bounds.maxX + ox + PAD, viewSize.w),
+            h: Math.max(bounds.maxY + oy + PAD, viewSize.h),
+            ox,
+            oy,
+        };
+    }, [bounds, viewSize]);
+
+    // 原点变化时补偿滚动（拖动过程中边界冻结，所以拖拽时不会动）
+    const prevOriginRef = useRef({ ox: 0, oy: 0 });
+    useLayoutEffect(() => {
+        const prev = prevOriginRef.current;
+        const el = scrollRef.current;
+        if (!draggingNode && el && (prev.ox !== canvas.ox || prev.oy !== canvas.oy)) {
+            el.scrollLeft += (canvas.ox - prev.ox) * (scaleRef.current || 1);
+            el.scrollTop += (canvas.oy - prev.oy) * (scaleRef.current || 1);
+        }
+        prevOriginRef.current = { ox: canvas.ox, oy: canvas.oy };
+    }, [canvas.ox, canvas.oy, draggingNode]);
+
+    const toCanvasPoint = useCallback((clientX, clientY) => {
+        const rect = canvasRef.current?.getBoundingClientRect();
+        if (!rect) return { x: 0, y: 0 };
+        return {
+            x: (clientX - rect.left) / (scaleRef.current || 1) - canvas.ox,
+            y: (clientY - rect.top) / (scaleRef.current || 1) - canvas.oy,
+        };
+    }, [canvas.ox, canvas.oy]);
+
+    // 供外部使用：当前视口中心对应的画布坐标（新增组件时用来居中）
+    useEffect(() => {
+        if (!registerViewportCenter) return undefined;
+        registerViewportCenter.current = () => {
+            const el = scrollRef.current;
+            if (!el) return { x: 400, y: 300 };
+            const rect = el.getBoundingClientRect();
+            return toCanvasPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        };
+        return () => { registerViewportCenter.current = null; };
+    }, [registerViewportCenter, toCanvasPoint]);
+
+    // ---------- 缩放 ----------
+    const applyScale = useCallback((next) => {
+        const clamped = clamp(Math.round(next * 100) / 100, MIN_SCALE, MAX_SCALE);
+        const el = scrollRef.current;
+        if (el) {
+            const cx = el.scrollLeft + el.clientWidth / 2;
+            const cy = el.scrollTop + el.clientHeight / 2;
+            const ratio = clamped / (scaleRef.current || 1);
+            requestAnimationFrame(() => {
+                el.scrollLeft = cx * ratio - el.clientWidth / 2;
+                el.scrollTop = cy * ratio - el.clientHeight / 2;
+            });
+        }
+        setScale(clamped);
+    }, []);
+
+    // 以鼠标位置为中心缩放
+    const zoomAt = useCallback((next, clientX, clientY) => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const clamped = clamp(Math.round(next * 100) / 100, MIN_SCALE, MAX_SCALE);
+        if (clamped === scaleRef.current) return;
+
+        const rect = el.getBoundingClientRect();
+        const px = clientX - rect.left;
+        const py = clientY - rect.top;
+        const cx = (el.scrollLeft + px) / (scaleRef.current || 1);
+        const cy = (el.scrollTop + py) / (scaleRef.current || 1);
+
+        setScale(clamped);
+        requestAnimationFrame(() => {
+            el.scrollLeft = cx * clamped - px;
+            el.scrollTop = cy * clamped - py;
+        });
+    }, []);
+
+    // 🔥 滚轮 = 缩放（不触发纵向滚动条）
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el) return undefined;
+        let frame = 0;
+        let pending = null;
+        const flush = () => {
+            frame = 0;
+            if (!pending) return;
+            const { steps, x, y } = pending;
+            pending = null;
+            zoomAt(scaleRef.current + steps * SCALE_STEP, x, y);
+        };
+        const onWheel = (e) => {
+            // 只有 Ctrl（Mac 上 Cmd）+ 滚轮才缩放；普通滚轮保持默认滚动
+            if (!(e.ctrlKey || e.metaKey)) return;
+            e.preventDefault();
+            const dir = e.deltaY > 0 ? -1 : 1;
+            if (pending) {
+                pending.steps += dir;
+                pending.x = e.clientX;
+                pending.y = e.clientY;
+            } else {
+                pending = { steps: dir, x: e.clientX, y: e.clientY };
+            }
+            if (!frame) frame = requestAnimationFrame(flush);
+        };
+        el.addEventListener('wheel', onWheel, { passive: false });
+        return () => {
+            if (frame) cancelAnimationFrame(frame);
+            el.removeEventListener('wheel', onWheel);
+        };
+    }, [zoomAt]);
+
+    // ---------- 右键菜单 ----------
+    useEffect(() => {
+        if (!menu) return undefined;
+        const close = (e) => {
+            if (menuRef.current && menuRef.current.contains(e.target)) return;
+            setMenu(null);
+        };
+        const onKey = (e) => { if (e.key === 'Escape') setMenu(null); };
+        document.addEventListener('mousedown', close, true);
+        document.addEventListener('keydown', onKey, true);
+        return () => {
+            document.removeEventListener('mousedown', close, true);
+            document.removeEventListener('keydown', onKey, true);
+        };
+    }, [menu]);
+
+    // ---------- 平移（按住空白） ----------
+    useEffect(() => {
+        if (!panning) return undefined;
+        const el = scrollRef.current;
+        const onMove = (e) => {
+            if (!el) return;
+            el.scrollLeft = panning.left - (e.clientX - panning.startX);
+            el.scrollTop = panning.top - (e.clientY - panning.startY);
+        };
+        const onUp = () => setPanning(null);
+        document.body.style.userSelect = 'none';
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        return () => {
+            document.body.style.userSelect = '';
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+    }, [panning]);
+
+    // ---------- 拖动节点（画布不动） ----------
+    useEffect(() => {
+        if (!draggingNode) return undefined;
+        let frame = 0;
+        let latest = null;
+        const flush = () => {
+            frame = 0;
+            if (!latest) return;
+            const { dx, dy } = latest;
+            // 多选时整组一起移动（连线按节点新位置自动重画）
+            updateNodesPositions(
+                (draggingNode.positions || []).map((p) => [p.id, p.x + dx, p.y + dy])
+            );
+        };
+        const onMove = (e) => {
+            const dx = (e.clientX - draggingNode.startX) / (scaleRef.current || 1);
+            const dy = (e.clientY - draggingNode.startY) / (scaleRef.current || 1);
+            if (Math.abs(dx) + Math.abs(dy) > 4) nodeMovedRef.current = true;
+            latest = { dx, dy };
+            if (!frame) frame = requestAnimationFrame(flush);
+        };
+        const onUp = () => {
+            if (frame) {
+                cancelAnimationFrame(frame);
+                frame = 0;
+            }
+            flush();
+            dragBoundsRef.current = null;
+            setDragging(false);
+            setDraggingNode(null);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        return () => {
+            if (frame) cancelAnimationFrame(frame);
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+    }, [draggingNode, updateNodesPositions]);
+
+    // ---------- 连线 ----------
+    useEffect(() => {
+        if (!dragConn) return undefined;
+        const onMove = (e) => {
+            const p = toCanvasPoint(e.clientX, e.clientY);
+            if (!previewRef.current) {
+                const r = dragConn.nodeRect;
+                const inside = r
+                    && e.clientX >= r.left && e.clientX <= r.right
+                    && e.clientY >= r.top && e.clientY <= r.bottom;
+                if (inside) return;
+                connMovedRef.current = true;
+            }
+            setPreview(p);
+        };
+        const onUp = () => {
+            const dc = dragConnRef.current;
+            const handled = connHandledRef.current;
+            const moved = !!previewRef.current;
+            setDragConn(null);
+            setPreview(null);
+            connHandledRef.current = false;
+            // 只是单击输出点（没拖动、也没连上）→ 进入选中态
+            if (dc && !moved && !handled) {
+                setArmedFrom(dc.nodeId);
+                setArmedFromIndex(dc.fromIndex || 0);
+            }
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        return () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+    }, [dragConn, toCanvasPoint]);
+
+    const handleOutputMouseDown = useCallback((e, node, portIndex = 0) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (e.button !== 0) return;
+
+        // 已经选中了某个输出点（红圈）：点另一个元素的输出点也算完成连线
+        if (armedRef.current && armedRef.current !== node.id) {
+            tryAddEdge(armedRef.current, { kind: 'output', index: armedIndexRef.current }, node.id, { kind: 'input', index: 0 });
+            connHandledRef.current = true;
+            setArmedFrom(null);
+            return;
+        }
+        connMovedRef.current = false;
+        connHandledRef.current = false;
+        setArmedFrom(null);
+        setArmedFromIndex(portIndex);
+
+        const nodeEl = e.currentTarget.closest('[data-node-id]');
+        const nodeRect = nodeEl ? nodeEl.getBoundingClientRect() : null;
+        const portRect = e.currentTarget.getBoundingClientRect();
+        const start = toCanvasPoint(
+            portRect.left + portRect.width / 2,
+            portRect.top + portRect.height / 2
+        );
+
+        setSelectedNode(node.id);
+        setDragConn({ nodeId: node.id, fromIndex: portIndex, start, nodeRect });
+        setPreview(null);
+    }, [setSelectedNode, toCanvasPoint]);
+
+    const handleInputMouseUp = useCallback((e, node) => {
+        e.stopPropagation();
+        const dc = dragConnRef.current;
+        if (!dc) return;
+        if (dc.nodeId === node.id) {
+            setDragConn(null);
+            setPreview(null);
+            return;
+        }
+        tryAddEdge(dc.nodeId, { kind: 'output', index: dc.fromIndex || 0 }, node.id, { kind: 'input', index: 0 });
+        connHandledRef.current = true;
+        setDragConn(null);
+        setPreview(null);
+        setDropHoverId(null);
+    }, [addEdge]);
+
+    // ---------- 拖入素材 ----------
+    const handleDrop = async (e) => {
+        e.preventDefault();
+        const raw = e.dataTransfer.getData('application/bioslurm-node');
+        if (!raw) return;
+        try {
+            let cmd = JSON.parse(raw);
+            const p = toCanvasPoint(e.clientX, e.clientY);
+
+            if (cmd && cmd.__blank) {
+                const kind = cmd.kind === 'flow' ? 'flow' : (cmd.kind === 'extractor' ? 'extractor' : 'command');
+                const content_json = kind === 'extractor'
+                    ? {
+                        kind: 'extractor',
+                        name: '参数解析器',
+                        inputList: [{ type: 'literal', value: '', name: '输入', shape: 'scalar', slotId: makeSlotId('in') }],
+                        outputList: [],
+                    }
+                    : (kind === 'flow'
+                        ? { kind: 'flow', nodes: [], edges: [], placeholders: [], inputList: [], outputList: [], script_header: 'set -euo pipefail' }
+                        : { kind: 'command', raw_command: '', tags: [], placeholders: [], inputList: [], outputList: [], scripts: [] });
+                await addNode({
+                    id: null,
+                    name: kind === 'extractor' ? '参数解析器' : (kind === 'flow' ? '空白流程' : '空白命令'),
+                    category: '',
+                    content_json,
+                }, p.x - (kind === 'extractor' ? EXTRACTOR_NODE_W : NODE_W) / 2, p.y - NODE_H / 2);
+                return;
+            }
+
+            if (cmd && cmd.__nodeRef) {
+                const res = await window.electronAPI.softwareCommandGet(cmd.rootId);
+                if (!res?.success || !res.record) return;
+                const node = findNodeById(res.record.content_json?.nodes, cmd.nodeId);
+                if (!node) return;
+                cmd = {
+                    id: node.source?.id || cmd.rootId,
+                    __nodeId: cmd.nodeId,
+                    name: node.snapshot?.name || cmd.name,
+                    category: node.snapshot?.category || '',
+                    content_json: node.snapshot,
+                    root_source_id: node.source?.rootSourceId || cmd.rootId,
+                };
+            }
+
+            await addNode(cmd, p.x - NODE_W / 2, p.y - NODE_H / 2);
+        } catch (err) {
+            console.error('拖入节点失败', err);
+        }
+    };
+
+    const handleNodeMouseDown = (e, node) => {
+        e.stopPropagation();
+        if (e.button !== 0) return;
+        bringToFront(node.id);
+
+        if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            setSelectedIds((prev) => (prev.includes(node.id) ? prev.filter((x) => x !== node.id) : [...prev, node.id]));
+            return;
+        }
+
+        // 输入元素只有输出，不接受连线（但依然可以拖动/选中）
+        const isInputTarget = node.node_type === 'input';
+        if (isInputTarget && armedRef.current) setArmedFrom(null);
+
+        // 🔥 已经单击选中了某个输出点：点另一个元素就直接连线
+        if (!isInputTarget && armedRef.current && armedRef.current !== node.id) {
+            tryAddEdge(armedRef.current, { kind: 'output', index: armedIndexRef.current }, node.id, { kind: 'input', index: 0 });
+            connHandledRef.current = true;
+            setArmedFrom(null);
+            setTimeout(() => { connHandledRef.current = false; }, 400);
+            return;
+        }
+        if (armedRef.current === node.id) setArmedFrom(null);
+
+        nodeMovedRef.current = false;
+        setDragging(true);
+        setActiveEdgeId(null);
+
+        // 已在多选里：保持选择，整组拖动；否则只选它自己
+        const inGroup = selectedIds.includes(node.id) && selectedIds.length > 1;
+        const groupIds = inGroup ? [...selectedIds] : [node.id];
+        if (!inGroup) {
+            setSelectedIds([node.id]);
+            setSelectedEdgeIds([]);
+        }
+
+        setSelectedNode(node.id);
+        dragBoundsRef.current = liveBounds;
+        setDraggingNode({
+            ids: groupIds,
+            startX: e.clientX,
+            startY: e.clientY,
+            positions: groupIds.map((id) => {
+                const n = nodes.find((x) => x.id === id);
+                return { id, x: n?.pos_x || 0, y: n?.pos_y || 0 };
+            }),
+        });
+    };
+
+    // 拖拽输出点时，松手落在元素上（不要求落在输入圆点）也算连线
+    const handleNodeMouseUp = (e, node) => {
+        if (node.node_type === 'input') return;
+        const fromId = dragConnRef.current?.nodeId;
+        if (!fromId || fromId === node.id) return;
+        e.stopPropagation();
+        tryAddEdge(fromId, { kind: 'output', index: dragConnRef.current?.fromIndex || 0 }, node.id, { kind: 'input', index: 0 });
+        connHandledRef.current = true;
+        setDragConn(null);
+        setPreview(null);
+        setDropHoverId(null);
+    };
+
+    // 把画布上的某个组件提取成一条独立记录（以该组件为根）
+    const extractNodeAsRecord = useCallback(async (node) => {
+        if (!node) return;
+        try {
+            const snapshot = JSON.parse(JSON.stringify(node.snapshot || {}));
+            const nextName = `${snapshot.name || '未命名'} (复制)`;
+            const res = await saveCommandRecord({
+                id: undefined,
+                name: nextName,
+                category: snapshot.category || '',
+                command_type: 'software',
+                content_json: snapshot,
+            });
+            if (res?.success) {
+                await fetchCommands?.();
+                // 通知外层：这条是刚产生的新记录，需要打“新”标签并写入历史
+                try {
+                    window.dispatchEvent(new CustomEvent('bioslurm-record-extracted', {
+                        detail: {
+                            id: res?.id || null,
+                            name: nextName,
+                            isFlow: snapshot.kind === 'flow',
+                        },
+                    }));
+                } catch { /* ignore */ }
+            }
+        } catch (err) {
+            console.error('提取组件失败', err);
+        }
+    }, [saveCommandRecord, fetchCommands]);
+
+
+    const getPath = (x1, y1, x2, y2) => {
+        const dx = Math.abs(x2 - x1) * 0.5;
+        return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    };
+
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            if (!isActive) return;                       // 只有当前 tab 才响应
+            const el = e.target;
+            const tag = el?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || el?.isContentEditable) return;   // 正在输入时不响应
+
+            if (e.key === 'Escape') {
+                setArmedFrom(null);
+                setDragConn(null);
+                setPreview(null);
+                return;
+            }
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                if (selectedIds.length > 0 || selectedEdgeIds.length > 0) {
+                    setPendingDelete({ type: 'selection', nodeIds: [...selectedIds], edgeIds: [...selectedEdgeIds] });
+                    return;
+                }
+                if (selectedNodeId) {
+                    setPendingDelete({ type: 'nodes', ids: [selectedNodeId] });
+                    return;
+                }
+                if (selectedEdgeId) {
+                    setPendingDelete({ type: 'edge', edgeId: selectedEdgeId });
+                }
+            }
+        };
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [isActive, selectedNodeId, selectedEdgeId, selectedIds, selectedEdgeIds]);
+
+    // 连线被删除后，清掉本地“当前选中连线”
+    useEffect(() => {
+        if (!activeEdgeId) return;
+        if (!(edges || []).some((e) => e.id === activeEdgeId)) setActiveEdgeId(null);
+    }, [edges, activeEdgeId]);
+
+    const handleViewportMouseDown = (e) => {
+        // 点在线条（SVG 内容）上时不当作空白
+        if (e.target && e.target.closest && e.target.closest('svg')) return;
+        const isBlank = e.target === e.currentTarget || e.target === canvasRef.current;
+        if (!isBlank) return;
+
+        const wantsMarquee = e.button === 0 && e.shiftKey;
+
+        if (!wantsMarquee) {
+            // 空白处左键 / 中键 = 拖拽画布（并清掉选择、收起浮窗）
+            if (e.button === 0 || e.button === 1) {
+                e.preventDefault();
+                const el = scrollRef.current;
+                if (!el) return;
+                setPanning({ startX: e.clientX, startY: e.clientY, left: el.scrollLeft, top: el.scrollTop });
+                setSelectedIds([]);
+                setSelectedEdgeIds([]);
+                setActiveEdgeId(null);
+                setArmedFrom(null);
+                clearSelection();
+                setIoPanel(null);
+                setMenu(null);
+            }
+            return;
+        }
+
+        const p = toCanvasPoint(e.clientX, e.clientY);
+        setMarquee({ x1: p.x, y1: p.y, x2: p.x, y2: p.y });
+        setSelectedIds([]);
+        setSelectedEdgeIds([]);
+        setActiveEdgeId(null);
+        setArmedFrom(null);
+        clearSelection();
+        setIoPanel(null);
+        setMenu(null);
+        setDragging(true);
+
+        let frame = 0;
+        let latestPoint = null;
+        const flushMarquee = () => {
+            frame = 0;
+            if (!latestPoint) return;
+            const { x, y } = latestPoint;
+            setMarquee((m) => (m ? { ...m, x2: x, y2: y } : m));
+        };
+        const onMove = (ev) => {
+            latestPoint = toCanvasPoint(ev.clientX, ev.clientY);
+            if (!frame) frame = requestAnimationFrame(flushMarquee);
+        };
+        const onUp = (ev) => {
+            if (frame) {
+                cancelAnimationFrame(frame);
+                frame = 0;
+            }
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+            setDragging(false);
+
+            const q = toCanvasPoint(ev.clientX, ev.clientY);
+            const x1 = Math.min(p.x, q.x);
+            const x2 = Math.max(p.x, q.x);
+            const y1 = Math.min(p.y, q.y);
+            const y2 = Math.max(p.y, q.y);
+            setMarquee(null);
+
+            if (Math.abs(x2 - x1) < 3 && Math.abs(y2 - y1) < 3) return;   // 只是点了一下空白
+
+            const hits = (nodes || []).filter((n) => {
+                const nx1 = n.pos_x || 0;
+                const ny1 = n.pos_y || 0;
+                return nx1 < x2 && nx1 + NODE_W > x1 && ny1 < y2 && ny1 + NODE_H > y1;
+            }).map((n) => n.id);
+
+            const edgeHits = (edges || []).filter((e) => {
+                const a = nodeMap.get(e.from_node_id);
+                const b = nodeMap.get(e.to_node_id);
+                if (!a || !b) return false;
+                const mx = ((a.pos_x || 0) + (b.pos_x || 0) + NODE_W) / 2;
+                const my = ((a.pos_y || 0) + (b.pos_y || 0) + NODE_H) / 2;
+                return mx >= x1 && mx <= x2 && my >= y1 && my <= y2;
+            }).map((e) => e.id);
+
+            setSelectedIds(hits);
+            setSelectedEdgeIds(edgeHits);
+            if (hits.length === 1) setSelectedNode(hits[0]);
+        };
+
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+    };
+
+    const openParserPanel = useCallback((node, x, y) => {
+        const inputEdge = (edges || []).find((e) => e.to_node_id === node.id);
+        setIoPanel((cur) => (
+            cur && cur.mode === 'extractor' && cur.nodeId === node.id
+                ? null
+                : {
+                    mode: 'extractor',
+                    nodeId: node.id,
+                    sourceNodeId: inputEdge?.from_node_id || null,
+                    x,
+                    y,
+                }
+        ));
+    }, [edges]);
+
+    const openNodeEditor = useCallback((node) => {
+        if (!node?.id) return;
+        if (!rootFlowId && !onOpenChild) return;
+        if (deriveNodeKind(node) === 'extractor') {
+            openParserPanel(node, Math.max(20, window.innerWidth / 2 - 410), Math.max(20, window.innerHeight / 2 - 260));
+            return;
+        }
+        const detail = {
+            nodeId: node.id,
+            rootFlowId,
+            kind: deriveNodeKind(node),
+        };
+        if (onOpenChild) {
+            onOpenChild(detail, node);
+            return;
+        }
+        window.dispatchEvent(new CustomEvent('bioslurm-workspace-open-child', { detail }));
+    }, [rootFlowId, openParserPanel, onOpenChild]);
+
+    // 第二排空白处单击：等 220ms 确认不是双击，再打开“输入 + 输出”
+    // 第二排双击：打开输入/输出属性浮窗
+    const handleRow2Click = useCallback((e, node) => {
+        e.stopPropagation();
+        nodeMovedRef.current = false;   // 双击本身就是要打开浮窗，清掉上一次拖拽的残留标记
+        if (deriveNodeKind(node) === 'extractor') {
+            openParserPanel(node, e.clientX, e.clientY);
+            return;
+        }
+        // 已经显示这个元素的信息 → 再双击就关掉
+        setIoPanel((cur) => (
+            cur && cur.mode === 'node' && cur.nodeId === node.id
+                ? null
+                : { mode: 'node', nodeId: node.id, x: e.clientX, y: e.clientY }
+        ));
+    }, [openParserPanel]);
+
+    const handleNodeContextMenu = useCallback((e, node) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (armedRef.current) {
+            setArmedFrom(null);
+            return;
+        }
+        if (node.node_type === 'input') {
+            setMenu({ type: 'input-node', nodeId: node.id, x: e.clientX, y: e.clientY });
+            return;
+        }
+        if (node.node_type === 'output') {
+            setMenu({ type: 'output-node', nodeId: node.id, x: e.clientX, y: e.clientY });
+            return;
+        }
+        if (node.node_type === 'extractor') {
+            setSelectedIds([node.id]);
+            setSelectedNode(node.id);
+            setMenu({ type: 'extractor', nodeId: node.id, x: e.clientX, y: e.clientY });
+            return;
+        }
+        const isMulti = (selectedIds.length > 1 && selectedIds.includes(node.id)) || selectedEdgeIds.length > 0;
+        if (isMulti) {
+            setMenu({ type: 'selection', x: e.clientX, y: e.clientY });
+            return;
+        }
+        setSelectedIds([node.id]);
+        setSelectedNode(node.id);
+        setMenu({ type: 'node', nodeId: node.id, x: e.clientX, y: e.clientY });
+    }, [setSelectedNode, selectedIds]);
+
+    // 一次遍历汇总：每条连线的对应数量、每个节点被占用的输入、每个输出被引用次数、输入被哪些连线占用
+    const EMPTY_SET = useMemo(() => new Set(), []);
+    const EMPTY_MAP = useMemo(() => new Map(), []);
+
+    // 解析器必须有输入连线；输入线被删除（或上游节点被删除）时，
+    // 清掉解析器参数配置和输出参数，避免留下孤立规则。
+    useEffect(() => {
+        const connected = new Set((edges || []).filter((e) => e.to_node_id).map((e) => e.to_node_id));
+        const orphaned = (nodes || []).filter((n) => n?.node_type === 'extractor'
+            && !connected.has(n.id)
+            && (n.snapshot?.extractor || (n.snapshot?.outputList || []).length > 0));
+        if (orphaned.length === 0) return;
+        const ids = new Set(orphaned.map((n) => n.id));
+        mapNodes((n) => {
+            if (!ids.has(n.id)) return n;
+            return {
+                ...n,
+                snapshot: {
+                    ...n.snapshot,
+                    extractor: null,
+                    outputList: [],
+                },
+            };
+        });
+    }, [nodes, edges, mapNodes]);
+
+    const edgeAgg = useMemo(() => {
+        const counts = new Map();          // edgeId -> 对应数量
+        const usedInputs = new Map();      // nodeId -> Set(index)
+        const outputCounts = new Map();    // nodeId -> Map(index -> 次数)
+        const inputUsers = new Map();      // nodeId -> Map(index -> Set(edgeKey))
+
+        (edges || []).forEach((e) => {
+            const key = makeEdgeKey(e.from_node_id, e.to_node_id);
+            const mapping = edgeMeta?.[key]?.mapping || [];
+            const fromNode = nodeMap.get(e.from_node_id);
+            const toNode = nodeMap.get(e.to_node_id);
+            const fromList = outputSlotsOf(fromNode, flowInputList);
+            const toList = inputSlotsOf(toNode, flowOutputList);
+            let validCount = 0;
+
+            mapping.forEach((m) => {
+                const fromIdx = mappingSlotIndex(m, 'from', fromList);
+                const toIdx = mappingSlotIndex(m, 'to', toList);
+                if (fromIdx >= 0 && toIdx >= 0) validCount += 1;
+                if (fromIdx >= 0) {
+                    if (!outputCounts.has(e.from_node_id)) outputCounts.set(e.from_node_id, new Map());
+                    const om = outputCounts.get(e.from_node_id);
+                    om.set(fromIdx, (om.get(fromIdx) || 0) + 1);
+                }
+                if (toIdx >= 0) {
+                    if (!usedInputs.has(e.to_node_id)) usedInputs.set(e.to_node_id, new Set());
+                    usedInputs.get(e.to_node_id).add(toIdx);
+
+                    if (!inputUsers.has(e.to_node_id)) inputUsers.set(e.to_node_id, new Map());
+                    const im = inputUsers.get(e.to_node_id);
+                    if (!im.has(toIdx)) im.set(toIdx, new Set());
+                    im.get(toIdx).add(key);
+                }
+            });
+            counts.set(e.id, validCount);
+        });
+
+        return { counts, usedInputs, outputCounts, inputUsers };
+    }, [edges, edgeMeta, nodeMap, flowInputList, flowOutputList]);
+
+    const ox = canvas.ox;
+    const oy = canvas.oy;
+
+    // 浮窗数据
+    const panelNodeRaw = ioPanel?.nodeId ? (nodeMap.get(ioPanel.nodeId) || null) : null;
+
+    // 浮窗挂到编辑器窗口根节点：可以盖住左侧素材库和右侧属性栏，
+    // 同时绝对定位会跟随编辑器拖动，不会出现 fixed + transform 的弹回。
+    const [portalEl, setPortalEl] = useState(null);
+    useEffect(() => {
+        const el = containerRef.current;
+        const host = (el && el.closest && el.closest('[data-editor-window]')) || el || null;
+        setPortalEl(host);
+    }, []);
+
+    // 占位符选择：稳定的回调，避免每次画布重渲染都重新创建
+    const handlePlaceholderOverride = useCallback((name, value, mode) => {
+        if (!panelNodeRaw) return;
+        const cur = panelNodeRaw.overrides?.placeholders || {};
+        const modes = panelNodeRaw.overrides?.placeholderModes || {};
+        const patch = { placeholders: { ...cur, [name]: value } };
+        if (mode) patch.placeholderModes = { ...modes, [name]: mode };
+        // 只写当前 flow 的节点 overrides，不影响子组件自身内容
+        updateNodeOverrides(panelNodeRaw.id, patch);
+    }, [panelNodeRaw, updateNodeOverrides]);
+
+    const panelOutputSourceCounts = useMemo(() => {
+        const counts = new Map();
+        if (!panelNodeRaw || panelNodeRaw.node_type !== 'output') return counts;
+        for (const e of edges || []) {
+            if (e.to_node_id !== panelNodeRaw.id) continue;
+            const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
+            for (const m of meta?.mapping || []) {
+                const idx = mappingSlotIndex(m, 'to', flowOutputList);
+                if (idx >= 0) counts.set(idx, (counts.get(idx) || 0) + 1);
+            }
+        }
+        return counts;
+    }, [panelNodeRaw, edges, edgeMeta, flowOutputList]);
+
+    const outputUsedAnywhere = useMemo(() => {
+        const set = new Set();
+        for (const e of edges || []) {
+            const toNode = nodeMap.get(e.to_node_id);
+            if (!toNode || toNode.node_type !== 'output') continue;
+            const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
+            for (const m of meta?.mapping || []) {
+                const idx = mappingSlotIndex(m, 'to', flowOutputList);
+                if (idx >= 0) set.add(idx);
+            }
+        }
+        return set;
+    }, [edges, edgeMeta, nodeMap, flowOutputList]);
+
+    // 整个流程里，每个 flow 输入项被所有输入组件引用的总次数
+    const inputTotalCounts = useMemo(() => {
+        const counts = new Map();
+        for (const e of edges || []) {
+            const fromNode = nodeMap.get(e.from_node_id);
+            if (!fromNode || fromNode.node_type !== 'input') continue;
+            const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
+            for (const m of meta?.mapping || []) {
+                const idx = mappingSlotIndex(m, 'from', flowInputList);
+                if (idx >= 0) counts.set(idx, (counts.get(idx) || 0) + 1);
+            }
+        }
+        return counts;
+    }, [edges, edgeMeta, nodeMap, flowInputList]);
+
+    const panelNode = panelNodeRaw?.node_type === 'input'
+        ? { ...panelNodeRaw, snapshot: { ...panelNodeRaw.snapshot, inputList: flowInputList } }
+        : panelNodeRaw?.node_type === 'output'
+            ? { ...panelNodeRaw, snapshot: { ...panelNodeRaw.snapshot, outputList: flowOutputList } }
+            : panelNodeRaw;
+    const panelEdge = ioPanel?.edgeId ? (edges.find(e => e.id === ioPanel.edgeId) || null) : null;
+
+    // 目标节点上已被“其它连线”占用的输入下标（这条连线自己配的不算）
+    const blockedInB = useMemo(() => {
+        const set = new Set();
+        const targetId = panelEdge?.to_node_id;
+        if (!panelEdge || !targetId) return set;
+        for (const e of edges || []) {
+            if (!e || e.id === panelEdge.id) continue;
+            if (e.to_node_id !== targetId) continue;
+            const meta = edgeMeta && edgeMeta[makeEdgeKey(e.from_node_id, e.to_node_id)];
+            const targetNode = nodeMap.get(targetId);
+            const targetSlots = inputSlotsOf(targetNode, flowOutputList);
+            for (const m of (meta && meta.mapping) || []) {
+                const idx = mappingSlotIndex(m, 'to', targetSlots);
+                if (idx >= 0) set.add(idx);
+            }
+        }
+        return set;
+    }, [edges, edgeMeta, panelEdge, nodeMap, flowOutputList]);
+
+    const panelFromNodeRaw = panelEdge ? (nodeMap.get(panelEdge.from_node_id) || null) : null;
+    const panelFromNode = panelFromNodeRaw?.node_type === 'input'
+        ? { ...panelFromNodeRaw, snapshot: { ...panelFromNodeRaw.snapshot, inputList: flowInputList } }
+        : panelFromNodeRaw;
+    const panelToNodeRaw = panelEdge ? (nodeMap.get(panelEdge.to_node_id) || null) : null;
+    const panelToNode = panelToNodeRaw?.node_type === 'output'
+        ? { ...panelToNodeRaw, snapshot: { ...panelToNodeRaw.snapshot, outputList: flowOutputList } }
+        : panelToNodeRaw;
+    // 浮窗里的对应关系 / 行顺序，按连线持久化（from::to）
+    const panelEdgeKey = panelEdge ? makeEdgeKey(panelEdge.from_node_id, panelEdge.to_node_id) : null;
+    const panelMeta = panelEdgeKey ? (edgeMeta?.[panelEdgeKey] || {}) : {};
+    const panelFromSlots = panelEdge
+        ? outputSlotsOf(panelFromNode, flowInputList)
+        : inputSlotsOf(panelNode, flowOutputList);
+    const panelToSlots = panelEdge
+        ? inputSlotsOf(panelToNode, flowOutputList)
+        : outputSlotsOf(panelNode, flowInputList);
+    const panelMetaUi = useMemo(() => {
+        const mapping = (panelMeta.mapping || [])
+            .map((m) => ({
+                ...m,
+                from: mappingSlotIndex(m, 'from', panelFromSlots),
+                to: mappingSlotIndex(m, 'to', panelToSlots),
+            }))
+            .filter((m) => m.from >= 0 && m.to >= 0);
+        return { ...panelMeta, mapping };
+    }, [panelMeta, panelFromSlots, panelToSlots]);
+    // 当前浮窗节点：哪些输入已被连线、每个输出被使用了几次
+    const panelUsage = useMemo(() => {
+        if (!panelNode) return { usedInputs: EMPTY_SET, outputCounts: EMPTY_MAP };
+        return {
+            usedInputs: edgeAgg.usedInputs.get(panelNode.id) || EMPTY_SET,
+            outputCounts: edgeAgg.outputCounts.get(panelNode.id) || EMPTY_MAP,
+        };
+    }, [edgeAgg, panelNode, EMPTY_SET, EMPTY_MAP]);
+
+    const blockedB = useMemo(() => {
+        const set = new Set();
+        if (!panelEdge) return set;
+
+        // 目标是输出组件：整个流程的输出列表只能被用一次（跨所有输出组件）
+        const targetNode = nodeMap.get(panelEdge.to_node_id);
+        if (targetNode && targetNode.node_type === 'output') {
+            for (const e of edges || []) {
+                if (e.id === panelEdge.id) continue;
+                const toNode = nodeMap.get(e.to_node_id);
+                if (!toNode || toNode.node_type !== 'output') continue;
+                const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
+                for (const m of meta?.mapping || []) {
+                    const idx = mappingSlotIndex(m, 'to', flowOutputList);
+                    if (idx >= 0) set.add(idx);
+                }
+            }
+            return set;
+        }
+
+        const users = edgeAgg.inputUsers.get(panelEdge.to_node_id);
+        if (!users) return set;
+        users.forEach((keys, idx) => {
+            let usedByOther = false;
+            keys.forEach((k) => { if (k !== panelEdgeKey) usedByOther = true; });
+            if (usedByOther) set.add(idx);
+        });
+        return set;
+    }, [edgeAgg, panelEdge, panelEdgeKey, edges, edgeMeta, nodeMap, flowOutputList]);
+
+    return (
+        <div
+            ref={containerRef}
+            className="flex-1 relative overflow-hidden bg-[#fafafa] min-w-0"
+            style={{
+                backgroundColor: bgColor,
+                ...(showGrid ? {
+                    backgroundImage: `radial-gradient(${gridColor} ${gridDot}px, transparent ${gridDot}px)`,
+                    backgroundSize: `${gridSize}px ${gridSize}px`,
+                } : {}),
+            }}
+        >
+            {/* 缩放工具条 */}
+            <div
+                className="absolute top-2 right-5 z-30 flex items-center gap-1 bg-white/95 border border-[#d0d0d0] rounded shadow px-1 py-0.5 select-none"
+                onMouseDown={(e) => e.stopPropagation()}
+            >
+                <button
+                    onClick={() => setSettingsOpen((v) => !v)}
+                    className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${settingsOpen ? 'bg-[#e6eefb] text-[#4a90d9]' : 'text-[#555] hover:bg-[#eee]'}`}
+                    title="画布设置"
+                >
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="3.2" />
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                    </svg>
+                </button>
+
+                <div
+                    className="relative"
+                    onMouseEnter={() => setShortcutOpen(true)}
+                    onMouseLeave={() => setShortcutOpen(false)}
+                >
+                    <button
+                        className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${shortcutOpen ? 'bg-[#e6eefb] text-[#4a90d9]' : 'text-[#555] hover:bg-[#eee]'}`}
+                        title="快捷键"
+                    >
+                        <KeyboardIcon className="w-4 h-4" />
+                    </button>
+
+                    {shortcutOpen && (
+                        <div
+                            className="absolute top-7 right-0 w-[268px] bg-white border border-[#d0d0d0] rounded shadow-lg px-2 py-1.5 text-[11px] text-[#555]"
+                            style={{ zIndex: 60 }}
+                            onMouseDown={(e) => e.stopPropagation()}
+                        >
+                            {[
+                                ['双击元素', '查看输入/输出信息'],
+                                ['右键菜单 · 编辑', '打开元素编辑器'],
+                                ['双击输入/输出组件', '查看(再次双击关闭)'],
+                                ['双击连线', '查看对应关系'],
+                                ['单击连线', '选中；Delete 删除'],
+                                ['右键元素 / 连线 / 圆点', '删除相关'],
+                                ['Delete / Backspace', '删除选中'],
+                                ['Shift + 左键拖拽空白', '框选'],
+                                ['左键拖拽空白', '平移画布'],
+                                ['Ctrl + 滚轮', '缩放 20%–200%'],
+                                ['Esc', '关闭菜单 / 取消'],
+                            ].map(([k, v]) => (
+                                <div key={k} className="flex items-start justify-between gap-2 py-[3px]">
+                                    <span className="text-[#666]">{k}</span>
+                                    <span className="text-[#999] whitespace-nowrap">{v}</span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                <div className="w-px h-4 bg-[#e0e0e0] mx-0.5" />
+
+                <button
+                    onClick={() => applyScale(scale - SCALE_STEP)}
+                    disabled={scale <= MIN_SCALE}
+                    className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#eee] text-[#555] disabled:opacity-40"
+                    title="缩小"
+                >
+                    −
+                </button>
+                <span className="w-10 text-center text-[11px] text-[#555] font-mono">
+                    {Math.round(scale * 100)}%
+                </span>
+                <button
+                    onClick={() => applyScale(scale + SCALE_STEP)}
+                    disabled={scale >= MAX_SCALE}
+                    className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#eee] text-[#555] disabled:opacity-40"
+                    title="放大"
+                >
+                    ＋
+                </button>
+                <button
+                    onClick={() => applyScale(1)}
+                    className="px-2 h-6 flex items-center justify-center rounded hover:bg-[#eee] text-[11px] text-[#555]"
+                    title="还原到 100%"
+                >
+                    还原
+                </button>
+            </div>
+
+            {settingsOpen && (
+                <div
+                    ref={settingsRef}
+                    className="absolute top-11 right-5 z-40 w-[190px] bg-white border border-[#d0d0d0] rounded shadow-lg px-3 py-2 select-none"
+                    onMouseDown={(e) => e.stopPropagation()}
+                >
+                    <label className="flex items-center gap-1.5 text-[12px] text-[#555] cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={showGrid}
+                            onChange={(e) => setShowGrid(e.target.checked)}
+                        />
+                        显示星点
+                    </label>
+
+                    {showGrid && (
+                        <>
+                            <div className="mt-2">
+                                <div className="flex items-center justify-between text-[11px] text-[#666]">
+                                    <span>星点间距</span>
+                                    <span className="font-mono text-[#888]">{gridSize}px</span>
+                                </div>
+                                <input
+                                    type="range"
+                                    min="8"
+                                    max="96"
+                                    step="1"
+                                    value={gridSize}
+                                    onChange={(e) => setGridSize(Number(e.target.value))}
+                                    className="w-full mt-1 accent-[#4a90d9]"
+                                />
+                            </div>
+
+                            <div className="mt-2">
+                                <div className="flex items-center justify-between text-[11px] text-[#666]">
+                                    <span>星点大小</span>
+                                    <span className="font-mono text-[#888]">{gridDot}px</span>
+                                </div>
+                                <input
+                                    type="range"
+                                    min="1"
+                                    max="10"
+                                    step="0.5"
+                                    value={gridDot}
+                                    onChange={(e) => setGridDot(Number(e.target.value))}
+                                    className="w-full mt-1 accent-[#4a90d9]"
+                                />
+                            </div>
+
+                            <div className="mt-2 flex items-center justify-between text-[11px] text-[#666]">
+                                <span>星点颜色</span>
+                                <input
+                                    type="color"
+                                    value={gridColor}
+                                    onChange={(e) => setGridColor(e.target.value)}
+                                    className="w-9 h-5 p-0 border border-[#d0d0d0] rounded bg-white cursor-pointer"
+                                    title="星点颜色"
+                                />
+                            </div>
+
+                            <div className="mt-2 flex items-center justify-between text-[11px] text-[#666]">
+                                <span>背景颜色</span>
+                                <input
+                                    type="color"
+                                    value={bgColor}
+                                    onChange={(e) => setBgColor(e.target.value)}
+                                    className="w-9 h-5 p-0 border border-[#d0d0d0] rounded bg-white cursor-pointer"
+                                    title="画布背景颜色"
+                                />
+                            </div>
+
+                        </>
+                    )}
+
+                    <div className="mt-2 pt-1.5 border-t border-[#eee] flex justify-end">
+                        <button
+                            onClick={() => {
+                                setShowGrid(true);
+                                setGridSize(20);
+                                setGridDot(1);
+                                setGridColor(DEFAULT_VIEW.gridColor);
+                                setBgColor(DEFAULT_VIEW.bgColor);
+                            }}
+                            className="px-2 py-0.5 text-[11px] rounded border border-[#d0d0d0] bg-white text-[#555] hover:bg-[#f0f0f0]"
+                        >
+                            恢复默认
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* 滚动视口 */}
+            <div
+                ref={scrollRef}
+                className="absolute inset-0 overflow-auto"
+                style={{ cursor: panning ? 'grabbing' : 'default' }}
+                onMouseDown={handleViewportMouseDown}
+                onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
+                onDrop={handleDrop}
+            >
+                <div style={{ width: canvas.w * scale, height: canvas.h * scale, position: 'relative' }}>
+                    <div
+                        ref={canvasRef}
+                        className="absolute left-0 top-0"
+                        style={{
+                            width: canvas.w,
+                            height: canvas.h,
+                            transform: `scale(${scale})`,
+                            transformOrigin: '0 0',
+                        }}
+                        onContextMenu={(e) => {
+                            if (armedRef.current) {
+                                e.preventDefault();
+                                setArmedFrom(null);
+                                return;
+                            }
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const p = toCanvasPoint(e.clientX, e.clientY);
+                            setMenu({ type: 'canvas', x: e.clientX, y: e.clientY, canvasX: p.x, canvasY: p.y });
+                        }}
+                    >
+                        <svg
+                            width={canvas.w}
+                            height={canvas.h}
+                            className="absolute left-0 top-0 pointer-events-none z-0"
+                        >
+                            <defs>
+                                <marker id="edge-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                    <path d="M 0 0 L 10 5 L 0 10 z" fill="#999" />
+                                </marker>
+                                <marker id="edge-arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                    <path d="M 0 0 L 10 5 L 0 10 z" fill="#4a90d9" />
+                                </marker>
+                            </defs>
+                            {edges.map(edge => {
+                                const fromNode = nodeMap.get(edge.from_node_id);
+                                const toNode = nodeMap.get(edge.to_node_id);
+                                if (!fromNode || !toNode) return null;
+
+                                const a = outDot(fromNode, edge.from_slot?.index || 0);
+                                const b = inDot(toNode);
+                                const x1 = a.x + ox;
+                                const y1 = a.y + oy;
+                                const x2 = b.x + ox;
+                                const y2 = b.y + oy;
+                                const isSelected = selectedEdgeId === edge.id
+                                    || activeEdgeId === edge.id
+                                    || selectedEdgeIds.includes(edge.id);
+                                const linkCount = edgeAgg.counts.get(edge.id) || 0;
+                                const midX = (x1 + x2) / 2;
+                                const midY = (y1 + y2) / 2;
+
+                                return (
+                                    <g key={edge.id}>
+                                        <path
+                                            d={getPath(x1, y1, x2, y2)}
+                                            stroke="transparent"
+                                            strokeWidth="12"
+                                            fill="none"
+                                            className="pointer-events-auto cursor-pointer"
+                                            onMouseDown={(e) => {
+                                                e.stopPropagation();
+                                                if (!(e.ctrlKey || e.metaKey)) {
+                                                    setActiveEdgeId(edge.id);
+                                                    setSelectedEdge(edge.id);
+                                                    setSelectedIds([]);
+                                                    setSelectedEdgeIds([]);
+                                                }
+                                            }}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (e.ctrlKey || e.metaKey) {
+                                                    setSelectedEdgeIds((prev) => (prev.includes(edge.id) ? prev.filter((x) => x !== edge.id) : [...prev, edge.id]));
+                                                    return;
+                                                }
+                                                // 单击 = 简单选中
+                                                setActiveEdgeId(edge.id);
+                                                setSelectedEdge(edge.id);
+                                                setSelectedIds([]);
+                                                setSelectedEdgeIds([]);
+                                            }}
+                                            onDoubleClick={(e) => {
+                                                e.stopPropagation();
+                                                setActiveEdgeId(edge.id);
+                                                setSelectedEdge(edge.id);
+                                                setSelectedIds([]);
+                                                setSelectedEdgeIds([]);
+                                                const fromNode = nodeMap.get(edge.from_node_id);
+                                                const toNode = nodeMap.get(edge.to_node_id);
+                                                if (fromNode?.node_type === 'extractor') {
+                                                    setIoPanel({ mode: 'edge', edgeId: edge.id, x: e.clientX, y: e.clientY });
+                                                    return;
+                                                }
+                                                if (toNode?.node_type === 'extractor') {
+                                                    setIoPanel({ mode: 'extractor-edge', edgeId: edge.id, x: e.clientX, y: e.clientY });
+                                                    return;
+                                                }
+                                                // 已经显示这条连线的信息 → 再双击就关掉
+                                                setIoPanel((cur) => (
+                                                    cur && cur.mode === 'edge' && cur.edgeId === edge.id
+                                                        ? null
+                                                        : { mode: 'edge', edgeId: edge.id, x: e.clientX, y: e.clientY }
+                                                ));
+                                            }}
+                                            onContextMenu={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                if (selectedEdgeIds.includes(edge.id) || selectedIds.length > 0) {
+                                                    setMenu({ type: 'selection', x: e.clientX, y: e.clientY });
+                                                    return;
+                                                }
+                                                setSelectedEdge(edge.id);
+                                                setMenu({
+                                                    type: 'edge',
+                                                    edgeId: edge.id,
+                                                    fromId: edge.from_node_id,
+                                                    toId: edge.to_node_id,
+                                                    x: e.clientX,
+                                                    y: e.clientY,
+                                                });
+                                            }}
+                                        />
+                                        <path
+                                            d={getPath(x1, y1, x2, y2)}
+                                            stroke={isSelected ? '#4a90d9' : '#999'}
+                                            strokeWidth={isSelected ? 3 : 2}
+                                            fill="none"
+                                        />
+                                        {linkCount > 0 && (
+                                            <g pointerEvents="none">
+                                                <circle cx={midX} cy={midY} r="9" fill="#fff" stroke="#4a90d9" strokeWidth="1" />
+                                                <text
+                                                    x={midX}
+                                                    y={midY + 3.5}
+                                                    textAnchor="middle"
+                                                    fontSize="10"
+                                                    fill="#4a90d9"
+                                                    fontWeight="600"
+                                                >
+                                                    {linkCount}
+                                                </text>
+                                            </g>
+                                        )}
+                                    </g>
+                                );
+                            })}
+
+                            {preview && dragConn && (
+                                <path
+                                    d={getPath(dragConn.start.x + ox, dragConn.start.y + oy, preview.x + ox, preview.y + oy)}
+                                    stroke="#4a90d9"
+                                    strokeWidth="2"
+                                    strokeDasharray="5,5"
+                                    fill="none"
+                                />
+                            )}
+
+                        </svg>
+
+                        {marquee && (
+                            <div
+                                className="absolute border border-[#4a90d9] bg-[#4a90d9]/10 pointer-events-none"
+                                style={{
+                                    left: Math.min(marquee.x1, marquee.x2) + ox,
+                                    top: Math.min(marquee.y1, marquee.y2) + oy,
+                                    width: Math.abs(marquee.x2 - marquee.x1),
+                                    height: Math.abs(marquee.y2 - marquee.y1),
+                                }}
+                            />
+                        )}
+
+                        {nodes.filter(n => n.node_type === 'input').map(node => (
+                            <div
+                                key={node.id}
+                                data-node-id={node.id}
+                                className={`absolute bg-white border-2 rounded-lg shadow-md flex flex-col select-none
+                                    ${(selectedNodeId === node.id || selectedIds.includes(node.id)) ? 'border-[#4a90d9]' : 'border-[#8fb8e8]'}`}
+                                style={{ left: (node.pos_x || 0) + ox, top: (node.pos_y || 0) + oy, width: INPUT_NODE_W, height: NODE_H, zIndex: zIndexById.get(node.id) || 10 }}
+                                onMouseDown={(e) => handleNodeMouseDown(e, node)}
+                                onDoubleClick={(e) => {
+                                    e.stopPropagation();
+                                    setIoPanel((cur) => (
+                                        cur && cur.mode === 'input-source' && cur.nodeId === node.id
+                                            ? null
+                                            : { mode: 'input-source', nodeId: node.id, x: e.clientX, y: e.clientY }
+                                    ));
+                                }}
+                                onContextMenu={(e) => handleNodeContextMenu(e, node)}
+                            >
+                                <div className="flex-1 min-h-0 flex items-center justify-center rounded-t-[6px] bg-[#669999] text-white text-[13px] font-semibold">
+                                    输入
+                                </div>
+                                <div
+                                    className="flex items-center justify-end px-[6px] border-t border-[#e5e5e5] bg-white rounded-b-[6px] cursor-pointer"
+                                    style={{ height: ROW2_H }}
+                                >
+                                    <span
+                                        className={`w-3 h-3 rounded-full cursor-crosshair border ${(dragConn && dragConn.nodeId === node.id) || armedFrom === node.id
+                                            ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
+                                            : 'bg-blue-300 border-blue-500'}`}
+                                        title="整个流程输入（按住拖出连线，或单击选中后再点目标元素；右键删除该点连线）"
+                                        onMouseDown={(e) => handleOutputMouseDown(e, node)}
+                                        onClick={(e) => e.stopPropagation()}
+                                        onContextMenu={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setMenu({ type: 'port', nodeId: node.id, port: 'out', x: e.clientX, y: e.clientY });
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                        ))}
+
+                        {nodes.filter(n => n.node_type === 'output').map(node => (
+                            <div
+                                key={node.id}
+                                data-node-id={node.id}
+                                className={`absolute bg-white border-2 rounded-lg flex flex-col select-none
+                                    ${(selectedNodeId === node.id || selectedIds.includes(node.id)) ? 'border-[#4a90d9]' : 'border-[#8fb8e8]'}
+                                    ${(dragConn && dropHoverId === node.id && dragConn.nodeId !== node.id)
+                                        ? 'shadow-lg'
+                                        : 'shadow-md'}`}
+                                style={{ left: (node.pos_x || 0) + ox, top: (node.pos_y || 0) + oy, width: INPUT_NODE_W, height: NODE_H, zIndex: zIndexById.get(node.id) || 10 }}
+                                onMouseDown={(e) => handleNodeMouseDown(e, node)}
+                                onMouseUp={(e) => handleNodeMouseUp(e, node)}
+                                onMouseEnter={() => { if (dragConn && node.node_type !== 'input' && dragConn.nodeId !== node.id) setDropHoverId(node.id); }}
+                                onMouseLeave={() => { setDropHoverId((cur) => (cur === node.id ? null : cur)); }}
+                                onDoubleClick={(e) => {
+                                    e.stopPropagation();
+                                    setIoPanel((cur) => (
+                                        cur && cur.mode === 'output-source' && cur.nodeId === node.id
+                                            ? null
+                                            : { mode: 'output-source', nodeId: node.id, x: e.clientX, y: e.clientY }
+                                    ));
+                                }}
+                                onContextMenu={(e) => handleNodeContextMenu(e, node)}
+                            >
+                                <div className="flex-1 min-h-0 flex items-center justify-center rounded-t-[6px] bg-[#cc6666] text-white text-[13px] font-semibold">
+                                    输出
+                                </div>
+                                <div
+                                    className="flex items-center justify-start px-[6px] border-t border-[#e5e5e5] bg-white rounded-b-[6px] cursor-pointer"
+                                    style={{ height: ROW2_H }}
+                                >
+                                    <span
+                                        className={`w-3 h-3 rounded-full border cursor-crosshair ${
+                                            ((flowOutputList || []).length > 0
+                                                && (edgeAgg.usedInputs.get(node.id) || EMPTY_SET).size >= (flowOutputList || []).length)
+                                                ? 'bg-green-300 border-green-600'
+                                                : 'bg-[#d8d8d8] border-[#9a9a9a]'
+                                        }`}
+                                        title="整个流程输出（把别的元素的输出连到这里；右键删除该点连线）"
+                                        onMouseDown={(e) => e.stopPropagation()}
+                                        onMouseUp={(e) => handleInputMouseUp(e, node)}
+                                        onClick={(e) => e.stopPropagation()}
+                                        onContextMenu={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setMenu({ type: 'port', nodeId: node.id, port: 'in', x: e.clientX, y: e.clientY });
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                        ))}
+
+                        {nodes.filter(n => n.node_type !== 'input' && n.node_type !== 'output').map(node => {
+                            const bytes = snapshotBytes(node.snapshot);
+
+                            let sizeText = '';
+                            if (bytes < 1024) sizeText = `${bytes} B`;
+                            else if (bytes < 1024 * 1024) sizeText = `${(bytes / 1024).toFixed(1)} KB`;
+                            else sizeText = `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+
+                            const kind = deriveNodeKind(node);
+
+                            if (kind === 'extractor') {
+                                const hasInput = (edges || []).some((e) => e.to_node_id === node.id);
+                                return (
+                                    <div
+                                        key={node.id}
+                                        data-node-id={node.id}
+                                        className={`absolute bg-white border-2 rounded-lg flex flex-col select-none overflow-visible
+                                            ${(selectedNodeId === node.id || selectedIds.includes(node.id)) ? 'border-[#4a90d9]' : 'border-[#c4b5fd]'}
+                                            ${(dragConn && dropHoverId === node.id && dragConn.nodeId !== node.id)
+                                                ? 'shadow-lg'
+                                                : 'shadow-md'}`}
+                                        style={{ left: (node.pos_x || 0) + ox, top: (node.pos_y || 0) + oy, width: nodeWidth(node), height: NODE_H, zIndex: zIndexById.get(node.id) || 10 }}
+                                        onMouseDown={(e) => handleNodeMouseDown(e, node)}
+                                        onMouseUp={(e) => handleNodeMouseUp(e, node)}
+                                        onMouseEnter={() => { if (dragConn && dragConn.nodeId !== node.id) setDropHoverId(node.id); }}
+                                        onMouseLeave={() => { setDropHoverId((cur) => (cur === node.id ? null : cur)); }}
+                                        onContextMenu={(e) => handleNodeContextMenu(e, node)}
+                                    >
+                                        <div
+                                            className="flex-1 min-h-0 flex items-center justify-center bg-[#ede9fe] rounded-t-[6px] cursor-move"
+                                            onDoubleClick={(e) => handleRow2Click(e, node)}
+                                            title="参数解析器"
+                                        >
+                                            <ExtractorIcon className="w-5 h-5" />
+                                        </div>
+                                        <div
+                                            className="flex items-center justify-start px-[6px] flex-shrink-0 border-t border-[#e5e5e5] cursor-pointer relative"
+                                            style={{ height: ROW2_H }}
+                                            onDoubleClick={(e) => handleRow2Click(e, node)}
+                                        >
+                                            <span
+                                                className={`w-3 h-3 rounded-full cursor-crosshair border ${hasInput
+                                                    ? 'bg-[#34c46a] border-[#1f8f4c] ring-2 ring-[#34c46a]/25'
+                                                    : 'bg-gray-300 border-gray-500'}`}
+                                                title="输入（解析器只能接一条输入连线）"
+                                                onMouseDown={(e) => {
+                                                    e.stopPropagation();
+                                                    if (armedRef.current && armedRef.current !== node.id) {
+                                                        tryAddEdge(armedRef.current, { kind: 'output', index: armedIndexRef.current }, node.id, { kind: 'input', index: 0 });
+                                                        connHandledRef.current = true;
+                                                        setArmedFrom(null);
+                                                    }
+                                                }}
+                                                onDoubleClick={(e) => {
+                                                    e.stopPropagation();
+                                                    e.preventDefault();
+                                                    handleRow2Click(e, node);
+                                                }}
+                                                onMouseUp={(e) => handleInputMouseUp(e, node)}
+                                                onContextMenu={(e) => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                    setMenu({ type: 'port', nodeId: node.id, port: 'in', x: e.clientX, y: e.clientY });
+                                                }}
+                                            />
+                                            <span
+                                                className={`absolute w-3 h-3 rounded-full border cursor-crosshair
+                                                    ${((dragConn && dragConn.nodeId === node.id && (dragConn.fromIndex || 0) === 0) || (armedFrom === node.id && armedFromIndex === 0))
+                                                        ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
+                                                        : 'bg-blue-300 border-blue-500'}`}
+                                                style={{ right: 6, top: '50%', marginTop: -6 }}
+                                                title="输出（按住拖出连线）"
+                                                onMouseDown={(e) => handleOutputMouseDown(e, node, 0)}
+                                                onClick={(e) => e.stopPropagation()}
+                                                onDoubleClick={(e) => e.stopPropagation()}
+                                                onContextMenu={(e) => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                    setMenu({ type: 'port', nodeId: node.id, port: 'out', x: e.clientX, y: e.clientY });
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+                                );
+                            }
+
+                            return (
+                                <div
+                                    key={node.id}
+                                    data-node-id={node.id}
+                                    className={`absolute bg-white border-2 rounded-lg flex flex-col select-none overflow-visible
+                                        ${(selectedNodeId === node.id || selectedIds.includes(node.id)) ? 'border-[#4a90d9]' : 'border-[#d0d0d0]'}
+                                        ${(dragConn && dropHoverId === node.id && dragConn.nodeId !== node.id)
+                                            ? 'shadow-lg'
+                                            : 'shadow-md'}`}
+                                    style={{ left: (node.pos_x || 0) + ox, top: (node.pos_y || 0) + oy, width: nodeWidth(node), height: NODE_H, zIndex: zIndexById.get(node.id) || 10 }}
+                                    onMouseDown={(e) => handleNodeMouseDown(e, node)}
+                                    onMouseUp={(e) => handleNodeMouseUp(e, node)}
+                                    onMouseEnter={() => { if (dragConn && dragConn.nodeId !== node.id) setDropHoverId(node.id); }}
+                                    onMouseLeave={() => { setDropHoverId((cur) => (cur === node.id ? null : cur)); }}
+                                    onContextMenu={(e) => handleNodeContextMenu(e, node)}
+                                >
+                                    {/* 第一行：题目（灰底） */}
+                                    <div
+                                        className="flex-1 min-h-0 flex items-center gap-1 px-2 bg-[#e4e4e4] rounded-t-[6px]"
+                                        onDoubleClick={(e) => handleRow2Click(e, node)}
+                                    >
+                                        <span className="flex-shrink-0 flex items-center justify-center" style={{ width: 14, height: 14 }}>
+                                            {kind === 'flow'
+                                                ? <SoftwareFlowIcon className="w-3.5 h-3.5" />
+                                                : kind === 'extractor'
+                                                    ? <ExtractorIcon className="w-3.5 h-3.5" />
+                                                    : <SoftwareCommandIcon className="w-3.5 h-3.5" />}
+                                        </span>
+                                        <EllipsisText
+                                            text={node.snapshot?.name || node.source?.name || '未知名称'}
+                                            className="text-xs font-bold text-[#333] flex-1 min-w-0 cursor-move"
+                                        />
+                                        <span
+                                            className="text-[10px] text-gray-500 bg-white px-1 rounded border whitespace-nowrap flex-shrink-0 cursor-pointer hover:text-[#4a90d9] hover:border-[#4a90d9] inline-flex items-center gap-0.5"
+                                            title="单击进入编辑"
+                                            onMouseDown={(e) => e.stopPropagation()}
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                openNodeEditor(node);
+                                            }}
+                                        >
+                                            <PencilIcon className="w-2.5 h-2.5" />
+                                            {sizeText}
+                                        </span>
+                                    </div>
+
+                                    {/* 第二行：输入 / 输出 圆点 */}
+                                    <div
+                                        className="flex items-center justify-between px-[6px] flex-shrink-0 border-t border-[#e5e5e5] cursor-pointer"
+                                        style={{ height: ROW2_H }}
+                                        onDoubleClick={(e) => handleRow2Click(e, node)}
+                                    >
+                                        <span
+                                            className={`w-3 h-3 rounded-full cursor-crosshair border ${(() => {
+                                                const inputs = node.snapshot?.inputList || [];
+                                                const used = edgeAgg.usedInputs.get(node.id);
+                                                const allUsed = inputs.length > 0 && used && inputs.every((_, i) => used.has(i));
+                                                return allUsed
+                                                    ? 'bg-[#34c46a] border-[#1f8f4c] ring-2 ring-[#34c46a]/25'
+                                                    : 'bg-gray-300 border-gray-500';
+                                            })()}`}
+                                            title="输入（只能接收连线；右键删除该点连线）"
+                                            onMouseDown={(e) => {
+                                                e.stopPropagation();
+                                                if (armedRef.current && armedRef.current !== node.id) {
+                                                    tryAddEdge(armedRef.current, { kind: 'output', index: armedIndexRef.current }, node.id, { kind: 'input', index: 0 });
+                                                    connHandledRef.current = true;
+                                                    setArmedFrom(null);
+                                                }
+                                            }}
+                                            onDoubleClick={(e) => {
+                                                e.stopPropagation();
+                                                e.preventDefault();
+                                                handleRow2Click(e, node);
+                                            }}
+                                            onMouseUp={(e) => handleInputMouseUp(e, node)}
+                                            onContextMenu={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                setMenu({ type: 'port', nodeId: node.id, port: 'in', x: e.clientX, y: e.clientY });
+                                            }}
+                                        />
+                                        <span
+                                            className={`w-3 h-3 rounded-full cursor-crosshair border ${(dragConn && dragConn.nodeId === node.id) || armedFrom === node.id
+                                                ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
+                                                : 'bg-blue-300 border-blue-500'}`}
+                                            title={armedFrom === node.id ? '已选中：点击另一个元素完成连线' : '输出（按住拖出连线，或单击选中后再点目标元素；右键删除该点连线）'}
+                                            onMouseDown={(e) => handleOutputMouseDown(e, node)}
+                                            onClick={(e) => e.stopPropagation()}
+                                            onDoubleClick={(e) => e.stopPropagation()}
+                                            onContextMenu={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                setMenu({ type: 'port', nodeId: node.id, port: 'out', x: e.clientX, y: e.clientY });
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            </div>
+
+            {/* 输入/输出浮窗 */}
+                    {isActive && ioPanel && (panelNodeRaw || (panelEdge && panelFromNode && panelToNode)) && createPortal(
+                <IOSlotsPanel
+                    key={ioPanel.mode === 'edge'
+                        ? `edge_${ioPanel.edgeId}`
+                        : (ioPanel.mode === 'extractor-edge' ? `extractor_edge_${ioPanel.edgeId}` : `${ioPanel.mode}_${ioPanel.nodeId}`)}
+                    mode={ioPanel.mode}
+                    node={panelNode}
+                    edge={panelEdge}
+                    fromNode={panelFromNode}
+                    toNode={panelToNode}
+                    anchor={{ x: ioPanel.x, y: ioPanel.y }}
+                    getBounds={() => {
+                        const el = containerRef.current;
+                        const host = (el && el.closest && el.closest('[data-editor-window]')) || el;
+                        if (!host || !host.getBoundingClientRect) return null;
+                        const r = host.getBoundingClientRect();
+                        return {
+                            left: r.left,
+                            top: r.top,
+                            width: r.width,
+                            height: r.height,
+                        };
+                    }}
+                    meta={panelMetaUi}
+                    portalTarget={portalEl}
+                    placeholders={flowPlaceholders}
+                    extractorSourceNode={ioPanel?.sourceNodeId ? nodeMap.get(ioPanel.sourceNodeId) : null}
+                    onExtractorChange={(nextConfig) => {
+                        if (!ioPanel?.nodeId) return;
+                        mapNodes((n) => (n.id === ioPanel.nodeId
+                            ? { ...n, snapshot: { ...n.snapshot, extractor: nextConfig } }
+                            : n));
+                    }}
+                    onCreateExtractorOutput={(name, value) => {
+                        if (!ioPanel?.nodeId) return null;
+                        const slotId = makeSlotId('out');
+                        mapNodes((n) => {
+                            if (n.id !== ioPanel.nodeId) return n;
+                            const list = Array.isArray(n.snapshot?.outputList) ? n.snapshot.outputList : [];
+                            return {
+                                ...n,
+                                snapshot: {
+                                    ...n.snapshot,
+                                    outputList: [...list, { slotId, name, value: value || '', type: 'literal', shape: 'scalar' }],
+                                },
+                            };
+                        });
+                        return slotId;
+                    }}
+                    onDeleteExtractorOutput={(key) => {
+                        if (!ioPanel?.nodeId || !key) return;
+                        mapNodes((n) => {
+                            if (n.id !== ioPanel.nodeId) return n;
+                            const list = Array.isArray(n.snapshot?.outputList) ? n.snapshot.outputList : [];
+                            return {
+                                ...n,
+                                snapshot: {
+                                    ...n.snapshot,
+                                    outputList: list.filter((p) => (p.slotId || p.name) !== key),
+                                },
+                            };
+                        });
+                    }}
+                    onPlaceholderOverride={handlePlaceholderOverride}
+                    aUnique={panelToNodeRaw?.node_type === 'output'}
+                    blockedB={blockedB}
+                    blockedBInputs={blockedInB}
+                    usedInputs={panelUsage.usedInputs}
+                    outputCounts={ioPanel?.mode === 'output-source' ? panelOutputSourceCounts : panelUsage.outputCounts}
+                    inputTotalCounts={inputTotalCounts}
+                    inputCurrentCounts={panelUsage.outputCounts}
+                    usedAnywhere={outputUsedAnywhere}
+                    onChangeMeta={(next) => {
+                        if (!panelEdgeKey) return;
+                        const toId = panelEdge?.to_node_id;
+                        const newTos = new Set((next.mapping || []).map((m) => m.to));
+                        const nextMapping = (next.mapping || []).map((m) => ({
+                            ...m,
+                            fromSlotId: panelFromSlots[m.from]?.slotId || null,
+                            toSlotId: panelToSlots[m.to]?.slotId || null,
+                        }));
+                        const newToIds = new Set(nextMapping.map((m) => m.toSlotId).filter(Boolean));
+                        updateEdgeMeta(panelEdgeKey, { ...next, mapping: nextMapping });
+                        // 一一对应：同一个输入槽只能属于一条连线
+                        if (newTos.size > 0 && toId) {
+                            const targetIsOutput = (nodeMap.get(toId) || null)?.node_type === 'output';
+                            Object.entries(edgeMeta || {}).forEach(([k, meta]) => {
+                                if (k === panelEdgeKey) return;
+                                const otherTo = edgeKeyTo(k);
+                                if (targetIsOutput) {
+                                    const otherNode = nodeMap.get(otherTo);
+                                    if (!otherNode || otherNode.node_type !== 'output') return;
+                                } else if (otherTo !== toId) {
+                                    return;
+                                }
+                                const filtered = (meta.mapping || []).filter((m) => {
+                                    if (m.toSlotId && newToIds.has(m.toSlotId)) return false;
+                                    return !newTos.has(m.to);
+                                });
+                                if (filtered.length !== (meta.mapping || []).length) {
+                                    updateEdgeMeta(k, { ...meta, mapping: filtered });
+                                }
+                            });
+                        }
+                    }}
+                    initialPos={ioPanelPos}
+                    onPosChange={setIoPanelPos}
+                    onDeleteEdge={() => {
+                        const edgeId = ioPanel?.edgeId;
+                        if (!edgeId) return;
+                        removeEdge(edgeId);
+                        setIoPanel(null);
+                    }}
+                    onClose={() => setIoPanel(null)}
+                />,
+                portalEl || document.body
+            )}
+
+            {/* 右键菜单：元素 / 多选 / 连线 */}
+            {menu && createPortal(
+                <div
+                    ref={menuRef}
+                    className="fixed z-[1000000] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 min-w-[136px] select-none"
+                    style={{ left: menu.x, top: menu.y }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onContextMenu={(e) => e.preventDefault()}
+                >
+                    {menu.type === 'canvas' ? (
+                        <>
+                            {[
+                                ['command', '新建空白命令'],
+                                ['flow', '新建空白流程'],
+                                ['extractor', '新建参数解析器'],
+                            ].map(([kind, label]) => (
+                                <button
+                                    key={kind}
+                                    onClick={() => {
+                                        const { canvasX, canvasY } = menu;
+                                        setMenu(null);
+                                        onAddBlankAt?.(kind, canvasX, canvasY);
+                                    }}
+                                    className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                                >
+                                    <span className="w-4 h-4 flex items-center justify-center">
+                                        {kind === 'extractor'
+                                            ? <ExtractorIcon className="w-3.5 h-3.5" />
+                                            : kind === 'flow'
+                                                ? <SoftwareFlowIcon className="w-3.5 h-3.5" />
+                                                : <SoftwareCommandIcon className="w-3.5 h-3.5" />}
+                                    </span>
+                                    {label}
+                                </button>
+                            ))}
+                        </>
+                    ) : menu.type === 'extractor' ? (
+                        <>
+                            <button
+                                onClick={() => {
+                                    const parserNode = nodeMap.get(menu.nodeId);
+                                    setMenu(null);
+                                    if (parserNode) openParserPanel(parserNode, menu.x, menu.y);
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
+                                信息
+                            </button>
+                            <button
+                                onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
+                                删除
+                            </button>
+                        </>
+                    ) : menu.type === 'output-node' ? (
+                        <>
+                            <button
+                                onClick={() => {
+                                    const nodeId = menu.nodeId;
+                                    setMenu(null);
+                                    setIoPanel({ mode: 'output-source', nodeId, x: menu.x, y: menu.y });
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
+                                信息（双击）
+                            </button>
+                            <button
+                                onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
+                                删除
+                            </button>
+                        </>
+                    ) : menu.type === 'input-node' ? (
+                        <>
+                            <button
+                                onClick={() => {
+                                    const nodeId = menu.nodeId;
+                                    setMenu(null);
+                                    setIoPanel({ mode: 'input-source', nodeId, x: menu.x, y: menu.y });
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
+                                信息（双击）
+                            </button>
+                            <button
+                                onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
+                                删除
+                            </button>
+                        </>
+                    ) : menu.type === 'port' ? (
+                        <>
+                            <button
+                                onClick={() => {
+                                    const nodeId = menu.nodeId;
+                                    const port = menu.port;
+                                    setMenu(null);
+                                    setPendingDelete({ type: 'port', nodeId, port });
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
+                                删除该圆点的所有连线
+                            </button>
+                        </>
+                    ) : menu.type === 'edge' ? (
+                        <>
+                            <button
+                                onClick={() => {
+                                    const edgeId = menu.edgeId;
+                                    const edgeObj = (edges || []).find((e) => e.id === edgeId);
+                                    const fromNode = edgeObj ? nodeMap.get(edgeObj.from_node_id) : null;
+                                    const toNode = edgeObj ? nodeMap.get(edgeObj.to_node_id) : null;
+                                    setMenu(null);
+                                    if (fromNode?.node_type === 'extractor') {
+                                        setIoPanel({ mode: 'edge', edgeId, x: menu.x, y: menu.y });
+                                    } else if (toNode?.node_type === 'extractor') {
+                                        setIoPanel({ mode: 'extractor-edge', edgeId, x: menu.x, y: menu.y });
+                                    } else {
+                                        setIoPanel({ mode: 'edge', edgeId, x: menu.x, y: menu.y });
+                                    }
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><ArrowRightIcon className="w-3.5 h-3.5" /></span> 查看对应关系
+                            </button>
+                            <button
+                                onClick={() => {
+                                    const edgeId = menu.edgeId;
+                                    const fromId = menu.fromId;
+                                    const toId = menu.toId;
+                                    setMenu(null);
+                                    setPendingDelete({ type: 'edge', edgeId, fromId, toId });
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span> 删除连线
+                            </button>
+                        </>
+                    ) : menu.type === 'selection' ? (
+                        <>
+                            <button
+                                onClick={() => {
+                                    setMenu(null);
+                                    setPendingDelete({ type: 'selection', nodeIds: [...selectedIds], edgeIds: [...selectedEdgeIds] });
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
+                                删除选中（{selectedIds.length} 元素 / {selectedEdgeIds.length} 连线）
+                            </button>
+                            <button
+                                onClick={() => { setMenu(null); setSelectedIds([]); setSelectedEdgeIds([]); clearSelection(); }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center">✕</span> 取消选择
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <button
+                                onClick={() => {
+                                    const node = nodes.find(n => n.id === menu.nodeId);
+                                    setMenu(null);
+                                    if (node) openNodeEditor(node);
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><EditPageIcon className="w-3.5 h-3.5" /></span> 编辑
+                            </button>
+                            <button
+                                onClick={() => {
+                                    const nodeId = menu.nodeId;
+                                    const hoverNode = nodeMap.get(nodeId);
+                                    setMenu(null);
+                                    if (hoverNode?.node_type === 'extractor') {
+                                        const parserNode = nodeMap.get(menu.nodeId);
+                                        if (parserNode) openParserPanel(parserNode, menu.x, menu.y);
+                                    } else {
+                                        setIoPanel({ mode: 'node', nodeId, x: menu.x, y: menu.y });
+                                    }
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
+                                信息（双击）
+                            </button>
+                            <button
+                                onClick={() => { const id = menu.nodeId; setMenu(null); duplicateNode(id); }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><CopyIcon className="w-3.5 h-3.5" /></span> 复制
+                            </button>
+                            <button
+                                onClick={() => {
+                                    const node = nodes.find(n => n.id === menu.nodeId);
+                                    setMenu(null);
+                                    extractNodeAsRecord(node);
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><ExtractRecordIcon className="w-3.5 h-3.5" /></span> 提取为单独记录
+                            </button>
+                            <button
+                                onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span> 删除
+                            </button>
+                        </>
+                    )}
+                </div>,
+                document.body
+            )}
+
+            {pendingDelete && (
+                <ConfirmDialog
+                    title={pendingDelete.type === 'edge' ? '删除连线' : '删除元素'}
+                    message={pendingDelete.type === 'port'
+                        ? '确定删除这个圆点上的所有连线吗？\n对应的输入/输出关系会一起删除。'
+                        : pendingDelete.type === 'edge'
+                        ? '确定删除这条连线吗？\n它上面记录的输入/输出对应关系也会一起删除。'
+                        : pendingDelete.type === 'selection'
+                            ? `确定删除选中的 ${(pendingDelete.nodeIds || []).length} 个元素、${(pendingDelete.edgeIds || []).length} 条连线吗？\n删除顺序：先删连线，再删元素，最后清理被删元素上的遗留连线。`
+                            : `确定删除选中的 ${(pendingDelete.ids || []).length} 个元素吗？\n与它们相连的连线会一起删除。`}
+                    confirmText="删除"
+                    cancelText="取消"
+                    danger
+                    onCancel={() => setPendingDelete(null)}
+                    onConfirm={() => {
+                        const pd = pendingDelete;
+                        setPendingDelete(null);
+                        if (!pd) return;
+                        // 删除前先标记本地结构变化，避免切回 Flow 时旧快照把节点重新加回来
+                        onBeforeStructureChange?.();
+                        if (pd.type === 'port') {
+                            const ids = (edges || [])
+                                .filter((e) => (pd.port === 'out' ? e.from_node_id === pd.nodeId : e.to_node_id === pd.nodeId))
+                                .map((e) => e.id);
+                            removeEdges(ids);
+                            setIoPanel(null);
+                        } else if (pd.type === 'edge') {
+                            removeEdge(pd.edgeId);
+                            // 同一对节点之间若存在重复连线，一并删除（否则看起来像“要删两次”）
+                            if (pd.fromId != null && pd.toId != null) {
+                                removeEdgesBetween(pd.fromId, pd.toId);
+                            }
+                            setIoPanel(null);
+                        } else if (pd.type === 'selection') {
+                            removeEdges(pd.edgeIds || []);
+                            removeNodes(pd.nodeIds || []);
+                            setSelectedIds([]);
+                            setSelectedEdgeIds([]);
+                        } else {
+                            removeNodes(pd.ids || []);
+                            setSelectedIds([]);
+                        }
+                    }}
+                />
+            )}
+
+            {flowToast && (
+                <div className="absolute left-1/2 bottom-6 -translate-x-1/2 z-[2000003] px-3 py-2 rounded bg-[#3a1e1e] border border-[#9d4a4a] text-[#f0c8c8] text-[12px] shadow-xl whitespace-nowrap">
+                    {flowToast}
+                </div>
+            )}
+        </div>
+    );
+}

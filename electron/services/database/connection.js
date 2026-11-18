@@ -480,6 +480,38 @@ export function createTables(db) {
         (err) => { if (err) console.warn('⚠️ idx_software_interface_status:', err.message); });
 
     // ============================================================
+    // software_run：运行作业
+    // ============================================================
+    db.run(`
+        CREATE TABLE IF NOT EXISTS software_run (
+            id                  TEXT PRIMARY KEY,
+            user_uuid           TEXT DEFAULT '',
+            name                TEXT NOT NULL,
+            status              TEXT DEFAULT 'pending',
+            command_flow_id     TEXT DEFAULT '',
+            command_flow_name   TEXT DEFAULT '',
+            config              TEXT DEFAULT '{}',
+            result              TEXT DEFAULT '',
+            error_message       TEXT DEFAULT '',
+            started_at          TEXT,
+            finished_at         TEXT,
+            created_at          TEXT NOT NULL,
+            updated_at          TEXT NOT NULL
+        )
+    `, (err) => {
+        if (err) console.error('❌ 创建 software_run 表失败:', err.message);
+        else console.log('✅ software_run 表已就绪');
+    });
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_software_run_user
+            ON software_run(user_uuid)`,
+        (err) => { if (err) console.warn('⚠️ idx_software_run_user:', err.message); });
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_software_run_status
+            ON software_run(status)`,
+        (err) => { if (err) console.warn('⚠️ idx_software_run_status:', err.message); });
+
+    // ============================================================
     // software_envpath：用户追加的环境路径（conda/module/docker...）
     // ============================================================
     db.run(`

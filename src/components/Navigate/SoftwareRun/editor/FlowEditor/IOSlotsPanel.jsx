@@ -1,0 +1,1293 @@
+// src/components/Navigate/softwareBase/EditorWindow/FlowEditor/IOSlotsPanel.jsx
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { buildPhStyle } from '../CommandEditor/utils/placeholderStyle';
+import { normalizeColor, colorToCss } from '../CommandEditor/utils/naming';
+import { setDragging } from '../../shared/dragState';
+import { ArrowRightIcon } from '../../../../icons/Navigate';
+import ExtractorPanel from './ExtractorPanel';
+
+const ROW_H = 30;
+const COL_W = 200;
+const PAD = 8;
+const LIST_TOP = 44;
+const PANEL_W = 560;
+const DIVIDER_X = PANEL_W / 2;      // 元素浮窗：中竖线 = 面板水平中心
+const NODE_LEFT_X = PAD;            // 元素浮窗：输入列
+const NODE_RIGHT_X = DIVIDER_X + 4; // 元素浮窗：输出列紧贴中线（不留白）
+// 连线浮窗：两列整体居中，左右留白一致
+const EDGE_LEFT_X = 20;
+const EDGE_RIGHT_X = EDGE_LEFT_X + COL_W + 120;
+const ROW_GAP = 4;
+
+// 粗略测量文本宽度（用于决定名称优先时内容是否还有空间完整显示）
+let _measureCtx = null;
+function textWidth(text, font) {
+    try {
+        if (!_measureCtx) {
+            const c = document.createElement('canvas');
+            _measureCtx = c.getContext('2d');
+        }
+        _measureCtx.font = font;
+        return _measureCtx.measureText(String(text || '')).width;
+    } catch (_) {
+        return String(text || '').length * 12;
+    }
+}
+
+// 占位符模式 -> 展示文案
+const PH_MODE_LABEL = {
+    free: '自由字符串',
+    pre_select: '执行前手动选择参数',
+    auto_match: '执行时自动匹配扩展名',
+};
+
+const normalizePhMode = (mode) => {
+    const m = String(mode || 'free');
+    if (m === 'pre' || m === 'choice') return 'pre_select';
+    if (m === 'auto') return 'auto_match';
+    return m;
+};
+
+// 内容里出现过的占位符 -> [{ name, modeLabel, choicesLabel, choicesText }]
+function placeholderDetails(text, list, overrides) {
+    const names = [];
+    const re = /\[([A-Za-z0-9_]+)\]/g;
+    let m;
+    const value = String(text || '');
+    while ((m = re.exec(value)) !== null) {
+        if (!names.includes(m[1])) names.push(m[1]);
+    }
+    if (names.length === 0) return [];
+
+    const byName = new Map(
+        (list || []).filter((p) => p && p.name).map((p) => [p.name, p])
+    );
+
+    return names.map((name) => {
+        const p = byName.get(name);
+        const mode = normalizePhMode(p?.mode);
+        // 保留空值选项（显示为“空值”）
+        const choices = Array.isArray(p?.choices)
+            ? p.choices.map((c) => String(c ?? ''))
+            : [];
+        const isFree = mode === 'free' || !mode;
+        const phOverrides = (overrides && overrides.placeholders) || {};
+        const phModes = (overrides && overrides.placeholderModes) || {};
+        const rawSelected = Object.prototype.hasOwnProperty.call(phOverrides, name)
+            ? String(phOverrides[name] ?? '')
+            : null;
+        // 初始化时自动选到默认（列表第一个）
+        const defaultValue = choices[0];
+        const isCustomMode = phModes[name] === 'custom';
+        // 手写模式：不套用默认值，也不显示替代符
+        const selected = isCustomMode
+            ? ((rawSelected == null || rawSelected === '__EMPTY__' || rawSelected === '__UNSELECTED__')
+                ? ''
+                : rawSelected)
+            : ((rawSelected == null || rawSelected === '')
+                ? (defaultValue !== undefined ? defaultValue : '')
+                : rawSelected);
+        const isCustom = phModes[name] === 'custom';
+        const isEmptyPicked = false;
+        // 空值选项用哨兵值区分“未选择”
+        // 替代符 -> 中文标签
+        const choiceItems = choices.map((c) => ({
+            value: c,
+            label: c === '__EMPTY__' ? '<空值>' : (c === '__UNSELECTED__' ? '<未选择>' : c),
+        }));
+        return {
+            name,
+            modeLabel: PH_MODE_LABEL[mode] || PH_MODE_LABEL.free,
+            mode,
+            choicesLabel: mode === 'auto_match' ? '自动匹配内容：' : '可选内容：',
+            choicesText: choiceItems.map((c) => c.label).join('、'),
+            choiceItems,
+            selected,
+            isCustom,
+            isEmptyPicked,
+            isUnselected: false,
+            hasSelection: !isCustom && choiceItems.some((c) => c.value === selected),
+            // 只有“手动选择 / 自动匹配”才展示可选内容；自由字符串不展示旧的残留值
+            hasChoices: !isFree && choices.length > 0,
+        };
+    });
+}
+
+// 内容里的全局占位符 [p_x] -> 对应颜色的块（显示名字）
+const PH_TOKEN_SPLIT_RE = /(\[[A-Za-z0-9_]+\])/g;
+
+function renderPlaceholderText(text, colorMap, phMap) {
+    const value = text == null ? '' : String(text);
+    if (value.indexOf('[') < 0) return value;
+    const pieces = value.split(PH_TOKEN_SPLIT_RE);
+    return pieces.map((piece, i) => {
+        const m = /^\[([A-Za-z0-9_]+)\]$/.exec(piece);
+        if (!m) return <span key={i}>{piece}</span>;
+        const name = m[1];
+        if (!colorMap || !colorMap[name]) return <span key={i}>{piece}</span>;
+        const p = phMap?.get?.(name);
+        let display = name;
+        if (p) {
+            const mode = normalizePhMode(p.mode);
+            const choices = Array.isArray(p.choices) ? p.choices.map((c) => String(c ?? '')) : [];
+            const label = (v) => (v === '__EMPTY__' ? '<空值>' : v === '__UNSELECTED__' ? '<未选择>' : v);
+            if (mode === 'free') display = p.display || '';
+            else if (mode === 'auto_match') display = choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
+            else display = `{ ${choices.length ? choices.map(label).join(' / ') : '<未选择>'} }`;
+        }
+        const style = buildPhStyle(colorMap[name], { fontSize: 10, height: 15, padding: '0 3px' });
+        return (
+            <span key={i} style={style} title={name}>
+                {display}
+            </span>
+        );
+    });
+}
+
+// 一行里的三部分：编号 / 名称 / 内容
+function rowParts(item, i) {
+    const no = i + 1;
+    const itemType = (() => {
+        if (!item || typeof item !== 'object') return '';
+        if (item.shape === 'path') return 'file';
+        if (item.shape === 'scalar') return 'text';
+        return typeof item.type === 'string' ? item.type : '';
+    })();
+    if (item == null) return { no, name: '', content: '', type: '' };
+    if (typeof item === 'string') return { no, name: '', content: item, type: '' };
+    if (typeof item !== 'object') return { no, name: '', content: String(item), type: '' };
+
+    const name = typeof item.name === 'string' ? item.name : '';
+
+    let content = '';
+    if (item.type === 'var') {
+        content = item.name ? `${item.name}` : '';
+    } else {
+        const v = item.value;
+        if (typeof v === 'string') content = v;
+        else if (typeof v === 'number' || typeof v === 'boolean') content = String(v);
+        else if (v && typeof v === 'object' && typeof v.text === 'string') content = v.text;
+    }
+
+    return { no, name, content, type: itemType };
+}
+
+function slotsOf(node) {
+    const snap = node?.snapshot || {};
+    return {
+        inputs: Array.isArray(snap.inputList) ? snap.inputList : [],
+        outputs: Array.isArray(snap.outputList) ? snap.outputList : [],
+    };
+}
+
+/**
+ * 节点输入/输出浮窗
+ * mode: 'node' | 'input' | 'output' | 'edge'
+ * edge 模式：A 列 = 起点的输出，B 列 = 终点的输入；按住 A 的圆点拖到 B 的圆点松手即建立对应
+ */
+export default function IOSlotsPanel({
+    mode,
+    node,
+    edge,
+    fromNode,
+    toNode,
+    anchor,
+    getBounds,
+    meta = {},
+    blockedB,
+    blockedBInputs,
+    usedInputs,
+    outputCounts,
+    inputTotalCounts,
+    inputCurrentCounts,
+    placeholders = [],
+    aUnique = false,
+    usedAnywhere,
+    portalTarget,
+    onPlaceholderOverride,
+    extractorSourceNode,
+    onExtractorChange,
+    onCreateExtractorOutput,
+    onDeleteExtractorOutput,
+    onChangeMeta,
+    onDeleteEdge,
+    onClose,
+    initialPos = null,
+    onPosChange,
+}) {
+    const panelRef = useRef(null);
+    const bodyRef = useRef(null);
+    const getBoundsRef = useRef(getBounds);
+    getBoundsRef.current = getBounds;
+
+    const aNode = mode === 'edge' ? fromNode : node;
+    const bNode = mode === 'edge' ? toNode : node;
+    const aSlots = slotsOf(aNode);
+    const bSlots = slotsOf(bNode);
+
+    const isInputSource = mode === 'input-source';
+    const isOutputSource = mode === 'output-source';
+
+    const aIsInputNode = aNode?.node_type === 'input';
+    const bIsOutputNode = bNode?.node_type === 'output';
+    const listA = mode === 'output' ? []
+        : (mode === 'edge'
+            ? (aIsInputNode ? aSlots.inputs : aSlots.outputs)
+            : (isOutputSource ? aSlots.outputs : aSlots.inputs));
+    const listB = (mode === 'input' || isInputSource || isOutputSource) ? []
+        : (mode === 'edge' ? (bIsOutputNode ? bSlots.outputs : bSlots.inputs) : aSlots.outputs);
+
+    const isEdge = mode === 'edge';
+    const isExtractor = mode === 'extractor';
+    const isExtractorEdge = mode === 'extractor-edge';
+    const extractorEdgeIsOut = isExtractorEdge && fromNode?.node_type === 'extractor';
+    // 单列模式没有列标题，内容直接从顶部开始
+    const listTop = (isInputSource || isOutputSource) ? 10 : LIST_TOP;
+    const LEFT_X = isEdge ? EDGE_LEFT_X : NODE_LEFT_X;
+    const RIGHT_X = isEdge ? EDGE_RIGHT_X : NODE_RIGHT_X;
+
+    // 中间“占位符”列只展示“执行前手动选择”这一种；
+    // 自由字符串 / 自动匹配不在属性浮窗里显示。
+    const midPhSource = (aNode?.node_type === 'input' || aNode?.node_type === 'output')
+        ? (placeholders || [])
+        : (aNode?.snapshot?.placeholders || []);
+    const midPhs = mode === 'node'
+        ? midPhSource.filter((p) => p && p.name && normalizePhMode(p?.mode) === 'pre_select')
+        : [];
+    // 输入、输出都为空时不展示中间占位符列
+    const showMid = false;
+    const mPhColorMap = useMemo(() => {
+        const map = {};
+        for (const p of (aNode?.snapshot?.placeholders || [])) {
+            if (p && p.name && p.color != null) map[p.name] = colorToCss(normalizeColor(p.color));
+        }
+        return map;
+    }, [aNode]);
+    const MID_W = 240;
+    const MID_GAP_L = 36;   // 左侧留出“✓”徽标的位置
+    const MID_GAP_R = 18;
+    const midX = LEFT_X + COL_W + MID_GAP_L;
+    const rightXEff = showMid ? midX + MID_W + MID_GAP_R : RIGHT_X;
+    const isSingleCol = isInputSource || isOutputSource;
+    // 右侧要给“✓ / 未使用 / N 次引用 / 当前”这些徽标留位置
+    const panelWidth = isExtractor ? 900 : isExtractorEdge ? 380 : (isSingleCol ? 380 : (showMid ? rightXEff + COL_W + 76 : PANEL_W));
+    const midTop = listTop;
+
+    // 列内展示方式：默认（名称+内容）/ 只看名称 / 只看内容（不影响 tooltip）
+    const [displayMode, setDisplayMode] = useState('default');
+    // 中间列手写输入：本地草稿，失焦/回车才写回节点，避免输入时整张画布重渲染
+    const [phDraft, setPhDraft] = useState({});
+    // 预设/手写切换的本地状态（切换本身不写节点，避免卡顿）
+    const [phModesLocal, setPhModesLocal] = useState({});
+
+    const metaRef = useRef(meta);
+    metaRef.current = meta;
+    const onChangeMetaRef = useRef(onChangeMeta);
+    onChangeMetaRef.current = onChangeMeta;
+
+    const isValidOrder = (arr, len) => (
+        Array.isArray(arr)
+        && arr.length === len
+        && arr.every(n => Number.isInteger(n) && n >= 0 && n < len)
+        && new Set(arr).size === len
+    );
+    const defaultOrder = (len) => Array.from({ length: len }, (_, i) => i);
+
+    // 对应关系用本地状态渲染：提交后立即生效，不依赖父级回传时序
+    const [localMapping, setLocalMapping] = useState(() => (Array.isArray(meta.mapping) ? meta.mapping : []));
+    const localMappingRef = useRef(localMapping);
+    localMappingRef.current = localMapping;
+
+    // 打开/恢复时校验：索引超范围的对应关系直接丢弃
+    const mapping = useMemo(() => {
+        const valid = (localMapping || []).filter(
+            (m) => m && Number.isInteger(m.from) && Number.isInteger(m.to)
+                && m.from >= 0 && m.from < listA.length
+                && m.to >= 0 && m.to < listB.length
+        );
+        // 一个输入行只能来自一个输出行：同一 to 只保留最后一条（兼容历史脏数据）
+        const seenTo = new Set();
+        const dedup = [];
+        for (let i = valid.length - 1; i >= 0; i -= 1) {
+            const m = valid[i];
+            if (seenTo.has(m.to)) continue;
+            seenTo.add(m.to);
+            dedup.unshift(m);
+        }
+        return dedup;
+    }, [localMapping, listA.length, listB.length]);
+
+    const [orderA, setOrderA] = useState(() => (isValidOrder(meta.orderA, listA.length) ? meta.orderA : defaultOrder(listA.length)));
+    const [orderB, setOrderB] = useState(() => (isValidOrder(meta.orderB, listB.length) ? meta.orderB : defaultOrder(listB.length)));
+
+    // 占位符只在“同一层级”内部有效：普通节点用它自己的，只有输入/输出组件代表整个流程
+    const phListForNode = (n) => {
+        if (!n) return [];
+        if (n.node_type === 'input' || n.node_type === 'output') return placeholders || [];
+        return Array.isArray(n.snapshot?.placeholders) ? n.snapshot.placeholders : [];
+    };
+
+    const aPhList = useMemo(() => phListForNode(aNode), [aNode, placeholders]);
+    const bPhList = useMemo(() => phListForNode(bNode), [bNode, placeholders]);
+    const aPhMap = useMemo(() => new Map(aPhList.filter((p) => p?.name).map((p) => [p.name, p])), [aPhList]);
+    const bPhMap = useMemo(() => new Map(bPhList.filter((p) => p?.name).map((p) => [p.name, p])), [bPhList]);
+
+    const colorMapFromList = (list) => {
+        const map = {};
+        for (const p of list || []) {
+            if (!p || !p.name) continue;
+            if (p.color != null) map[p.name] = colorToCss(normalizeColor(p.color));
+        }
+        return map;
+    };
+
+    const aColorMap = useMemo(() => colorMapFromList(aPhList), [aPhList]);
+    const bColorMap = useMemo(() => colorMapFromList(bPhList), [bPhList]);
+
+    const phColorMap = useMemo(() => {
+        const map = {};
+        for (const p of placeholders || []) {
+            if (!p || !p.name) continue;
+            if (p.color != null) map[p.name] = colorToCss(normalizeColor(p.color));
+        }
+        return map;
+    }, [placeholders]);
+
+
+    const blockedSet = useMemo(
+        () => (blockedB instanceof Set ? blockedB : new Set()),
+        [blockedB]
+    );
+    // B 列只展示“未被其它连线占用”的输入
+    const visibleOrderB = useMemo(
+        () => orderB,
+        [orderB, blockedSet]
+    );
+    const orderARef = useRef(orderA);
+    orderARef.current = orderA;
+    const orderBRef = useRef(orderB);
+    orderBRef.current = orderB;
+
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const confirmDeleteTimerRef = useRef(null);
+
+    const [dragRow, setDragRow] = useState(null);   // { col, key, dy }
+    const [connect, setConnect] = useState(null);   // { from, px, py, over }
+    const connectRef = useRef(null);
+    connectRef.current = connect;
+
+    useEffect(() => {
+        setOrderA(isValidOrder(meta.orderA, listA.length) ? meta.orderA : defaultOrder(listA.length));
+    }, [listA.length, aNode?.id, mode, edge?.id, meta.orderA]);
+
+    useEffect(() => {
+        setOrderB(isValidOrder(meta.orderB, listB.length) ? meta.orderB : defaultOrder(listB.length));
+    }, [listB.length, bNode?.id, mode, edge?.id, meta.orderB]);
+
+    // ---------- 面板位置（使用画布容器内的局部坐标） ----------
+    const clampToBounds = (x, y) => {
+        const b = getBoundsRef.current?.();
+        const el = panelRef.current;
+        if (!b) {
+            const maxX = (typeof window !== 'undefined' ? window.innerWidth : 1200) - panelWidth - 12;
+            const maxY = (typeof window !== 'undefined' ? window.innerHeight : 800) - 220;
+            return { x: Math.max(8, Math.min(x, Math.max(8, maxX))), y: Math.max(8, Math.min(y, Math.max(8, maxY))) };
+        }
+        const w = el?.offsetWidth || panelWidth;
+        const h = el?.offsetHeight || 220;
+        const minX = 6;
+        const minY = 6;
+        const maxX = Math.max(minX, b.width - w - 6);
+        const maxY = Math.max(minY, b.height - h - 6);
+        return { x: Math.min(Math.max(x, minX), maxX), y: Math.min(Math.max(y, minY), maxY) };
+    };
+
+    const [pos, setPos] = useState(() => {
+        if (initialPos && Number.isFinite(initialPos.x) && Number.isFinite(initialPos.y)) {
+            return { x: initialPos.x, y: initialPos.y };
+        }
+        const b = getBoundsRef.current?.();
+        const left = b?.left || 0;
+        const top = b?.top || 0;
+        const ax = Number.isFinite(anchor?.x) ? anchor.x - left + 14 : 120;
+        const ay = Number.isFinite(anchor?.y) ? anchor.y - top + 14 : 80;
+        return { x: ax, y: ay };
+    });
+
+    // 卸载（藏起浮窗 / 切 tab）时把本地编辑状态刷回 meta，避免丢
+    useEffect(() => () => {
+        if (confirmDeleteTimerRef.current) clearTimeout(confirmDeleteTimerRef.current);
+        setDragging(false);
+        if (mode === 'edge') {
+            onChangeMetaRef.current?.({
+                ...metaRef.current,
+                mapping: localMappingRef.current,
+                orderA: orderARef.current,
+                orderB: orderBRef.current,
+            });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useEffect(() => {
+        const p = posRef.current;
+        const next = clampToBounds(p.x, p.y);
+        setPos(next);
+        onPosChange?.(next);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const posRef = useRef(pos);
+    posRef.current = pos;
+    const startPanelDrag = (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const { x, y } = posRef.current;
+        let last = null;
+        const onMove = (ev) => {
+            last = clampToBounds(x + ev.clientX - startX, y + ev.clientY - startY);
+            setPos(last);
+        };
+        const onUp = () => {
+            setDragging(false);
+            if (last) onPosChange?.(last);   // 拖动结束才回写，避免画布每帧重渲染
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+    };
+
+    // ---------- 行拖动（带过渡动画） ----------
+    const rowDragRef = useRef(null);
+    const startRowDrag = (e, col, key) => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        e.preventDefault();
+        rowDragRef.current = { col, key, startY: e.clientY, dy: 0 };
+        setDragRow({ col, key, dy: 0 });
+        setRowTip(null);
+        setDragging(true);
+    };
+
+    useEffect(() => {
+        const onMove = (e) => {
+            const d = rowDragRef.current;
+            if (!d) return;
+
+            const colRef = d.col === 'A' ? orderARef : orderBRef;
+            const setter = d.col === 'A' ? setOrderA : setOrderB;
+            const next = [...colRef.current];
+            let visual = next.indexOf(d.key);
+            if (visual < 0) return;
+
+            let dy = e.clientY - d.startY + (d.handled || 0);
+            let changed = false;
+
+            while (dy > ROW_H / 2 && visual < next.length - 1) {
+                [next[visual], next[visual + 1]] = [next[visual + 1], next[visual]];
+                visual += 1;
+                dy -= ROW_H;
+                changed = true;
+            }
+            while (dy < -ROW_H / 2 && visual > 0) {
+                [next[visual], next[visual - 1]] = [next[visual - 1], next[visual]];
+                visual -= 1;
+                dy += ROW_H;
+                changed = true;
+            }
+
+            if (changed) {
+                setter(next);
+                onChangeMeta?.({
+                    ...metaRef.current,
+                    [d.col === 'A' ? 'orderA' : 'orderB']: next,
+                });
+            }
+            d.handled = dy - (e.clientY - d.startY);
+            setDragRow({ col: d.col, key: d.key, dy });
+        };
+
+        const onUp = () => {
+            rowDragRef.current = null;
+            setDragRow(null);
+            setDragging(false);
+        };
+
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        return () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+    }, []);
+
+    // ---------- 圆点拖拽连线 ----------
+    const committedRef = useRef(false);
+
+    // 右键取消某一条对应
+    const removeMappingFor = (side, idx) => {
+        const cur = Array.isArray(localMappingRef.current) ? localMappingRef.current : [];
+        const next = cur.filter((m) => (side === 'A' ? m.from !== idx : m.to !== idx));
+        if (next.length === cur.length) return;
+        setLocalMapping(next);
+        onChangeMeta?.({ ...metaRef.current, mapping: next });
+    };
+
+    const removeMappingPair = (from, to) => {
+        const cur = Array.isArray(localMappingRef.current) ? localMappingRef.current : [];
+        const next = cur.filter((m) => !(m && m.from === from && m.to === to));
+        if (next.length === cur.length) return;
+        setLocalMapping(next);
+        onChangeMeta?.({ ...metaRef.current, mapping: next });
+    };
+
+    const connectTo = useCallback((from, to) => {
+        if (from == null || to == null) return;
+        if (blockedBInputs && blockedBInputs.has(to)) return;   // 已被其它连线占用
+        const cur = Array.isArray(localMappingRef.current) ? localMappingRef.current : [];
+        // 目标是输出组件时：同一个输出只能对应输出列表里的一个值（一对一）
+        // 否则允许同一个输出连多个输入（一对多），只去掉完全相同的这一对
+        // 规则：一个输入行只能来自一个输出行（禁止多对一）；
+        //       目标是输出组件时，同一个输出也只能对应一个值（一对一）。
+        const next = cur.filter((m) => {
+            if (!m) return false;
+            if (m.to === to) return false;                    // 输入行已被占用 → 替换
+            if (aUnique && m.from === from) return false;     // 输出组件：源唯一
+            return true;
+        });
+        next.push({ from, to });
+
+        committedRef.current = true;
+        setLocalMapping(next);                                   // 先把线画上
+        onChangeMeta?.({ ...metaRef.current, mapping: next });    // 再持久化
+    }, [onChangeMeta, blockedBInputs]);
+
+    const startConnect = (e, idx) => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        e.preventDefault();
+        committedRef.current = false;
+        setDragging(true);
+        const r = bodyRef.current?.getBoundingClientRect();
+        setConnect({
+            from: idx,
+            over: null,
+            dragging: false,
+            startX: e.clientX,
+            startY: e.clientY,
+            px: r ? e.clientX - r.left : 0,
+            py: r ? e.clientY - r.top : 0,
+        });
+    };
+
+    useEffect(() => {
+        const onMove = (e) => {
+            const c = connectRef.current;
+            if (!c) return;
+            const r = bodyRef.current?.getBoundingClientRect();
+            if (!r) return;
+            const dragging = c.dragging
+                || (Math.abs(e.clientX - c.startX) + Math.abs(e.clientY - c.startY) > 3);
+            setConnect({ ...c, dragging, px: e.clientX - r.left, py: e.clientY - r.top });
+        };
+        const onUp = (e) => {
+            const c = connectRef.current;
+            if (committedRef.current) {       // B 圆点自己已经提交过
+                committedRef.current = false;
+                return;
+            }
+            if (!c) return;
+            if (!c.dragging) return;          // 只是单击：保留选中，等点击另一侧的圆点
+
+            // 用命中检测判断松手位置，避免依赖 mouseenter 状态导致“松手连不上”
+            let to = c.over;
+            try {
+                const el = document.elementFromPoint(e.clientX, e.clientY);
+                const dotEl = el && el.closest ? el.closest('[data-b-dot]') : null;
+                const rowEl = el && el.closest ? el.closest('[data-b-row]') : null;
+                if (dotEl) {
+                    const n = Number(dotEl.getAttribute('data-b-dot'));
+                    if (!Number.isNaN(n)) to = n;
+                } else if (rowEl) {
+                    const n = Number(rowEl.getAttribute('data-b-row'));
+                    if (!Number.isNaN(n)) to = n;
+                }
+            } catch (_) { /* ignore */ }
+
+            if (to != null) connectTo(c.from, to);
+            setConnect(null);
+            setDragging(false);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+        return () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+    }, [connectTo, onChangeMeta]);
+
+    // 整行 hover：名称或内容任一被截断就弹 tooltip，且两者都完整显示
+    const [rowTip, setRowTip] = useState(null);
+
+    const handleRowEnter = (e, parts, col) => {
+        if (dragRow) return;   // 拖动排序时不弹
+        const row = e.currentTarget;
+        if (!row || !row.querySelector) return;
+
+        const rect = row.getBoundingClientRect();
+        const width = 340;
+        let x = rect.left;
+        if (x + width + 12 > window.innerWidth) x = Math.max(8, window.innerWidth - width - 12);
+        let y = rect.bottom + 4;
+        if (y + 140 > window.innerHeight) y = Math.max(8, rect.top - 140);
+
+        setRowTip({
+            x,
+            y,
+            name: parts.name || '',
+            content: parts.content || '',
+            type: parts.type || '',
+            col,
+            colorMap: col === 'A' ? aColorMap : bColorMap,
+            phList: col === 'A' ? aPhList : bPhList,
+        });
+    };
+
+    const rowY = (visual) => listTop + visual * ROW_H + ROW_H / 2;
+
+
+    const title = isExtractor ? (
+        <span className="truncate min-w-0">{node?.snapshot?.name || '参数解析器'}</span>
+    ) : isExtractorEdge ? (
+        <span className="flex items-center gap-1 min-w-0">
+            <span className="truncate min-w-0">{fromNode?.snapshot?.name || fromNode?.source?.name || '上游元素'}</span>
+            <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
+            <span className="truncate min-w-0">{toNode?.snapshot?.name || '参数解析器'}</span>
+        </span>
+    ) : mode === 'edge' ? (
+        <>
+            <span className="truncate min-w-0">{aIsInputNode ? '输入(整个流程)' : (fromNode?.snapshot?.name || 'A')}</span>
+            <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
+            <span className="truncate min-w-0">{bIsOutputNode ? '输出(整个流程)' : (toNode?.snapshot?.name || 'B')}</span>
+        </>
+    ) : isInputSource ? (
+        <span className="truncate min-w-0">输入(整个流程)</span>
+    ) : isOutputSource ? (
+        <span className="truncate min-w-0">输出(整个流程)</span>
+    ) : (
+        <span className="truncate min-w-0">{node?.snapshot?.name || '节点'}</span>
+    );
+
+    const bodyH = isExtractor ? 540 : (isExtractorEdge ? 112 : Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12);
+
+    const renderRows = (list, order, col) => (
+        <div className="absolute" style={{ left: col === 'A' ? LEFT_X : rightXEff, top: listTop, width: COL_W }}>
+            {order.map((idx, visual) => {
+                const item = list[idx];
+                const mapped = (mapping || []).some((m) => (col === 'A' ? m.from === idx : m.to === idx));
+                const parts = rowParts(item, idx);
+                if (parts.content === '<根据参数解析器>') parts.content = '';
+
+                const dragging = dragRow && dragRow.col === col && dragRow.key === idx;
+
+
+                const nameW = parts.name ? textWidth(parts.name, '11px sans-serif') : 0;
+                const contentW = parts.content ? textWidth(parts.content, '12px Consolas, monospace') : 0;
+                const slotShape = String(item?.shape || '').toLowerCase();
+                const slotType = String(item?.type || '').toLowerCase();
+                const isFileSlot = slotShape === 'path'
+                    || slotType === 'file' || slotType === 'path' || slotType === 'folder' || slotType === 'dir';
+                const colorMapForRow = col === 'A' ? aColorMap : bColorMap;
+                const rowInnerW = COL_W - 16 - 16 - 8;   // 行内可用宽度（padding + 编号 + 间距）
+                const showContent = !!parts.content && nameW <= 160 && (Math.min(nameW, 170) + contentW + 8 <= rowInnerW);
+                const showNameCol = displayMode !== 'content';
+                const showContentCol = displayMode === 'name'
+                    ? false
+                    : (displayMode === 'content' ? !!parts.content : showContent);
+                const top = visual * ROW_H + (dragging ? dragRow.dy : 0);
+
+                return (
+                    <div
+                        key={`${col}_${idx}`}
+                        data-b-row={col === 'B' ? idx : undefined}
+                        data-content-hidden={showContentCol ? undefined : '1'}
+                        onMouseEnter={() => {
+                            if (col !== 'B') return;
+                            setConnect((c) => (c && c.over !== idx ? { ...c, over: idx } : c));
+                        }}
+                        onMouseUp={(e) => {
+                            if (col !== 'B') return;
+                            const c = connectRef.current;
+                            if (c && c.from != null) {
+                                e.stopPropagation();
+                                connectTo(c.from, idx);
+                                setConnect(null);
+                            }
+                        }}
+                        onClick={(e) => {
+                            if (col !== 'B') return;
+                            const c = connectRef.current;
+                            if (c && c.from != null) {
+                                e.stopPropagation();
+                                connectTo(c.from, idx);
+                                setConnect(null);
+                            }
+                        }}
+                        className={`absolute left-0 right-0 flex items-center gap-1 px-2 rounded border cursor-grab active:cursor-grabbing text-left
+                            ${mapped
+                                ? (isFileSlot
+                                    ? 'bg-[#fff5e3] border-[#4a90d9] ring-1 ring-[#4a90d9]/40'
+                                    : 'bg-[#eef5ff] border-[#4a90d9] ring-1 ring-[#4a90d9]/40')
+                                : (isFileSlot
+                                    ? 'bg-[#fffaf3] border-[#ecdfc8] hover:border-[#d9c49a]'
+                                    : 'bg-[#f4f8ff] border-[#d5e3f7] hover:border-[#a8c4ea]')}
+                            ${dragging ? 'shadow-lg z-10' : ''}`}
+                        style={{
+                            top,
+                            height: ROW_H - ROW_GAP,
+                            transition: dragging ? 'none' : 'top 140ms ease',
+                        }}
+                        onMouseDown={(e) => startRowDrag(e, col, idx)}
+                        onMouseEnter={(e) => handleRowEnter(e, parts, col)}
+                        onMouseLeave={() => setRowTip(null)}
+                        onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            removeMappingFor(col, idx);
+                        }}
+                    >
+                        <span className="w-4 h-4 flex items-center justify-center text-[10px] text-[#888] flex-shrink-0">
+                            {parts.no}
+                        </span>
+                        {showNameCol && parts.name && (
+                            <span
+                                data-slot="name"
+                                data-full={parts.name}
+                                className="flex-shrink-0 max-w-[170px] truncate text-[11px] text-[#333]"
+                            >
+                                {parts.name}
+                            </span>
+                        )}
+                        {showContentCol && (
+                            <span
+                                data-slot="content"
+                                data-full={parts.content || ''}
+                                className="flex-1 min-w-0 truncate text-[12px] text-[#aaaaaa] font-mono"
+                            >
+                                {renderPlaceholderText(
+                                    parts.content,
+                                    colorMapForRow,
+                                    col === 'A' ? aPhMap : bPhMap
+                                )}
+                            </span>
+                        )}
+
+                        {mode === 'node' && col === 'A' && usedInputs?.has?.(idx) && (
+                            <span
+                                className="absolute left-full ml-1.5 top-1/2 -translate-y-1/2 text-[12px] font-bold text-[#34c46a] pointer-events-none"
+                                title="这个输入已经被连线指定"
+                            >
+                                ✓
+                            </span>
+                        )}
+                        {isOutputSource && col === 'A' && usedAnywhere?.has?.(idx) && (
+                            <span className="absolute left-full ml-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none">
+                                <span className="text-[12px] font-bold text-[#34c46a]" title="这个输出已经建立对应">✓</span>
+                                {(outputCounts?.get?.(idx) || 0) > 0 && (
+                                    <span
+                                        className="text-[10px] leading-4 px-1 rounded whitespace-nowrap"
+                                        style={{ background: '#ffffff', color: '#4a90d9', border: '1px solid #4a90d9' }}
+                                        title="被当前输出组件使用"
+                                    >
+                                        当前
+                                    </span>
+                                )}
+                            </span>
+                        )}
+                        {mode === 'node' && col === 'B' && (
+                            <span
+                                className={`absolute left-full ml-1.5 top-1/2 -translate-y-1/2 text-[10px] whitespace-nowrap pointer-events-none ${(outputCounts?.get?.(idx) || 0) > 0 ? 'text-[#666]' : 'text-[#aaaaaa]'}`}
+                                title="这个输出被引用了几次"
+                            >
+                                {(outputCounts?.get?.(idx) || 0) > 0
+                                    ? `${outputCounts.get(idx)} 次引用`
+                                    : '未使用'}
+                            </span>
+                        )}
+                        {isInputSource && col === 'A' && (() => {
+                            const total = inputTotalCounts?.get?.(idx) || 0;
+                            const current = inputCurrentCounts?.get?.(idx) || 0;
+                            return (
+                                <span
+                                    className={`absolute left-full ml-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] whitespace-nowrap pointer-events-none ${total > 0 ? 'text-[#666]' : 'text-[#aaaaaa]'}`}
+                                >
+                                    <span title="整个流程里这个输入项被引用的总次数">
+                                        {total > 0 ? `总 ${total} 次` : '未使用'}
+                                    </span>
+                                    {total > 0 && (
+                                        <span
+                                            className="px-1 rounded border border-[#c8d8ea] bg-white text-[#4a90d9]"
+                                            title="当前这个输入组件里被引用的次数"
+                                        >
+                                            当前 {current} 次
+                                        </span>
+                                    )}
+                                </span>
+                            );
+                        })()}
+
+                        {mode === 'edge' && col === 'A' && (
+                            <span
+                                onMouseDown={(e) => startConnect(e, idx)}
+                                className={`absolute w-3.5 h-3.5 rounded-full border cursor-crosshair
+                                    ${connect?.from === idx ? 'bg-[#4a90d9] border-[#2d6bb3]' : 'bg-white border-[#4a90d9] hover:bg-[#dbe9f8]'}`}
+                                style={{ right: -7, top: '50%', marginTop: -7 }}
+                                title="按住拖到右侧 B 的圆点"
+                            />
+                        )}
+                        {mode === 'edge' && col === 'B' && (
+                            <span
+                                data-b-dot={idx}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onMouseUp={(e) => {
+                                    e.stopPropagation();
+                                    const c = connectRef.current;
+                                    if (c && c.from != null) {
+                                        connectTo(c.from, idx);
+                                        setConnect(null);
+                                    }
+                                }}
+                                onMouseEnter={() => setConnect((c) => (c ? { ...c, over: idx } : c))}
+                                onMouseLeave={() => setConnect((c) => (c && c.over === idx ? { ...c, over: null } : c))}
+                                className={`absolute w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
+                                    (blockedBInputs && blockedBInputs.has(idx))
+                                        ? 'bg-[#f2f2f2] border-[#bbbbbb] cursor-not-allowed text-[#999]'
+                                        : (connect?.over === idx
+                                            ? 'bg-[#4a90d9] border-[#2d6bb3] cursor-crosshair'
+                                            : 'bg-white border-[#4a90d9] hover:bg-[#dbe9f8] cursor-crosshair')}`}
+                                style={{ left: -7, top: '50%', marginTop: -7 }}
+                                title={(blockedBInputs && blockedBInputs.has(idx)) ? '这个输入已被其它连线占用' : '拖到这里松手建立对应'}
+                            >
+                                {(blockedBInputs && blockedBInputs.has(idx)) && (
+                                    <svg viewBox="0 0 10 10" className="w-2.5 h-2.5 pointer-events-none" stroke="currentColor" strokeWidth="1.6" fill="none">
+                                        <line x1="2.5" y1="2.5" x2="7.5" y2="7.5" />
+                                        <line x1="7.5" y1="2.5" x2="2.5" y2="7.5" />
+                                    </svg>
+                                )}
+                            </span>
+                        )}
+                    </div>
+                );
+            })}
+        </div>
+    );
+
+    const aDotX = LEFT_X + COL_W;
+    const bDotX = rightXEff;
+
+    return (
+        <div
+            ref={panelRef}
+            className="absolute z-[1000001] bg-[#f7f7f7] border border-[#c0c0c0] rounded-lg shadow-2xl select-none overflow-hidden"
+            style={{ left: pos.x, top: pos.y, width: panelWidth }}
+            onMouseDown={(e) => e.stopPropagation()}
+        >
+            <div
+                className="flex items-center justify-between px-3 h-8 border-b border-[#d8d8d8] bg-[#efefef] rounded-t-lg cursor-move"
+                onMouseDown={startPanelDrag}
+            >
+                <span className="flex items-center gap-1 min-w-0 text-[12px] font-semibold text-[#555]">{title}</span>
+                <span className="flex items-center gap-1 flex-shrink-0">
+                    {!isExtractor && !isExtractorEdge && (
+                    <span
+                        className="flex items-center rounded border border-[#d0d0d0] overflow-hidden"
+                        onMouseDown={(e) => e.stopPropagation()}
+                    >
+                        {[['default', '默认'], ['name', '名称'], ['content', '内容']].map(([key, label]) => (
+                            <button
+                                key={key}
+                                onClick={() => setDisplayMode(key)}
+                                className={`px-1 text-[10px] leading-4 ${displayMode === key ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#666] hover:bg-[#eee]'} ${key !== 'default' ? 'border-l border-[#d0d0d0]' : ''}`}
+                                title={key === 'default' ? '名称 + 内容' : (key === 'name' ? '只显示名称' : '只显示内容')}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </span>
+                    )}
+                    <button
+                        onClick={onClose}
+                        className="w-5 h-5 flex items-center justify-center rounded text-[12px] text-[#888] hover:bg-[#ddd] hover:text-[#333]"
+                        title="关闭"
+                    >
+                        ✕
+                    </button>
+                </span>
+            </div>
+
+            <div
+                ref={bodyRef}
+                className="relative"
+                style={{ height: isExtractor ? 540 : (isExtractorEdge ? 112 : Math.min(bodyH, 420)), overflowY: isExtractor ? 'hidden' : (bodyH > 420 ? 'auto' : 'visible') }}
+                onMouseDown={(e) => {
+                    if (e.target === e.currentTarget) setConnect(null);
+                }}
+            >
+                {isExtractor && (
+                    <div className="absolute inset-0 z-20 bg-[#f7f7f7] p-2">
+                        <ExtractorPanel
+                            node={node}
+                            sourceNode={extractorSourceNode}
+                            onChange={onExtractorChange}
+                            onCreateOutputParam={onCreateExtractorOutput}
+                            onDeleteOutputParam={onDeleteExtractorOutput}
+                        />
+                    </div>
+                )}
+                {isExtractorEdge && (
+                    <div className="absolute inset-0 z-20 bg-[#f7f7f7] p-3 flex flex-col gap-2">
+                        <div className="bg-white border border-[#d8d8d8] rounded-lg p-2 text-[11px] text-[#333] flex flex-col gap-1.5">
+                            <div className="flex items-center gap-2">
+                                <span className="w-14 text-[#888] shrink-0">输入端口</span>
+                                <span className="truncate">{extractorEdgeIsOut ? '目标元素输入' : '解析器输入（唯一）'}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <span className="w-14 text-[#888] shrink-0">状态</span>
+                                <span className="inline-flex items-center gap-1 text-[#2f7d4a]">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-[#34c46a]" />
+                                    已连接
+                                </span>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={onDeleteEdge}
+                            className="self-end px-2 py-1 text-[11px] rounded border border-[#e6c8c8] bg-[#f7e6e6] text-[#b03030] hover:bg-[#f0d6d6]"
+                        >删除连线</button>
+                    </div>
+                )}
+                {(listA.length > 0 || mode === 'edge') && !isInputSource && !isOutputSource && (
+                    <div className="absolute text-[11px] font-semibold text-[#777]" style={{ left: LEFT_X, top: 12 }}>
+                        {mode === 'edge' ? (aIsInputNode ? 'A · 输入' : 'A · 输出') : '输入'}
+                    </div>
+                )}
+                {(listB.length > 0 || mode === 'edge') && (
+                    <div className="absolute text-[11px] font-semibold text-[#777]" style={{ left: rightXEff, top: 12 }}>
+                        {mode === 'edge' ? (bIsOutputNode ? 'B · 输出' : 'B · 输入') : '输出'}
+                    </div>
+                )}
+
+                {listA.length === 0 && listB.length > 0 && (mode === 'edge' || mode === 'node') && (
+                    <div className="absolute text-[11px] text-[#999]" style={{ left: LEFT_X, top: listTop + 4, width: COL_W }}>
+                        {isInputSource ? '该流程没有输入列表'
+                            : (mode === 'node' ? '该节点没有输入列表' : '该节点没有输出列表')}
+                    </div>
+                )}
+                {listB.length === 0 && listA.length > 0 && (mode === 'edge' || mode === 'node') && (
+                    <div className="absolute text-[11px] text-[#999]" style={{ left: rightXEff, top: listTop + 4, width: COL_W }}>
+                        {mode === 'node' ? '该节点没有输出列表' : '该节点没有输入列表'}
+                    </div>
+                )}
+
+                {mode === 'edge' && (
+                    <svg className="absolute inset-0 pointer-events-none" width={panelWidth} height={Math.min(bodyH, 420)}>
+                        {(mapping || []).map((m) => {
+                            const va = orderA.indexOf(m.from);
+                            const vb = visibleOrderB.indexOf(m.to);
+                            if (va < 0 || vb < 0) return null;
+                            const dyA = (dragRow && dragRow.col === 'A' && dragRow.key === m.from) ? (dragRow.dy || 0) : 0;
+                            const dyB = (dragRow && dragRow.col === 'B' && dragRow.key === m.to) ? (dragRow.dy || 0) : 0;
+                            const x1 = aDotX;
+                            const y1 = rowY(va) + dyA;
+                            const x2 = bDotX;
+                            const y2 = rowY(vb) + dyB;
+                            return (
+                                <g key={`${m.from}_${m.to}`}>
+                                    <line
+                                        x1={x1}
+                                        y1={y1}
+                                        x2={x2}
+                                        y2={y2}
+                                        stroke="#4a90d9"
+                                        strokeWidth="2"
+                                    />
+                                    <line
+                                        x1={x1}
+                                        y1={y1}
+                                        x2={x2}
+                                        y2={y2}
+                                        stroke="transparent"
+                                        strokeWidth="10"
+                                        style={{ pointerEvents: 'auto', cursor: 'context-menu' }}
+                                        onContextMenu={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            removeMappingPair(m.from, m.to);
+                                        }}
+                                    />
+                                </g>
+                            );
+                        })}
+
+                        {connect && connect.dragging && orderA.indexOf(connect.from) >= 0 && (
+                            <line
+                                x1={aDotX}
+                                y1={rowY(orderA.indexOf(connect.from))}
+                                x2={connect.px}
+                                y2={connect.py}
+                                stroke="#4a90d9"
+                                strokeWidth="2"
+                                strokeDasharray="4,4"
+                            />
+                        )}
+                    </svg>
+                )}
+
+                {mode === 'node' && !showMid && (listA.length > 0 || listB.length > 0) && (
+                    <div
+                        className="absolute w-px bg-[#e0e0e0] pointer-events-none"
+                        style={{ left: DIVIDER_X, top: 8, bottom: 8 }}
+                    />
+                )}
+
+                {renderRows(listA, orderA, 'A')}
+                {showMid && (
+                    <>
+                        <div
+                            className="absolute border-l border-dashed border-[#d0d0d0] pointer-events-none"
+                            style={{ left: midX - 9, top: 8, bottom: 8 }}
+                        />
+                        <div className="absolute w-px bg-[#e0e0e0] pointer-events-none" style={{ left: midX + MID_W + 9, top: 8, bottom: 8 }} />
+
+                        <div className="absolute text-[11px] font-semibold text-[#777]" style={{ left: midX, top: 12 }}>
+                            占位符
+                        </div>
+
+                        <div
+                            className="absolute"
+                            style={{ left: midX, top: midTop, width: MID_W }}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            {midPhs.map((p, i) => {
+                                const overrides = aNode?.overrides?.placeholders || {};
+                                const modes = aNode?.overrides?.placeholderModes || {};
+                                const rawValue = Object.prototype.hasOwnProperty.call(overrides, p.name)
+                                    ? String(overrides[p.name] ?? '')
+                                    : '';
+                                const pMode = normalizePhMode(p?.mode);
+                                const isFree = pMode === 'free';
+                                const value = rawValue;
+                                const freeValue = rawValue !== '' ? rawValue : String(p.value ?? '');
+                                const choices = (Array.isArray(p.choices) ? p.choices : []).map((c) => String(c ?? ''));
+                                const isCustom = phModesLocal[p.name] !== undefined
+                                    ? phModesLocal[p.name] === 'custom'
+                                    : modes[p.name] === 'custom';
+
+                                return (
+                                    <div
+                                        key={p.name}
+                                        className="absolute left-0 right-0 flex items-center gap-1"
+                                        style={{ top: i * ROW_H, height: ROW_H - ROW_GAP }}
+                                    >
+                                        <span
+                                            className="flex-shrink-0"
+                                            style={buildPhStyle((mPhColorMap && mPhColorMap[p.name]) || '#9ca3af', { fontSize: 10, height: 15, padding: '0 3px' })}
+                                            title={p.name}
+                                        >
+                                            {p.name}
+                                        </span>
+                                        {!isFree && !isCustom && choices.length === 0 && (
+                                            <span className="flex-shrink-0 text-[10px] text-[#999] whitespace-nowrap">未选择</span>
+                                        )}
+                                        {(isFree || isCustom) ? (
+                                            <input
+                                                value={phDraft[p.name] !== undefined
+                                                    ? phDraft[p.name]
+                                                    : (isFree ? freeValue : ((value === '__EMPTY__' || value === '__UNSELECTED__') ? '' : value))}
+                                                onChange={(e) => {
+                                                    const v = e.target.value;
+                                                    setPhDraft((prev) => ({ ...prev, [p.name]: v }));
+                                                }}
+                                                onBlur={(e) => {
+                                                    const v = e.target.value;
+                                                    setPhDraft((prev) => {
+                                                        const next = { ...prev };
+                                                        delete next[p.name];
+                                                        return next;
+                                                    });
+                                                    if (v !== (isFree ? freeValue : value)) onPlaceholderOverride?.(p.name, v, 'custom');
+                                                }}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') e.currentTarget.blur();
+                                                    if (e.key === 'Escape') {
+                                                        setPhDraft((prev) => {
+                                                            const next = { ...prev };
+                                                            delete next[p.name];
+                                                            return next;
+                                                        });
+                                                        e.currentTarget.blur();
+                                                    }
+                                                }}
+                                                placeholder={isFree ? '自由文本' : '任意值'}
+                                                className="flex-1 min-w-0 text-[11px] border border-[#d0d0d0] rounded px-1 py-0.5 outline-none focus:border-[#4a90d9]"
+                                            />
+                                        ) : (
+                                            <select
+                                                value={(value !== '' && choices.includes(value)) ? value : (choices[0] ?? '')}
+                                                onChange={(e) => {
+                                                    const v = e.target.value;
+                                                    if (v === '') return;   // “请选择”只是占位，不可选
+                                                    onPlaceholderOverride?.(p.name, v, 'preset');
+                                                }}
+                                                className="flex-1 min-w-0 text-[11px] border border-[#d0d0d0] rounded px-1 py-0.5 bg-white outline-none focus:border-[#4a90d9]"
+                                            >
+                                                {choices.map((c) => (
+                                                    <option key={c} value={c}>
+                                                        {c === '__EMPTY__' ? '<空值>' : (c === '__UNSELECTED__' ? '<未选择>' : c)}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        )}
+                                        {!isFree && (
+                                            <div className="flex flex-shrink-0 rounded border border-[#d0d0d0] overflow-hidden">
+                                                <button
+                                                    onClick={() => {
+                                                        setPhModesLocal((prev) => ({ ...prev, [p.name]: 'preset' }));
+                                                        // 预设：直接选中默认值（列表第一项）
+                                                        onPlaceholderOverride?.(p.name, choices[0] ?? '', 'preset');
+                                                    }}
+                                                    className={`px-1 text-[10px] leading-[16px] ${!isCustom ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#888]'}`}
+                                                    title="从预设值中选择"
+                                                >
+                                                    预设
+                                                </button>
+                                                <button
+                                                    onClick={() => {
+                                                        setPhModesLocal((prev) => ({ ...prev, [p.name]: 'custom' }));
+                                                        // 手写：清掉已选中的可选值
+                                                        onPlaceholderOverride?.(p.name, '', 'custom');
+                                                    }}
+                                                    className={`px-1 text-[10px] leading-[16px] border-l border-[#d0d0d0] ${isCustom ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#888]'}`}
+                                                    title="手写任意值"
+                                                >
+                                                    手写
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </>
+                )}
+
+            {renderRows(listB, orderB, 'B')}
+
+                {listA.length === 0 && listB.length === 0 && (
+                    <div className="absolute inset-0 flex items-center justify-center text-[12px] text-gray-400">
+                        这个节点没有输入/输出列表
+                    </div>
+                )}
+            </div>
+
+            {rowTip && createPortal(
+                <div
+                    className="fixed z-[2000000] pointer-events-none bg-white border border-[#d0d0d0] rounded shadow-md px-2 py-1 text-[11px] leading-4 text-[#333] break-all"
+                    style={{ left: rowTip.x, top: rowTip.y, maxWidth: 340, maxHeight: '40vh', overflow: 'hidden' }}
+                >
+                    <div className="text-[#333]">
+                        <span>类型：</span>
+                        {(() => {
+                            const tp = String(rowTip.type || '').toLowerCase();
+                            const isFile = tp === 'file' || tp === 'path' || tp === 'folder' || tp === 'dir';
+                            return isFile ? '文件' : '文字';
+                        })()}
+                    </div>
+                    <div className="text-[#333]">
+                        <span>名称：</span>
+                        {rowTip.name || '—'}
+                    </div>
+                    <div className="mt-0.5 text-[#333]">
+                        <span>内容：</span>
+                        {rowTip.content && rowTip.content.trim()
+                            ? renderPlaceholderText(
+                                rowTip.content,
+                                (rowTip.col === 'A' ? aColorMap : rowTip.col === 'B' ? bColorMap : rowTip.colorMap) || phColorMap
+                            )
+                            : <span className="text-[#333]">未填写</span>}
+                    </div>
+                    {placeholderDetails(
+                        rowTip.content,
+                        rowTip.col === 'A' ? aPhList : rowTip.col === 'B' ? bPhList : (rowTip.phList || []),
+                        (rowTip.col === 'A' ? aNode : bNode)?.overrides || null
+                    ).map((d) => (
+                        <div key={d.name} className="mt-1 pt-1 border-t border-[#e5e5e5] text-[11px] text-[#333]">
+                            <div>
+                                <span className="text-[#666]">{d.name} 占位符类型：</span>
+                                {d.modeLabel}
+                            </div>
+                            {d.hasChoices && (
+                                <div className="flex flex-wrap items-center gap-1">
+                                    <span className="text-[#666]">{d.choicesLabel}</span>
+                                    {d.choiceItems.map((c) => {
+                                        const picked = d.mode === 'auto_match' || (!d.isUnselected && (
+                                            (d.selected != null && d.selected === c.value)
+                                            || (c.label === '空值' && d.isEmptyPicked)
+                                        ));
+                                        return (
+                                            <span
+                                                key={c.value}
+                                                className={`px-1 rounded ${picked ? 'border border-[#4a90d9] text-[#4a90d9]' : 'border border-[#ddd] text-[#333]'}`}
+                                            >
+                                                {c.label}
+                                            </span>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                            {d.isCustom && (
+                                <div className="flex items-center gap-1">
+                                    <span className="text-[#666]">手写覆盖：</span>
+                                    <span>{d.selected ? d.selected : '（空）'}</span>
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>,
+                document.body
+            )}
+
+            {mode === 'edge' && (
+                <div className="px-3 py-1.5 border-t border-[#e0e0e0] flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[#888] min-w-0 truncate">
+                        拖动行调整位置；按住 A 圆点拖到 B 行（或点击）建立对应；右键行可取消对应
+                    </span>
+                    <button
+                        onClick={() => {
+                            if (!confirmDelete) {
+                                setConfirmDelete(true);
+                                if (confirmDeleteTimerRef.current) clearTimeout(confirmDeleteTimerRef.current);
+                                confirmDeleteTimerRef.current = setTimeout(() => setConfirmDelete(false), 2500);
+                                return;
+                            }
+                            if (confirmDeleteTimerRef.current) clearTimeout(confirmDeleteTimerRef.current);
+                            confirmDeleteTimerRef.current = null;
+                            setConfirmDelete(false);
+                            onDeleteEdge?.();
+                        }}
+                        className={`flex-shrink-0 px-2 py-1 text-[11px] rounded border transition-colors ${confirmDelete
+                            ? 'bg-[#d9534f] border-[#d9534f] text-white hover:bg-[#c9302c]'
+                            : 'border-[#e6c8c8] bg-[#f7e6e6] text-[#b03030] hover:bg-[#f0d6d6]'}`}
+                    >
+                        {confirmDelete ? '确认删除' : '删除连线'}
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+}

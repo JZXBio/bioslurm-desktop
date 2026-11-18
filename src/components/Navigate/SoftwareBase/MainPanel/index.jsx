@@ -24,6 +24,7 @@ export default function MainPanel({
     onSelect,
     onOpen,
     onContextMenu,
+    onBlankContextMenu,
 }) {
     const viewRef = useRef(null);
     const selectedRef = useRef(selectedIds);
@@ -95,7 +96,7 @@ export default function MainPanel({
                     onSelectionChange?.(drag.lastResult || [], hoveredId);
                 }
             } else if (!drag.startedOnItem) {
-                onSelectionChange?.([], null);
+                onSelectionChange?.([], lastSelectedRef.current);
             }
             drag.down = false;
             setSelectionBox(null);
@@ -143,7 +144,7 @@ export default function MainPanel({
     };
 
     return (
-        <div className="flex-1 flex flex-col overflow-hidden bg-[#fafafa] min-w-0">
+        <div onContextMenuCapture={onBlankContextMenu} className="flex-1 flex flex-col overflow-hidden bg-[#fafafa] min-w-0">
             <div className="h-9 px-3 bg-[#f8f8f8] border-b border-[#e0e0e0] flex items-center justify-between flex-shrink-0 gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                     <FilterTabs value={filterTab} onChange={onFilterTabChange} />
@@ -157,7 +158,7 @@ export default function MainPanel({
                 <ViewToggle value={viewMode} onChange={onViewModeChange} />
             </div>
 
-            <div ref={viewRef} onClick={handleClick} className="flex-1 min-h-0 overflow-hidden flex flex-col">
+            <div ref={viewRef} onClick={handleClick} onContextMenu={onBlankContextMenu} className="flex-1 min-h-0 overflow-hidden flex flex-col">
                 {loading ? (
                     <div className="flex items-center justify-center h-full text-sm text-gray-500">
                         加载中...
