@@ -1,0 +1,68 @@
+// electron/modules/run/RunLauncher.js
+import fs from 'fs';
+import path from 'path';
+import { app } from 'electron';
+import { ensureRemoteDir, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
+
+export const CONTROLLER_VERSION = '1.0.0';
+
+function controllerSourceRoot() {
+    return app.isPackaged
+        ? path.join(process.resourcesPath, 'run-controller')
+        : path.join(process.cwd(), 'resources', 'run-controller');
+}
+
+function listFiles(dir, base = dir, out = []) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) listFiles(full, base, out);
+        else if (entry.isFile()) out.push(path.relative(base, full).replace(/\\/g, '/'));
+    }
+    return out;
+}
+
+async function remoteHome() {
+    const result = await runRemote('printf %s "$HOME"');
+    return String(result?.stdout || '').trim();
+}
+
+export async function deployController() {
+    const source = controllerSourceRoot();
+    if (!fs.existsSync(source)) throw new Error(`Controller 源目录不存在: ${source}`);
+    const home = await remoteHome();
+    if (!home) throw new Error('无法获取远端 HOME');
+    const target = `${home}/.bioslurm/run-controller/${CONTROLLER_VERSION}`;
+    await ensureRemoteDir(target);
+    for (const relative of listFiles(source)) {
+        const content = fs.readFileSync(path.join(source, relative), 'utf8');
+        await uploadRemoteFile(`${target}/${relative}`, content);
+    }
+    return target;
+}
+
+export async function launchRunController({ runRoot, plan, runMeta, controllerDir }) {
+    const home = await remoteHome();
+    const expanded = String(runRoot || '');
+    const resolvedRoot = expanded === '~'
+        ? home
+        : expanded.startsWith('~/')
+            ? `${home}/${expanded.slice(2)}`
+            : expanded;
+    const root = await ensureRemoteDir(resolvedRoot || `${home}/.bioslurm/run`);
+    await writeRemoteJson(`${root}/plan.json`, plan);
+    await writeRemoteJson(`${root}/run.json`, {
+        ...runMeta,
+        controllerVersion: CONTROLLER_VERSION,
+        planVersion: plan.version || 1,
+    });
+    await writeRemoteJson(`${root}/control.json`, { action: '', revision: 0 });
+    const command = [
+        `cd ${shQuote(root)}`,
+        `nohup node ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)}`,
+        `> ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null &`,
+        'echo $!',
+    ].join(' ');
+    const result = await runRemote(command);
+    const pid = Number(String(result?.stdout || '').trim().split(/\s+/).pop()) || null;
+    return { root, pid };
+}

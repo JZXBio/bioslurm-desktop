@@ -1,0 +1,232 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+const STATUS_LABEL = {
+    queued: '排队',
+    preparing: '准备中',
+    running: '运行中',
+    pausing: '暂停中',
+    paused: '已暂停',
+    resuming: '恢复中',
+    canceling: '取消中',
+    canceled: '已取消',
+    completed: '已完成',
+    failed: '失败',
+    unknown: '连接中断',
+    starting: '启动中',
+    pending: '待执行',
+    skipped: '跳过',
+};
+
+const STATUS_CLASS = {
+    running: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]',
+    starting: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]',
+    completed: 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]',
+    failed: 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]',
+    canceled: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]',
+    paused: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]',
+    pending: 'bg-[#f5f5f5] text-[#888] border-[#e5e5e5]',
+};
+
+function Badge({ status }) {
+    return (
+        <span className={`inline-flex px-1.5 py-[1px] rounded border text-[10px] whitespace-nowrap ${STATUS_CLASS[status] || STATUS_CLASS.pending}`}>
+            {STATUS_LABEL[status] || status}
+        </span>
+    );
+}
+
+function pct(done, total) {
+    if (!total) return 0;
+    return Math.max(0, Math.min(100, Math.round((done / total) * 100)));
+}
+
+export default function RunProgressModal({ runId, onClose }) {
+    const [detail, setDetail] = useState(null);
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState('');
+    const [expanded, setExpanded] = useState('');
+    const [logTask, setLogTask] = useState(null);
+    const [logs, setLogs] = useState({ stdout: '', stderr: '' });
+    const [logTab, setLogTab] = useState('stdout');
+    const [logLoading, setLogLoading] = useState(false);
+
+    const load = useCallback(async () => {
+        if (!runId) return;
+        try {
+            await window.electronAPI.runRefresh(runId);
+            const res = await window.electronAPI.runGet(runId);
+            if (!res?.success) throw new Error(res?.error || '读取运行状态失败');
+            setDetail(res.detail);
+            setError('');
+        } catch (e) {
+            setError(e.message || '读取运行状态失败');
+        }
+    }, [runId]);
+
+    useEffect(() => {
+        load();
+        const timer = setInterval(load, 2000);
+        return () => clearInterval(timer);
+    }, [load]);
+
+    const openLogs = useCallback(async (task) => {
+        setLogTask(task);
+        setLogLoading(true);
+        try {
+            const res = await window.electronAPI.runLogs(detail?.session?.id || runId, task.id);
+            if (!res?.success) throw new Error(res?.error || '读取日志失败');
+            setLogs(res.logs || { stdout: '', stderr: '' });
+        } catch (e) {
+            setLogs({ stdout: '', stderr: `读取日志失败: ${e.message}` });
+        } finally {
+            setLogLoading(false);
+        }
+    }, [detail?.session?.id, runId]);
+
+    const session = detail?.session;
+    const samples = detail?.samples || [];
+    const tasks = detail?.tasks || [];
+    const active = session?.status && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown'].includes(session.status);
+    const completed = samples.filter((sample) => sample.status === 'completed').length;
+    const failed = samples.filter((sample) => sample.status === 'failed').length;
+    const running = samples.filter((sample) => ['running', 'starting'].includes(sample.status)).length;
+    const current = useMemo(() => {
+        const task = tasks.find((item) => item.status === 'running');
+        if (task) return { label: task.logical_path || task.node_id, sample: samples.find((item) => item.id === task.sample_id) };
+        const sample = samples.find((item) => ['running', 'starting'].includes(item.status));
+        return sample ? { label: sample.sample_key, sample } : null;
+    }, [tasks, samples]);
+
+    const control = async (action) => {
+        setBusy(action);
+        try {
+            const targetId = detail?.session?.id || runId;
+            const res = await window.electronAPI[action](targetId);
+            if (!res?.success) throw new Error(res?.error || '操作失败');
+            await load();
+        } catch (e) {
+            setError(e.message || '操作失败');
+        } finally {
+            setBusy('');
+        }
+    };
+
+    if (!runId) return null;
+
+    return (
+        <div className="fixed inset-0 z-[220] bg-black/20 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}>
+            <div className="w-[760px] max-w-[calc(100vw-40px)] max-h-[calc(100vh-60px)] bg-white rounded-lg border border-[#d0d0d0] shadow-2xl flex flex-col overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-[#e5e5e5] flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                            <span className="text-[13px] font-semibold text-[#333] truncate">{session?.name || '运行进度'}</span>
+                            {session && <Badge status={session.status} />}
+                        </div>
+                        <div className="text-[10px] text-[#999] truncate mt-0.5">
+                            {session?.mode === 'direct' ? '直接运行' : session?.mode || '-'} · {session?.remote_root || '等待启动'}
+                        </div>
+                    </div>
+                    <button type="button" onClick={onClose} className="w-6 h-6 rounded hover:bg-[#f0f0f0] text-[#666]">✕</button>
+                </div>
+
+                <div className="p-3 flex flex-col gap-3 overflow-y-auto thin-scrollbar">
+                    {error && <div className="rounded border border-[#f0c8c8] bg-[#fdecec] px-2 py-1.5 text-[11px] text-[#b03030]">{error}</div>}
+                    {!session ? (
+                        <div className="py-8 text-center text-[12px] text-[#999]">加载中...</div>
+                    ) : (
+                        <>
+                            <div className="rounded-lg border border-[#e5e5e5] p-2.5">
+                                <div className="flex items-center justify-between text-[11px] text-[#555]">
+                                    <span>样本进度</span>
+                                    <span className="font-mono">{completed}/{session.total_samples || samples.length}</span>
+                                </div>
+                                <div className="mt-1.5 h-[7px] rounded-full bg-[#eee] overflow-hidden">
+                                    <div className="h-full bg-[#2f9e5b]" style={{ width: `${pct(completed, session.total_samples || samples.length)}%` }} />
+                                </div>
+                                <div className="mt-1 flex gap-3 text-[10px] text-[#888]">
+                                    <span>运行中 {running}</span>
+                                    <span>失败 {failed}</span>
+                                    <span>并行上限 {session.max_parallel_samples || 1}</span>
+                                </div>
+                                {current && (
+                                    <div className="mt-2 rounded bg-[#f4f8ff] border border-[#dce9f8] px-2 py-1.5 text-[10px] text-[#3f6f9f] truncate">
+                                        当前：{current.sample?.sample_key ? `${current.sample.sample_key} · ` : ''}{current.label}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                                {session.status === 'running' && <button type="button" disabled={!!busy} onClick={() => control('runPause')} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">暂停</button>}
+                                {session.status === 'paused' && <button type="button" disabled={!!busy} onClick={() => control('runResume')} className="px-2 h-[24px] text-[11px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-50">继续</button>}
+                                {active && <button type="button" disabled={!!busy} onClick={() => control('runCancel')} className="px-2 h-[24px] text-[11px] rounded border border-[#e0b0b0] bg-white text-[#b03030] disabled:opacity-50">取消</button>}
+                                <button type="button" disabled={!!busy} onClick={load} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">刷新</button>
+                            </div>
+
+                            <div className="rounded-lg border border-[#e5e5e5] overflow-hidden">
+                                <div className="grid grid-cols-[90px_minmax(0,1fr)_90px_80px] gap-2 px-2 py-1.5 bg-[#fafafa] border-b border-[#eee] text-[10px] text-[#888]">
+                                    <span>样本</span>
+                                    <span>当前步骤</span>
+                                    <span>状态</span>
+                                    <span>任务</span>
+                                </div>
+                                <div className="max-h-[280px] overflow-y-auto thin-scrollbar">
+                                    {samples.map((sample) => {
+                                        const sampleTasks = tasks.filter((task) => task.sample_id === sample.id);
+                                        const done = sampleTasks.filter((task) => task.status === 'completed').length;
+                                        const runningTask = sampleTasks.find((task) => task.status === 'running');
+                                        const isOpen = expanded === sample.id;
+                                        return (
+                                            <div key={sample.id} className="border-b border-[#f0f0f0] last:border-b-0">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setExpanded(isOpen ? '' : sample.id)}
+                                                    className="w-full grid grid-cols-[90px_minmax(0,1fr)_90px_80px] gap-2 items-center px-2 py-1.5 text-left hover:bg-[#fafafa]"
+                                                >
+                                                    <span className="font-mono text-[10px] text-[#555]">{sample.sample_key}</span>
+                                                    <span className="truncate text-[10px] text-[#777]">{runningTask?.logical_path || runningTask?.node_id || (sample.status === 'completed' ? '完成' : '等待')}</span>
+                                                    <Badge status={sample.status} />
+                                                    <span className="font-mono text-[10px] text-[#888]">{done}/{sampleTasks.length}</span>
+                                                </button>
+                                                {isOpen && (
+                                                    <div className="bg-[#fcfcfc] border-t border-[#f0f0f0] px-3 py-1.5 flex flex-col gap-0.5">
+                                                        {sampleTasks.length === 0 ? <span className="text-[10px] text-[#aaa]">无任务</span> : sampleTasks.map((task) => (
+                                                            <button
+                                                                key={task.id}
+                                                                type="button"
+                                                                onClick={() => openLogs(task)}
+                                                                className="grid grid-cols-[minmax(0,1fr)_80px_46px] gap-2 items-center text-[10px] py-0.5 text-left rounded hover:bg-[#eef5ff] px-1"
+                                                            >
+                                                                <span className="truncate text-[#555]" title={task.logical_path}>{task.logical_path || task.node_id}</span>
+                                                                <Badge status={task.status} />
+                                                                <span className="text-right font-mono text-[#999]">{task.exit_code == null ? '-' : task.exit_code}</span>
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                    {samples.length === 0 && <div className="px-2 py-6 text-center text-[11px] text-[#999]">暂无样本</div>}
+                                </div>
+                            </div>
+
+                            {logTask && (
+                                <div className="rounded-lg border border-[#e5e5e5] overflow-hidden">
+                                    <div className="flex items-center gap-2 px-2 py-1.5 bg-[#fafafa] border-b border-[#eee]">
+                                        <span className="min-w-0 flex-1 truncate text-[10px] text-[#555]" title={logTask.logical_path}>{logTask.logical_path || logTask.node_id}</span>
+                                        <button type="button" onClick={() => setLogTab('stdout')} className={`px-1.5 py-0.5 text-[10px] rounded ${logTab === 'stdout' ? 'bg-[#4a90d9] text-white' : 'text-[#777]'}`}>stdout</button>
+                                        <button type="button" onClick={() => setLogTab('stderr')} className={`px-1.5 py-0.5 text-[10px] rounded ${logTab === 'stderr' ? 'bg-[#4a90d9] text-white' : 'text-[#777]'}`}>stderr</button>
+                                        <button type="button" onClick={() => setLogTask(null)} className="text-[#999] px-1">✕</button>
+                                    </div>
+                                    <pre className="max-h-[180px] overflow-auto thin-scrollbar bg-[#1f2937] text-[#d1d5db] text-[10px] leading-4 p-2 whitespace-pre-wrap">
+                                        {logLoading ? '加载日志...' : (logs[logTab] || '(空)')}
+                                    </pre>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}

@@ -71,6 +71,10 @@
             {
                 "from": "resources/node",
                 "to": "node"
+            },
+            {
+                "from": "resources/run-controller",
+                "to": "run-controller"
             }
         ],
         "win": {

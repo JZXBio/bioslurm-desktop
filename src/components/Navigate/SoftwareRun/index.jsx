@@ -9,6 +9,8 @@ import CommandConfigTable from './CommandConfigTable';
 import MatrixModal from './MatrixModal';
 import InputConfigSection from './InputConfigSection';
 import RunFlowViewer from './RunFlowViewer';
+import RunModeConfig from './run/RunModeConfig';
+import RunProgressModal from './run/RunProgressModal';
 import ConfirmDialog from '../SoftwareBase/shared/ConfirmDialog';
 import useSoftwareOptions from './useSoftwareOptions';
 import useRunList from './useRunList';
@@ -265,6 +267,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         overscan: 10,
     });
     const [saving, setSaving] = useState(false);
+    const [progressRunId, setProgressRunId] = useState('');
     const {
         visibleFlows,
         activeFlow,
@@ -280,6 +283,14 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         draftFlowId: draft.flowId,
         flowSnapshot,
     });
+    const totalSamples = useMemo(() => {
+        const counts = inputFields.map((field) => {
+            const meta = inputMeta[field.key] || {};
+            if (meta.mode === 'multi_matrix') return Math.max(0, Number(meta.rows) || 0);
+            return 1;
+        }).filter((count) => count > 0);
+        return Math.max(1, ...counts, 1);
+    }, [inputFields, inputMeta]);
     useEffect(() => {
         if (!draft.flowId) {
             setCommandSelections({});
@@ -308,7 +319,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         setTitleBarSlot(frame?.querySelector?.('[data-sb-titlebar-slot]') || null);
     }, []);
 
-    const saveRun = async (closeAfter = false) => {
+    const saveRun = async (closeAfter = false, startAfter = false) => {
         const value = draft.name.trim() || '未命名作业';
         if (saving) return false;
         setSaving(true);
@@ -342,6 +353,13 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                         })
                         .filter(Boolean),
                     pre_selections: preSelections,
+                    pre_selection_values: Object.fromEntries(
+                        preSelectFields
+                            .map((field) => [field.name, preSelections[field.key]])
+                            .filter(([, value]) => value !== undefined && value !== '')
+                    ),
+                    max_parallel_samples: Math.max(1, Number(draft.maxParallelSamples) || 1),
+                    total_samples: totalSamples,
                 },
             });
             if (!res?.success) throw new Error(res?.error || '保存作业失败');
@@ -352,6 +370,12 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                 setSelectedId(res.record.id);
                 setSelectedRunIds([res.record.id]);
                 setLastRunId(res.record.id);
+            }
+            if (startAfter) {
+                const started = await window.electronAPI.runStart(res.record.id);
+                if (!started?.success) throw new Error(started?.error || '启动运行失败');
+                setProgressRunId(started.session?.id || '');
+                await load();
             }
             if (closeAfter) {
                 setCreateOpen(false);
@@ -404,6 +428,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
             flowId: run.command_flow_id || '',
             flowName: run.command_flow_name || '',
             runMode: config.run_mode || 'direct',
+            maxParallelSamples: Math.max(1, Number(config.max_parallel_samples) || 1),
             note: config.note || '',
         });
         setInputValues(config.inputs || {});
@@ -1071,6 +1096,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         return true;
     };
     const allComplete = [1, 2, 3, 4, 5].every(stepComplete);
+    const canExecute = allComplete && draft.runMode === 'direct';
 
     return (
         <div ref={runRootRef} className="relative h-full w-full flex min-h-0 overflow-hidden bg-[#fafafa]">
@@ -1327,17 +1353,11 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                         )}
 
                         {step === 4 && (
-                            <div className="flex flex-col gap-2">
-                                <div className="text-[12px] text-[#666]">运行方式</div>
-                                <select
-                                    value={draft.runMode}
-                                    onChange={(event) => patchDraft({ runMode: event.target.value })}
-                                    className="w-[220px] px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9] bg-white"
-                                >
-                                    <option value="direct">直接运行</option>
-                                    <option value="background">后台运行</option>
-                                </select>
-                            </div>
+                            <RunModeConfig
+                                draft={draft}
+                                patchDraft={patchDraft}
+                                totalSamples={totalSamples}
+                            />
                         )}
 
                         {step === 5 && (
@@ -1356,7 +1376,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                                     <div>中间目录：{draft.intermediate || '-'}</div>
                                     <div>命令流程：{draft.flowName || '-'}</div>
                                     <div>输入参数：{Object.values(inputValues).filter(Boolean).length} / {inputFields.length} 个</div>
-                                    <div>运行方式：{draft.runMode === 'background' ? '后台运行' : '直接运行'}</div>
+                                    <div>运行方式：{draft.runMode === 'slurm' ? 'Slurm' : '直接运行'}</div>
                                 </div>
                             </div>
                         )}
@@ -1377,7 +1397,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                             className="px-3 py-1.5 text-[12px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-50"
                         >{saving ? '保存中...' : '保存'}</button>
                         {allComplete && (
-                            <button type="button" onClick={() => saveRun(true)} disabled={saving} className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50">执行</button>
+                            <button type="button" onClick={() => saveRun(true, true)} disabled={saving || !canExecute} title={draft.runMode === 'slurm' ? 'Slurm 暂未实现' : ''} className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50">执行</button>
                         )}
                         <button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
                     </div>
@@ -1400,6 +1420,27 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => event.stopPropagation()}
                 >
+                    <button
+                        type="button"
+                        onClick={async () => {
+                            const run = runMenu.run;
+                            setRunMenu(null);
+                            try {
+                                const started = await window.electronAPI.runStart(run.id);
+                                if (!started?.success) throw new Error(started?.error || '启动运行失败');
+                                setProgressRunId(started.session?.id || '');
+                            } catch (e) {
+                                setError(e.message || '启动运行失败');
+                            }
+                        }}
+                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#2f7d4a] hover:bg-[#eef9f2]"
+                    >开始运行</button>
+                    <button
+                        type="button"
+                        onClick={() => { setProgressRunId(runMenu.run.id); setRunMenu(null); }}
+                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
+                    >运行进度</button>
+                    <div className="h-px bg-[#eee]" />
                     <button
                         type="button"
                         onClick={() => openRunEditor(runMenu.run)}
@@ -1437,6 +1478,10 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                     onCancel={() => setDeleteRunsConfirm(null)}
                     onConfirm={() => deleteRuns(deleteRunsConfirm)}
                 />
+            )}
+
+            {progressRunId && (
+                <RunProgressModal runId={progressRunId} onClose={() => setProgressRunId('')} />
             )}
 
             {commandMenu && createPortal(

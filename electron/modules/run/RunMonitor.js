@@ -1,0 +1,108 @@
+// electron/modules/run/RunMonitor.js
+import { getRunSession, updateRunSession, listRunSamples, listRunTasks, updateRunSample, updateRunTask, addRunEvent } from '../../services/runDatabase/index.js';
+import { saveSoftwareRun } from '../../services/database/repositories/SoftwareRunRepository.js';
+import { getControllerStatus } from './RunControllerClient.js';
+
+const TERMINAL = new Set(['completed', 'failed', 'canceled']);
+const ACTIVE = new Set(['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown']);
+
+function heartbeatAlive(heartbeat) {
+    if (!heartbeat?.updatedAt) return false;
+    return Date.now() - Number(heartbeat.updatedAt) < 30000;
+}
+
+export async function refreshRun(id) {
+    let session = await getRunSession(id);
+    if (!session) {
+        const { getRunSessionBySource } = await import('../../services/runDatabase/RunSessionRepository.js');
+        session = await getRunSessionBySource(id);
+        if (session) id = session.id;
+    }
+    if (!session || !session.remote_root) return session;
+    if (!ACTIVE.has(session.status)) return session;
+    let remote;
+    try {
+        remote = await getControllerStatus(session.remote_root);
+    } catch (error) {
+        await updateRunSession(id, { error: `无法读取 Controller 状态: ${error.message}` });
+        return getRunSession(id);
+    }
+    const state = remote.state;
+    const heartbeat = remote.heartbeat;
+    if (!state) {
+        if (!heartbeatAlive(heartbeat) && session.status === 'running') {
+            return updateRunSession(id, { status: 'unknown', error: 'Controller 无响应' });
+        }
+        return session;
+    }
+
+    const samples = await listRunSamples(id);
+    const tasks = await listRunTasks(id);
+    const sampleState = state.samples || {};
+    let completed = 0;
+    let failed = 0;
+    for (const sample of samples) {
+        const remoteSample = sampleState[sample.sample_key];
+        if (!remoteSample) continue;
+        const nextStatus = remoteSample.status || sample.status;
+        if (nextStatus !== sample.status || remoteSample.error !== sample.error) {
+            await updateRunSample(sample.id, {
+                status: nextStatus,
+                started_at: remoteSample.startedAt || sample.started_at,
+                finished_at: remoteSample.finishedAt || sample.finished_at,
+                error: remoteSample.error || null,
+            });
+        }
+        if (nextStatus === 'completed') completed += 1;
+        if (nextStatus === 'failed') failed += 1;
+        for (const task of tasks.filter((item) => item.sample_id === sample.id)) {
+            const remoteTask = remoteSample.tasks?.[task.task_key];
+            if (!remoteTask) continue;
+            if (remoteTask.status !== task.status || remoteTask.exit_code !== task.exit_code) {
+                await updateRunTask(task.id, {
+                    status: remoteTask.status,
+                    exit_code: remoteTask.exitCode ?? null,
+                    started_at: remoteTask.startedAt || task.started_at,
+                    finished_at: remoteTask.finishedAt || task.finished_at,
+                    error: remoteTask.error || null,
+                });
+            }
+        }
+    }
+
+    const nextSession = {
+        status: state.status || session.status,
+        completed_samples: completed,
+        failed_samples: failed,
+        last_heartbeat_at: heartbeat?.updatedAt || session.last_heartbeat_at,
+        error: state.error || session.error,
+    };
+    if (TERMINAL.has(nextSession.status)) nextSession.finished_at = state.finishedAt || Date.now();
+    const updated = await updateRunSession(id, nextSession);
+    if (session.status !== updated.status) {
+        await addRunEvent({ runId: id, type: `run_${updated.status}` });
+        if (TERMINAL.has(updated.status) && updated.source_run_id) {
+            await saveSoftwareRun({
+                id: updated.source_run_id,
+                status: updated.status,
+                finished_at: new Date(updated.finished_at || Date.now()).toISOString(),
+                error_message: updated.status === 'failed' ? (updated.error || '运行失败') : '',
+            }).catch(() => {});
+        }
+    }
+    return updated;
+}
+
+export async function refreshActiveRuns() {
+    const { getActiveRunSessions } = await import('../../services/runDatabase/index.js');
+    const sessions = await getActiveRunSessions();
+    const results = [];
+    for (const session of sessions) {
+        try {
+            results.push(await refreshRun(session.id));
+        } catch (error) {
+            results.push({ ...session, error: error.message });
+        }
+    }
+    return results;
+}
