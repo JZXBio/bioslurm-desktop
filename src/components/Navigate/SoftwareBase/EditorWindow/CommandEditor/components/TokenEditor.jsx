@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { normalizeColor, colorToCss } from '../utils/naming';
-import { RESOURCE_TOKEN_LABELS } from '../utils/resources';
+import { RESOURCE_TOKEN_LABELS, normalizeResources } from '../utils/resources';
 import PlaceholderRow from './ParamVarList/PlaceholderRow';
 
 const RESOURCE_OR_PH_RE = /\{\{(CPU|RAM|GPU)\}\}|\[([A-Za-z0-9_]+)\]/g;
@@ -131,7 +131,7 @@ function buildHtml(text, placeholders, resourceRanges, placeholderRanges) {
             const end = m.index + m[0].length;
             if (!Array.isArray(resourceRanges) || !resourceRanges.some((range) => range.name === name && range.start === m.index && range.end === end)) continue;
             html += esc(text.slice(last, m.index));
-            html += `<span data-res-name="${esc(name)}" contenteditable="false" style="display:inline;padding:0 4px;border-radius:3px;background:#ececec;color:#555;font-weight:600;font-size:inherit;line-height:inherit;white-space:nowrap;user-select:text;">${esc(RESOURCE_TOKEN_LABELS[name] || name)}</span>&#8203;`;
+            html += `<span data-res-name="${esc(name)}" contenteditable="false" style="display:inline;padding:0 4px;border-radius:3px;background:#1f1f1f;color:#fff;font-weight:600;font-size:inherit;line-height:inherit;white-space:nowrap;user-select:text;">${esc(RESOURCE_TOKEN_LABELS[name] || name)}</span>&#8203;`;
             last = m.index + m[0].length;
             continue;
         }
@@ -159,6 +159,7 @@ export default function TokenEditor({
     textValue,
     placeholders = [],
     resourceRanges,
+    resources,
     placeholderRanges,
     tags = EMPTY_TAGS,
     onChange,
@@ -194,6 +195,7 @@ export default function TokenEditor({
     const suppressClickRef = useRef(false);
     const pendingCaretRef = useRef(null);
     const [popover, setPopover] = useState(null);
+    const [resourcePopover, setResourcePopover] = useState(null);
     const [noteEditor, setNoteEditor] = useState(null);
     const [hoveredNoteId, setHoveredNoteId] = useState(null);
     const [focused, setFocused] = useState(false);
@@ -346,15 +348,16 @@ export default function TokenEditor({
     }, [editorApiRef, insertToken]);
 
     useEffect(() => {
-        if (!popover && !noteEditor) return undefined;
+        if (!popover && !noteEditor && !resourcePopover) return undefined;
         const onDown = (e) => {
-            if (e.target?.closest?.('[data-ph-popover]') || e.target?.closest?.('[data-note-popover]')) return;
+            if (e.target?.closest?.('[data-ph-popover]') || e.target?.closest?.('[data-note-popover]') || e.target?.closest?.('[data-res-popover]')) return;
             setPopover(null);
             setNoteEditor(null);
+            setResourcePopover(null);
         };
         document.addEventListener('mousedown', onDown, true);
         return () => document.removeEventListener('mousedown', onDown, true);
-    }, [popover, noteEditor]);
+    }, [popover, noteEditor, resourcePopover]);
 
     const syncSelectionOverlay = useCallback(() => {
         const root = rootRef.current;
@@ -851,6 +854,25 @@ export default function TokenEditor({
         }
         const sel = window.getSelection();
         if (sel && !sel.isCollapsed) return;
+        const resChip = e.target.closest?.('[data-res-name]');
+        if (resChip) {
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = resChip.getBoundingClientRect();
+            const width = 260;
+            let left = rect.left;
+            if (typeof window !== 'undefined' && left + width > window.innerWidth - 8) {
+                left = Math.max(8, rect.right - width);
+            }
+            setPopover(null);
+            setResourcePopover({
+                name: resChip.getAttribute('data-res-name'),
+                left,
+                top: rect.bottom + 4,
+                chip: resChip,
+            });
+            return;
+        }
         const chip = e.target.closest?.('[data-ph-name]');
         if (!chip) return;
         const name = chip.getAttribute('data-ph-name');
@@ -919,6 +941,7 @@ export default function TokenEditor({
     };
 
     const popPh = popover ? (placeholders || []).find((p) => p.name === popover.name) : null;
+    const resourceValues = normalizeResources(resources || {});
 
     return (
         <div ref={hostRef} className={`relative w-full rounded ${compact ? 'border border-transparent bg-white token-editor-compact-scroll' : 'border border-[#d0d0d0] bg-[#fdfdfd]'}`} style={{ height: compact ? 26 : (fillHeight ? '100%' : 320), overflow: 'hidden' }}>
@@ -1112,6 +1135,47 @@ export default function TokenEditor({
                                 setNoteEditor(null);
                             }}
                         >保存</button>
+                    </div>
+                </div>,
+                document.body
+            )}
+
+            {resourcePopover && createPortal(
+                <div
+                    data-res-popover="true"
+                    className="fixed z-[2000000] bg-white border border-[#c8c8c8] rounded shadow-xl p-2 w-[260px]"
+                    style={{ left: resourcePopover.left, top: resourcePopover.top }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                >
+                    <div className="text-[11px] font-semibold text-[#333] mb-1.5">
+                        资源标签：{RESOURCE_TOKEN_LABELS[resourcePopover.name] || resourcePopover.name}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 text-[10px]">
+                        <div className="rounded bg-[#f5f5f5] px-1.5 py-1">
+                            <div className="text-[#999]">CPU</div>
+                            <div className="font-mono text-[11px] text-[#333]">{resourceValues.cpu}</div>
+                        </div>
+                        <div className="rounded bg-[#f5f5f5] px-1.5 py-1">
+                            <div className="text-[#999]">RAM</div>
+                            <div className="font-mono text-[11px] text-[#333]">{resourceValues.memoryGb > 0 ? `${resourceValues.memoryGb}G` : 0}</div>
+                        </div>
+                        <div className="rounded bg-[#f5f5f5] px-1.5 py-1">
+                            <div className="text-[#999]">GPU</div>
+                            <div className="font-mono text-[11px] text-[#333]">{resourceValues.gpu}</div>
+                        </div>
+                    </div>
+                    <div className="flex justify-start mt-1.5 pt-1.5 border-t border-[#eee]">
+                        <button
+                            type="button"
+                            className="px-2 py-0.5 text-[11px] rounded border border-[#e8b4ae] text-[#c0392b] hover:bg-[#fdf0ef]"
+                            onClick={() => {
+                                try { resourcePopover.chip?.remove(); } catch { /* ignore */ }
+                                setResourcePopover(null);
+                                emit();
+                            }}
+                        >
+                            删除资源标签
+                        </button>
                     </div>
                 </div>,
                 document.body
