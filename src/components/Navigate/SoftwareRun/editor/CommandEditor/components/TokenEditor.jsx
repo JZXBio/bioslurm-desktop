@@ -108,8 +108,16 @@ function locateRawPoint(root, rawOffset) {
 function displayTextOf(p) {
     if (!p) return '';
     const mode = String(p.mode || 'free');
-    const choices = Array.isArray(p.choices) ? p.choices.map((v) => String(v ?? '')) : [];
+    let choices = Array.isArray(p.choices) ? p.choices.map((v) => String(v ?? '')) : [];
     const label = (v) => (v === '__EMPTY__' ? '<空值>' : v === '__UNSELECTED__' ? '<未选择>' : v);
+    if (mode === 'auto_match') {
+        const rank = (v) => (v === '__EMPTY__' ? 2 : v === '__UNSELECTED__' ? 3 : 1);
+        choices = [...choices].sort((a, b) => {
+            const diff = rank(a) - rank(b);
+            if (diff !== 0) return diff;
+            return String(a).toLowerCase().localeCompare(String(b).toLowerCase());
+        });
+    }
     if (mode === 'free') return p.display || '';
     if (mode === 'auto_match') return choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
     const all = choices.length ? choices.map(label).join(' / ') : '<未选择>';

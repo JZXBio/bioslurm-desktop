@@ -188,8 +188,16 @@ export function compareSoftwareOptions(a, b) {
 
 export function placeholderDisplayText(info = {}) {
     const mode = info?.mode || 'free';
-    const choices = Array.isArray(info?.choices) ? info.choices : [];
+    let choices = Array.isArray(info?.choices) ? info.choices : [];
     const label = (value) => (value === '__EMPTY__' ? '<空值>' : value === '__UNSELECTED__' ? '<未选择>' : value);
+    if (mode === 'auto_match') {
+        const rank = (value) => (value === '__EMPTY__' ? 2 : value === '__UNSELECTED__' ? 3 : 1);
+        choices = [...choices].sort((a, b) => {
+            const diff = rank(a) - rank(b);
+            if (diff !== 0) return diff;
+            return String(a).toLowerCase().localeCompare(String(b).toLowerCase());
+        });
+    }
     if (mode === 'free') return info?.display || '';
     if (mode === 'auto_match') return choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
     return `{ ${choices.length ? choices.map(label).join(' / ') : '<未选择>'} }`;
