@@ -17,6 +17,7 @@ import { buildRunSnapshot } from './RunSnapshot.js';
 import { buildRunPlan } from './RunPlanner.js';
 import { validatePlan, validateRunRecord } from './RunValidation.js';
 import { deployController, launchRunController } from './RunLauncher.js';
+import { waitForController } from './RunControllerClient.js';
 import { refreshRun } from './RunMonitor.js';
 import { tailRemoteFile } from './RunSsh.js';
 import { addRunEvent } from '../../services/runDatabase/RunEventRepository.js';
@@ -41,6 +42,7 @@ export async function startRun(recordOrId) {
     }
     const previous = record.id ? await getRunSessionBySource(record.id) : null;
     if (previous && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(previous.status)) {
+        if (previous.status === 'unknown') return restartRunController(previous.id);
         return previous;
     }
 
@@ -110,6 +112,7 @@ export async function startRun(recordOrId) {
             runMeta: { runId: id, name: record.name || '', mode: 'direct', totalSamples: plan.samples.length },
             controllerDir: deployedControllerDir,
         });
+        await waitForController(launched.root);
         const updated = await updateRunSession(id, {
             status: 'running',
             remote_root: launched.root,
@@ -151,6 +154,33 @@ export async function getRunDetail(id) {
         listRunTasks(session.id),
     ]);
     return { session, samples, tasks };
+}
+
+export async function restartRunController(id) {
+    const session = await getRunSession(id);
+    if (!session) throw new Error('运行记录不存在');
+    if (!session.remote_root || !session.plan_json) throw new Error('运行缺少恢复所需的计划信息');
+    if (!deployedControllerDir) deployedControllerDir = await deployController();
+    const launched = await launchRunController({
+        runRoot: session.remote_root,
+        plan: session.plan_json,
+        runMeta: {
+            runId: session.id,
+            name: session.name || '',
+            mode: session.mode || 'direct',
+            totalSamples: session.total_samples || 0,
+        },
+        controllerDir: deployedControllerDir,
+    });
+    await waitForController(launched.root);
+    return updateRunSession(id, {
+        status: 'running',
+        remote_root: launched.root,
+        controller_pid: launched.pid,
+        controller_instance: deployedControllerDir,
+        last_heartbeat_at: Date.now(),
+        error: '',
+    });
 }
 
 export async function listRunDetails(userUuid = '') {

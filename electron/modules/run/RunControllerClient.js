@@ -22,3 +22,13 @@ export async function sendControllerAction(runRoot, action, extra = {}) {
 export async function getRemoteRunMeta(runRoot) {
     return readRemoteJson(path.posix.join(runRoot, 'run.json'), null);
 }
+
+export async function waitForController(runRoot, timeoutMs = 12000) {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+        const status = await getControllerStatus(runRoot);
+        if (status.state || status.heartbeat) return status;
+        await new Promise((resolve) => setTimeout(resolve, 700));
+    }
+    throw new Error('Controller 启动后没有产生状态文件，请检查 node 是否可用');
+}
