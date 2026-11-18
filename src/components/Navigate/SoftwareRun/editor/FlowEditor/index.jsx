@@ -343,7 +343,16 @@ export default function FlowEditor({
     const addBlankNodeAt = useCallback(async (kind, x, y) => {
         const isFlow = kind === 'flow';
         const isExtractor = kind === 'extractor';
-        const content_json = isExtractor
+        const isBranch = kind === 'branch_generator' || kind === 'branch_merger';
+        const branchMode = kind === 'branch_merger' ? 'merger' : 'generator';
+        const content_json = isBranch
+            ? {
+                kind: 'branch',
+                name: branchMode === 'merger' ? '分支合并器' : '分支生成器',
+                branchMode,
+                rules: [],
+            }
+            : isExtractor
             ? {
                 kind: 'extractor',
                 name: '参数解析器',
@@ -355,7 +364,9 @@ export default function FlowEditor({
                 : { kind: 'command', raw_command: '', tags: [], placeholders: [], inputList: [], outputList: [], scripts: [] });
         await addNode({
             id: null,
-            name: isExtractor ? '参数解析器' : (isFlow ? '空白流程' : '空白命令'),
+            name: isBranch
+                ? (branchMode === 'merger' ? '分支合并器' : '分支生成器')
+                : (isExtractor ? '参数解析器' : (isFlow ? '空白流程' : '空白命令')),
             category: '',
             content_json,
         }, x, y);
