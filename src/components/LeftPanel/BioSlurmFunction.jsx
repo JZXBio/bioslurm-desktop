@@ -171,6 +171,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                 type="button"
                 onClick={() => onToggleServerManager?.()}
                 title="远程主机"
+                style={{ order: 2 }}
                 className={`mb-1 border-b border-[#2d2d2d] ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${serverManagerActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
             >
                 <svg viewBox="0 0 24 24" className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -200,6 +201,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                             setRailMenu({ x: e.clientX, y: e.clientY, win });
                         }}
                         className={`${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${active ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
+                        style={{ order: (win.type === 'code-editor' || win.type === 'ace-code-editor') ? 1 : 3 }}
                         title={WINDOW_LABELS[win.type] || win.title || '窗口'}
                     >
                         <Icon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />
