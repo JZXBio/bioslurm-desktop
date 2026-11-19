@@ -1177,7 +1177,13 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         return set;
     }, [edges, edgeMeta, panelEdge, nodeMap, flowOutputList]);
 
-    const panelFromNodeRaw = panelEdge ? (nodeMap.get(panelEdge.from_node_id) || null) : null;
+    const panelEdgeSourceRaw = panelEdge ? (nodeMap.get(panelEdge.from_node_id) || null) : null;
+    const panelRouteSplitInputEdge = (panelEdgeSourceRaw && isBranchNode(panelEdgeSourceRaw) && branchKindOf(panelEdgeSourceRaw) === 'route_split')
+        ? (edges || []).find((edge) => edge.to_node_id === panelEdgeSourceRaw.id)
+        : null;
+    const panelFromNodeRaw = panelRouteSplitInputEdge
+        ? (nodeMap.get(panelRouteSplitInputEdge.from_node_id) || null)
+        : panelEdgeSourceRaw;
     const panelFromNode = panelFromNodeRaw?.node_type === 'input'
         ? { ...panelFromNodeRaw, snapshot: { ...panelFromNodeRaw.snapshot, inputList: flowInputList } }
         : panelFromNodeRaw;
