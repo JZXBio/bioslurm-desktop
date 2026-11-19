@@ -2105,8 +2105,6 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             {[
                                 ['route_split', '路线分歧'],
                                 ['route_merge', '分歧汇合'],
-                                ['branch_split', '分支产生'],
-                                ['branch_merge', '分支合并'],
                             ].map(([kind, label]) => (
                                 <button
                                     key={kind}
