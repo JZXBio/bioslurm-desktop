@@ -47,7 +47,7 @@ function readRailMode() {
     try { return localStorage.getItem(RAIL_MODE_LS_KEY) === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
 }
 
-function BioSlurmFunction({ onToggleServerManager }) {
+function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false }) {
     const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
     const [railMode, setRailMode] = useState(readRailMode);
     const [openWindows, setOpenWindows] = useState([]);
@@ -157,7 +157,7 @@ function BioSlurmFunction({ onToggleServerManager }) {
                 type="button"
                 onClick={() => onToggleServerManager?.()}
                 title="远程主机"
-                className={`mb-1 border-b border-[#2d2d2d] ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center text-gray-400 hover:text-white hover:bg-[#2d2d2d] transition-colors`}
+                className={`mb-1 border-b border-[#2d2d2d] ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${serverManagerActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
             >
                 <svg viewBox="0 0 24 24" className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <rect x="3" y="4" width="18" height="6" rx="1.5" />

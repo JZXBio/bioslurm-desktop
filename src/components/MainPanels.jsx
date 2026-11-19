@@ -1,10 +1,10 @@
 // src/components/MainPanels.jsx
 import BioSlurmFunction from './LeftPanel/BioSlurmFunction';
 
-function MainPanels({ children, onToggleServerManager }) {
+function MainPanels({ children, onToggleServerManager, serverManagerActive = false }) {
     return (
         <div className="flex-1 flex overflow-hidden min-h-0 bg-[#fafafa] border border-black/90">
-            <BioSlurmFunction onToggleServerManager={onToggleServerManager} />
+            <BioSlurmFunction onToggleServerManager={onToggleServerManager} serverManagerActive={serverManagerActive} />
             
             {/* 🔥 中间面板必须设置 position: relative，作为 DesktopWindow 的定位父容器 */}
             <div className="flex-1 flex flex-col min-h-0 bg-[#fafafa] overflow-hidden relative">
