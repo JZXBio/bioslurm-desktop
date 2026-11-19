@@ -379,7 +379,7 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                     className="h-[24px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white max-w-[220px]"
                 >
                     <option value={SOURCE_NONE}>未选择</option>
-                    <option value="directory">目录文件列表</option>
+                    {hasSource && <option value="directory">目录文件列表</option>}
                     {hasSource && <option value="stdout">标准输出（stdout）</option>}
                     {hasSource && <option value="stderr">标准错误（stderr）</option>}
                     {hasSource && sourceItems.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}

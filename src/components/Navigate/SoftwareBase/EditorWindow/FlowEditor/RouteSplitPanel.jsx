@@ -160,10 +160,10 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                     className="h-[24px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white min-w-[180px]"
                 >
                     <option value={SOURCE_NONE}>未选择</option>
-                    <option value="directory">目录文件列表</option>
-                    <option value="stdout">标准输出（stdout）</option>
-                    <option value="stderr">标准错误（stderr）</option>
-                    {sourceItems.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+                    {hasSource && <option value="directory">目录文件列表</option>}
+                    {hasSource && <option value="stdout">标准输出（stdout）</option>}
+                    {hasSource && <option value="stderr">标准错误（stderr）</option>}
+                    {hasSource && sourceItems.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
                 </select>
                 {sourceIsFile && (
                     <>
