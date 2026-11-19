@@ -300,6 +300,12 @@ export default function IOSlotsPanel({
     const [localMapping, setLocalMapping] = useState(() => (Array.isArray(meta.mapping) ? meta.mapping : []));
     const localMappingRef = useRef(localMapping);
     localMappingRef.current = localMapping;
+    const mappingEdgeIdRef = useRef(edge?.id);
+    useEffect(() => {
+        if (mappingEdgeIdRef.current === edge?.id) return;
+        mappingEdgeIdRef.current = edge?.id;
+        setLocalMapping(Array.isArray(meta.mapping) ? meta.mapping : []);
+    }, [edge?.id, meta]);
 
     // 打开/恢复时校验：索引超范围的对应关系直接丢弃
     const mapping = useMemo(() => {
