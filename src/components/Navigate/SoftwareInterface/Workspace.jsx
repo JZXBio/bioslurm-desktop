@@ -13,6 +13,7 @@ import HelpWindow from './components/HelpWindow';
 import EditorWindow from './components/EditorWindow';
 import ActivationFields from './components/ActivationFields';
 import useEnvironmentPaths from './hooks/useEnvironmentPaths';
+import { normalizeVersionLabel } from './utils/version';
 import {
     ACTIVATION_OPTIONS,
     EMPTY_SOFT,
@@ -346,7 +347,10 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             const s = connected
                 ? await window.electronAPI.softwareInterfaceList('', userUuid)
                 : { success: true, records: [] };
-            if (s?.success) setSoftware(s.records || []);
+            if (s?.success) setSoftware((s.records || []).map((record) => ({
+                ...record,
+                version: normalizeVersionLabel(record.version),
+            })));
         } finally {
             setLoading(false);
         }
@@ -843,8 +847,6 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     const root = String(item.config?.conda_root || '').replace(/[\\/]+$/, '');
                     const name = String(item.config?.env || '').trim();
                     if (root) enginePrefixes = [name && name !== 'base' ? `${root}/envs/${name}` : root];
-                } else if (env.key === 'system') {
-                    enginePrefixes = ['/usr/bin', '/usr/local/bin', '/bin', '/usr/sbin', '/sbin'];
                 } else if (env.key === 'module') {
                     enginePrefixes = (moduleUsePaths || []).map((path) => String(path || '').replace(/[\\/]+$/, '')).filter(Boolean);
                 }
@@ -1021,16 +1023,18 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                     (item) => !String(mergedContents[item]?.content || '').trim()
                                 );
                                 const missingVersion = !existingRecord.version && !!version;
+                                const nextVersion = version || normalizeVersionLabel(existingRecord.version);
+                                const versionNeedsUpdate = !!nextVersion && nextVersion !== String(existingRecord.version || '').trim();
                                 const noteNeedsUpdate = (!existingRecord.note || String(existingRecord.note).startsWith('自动检测'))
                                     && existingRecord.note !== autoNote;
-                                if ((missingHelp && helpCommands.length > 0) || missingVersion || noteNeedsUpdate) {
+                                if ((missingHelp && helpCommands.length > 0) || missingVersion || versionNeedsUpdate || noteNeedsUpdate) {
                                     try {
                                         const saveRes = await window.electronAPI.softwareInterfaceSave({
                                             ...existingRecord,
                                             note: existingRecord.note && !String(existingRecord.note).startsWith('自动检测')
                                                 ? existingRecord.note
                                                 : autoNote,
-                                            version: existingRecord.version || version,
+                                            version: nextVersion,
                                             version_source: existingRecord.version ? existingRecord.version_source : (version ? 'auto' : 'manual'),
                                             help_commands: mergedCommands,
                                             help_contents: mergedContents,
