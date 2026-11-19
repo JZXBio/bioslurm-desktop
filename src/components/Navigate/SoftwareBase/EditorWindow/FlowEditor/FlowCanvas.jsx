@@ -1082,6 +1082,20 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         return { counts, usedInputs, outputCounts, inputUsers };
     }, [edges, edgeMeta, nodeMap, flowInputList, flowOutputList]);
 
+    // 路线分歧的出线按创建顺序显示分支编号
+    const branchSeqByEdge = useMemo(() => {
+        const result = new Map();
+        const counters = new Map();
+        (edges || []).forEach((edge) => {
+            const fromNode = nodeMap.get(edge.from_node_id);
+            if (!isBranchNode(fromNode) || branchKindOf(fromNode) !== 'route_split') return;
+            const next = (counters.get(fromNode.id) || 0) + 1;
+            counters.set(fromNode.id, next);
+            result.set(edge.id, next);
+        });
+        return result;
+    }, [edges, nodeMap]);
+
     const ox = canvas.ox;
     const oy = canvas.oy;
 
@@ -1503,6 +1517,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 const linkCount = edgeAgg.counts.get(edge.id) || 0;
                                 const midX = (x1 + x2) / 2;
                                 const midY = (y1 + y2) / 2;
+                                const branchSeq = branchSeqByEdge.get(edge.id);
                                 const branchDashed = (
                                     (isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_split')
                                     || (isBranchNode(toNode) && branchKindOf(toNode) === 'route_merge')
@@ -1587,8 +1602,23 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                             strokeDasharray={branchDashed ? '7,5' : undefined}
                                             fill="none"
                                         />
-                                        {linkCount > 0 && (
+                                        {branchSeq && (
                                             <g pointerEvents="none">
+                                                <circle cx={midX} cy={midY} r="9" fill="#fff" stroke="#4a90d9" strokeWidth="1.2" />
+                                                <text
+                                                    x={midX}
+                                                    y={midY + 3.5}
+                                                    textAnchor="middle"
+                                                    fontSize="10"
+                                                    fill="#4a90d9"
+                                                    fontWeight="700"
+                                                >
+                                                    {branchSeq}
+                                                </text>
+                                            </g>
+                                        )}
+                                        {linkCount > 0 && (
+                                            <g pointerEvents="none" transform={`translate(${branchSeq ? 22 : 0}, 0)`}>
                                                 <circle cx={midX} cy={midY} r="9" fill="#fff" stroke="#4a90d9" strokeWidth="1" />
                                                 <text
                                                     x={midX}
