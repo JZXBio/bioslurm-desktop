@@ -316,8 +316,8 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                                             </>
                                                         )}
                                                     </select>
-                                                    <button type="button" className="w-4 h-4 text-[12px] text-[#4a90d9]" onClick={() => addJudgment(branch.id, ex.id)} title="增加分支">＋</button>
-                                                    <button type="button" className="w-4 h-4 text-[12px] text-[#c0392b]" onClick={() => removeJudgment(branch.id, ex.id, jd.id)} title="删除分支">－</button>
+                                                    <button type="button" className="w-4 h-4 text-[12px] text-[#4a90d9]" onClick={() => addJudgment(branch.id, ex.id)} title="增加分歧">＋</button>
+                                                    <button type="button" className="w-4 h-4 text-[12px] text-[#c0392b]" onClick={() => removeJudgment(branch.id, ex.id, jd.id)} title="删除分歧">－</button>
                                                 </div>
                                                 {jd.mode === 'formula' && (
                                                     <input
@@ -330,7 +330,7 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                             </div>
                                             <div className="flex-1 min-w-0 border-l-2 border-[#d5e3f7] pl-2">
                                                 <div className="flex items-center gap-1">
-                                                    <span className="text-[10px] font-medium text-[#4a90d9] shrink-0">分支{jdIndex + 1}</span>
+                                                    <span className="text-[10px] font-medium text-[#4a90d9] shrink-0">分歧{jdIndex + 1}</span>
                                                     <input
                                                         value={jd.note || ''}
                                                         onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { note: e.target.value })}

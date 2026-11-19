@@ -932,7 +932,7 @@ export default function IOSlotsPanel({
 
             {branchSelect && (
                 <div className="flex items-center gap-2 px-3 h-9 border-b border-[#e0e0e0] bg-[#fafafa]">
-                    <span className="text-[11px] text-[#666] shrink-0">选择已有分支</span>
+                    <span className="text-[11px] text-[#666] shrink-0">选择已有分歧</span>
                     <select
                         value={branchSelect.value || ''}
                         onChange={(e) => branchSelect.onChange?.(e.target.value)}
