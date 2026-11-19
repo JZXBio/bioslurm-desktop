@@ -1598,7 +1598,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 const isSelected = selectedEdgeId === edge.id
                                     || activeEdgeId === edge.id
                                     || selectedEdgeIds.includes(edge.id);
-                                const linkCount = edgeAgg.counts.get(edge.id) || 0;
+                                let linkCount = edgeAgg.counts.get(edge.id) || 0;
                                 const midX = (x1 + x2) / 2;
                                 const midY = (y1 + y2) / 2;
                                 const branchDashed = (
@@ -1624,6 +1624,27 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 ));
                                 const mergeInvalid = routeMergeEdge && (!mergeBranchKey || mergeConflict || !mergeOptions.some((option) => option.value === mergeBranchKey));
                                 const branchInvalidEdge = branchInvalid || mergeInvalid;
+                                if (routeSplitEdge || routeMergeEdge) {
+                                    const routeSplitInputEdge = routeSplitEdge
+                                        ? (edges || []).find((item) => item.to_node_id === fromNode?.id)
+                                        : null;
+                                    const routeMergeOutputEdge = routeMergeEdge
+                                        ? (edges || []).find((item) => item.from_node_id === toNode?.id)
+                                        : null;
+                                    const effectiveFrom = routeSplitInputEdge
+                                        ? nodeMap.get(routeSplitInputEdge.from_node_id)
+                                        : fromNode;
+                                    const effectiveTo = routeMergeOutputEdge
+                                        ? nodeMap.get(routeMergeOutputEdge.to_node_id)
+                                        : toNode;
+                                    const fromList = outputSlotsOf(effectiveFrom, flowInputList);
+                                    const toList = inputSlotsOf(effectiveTo, flowOutputList);
+                                    const edgeMappings = edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)]?.mapping || [];
+                                    linkCount = edgeMappings.filter((item) => (
+                                        mappingSlotIndex(item, 'from', fromList) >= 0
+                                        && mappingSlotIndex(item, 'to', toList) >= 0
+                                    )).length;
+                                }
 
                                 return (
                                     <g key={edge.id}>
