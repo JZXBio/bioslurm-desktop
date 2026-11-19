@@ -38,9 +38,10 @@ const routeBranchOptions = (node) => {
     const branch = branches[0];
     const ex = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
     const judgments = Array.isArray(ex?.judgments) ? ex.judgments : [];
+    const nodeName = node?.snapshot?.name || '路线分歧';
     return judgments.map((jd, index) => ({
         value: index + 1,
-        label: `${index + 1}${jd?.note ? ` · ${jd.note}` : ''}`,
+        label: `${nodeName}${index + 1}${jd?.note ? ` · ${jd.note}` : ''}`,
     }));
 };
 const routeMergeBranchOptions = (nodes) => {
@@ -53,7 +54,7 @@ const routeMergeBranchOptions = (nodes) => {
             seen.add(option.value);
             options.push({
                 value: `${node.id}:${option.value}`,
-                label: `${node.snapshot?.name || branchLabelOf(branchKindOf(node))} · ${option.label}`,
+                label: option.label,
             });
         });
     });
