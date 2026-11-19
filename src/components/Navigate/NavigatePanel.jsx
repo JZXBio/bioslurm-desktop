@@ -18,6 +18,8 @@ import {
     SoftwareWorkspaceIcon,
     SoftwareInterfaceIcon,
     RunIcon,
+    RemoteHostIcon,
+    RemoteHostConnectedIcon,
 } from '../icons/Navigate';
 
 const NAV_GROUPS = [
@@ -331,7 +333,7 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                 <button type="button" onClick={onClick} title={isConnecting ? '正在连接...' : connected ? `已连接：${statusText}` : '未连接'} className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${hostBtnClass} ${hostHoverCls}`}>
                     {connected && <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); onRequestDisconnect?.(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onRequestDisconnect?.(); } }} className="absolute top-1.5 right-1.5 w-5 h-5 flex items-center justify-center rounded-full text-white/70 hover:text-white bg-black/20 hover:bg-red-500/80 transition-colors cursor-pointer z-10" title="断开连接"><svg viewBox="0 0 10 10" className="w-2.5 h-2.5" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg></span>}
                     <span className={`absolute top-2 w-2 h-2 rounded-full ${dotClass} ${isHostHighlighted ? 'left-2' : 'right-2'}`} title={isConnecting ? '连接中' : connected ? '已连接' : '未连接'} />
-                    <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>{isConnecting ? <svg viewBox="0 0 24 24" className="w-7 h-7 text-white animate-spin" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" /><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg> : <span className="text-2xl">🖥️</span>}</span>
+                    <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>{isConnecting ? <svg viewBox="0 0 24 24" className="w-7 h-7 text-white animate-spin" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" /><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg> : connected ? <RemoteHostConnectedIcon className="w-7 h-7" /> : <RemoteHostIcon className="w-7 h-7" />}</span>
                     <span className="text-sm font-medium tracking-wide text-center">远程主机</span>
                     <span className={`text-[10px] leading-tight tracking-wide text-center truncate max-w-full px-1 ${isConnecting ? 'text-yellow-200/90' : connected ? 'text-green-200/90' : 'text-white/55'}`} title={statusText}>{statusText}</span>
                 </button>

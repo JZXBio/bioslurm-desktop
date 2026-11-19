@@ -5,6 +5,7 @@ import useTaskStore from '../store/taskStore';
 import useTransferStore from '../store/transferStore';
 import TaskStatusDropdown from './TaskStatusDropdown';
 import ClipboardStatus from './ClipboardStatus';
+import { RemoteHostIcon, RemoteHostConnectedIcon } from './icons/Navigate';
 
 // ============================================================
 // 🔥 连接中 spinner（样式模仿文件树的 SpinnerIcon，用固定颜色）
@@ -273,10 +274,10 @@ function TitleBar({
                     <span className="flex items-center justify-center flex-shrink-0 w-4 h-4">
                         {isConnecting ? (
                             <TitleBarSpinner size={14} />
+                        ) : isConnected ? (
+                            <RemoteHostConnectedIcon className="w-4 h-4" />
                         ) : (
-                            <span className="text-sm leading-none">
-                                {isConnected ? '🔗' : '🖥️'}
-                            </span>
+                            <RemoteHostIcon className="w-4 h-4" />
                         )}
                     </span>
 

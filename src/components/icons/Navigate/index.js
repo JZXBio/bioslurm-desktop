@@ -18,3 +18,5 @@ export { default as BranchMergeIcon } from './BranchMergeIcon';
 export { default as BranchSplitIcon } from './BranchSplitIcon';
 export { default as RouteMergeIcon } from './RouteMergeIcon';
 export { default as RouteSplitIcon } from './RouteSplitIcon';
+export { default as RemoteHostIcon } from './RemoteHostIcon';
+export { default as RemoteHostConnectedIcon } from './RemoteHostConnectedIcon';

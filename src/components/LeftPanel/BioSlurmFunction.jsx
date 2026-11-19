@@ -7,6 +7,8 @@ import {
     SoftwareWorkspaceIcon,
     SoftwareInterfaceIcon,
     RunIcon,
+    RemoteHostIcon,
+    RemoteHostConnectedIcon,
 } from '../icons/Navigate';
 
 const WINDOW_ICONS = {
@@ -47,7 +49,7 @@ function readRailMode() {
     try { return localStorage.getItem(RAIL_MODE_LS_KEY) === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
 }
 
-function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false }) {
+function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false }) {
     const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
     const [railMode, setRailMode] = useState(readRailMode);
     const [openWindows, setOpenWindows] = useState([]);
@@ -174,12 +176,9 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                 style={{ order: 2 }}
                 className={`mb-1 border-b border-[#2d2d2d] ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${serverManagerActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
             >
-                <svg viewBox="0 0 24 24" className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="4" width="18" height="6" rx="1.5" />
-                    <rect x="3" y="14" width="18" height="6" rx="1.5" />
-                    <circle cx="7" cy="7" r="0.8" fill="currentColor" stroke="none" />
-                    <circle cx="7" cy="17" r="0.8" fill="currentColor" stroke="none" />
-                </svg>
+                {connected
+                    ? <RemoteHostConnectedIcon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />
+                    : <RemoteHostIcon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />}
                 {railMode === 'labeled' && (
                     <span className="text-[10px] leading-none whitespace-nowrap">远程</span>
                 )}
