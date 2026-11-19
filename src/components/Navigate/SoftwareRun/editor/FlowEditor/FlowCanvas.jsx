@@ -1502,11 +1502,13 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                 setSelectedEdgeIds([]);
                                                 const fromNode = nodeMap.get(edge.from_node_id);
                                                 const toNode = nodeMap.get(edge.to_node_id);
-                                                if (fromNode?.node_type === 'extractor') {
-                                                    setIoPanel({ mode: 'edge', edgeId: edge.id, x: e.clientX, y: e.clientY });
+                                                if (fromNode?.node_type === 'extractor'
+                                                    || (isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_merge')) {
+                                                    setIoPanel({ mode: 'extractor-edge', edgeId: edge.id, x: e.clientX, y: e.clientY });
                                                     return;
                                                 }
-                                                if (toNode?.node_type === 'extractor') {
+                                                if (toNode?.node_type === 'extractor'
+                                                    || (isBranchNode(toNode) && branchKindOf(toNode) === 'route_split')) {
                                                     setIoPanel({ mode: 'extractor-edge', edgeId: edge.id, x: e.clientX, y: e.clientY });
                                                     return;
                                                 }
