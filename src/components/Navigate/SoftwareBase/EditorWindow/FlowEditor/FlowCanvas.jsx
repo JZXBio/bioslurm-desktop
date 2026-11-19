@@ -35,22 +35,30 @@ const branchLabelOf = (kind) => ({
 }[kind] || '分支');
 const routeBranchOptions = (node) => {
     const branches = Array.isArray(node?.snapshot?.extractor?.branches) ? node.snapshot.extractor.branches : [];
-    return branches.flatMap((branch) => {
-        const ex = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
-        const judgments = Array.isArray(ex?.judgments) ? ex.judgments : [];
-        return judgments.map((jd, index) => ({
-            value: index + 1,
-            label: `${index + 1}${jd?.note ? ` · ${jd.note}` : ''}`,
-        }));
-    });
-};
-const routeMergeBranchOptions = (nodes) => (nodes || []).flatMap((node) => {
-    if (!isBranchNode(node) || branchKindOf(node) !== 'route_split') return [];
-    return routeBranchOptions(node).map((option) => ({
-        value: `${node.id}:${option.value}`,
-        label: `${node.snapshot?.name || branchLabelOf(branchKindOf(node))} · ${option.label}`,
+    const branch = branches[0];
+    const ex = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
+    const judgments = Array.isArray(ex?.judgments) ? ex.judgments : [];
+    return judgments.map((jd, index) => ({
+        value: index + 1,
+        label: `${index + 1}${jd?.note ? ` · ${jd.note}` : ''}`,
     }));
-});
+};
+const routeMergeBranchOptions = (nodes) => {
+    const options = [];
+    const seen = new Set();
+    (nodes || []).forEach((node) => {
+        if (!isBranchNode(node) || branchKindOf(node) !== 'route_split') return;
+        routeBranchOptions(node).forEach((option) => {
+            if (seen.has(option.value)) return;
+            seen.add(option.value);
+            options.push({
+                value: `${node.id}:${option.value}`,
+                label: `${node.snapshot?.name || branchLabelOf(branchKindOf(node))} · ${option.label}`,
+            });
+        });
+    });
+    return options;
+};
 const nodeWidth = (n) => {
     if (n?.node_type === 'input') return INPUT_NODE_W;
     if (isBranchNode(n)) return BRANCH_NODE_W;
