@@ -244,7 +244,10 @@ function ConnectionModal({ status, error, onCancel, onDone }) {
     );
 
     return (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[9999]">
+        <div
+            className="fixed top-10 right-0 bottom-0 bg-black/70 flex items-center justify-center z-[10000]"
+            style={{ left: 'var(--bioslurm-rail-width, 0px)' }}
+        >
             <div className="bg-[#2d2d30] rounded-lg shadow-2xl w-[420px] p-6">
                 {(isConnecting || isSuccess) && (
                     <>
