@@ -2231,7 +2231,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                         const newToIds = new Set(nextMapping.map((m) => m.toSlotId).filter(Boolean));
                         updateEdgeMeta(panelEdgeKey, { ...next, mapping: nextMapping });
                         // 一一对应：同一个输入槽只能属于一条连线
-                        if (newTos.size > 0 && toId) {
+                        if (newTos.size > 0 && toId && !panelViaNode) {
                             const targetIsOutput = (nodeMap.get(toId) || null)?.node_type === 'output';
                             Object.entries(edgeMeta || {}).forEach(([k, meta]) => {
                                 if (k === panelEdgeKey) return;
