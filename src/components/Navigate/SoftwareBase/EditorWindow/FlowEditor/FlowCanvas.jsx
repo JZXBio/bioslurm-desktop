@@ -1134,17 +1134,47 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 const source = nodeMap.get(edge.from_node_id);
                 return edgeMappingCount(edge, source, downstream, edgeMeta, flowInputList, flowOutputList);
             });
+            const targetSlots = inputSlotsOf(downstream, flowOutputList);
+            const targetIndices = incoming.map((edge) => {
+                const meta = edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)];
+                return [...new Set((meta?.mapping || [])
+                    .map((item) => mappingSlotIndex(item, 'to', targetSlots))
+                    .filter((index) => index >= 0))].sort((a, b) => a - b);
+            });
+            const targetSignature = targetIndices.map((indices) => indices.join(','));
+            const sameTargets = targetSignature.every((signature) => signature === targetSignature[0]);
             const allSpecified = keys.every((key) => key && options.some((option) => option.value === key));
             const allDistinct = new Set(keys).size === keys.length;
             const countsValid = counts.every((count) => count > 0)
                 && new Set(counts).size === 1;
+            const invalid = !(allSpecified && allDistinct && countsValid && sameTargets);
+            const targetCounts = new Map();
+            if (!invalid) {
+                targetIndices[0].forEach((index) => targetCounts.set(index, incoming.length));
+            }
             result.set(mergeNode.id, {
-                invalid: !(allSpecified && allDistinct && countsValid),
+                invalid,
                 counts,
+                targetNodeId: downstream?.id || null,
+                targetCounts,
             });
         });
         return result;
     }, [nodes, edges, edgeMeta, nodeMap, flowInputList, flowOutputList]);
+
+    // 校验通过的分歧汇合，其下游目标输入会得到每个入线各一个对号。
+    const mergeTargetChecks = useMemo(() => {
+        const result = new Map();
+        routeMergeValidation.forEach((state) => {
+            if (state.invalid || !state.targetNodeId || !state.targetCounts?.size) return;
+            const prev = result.get(state.targetNodeId) || new Map();
+            state.targetCounts.forEach((count, index) => {
+                prev.set(index, Math.max(prev.get(index) || 0, count));
+            });
+            result.set(state.targetNodeId, prev);
+        });
+        return result;
+    }, [routeMergeValidation]);
 
     const ox = canvas.ox;
     const oy = canvas.oy;
@@ -2119,7 +2149,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                             className={`w-3 h-3 rounded-full cursor-crosshair border ${(() => {
                                                 const inputs = node.snapshot?.inputList || [];
                                                 const used = edgeAgg.usedInputs.get(node.id);
-                                                const allUsed = inputs.length > 0 && used && inputs.every((_, i) => used.has(i));
+                                                const mergeUsed = mergeTargetChecks.get(node.id);
+                                                const allUsed = inputs.length > 0 && inputs.every((_, i) => used?.has(i) || mergeUsed?.has(i));
                                                 return allUsed
                                                     ? 'bg-[#34c46a] border-[#1f8f4c] ring-2 ring-[#34c46a]/25'
                                                     : 'bg-gray-300 border-gray-500';
@@ -2254,6 +2285,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     blockedB={blockedB}
                     blockedBInputs={panelRouteSplitNode ? EMPTY_SET : (panelViaNode ? blockedB : blockedInB)}
                     usedInputs={panelUsage.usedInputs}
+                    mergeChecks={panelNode?.id ? mergeTargetChecks.get(panelNode.id) : null}
                     outputCounts={ioPanel?.mode === 'output-source' ? panelOutputSourceCounts : panelUsage.outputCounts}
                     inputTotalCounts={inputTotalCounts}
                     inputCurrentCounts={panelUsage.outputCounts}

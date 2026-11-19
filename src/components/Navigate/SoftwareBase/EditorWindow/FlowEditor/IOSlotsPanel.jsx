@@ -200,6 +200,7 @@ export default function IOSlotsPanel({
     blockedB,
     blockedBInputs,
     usedInputs,
+    mergeChecks,
     outputCounts,
     inputTotalCounts,
     inputCurrentCounts,
@@ -806,6 +807,14 @@ export default function IOSlotsPanel({
                                 title="这个输入已经被连线指定"
                             >
                                 ✓
+                            </span>
+                        )}
+                        {mode === 'node' && col === 'A' && (mergeChecks?.get?.(idx) || 0) > 0 && (
+                            <span
+                                className={`absolute left-full ${usedInputs?.has?.(idx) ? 'ml-6' : 'ml-1.5'} top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#34c46a] pointer-events-none`}
+                                title="所有分歧汇合入线都连接到这个条目"
+                            >
+                                {'✓'.repeat(Math.min(4, mergeChecks.get(idx)))}
                             </span>
                         )}
                         {isOutputSource && col === 'A' && usedAnywhere?.has?.(idx) && (
