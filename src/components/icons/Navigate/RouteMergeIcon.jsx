@@ -1,12 +1,12 @@
 function RouteMergeIcon({ className = 'w-4 h-4', ...props }) {
     return (
         <svg className={className} viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" {...props}>
-            <g fill="none" stroke="currentColor" strokeWidth="56" strokeLinecap="round" strokeLinejoin="miter">
+            <g fill="none" stroke="currentColor" strokeWidth="84" strokeLinecap="round" strokeLinejoin="miter">
                 <path d="M64 280H300L560 512H820" />
                 <path d="M64 744H300L420 636" />
                 <path d="M510 562L560 512" />
             </g>
-            <path d="M820 462L930 512L820 562Z" fill="currentColor" />
+            <path d="M800 437L960 512L800 587Z" fill="currentColor" />
         </svg>
     );
 }
