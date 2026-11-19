@@ -6,7 +6,7 @@ function RouteMergeIcon({ className = 'w-4 h-4', ...props }) {
                 <path d="M64 744H300L420 636" />
                 <path d="M510 562L560 512" />
             </g>
-            <path d="M800 437L960 512L800 587Z" fill="currentColor" />
+            <path d="M780 402L990 512L780 622Z" fill="currentColor" />
         </svg>
     );
 }

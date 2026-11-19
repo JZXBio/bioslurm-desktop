@@ -6,8 +6,8 @@ function BranchSplitIcon({ className = 'w-4 h-4', ...props }) {
                 <path d="M250 512C420 512 460 280 650 280H820" />
                 <path d="M250 512C420 512 460 744 650 744H820" />
             </g>
-            <path d="M800 205L960 280L800 355Z" fill="currentColor" />
-            <path d="M800 669L960 744L800 819Z" fill="currentColor" />
+            <path d="M780 170L990 280L780 390Z" fill="currentColor" />
+            <path d="M780 634L990 744L780 854Z" fill="currentColor" />
         </svg>
     );
 }

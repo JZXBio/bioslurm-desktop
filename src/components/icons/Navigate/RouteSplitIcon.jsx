@@ -7,8 +7,8 @@ function RouteSplitIcon({ className = 'w-4 h-4', ...props }) {
                 <path d="M360 512L470 618" />
                 <path d="M566 700L640 744H820" />
             </g>
-            <path d="M800 205L960 280L800 355Z" fill="currentColor" />
-            <path d="M800 669L960 744L800 819Z" fill="currentColor" />
+            <path d="M780 170L990 280L780 390Z" fill="currentColor" />
+            <path d="M780 634L990 744L780 854Z" fill="currentColor" />
         </svg>
     );
 }

@@ -5,7 +5,7 @@ function BranchMergeIcon({ className = 'w-4 h-4', ...props }) {
                 <path d="M64 280H240C430 280 460 512 620 512H820" />
                 <path d="M64 744H240C430 744 460 512 620 512" />
             </g>
-            <path d="M800 437L960 512L800 587Z" fill="currentColor" />
+            <path d="M780 402L990 512L780 622Z" fill="currentColor" />
         </svg>
     );
 }
