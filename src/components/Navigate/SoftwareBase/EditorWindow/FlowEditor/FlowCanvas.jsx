@@ -1176,6 +1176,31 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         return result;
     }, [routeMergeValidation]);
 
+    // 所有虚线映射实际落到哪个目标输入，供普通实线属性判断占用。
+    const dashedTargetUsage = useMemo(() => {
+        const result = new Map();
+        (edges || []).forEach((edge) => {
+            const from = nodeMap.get(edge.from_node_id);
+            const to = nodeMap.get(edge.to_node_id);
+            const isDashed = (isBranchNode(from) && branchKindOf(from) === 'route_split')
+                || (isBranchNode(to) && branchKindOf(to) === 'route_merge');
+            if (!isDashed) return;
+            const target = (isBranchNode(to) && branchKindOf(to) === 'route_merge')
+                ? nodeMap.get((edges || []).find((item) => item.from_node_id === to.id)?.to_node_id)
+                : to;
+            if (!target) return;
+            const targetSlots = inputSlotsOf(target, flowOutputList);
+            const meta = edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)];
+            const used = result.get(target.id) || new Set();
+            (meta?.mapping || []).forEach((item) => {
+                const index = mappingSlotIndex(item, 'to', targetSlots);
+                if (index >= 0) used.add(index);
+            });
+            if (used.size > 0) result.set(target.id, used);
+        });
+        return result;
+    }, [edges, edgeMeta, nodeMap, flowOutputList]);
+
     const ox = canvas.ox;
     const oy = canvas.oy;
 
@@ -1257,6 +1282,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         const set = new Set();
         const targetId = panelEdge?.to_node_id;
         if (!panelEdge || !targetId) return set;
+        (dashedTargetUsage.get(targetId) || []).forEach((index) => set.add(index));
         for (const e of edges || []) {
             if (!e || e.id === panelEdge.id) continue;
             if (e.to_node_id !== targetId) continue;
@@ -1269,7 +1295,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             }
         }
         return set;
-    }, [edges, edgeMeta, panelEdge, nodeMap, flowOutputList]);
+    }, [edges, edgeMeta, panelEdge, nodeMap, flowOutputList, dashedTargetUsage]);
 
     const panelEdgeSourceRaw = panelEdge ? (nodeMap.get(panelEdge.from_node_id) || null) : null;
     const panelRouteSplitInputEdge = (panelEdgeSourceRaw && isBranchNode(panelEdgeSourceRaw) && branchKindOf(panelEdgeSourceRaw) === 'route_split')
