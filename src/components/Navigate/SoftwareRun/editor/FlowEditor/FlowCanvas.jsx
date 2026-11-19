@@ -3,7 +3,7 @@
 import { useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { findNodeById } from '../../utils/tree';
-import { ArrowRightIcon, ExtractRecordIcon, EditPageIcon, SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon } from '../../../../icons/Navigate';
+import { ArrowRightIcon, ExtractRecordIcon, EditPageIcon, SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon, BranchMergeIcon, BranchSplitIcon } from '../../../../icons/Navigate';
 import IOSlotsPanel from './IOSlotsPanel';
 import EllipsisText from '../../shared/EllipsisText';
 import { setDragging } from '../../shared/dragState';
@@ -1703,9 +1703,11 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                 ${mode === 'merger' ? 'bg-[#f3f0ff]' : 'bg-[#fffaf0]'}`}
                                             style={{ width: 64, height: 64 }}
                                         />
-                                        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                                            <span className="text-[10px] font-semibold text-[#5b4b8a]">{mode === 'merger' ? '合并' : '分支'}</span>
-                                            <span className="text-[8px] text-[#8b7ca8]">{mode === 'merger' ? 'MERGE' : 'SPLIT'}</span>
+                                        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none gap-0.5">
+                                            {mode === 'merger'
+                                                ? <BranchMergeIcon className="w-5 h-5 text-[#5b4b8a]" />
+                                                : <BranchSplitIcon className="w-5 h-5 text-[#8a6d1d]" />}
+                                            <span className="text-[8px] text-[#7c6a9e]">{mode === 'merger' ? 'MERGE' : 'SPLIT'}</span>
                                         </div>
                                         <span
                                             className="absolute w-3 h-3 rounded-full border cursor-crosshair bg-[#f0f0f0] border-[#888]"
