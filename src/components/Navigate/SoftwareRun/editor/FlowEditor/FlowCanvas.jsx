@@ -1690,7 +1690,6 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             const kind = deriveNodeKind(node);
 
                             if (kind === 'branch') {
-                                const mode = branchModeOf(node);
                                 const branchKind = branchKindOf(node);
                                 const BranchIcon = branchKind === 'route_split'
                                     ? RouteSplitIcon
@@ -1716,7 +1715,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         <div
                                             className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rotate-45 border-2 shadow-md
                                                 ${(selectedNodeId === node.id || selectedIds.includes(node.id)) ? 'border-[#4a90d9]' : 'border-[#c4b5fd]'}
-                                                ${mode === 'merger' ? 'bg-[#f3f0ff]' : 'bg-[#fffaf0]'}`}
+                                                bg-[#ffe5ff]`}
                                             style={{ width: 64, height: 64 }}
                                         />
                                         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
