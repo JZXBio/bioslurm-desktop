@@ -1359,8 +1359,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         && other.to_node_id === panelEdge?.to_node_id
         && String(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchKey || '') === panelMergeBranchKey
     ));
-    const panelMergeInvalid = !!panelRouteMergeNode && (!panelMergeBranchKey || panelMergeConflict || !panelMergeOptions.some((option) => option.value === panelMergeBranchKey)
-        || !!routeMergeValidation.get(panelRouteMergeNode.id)?.invalid);
+    const panelMergeInvalid = !!panelRouteMergeNode && panelMergeConflict;
     const panelViaNode = panelRouteMergeNode || panelRouteSplitNode || null;
     const panelBranchSelect = panelRouteSplitNode ? {
         options: panelBranchOptions,
