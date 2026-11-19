@@ -66,6 +66,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const [deepFlow, setDeepFlow] = useState(null);
     const [deepCommands, setDeepCommands] = useState([]);
     const [deepCheckHelp, setDeepCheckHelp] = useState(true);
+    const [deepSkipExisting, setDeepSkipExisting] = useState(false);
     const [helpOnlySelected, setHelpOnlySelected] = useState({});
     const [helpOnlyDetect, setHelpOnlyDetect] = useState({ loading: false, stopping: false, error: '', note: '', logs: [], progress: null });
     const helpOnlyCancelRef = useRef(false);
@@ -837,10 +838,21 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             for (const item of deepSubItems[env.key] || []) {
                 if (!isDeepSubSelected(env.key, item.id)) continue;
                 const prefix = prefixes[env.key] || '';
+                let enginePrefixes = [];
+                if (env.key === 'conda') {
+                    const root = String(item.config?.conda_root || '').replace(/[\\/]+$/, '');
+                    const name = String(item.config?.env || '').trim();
+                    if (root) enginePrefixes = [name && name !== 'base' ? `${root}/envs/${name}` : root];
+                } else if (env.key === 'system') {
+                    enginePrefixes = ['/usr/bin', '/usr/local/bin', '/bin', '/usr/sbin', '/sbin'];
+                } else if (env.key === 'module') {
+                    enginePrefixes = (moduleUsePaths || []).map((path) => String(path || '').replace(/[\\/]+$/, '')).filter(Boolean);
+                }
                 jobs.push({
                     label: prefix ? `${prefix} · ${item.label}` : item.label,
                     type: env.key === 'system' ? 'local' : env.key,
                     config: item.config || {},
+                    enginePrefixes,
                 });
             }
         }
@@ -923,6 +935,11 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             record.name,
             record.check_target
         )));
+        const existingBaseKeys = new Set((existingRecords || []).map((record) => recordKey(
+            record.activation_type,
+            record.activation_config || {},
+            record.name
+        )));
         const existingByKey = new Map();
         for (const record of existingRecords || []) {
             existingByKey.set(identityKey(
@@ -945,10 +962,24 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         const logs = [`开始检测，共 ${total} 项`];
 
         setDeepDetect({ loading: true, stopping: false, error: '', note: '', logs: [...logs], progress: { done: 0, total, found: 0, saved: 0 } });
+        const isExternalTarget = (job, target) => {
+            const path = String(target || '').trim();
+            const prefixes = Array.isArray(job.enginePrefixes) ? job.enginePrefixes : [];
+            if (!path.startsWith('/') || prefixes.length === 0) return false;
+            return !prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+        };
         for (const job of jobs) {
             for (const command of deepCommands) {
                 if (deepCancelRef.current) break;
                 const index = done + 1;
+                if (deepSkipExisting && existingBaseKeys.has(recordKey(job.type, job.config || {}, command))) {
+                    existingCount += 1;
+                    done += 1;
+                    logs.push(`[${index}/${total}] ${job.label} 路 ${command} 跳过（已存在）`);
+                    if (logs.length > 400) logs.splice(0, logs.length - 400);
+                    setDeepDetect((prev) => ({ ...prev, loading: true, stopping: deepCancelRef.current, error: '', note: '', logs: [...logs], progress: { done, total, found: foundCount, saved: savedCount } }));
+                    continue;
+                }
                 const payload = {
                     name: command,
                     address: '',
@@ -973,6 +1004,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                             : {};
                         const key = identityKey(job.type, job.config || {}, command, bundle?.target || '');
                         const targetPath = String(bundle?.target || '').trim();
+                        const externalTarget = isExternalTarget(job, targetPath);
+                        const autoNote = externalTarget ? '自动检测·外源' : '自动检测';
                         let writeState = '';
                         if (existingKeys.has(key)) {
                             existingCount += 1;
@@ -988,10 +1021,15 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                     (item) => !String(mergedContents[item]?.content || '').trim()
                                 );
                                 const missingVersion = !existingRecord.version && !!version;
-                                if ((missingHelp && helpCommands.length > 0) || missingVersion) {
+                                const noteNeedsUpdate = (!existingRecord.note || String(existingRecord.note).startsWith('自动检测'))
+                                    && existingRecord.note !== autoNote;
+                                if ((missingHelp && helpCommands.length > 0) || missingVersion || noteNeedsUpdate) {
                                     try {
                                         const saveRes = await window.electronAPI.softwareInterfaceSave({
                                             ...existingRecord,
+                                            note: existingRecord.note && !String(existingRecord.note).startsWith('自动检测')
+                                                ? existingRecord.note
+                                                : autoNote,
                                             version: existingRecord.version || version,
                                             version_source: existingRecord.version ? existingRecord.version_source : (version ? 'auto' : 'manual'),
                                             help_commands: mergedCommands,
@@ -1025,7 +1063,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                     user_uuid: userUuid,
                                     name: command,
                                     address: '',
-                                    note: '自动检测',
+                                    note: autoNote,
                                     activation_type: job.type,
                                     activation_config: job.config || {},
                                     version,
@@ -2596,6 +2634,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 setDeepCommands={setDeepCommands}
                 deepCheckHelp={deepCheckHelp}
                 setDeepCheckHelp={setDeepCheckHelp}
+                deepSkipExisting={deepSkipExisting}
+                setDeepSkipExisting={setDeepSkipExisting}
                 deepEnvironments={deepEnvironments}
                 deepChecked={deepChecked}
                 setDeepChecked={setDeepChecked}
