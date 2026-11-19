@@ -47,7 +47,7 @@ function readRailMode() {
     try { return localStorage.getItem(RAIL_MODE_LS_KEY) === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
 }
 
-function BioSlurmFunction() {
+function BioSlurmFunction({ onToggleServerManager }) {
     const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
     const [railMode, setRailMode] = useState(readRailMode);
     const [openWindows, setOpenWindows] = useState([]);
@@ -179,6 +179,17 @@ function BioSlurmFunction() {
                     </button>
                 );
             })}
+            <button
+                type="button"
+                onClick={() => onToggleServerManager?.()}
+                title="远程主机"
+                className={`mt-auto border-t border-[#2d2d2d] ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center text-gray-400 hover:text-white hover:bg-[#2d2d2d] transition-colors`}
+            >
+                <span className="text-xl leading-none">🖥️</span>
+                {railMode === 'labeled' && (
+                    <span className="text-[10px] leading-none whitespace-nowrap">远程</span>
+                )}
+            </button>
             {railMenu && createPortal(
                 <div
                     data-rail-menu
