@@ -40,17 +40,21 @@ function fileModeLabel(mode) {
 export default function RouteSplitPanel({ node, sourceNode, onChange }) {
     const config = node?.snapshot?.extractor || {};
     const sourceItems = useMemo(() => {
-        const list = Array.isArray(sourceNode?.snapshot?.outputList) ? sourceNode.snapshot.outputList : [];
+        const isInputSource = sourceNode?.node_type === 'input';
+        const list = isInputSource
+            ? (Array.isArray(sourceNode?.snapshot?.inputList) ? sourceNode.snapshot.inputList : [])
+            : (Array.isArray(sourceNode?.snapshot?.outputList) ? sourceNode.snapshot.outputList : []);
         return list.map((item, i) => {
             const name = String(item.name || '').trim();
             const content = typeof item.value === 'string'
                 ? item.value
                 : (typeof item.value?.text === 'string' ? item.value.text : '');
             return {
-                key: `out:${item.slotId || i}`,
+                key: `${isInputSource ? 'in' : 'out'}:${item.slotId || i}`,
                 label: [`#${i + 1}`, name, content].filter(Boolean).join(' '),
                 name,
                 content,
+                item,
             };
         });
     }, [sourceNode]);
@@ -59,8 +63,9 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
     const [fileMode, setFileMode] = useState(config.fileMode || FILE_NONE);
     const [branches, setBranches] = useState(() => (Array.isArray(config.branches) ? config.branches : []));
     const hasSource = !!sourceNode;
-    const sourceIsFile = sourceItems.some((item) => item.key === sourceKey)
-        && String(sourceNode?.snapshot?.outputList?.[0]?.shape || '').toLowerCase() === 'path';
+    const selectedSourceItem = sourceItems.find((item) => item.key === sourceKey)?.item;
+    const sourceIsFile = String(selectedSourceItem?.shape || selectedSourceItem?.type || '').toLowerCase() === 'path'
+        || ['file', 'path', 'folder', 'dir'].includes(String(selectedSourceItem?.type || '').toLowerCase());
 
     useEffect(() => {
         if (hasSource) return;
@@ -171,8 +176,8 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                 >
                     <option value={SOURCE_NONE}>未选择</option>
                     {hasSource && <option value="directory">目录文件列表</option>}
-                    {hasSource && <option value="stdout">标准输出（stdout）</option>}
-                    {hasSource && <option value="stderr">标准错误（stderr）</option>}
+                    {hasSource && sourceNode?.node_type !== 'input' && <option value="stdout">标准输出（stdout）</option>}
+                    {hasSource && sourceNode?.node_type !== 'input' && <option value="stderr">标准错误（stderr）</option>}
                     {hasSource && sourceItems.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
                 </select>
                 {sourceIsFile && (

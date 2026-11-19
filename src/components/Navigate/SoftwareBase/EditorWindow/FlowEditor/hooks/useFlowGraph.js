@@ -184,9 +184,9 @@ export default function useFlowGraph() {
             const targetNode = nodes.find((n) => n.id === toNodeId);
             const sourceNode = nodes.find((n) => n.id === fromNodeId);
             if (targetNode?.node_type === 'extractor') {
-                // 解析器只能有一个输入，且只能接普通命令/Flow
+                // 解析器只能有一个输入，且只能接普通命令/Flow/输入元素
                 if (prev.some((e) => e.to_node_id === toNodeId)) return prev;
-                if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow') return prev;
+                if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow' && sourceNode?.node_type !== 'input') return prev;
             }
             if (sourceNode?.node_type === 'extractor' && targetNode?.node_type === 'extractor') return prev;
             // 同一对节点之间只保留一条连线：否则两条连线会共用同一份对应关系
