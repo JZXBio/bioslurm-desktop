@@ -198,6 +198,10 @@ function TitleBar({
             ? `已连接到 ${currentServer.host}（${currentServer.name}）\n右键可断开连接`
             : `当前服务器 ${currentServer.host}（${currentServer.name}）`;
     }
+    if (serverManagerActive && isConnecting && currentServer) {
+        buttonText = '选择服务器';
+        buttonTitle = `正在连接 ${currentServer.host}，点击收起服务器选择页`;
+    }
 
     const formatCount = (num) => (num > 99 ? '99+' : num);
 

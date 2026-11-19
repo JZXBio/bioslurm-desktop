@@ -445,7 +445,7 @@ function App() {
                 onDisconnect={handleDisconnect}
                 onOpenServerManager={handleOpenServerManagerFromMenu}
                 navigateActive={activeButton === 'navigate' && !navigateInnerActive}
-                serverManagerActive={activeButton === 'server'}
+                serverManagerActive={serverPageVisible}
             />
 
             <MainPanels
