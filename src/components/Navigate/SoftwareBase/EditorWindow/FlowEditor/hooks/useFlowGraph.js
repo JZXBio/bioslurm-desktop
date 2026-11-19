@@ -189,6 +189,8 @@ export default function useFlowGraph() {
                 if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow' && sourceNode?.node_type !== 'input') return prev;
             }
             if (sourceNode?.node_type === 'extractor' && targetNode?.node_type === 'extractor') return prev;
+            if ((sourceNode?.node_type === 'branch' || sourceNode?.snapshot?.kind === 'branch')
+                && (targetNode?.node_type === 'branch' || targetNode?.snapshot?.kind === 'branch')) return prev;
             // 同一对节点之间只保留一条连线：否则两条连线会共用同一份对应关系
             if (prev.some((e) => e.from_node_id === fromNodeId && e.to_node_id === toNodeId)) {
                 return prev;

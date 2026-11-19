@@ -294,6 +294,10 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             showFlowToast('输入元素不能直接连接分歧汇合');
             return false;
         }
+        if (isBranchNode(sourceNode) && isBranchNode(targetNode)) {
+            showFlowToast('分歧节点不能直接连接另一个分歧节点');
+            return false;
+        }
         if (targetNode?.node_type === 'extractor') {
             if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow' && sourceNode?.node_type !== 'input') {
                 showFlowToast('解析器只能连接普通命令、Flow 元素或输入元素');
