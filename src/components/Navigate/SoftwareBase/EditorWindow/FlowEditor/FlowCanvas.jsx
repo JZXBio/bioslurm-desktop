@@ -1749,7 +1749,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         && mappingSlotIndex(item, 'to', toList) >= 0
                                     )).length;
                                 }
-                                const routeSplitCountInvalid = routeSplitEdge && linkCount <= 1;
+                                const routeSplitCountInvalid = routeSplitEdge && linkCount <= 0;
                                 const branchInvalidEdge = branchInvalid || mergeInvalid || mergeGroupInvalid || routeSplitCountInvalid;
 
                                 return (
