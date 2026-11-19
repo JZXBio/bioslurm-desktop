@@ -21,6 +21,7 @@ function App() {
     const [activeButton, setActiveButton] = useState('server');
     const [serverVisible, setServerVisible] = useState(false);
     const [navigateSignal, setNavigateSignal] = useState(0);
+    const [navigateInnerActive, setNavigateInnerActive] = useState(false);
     const [showSettings, setShowSettings] = useState(false);
     const [showTransfer, setShowTransfer] = useState(false);
     const [transferOpenIntent, setTransferOpenIntent] = useState(null);
@@ -362,6 +363,14 @@ function App() {
     const serverPageVisible = activeButton === 'server' && serverVisible;
 
     useEffect(() => {
+        const onNavigateWindows = (event) => {
+            setNavigateInnerActive(!!event?.detail?.activeId);
+        };
+        window.addEventListener('bioslurm-navigate-windows', onNavigateWindows);
+        return () => window.removeEventListener('bioslurm-navigate-windows', onNavigateWindows);
+    }, []);
+
+    useEffect(() => {
         const openWindow = (event) => {
             if (!event?.detail?.id) return;
             setActiveButton('navigate');
@@ -435,7 +444,7 @@ function App() {
                 onToggleNavigate={handleToggleNavigate}
                 onDisconnect={handleDisconnect}
                 onOpenServerManager={handleOpenServerManagerFromMenu}
-                navigateActive={activeButton === 'navigate'}
+                navigateActive={activeButton === 'navigate' && !navigateInnerActive}
                 serverManagerActive={activeButton === 'server'}
             />
 
