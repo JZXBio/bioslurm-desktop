@@ -15,6 +15,7 @@ export default function useSoftwareOptions({
     selectedFlowRecord,
     draftFlowId,
     flowSnapshot,
+    flowPickerOpen = false,
 }) {
     const [softwareInterfaces, setSoftwareInterfaces] = useState([]);
     const commandRecords = useSoftwareCommandStore((state) => state.commands);
@@ -23,6 +24,11 @@ export default function useSoftwareOptions({
     useEffect(() => {
         if (visible) fetchCommands?.();
     }, [visible, fetchCommands]);
+
+    // 每次打开命令流程选择器都刷新，避免新建 unit/flow 后看到旧列表。
+    useEffect(() => {
+        if (visible && flowPickerOpen) fetchCommands?.();
+    }, [visible, flowPickerOpen, fetchCommands]);
 
     useEffect(() => {
         if (!visible || !userUuid || !window.electronAPI?.softwareInterfaceList) return undefined;
