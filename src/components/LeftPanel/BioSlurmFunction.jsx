@@ -153,6 +153,22 @@ function BioSlurmFunction({ onToggleServerManager }) {
             >
                 <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6.5,1.5 3,5 6.5,8.5" /></svg>
             </button>
+            <button
+                type="button"
+                onClick={() => onToggleServerManager?.()}
+                title="远程主机"
+                className={`mb-1 border-b border-[#2d2d2d] ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center text-gray-400 hover:text-white hover:bg-[#2d2d2d] transition-colors`}
+            >
+                <svg viewBox="0 0 24 24" className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="4" width="18" height="6" rx="1.5" />
+                    <rect x="3" y="14" width="18" height="6" rx="1.5" />
+                    <circle cx="7" cy="7" r="0.8" fill="currentColor" stroke="none" />
+                    <circle cx="7" cy="17" r="0.8" fill="currentColor" stroke="none" />
+                </svg>
+                {railMode === 'labeled' && (
+                    <span className="text-[10px] leading-none whitespace-nowrap">远程</span>
+                )}
+            </button>
             {visibleWindows.map((win) => {
                 const Icon = WINDOW_ICONS[win.type];
                 const active = pageVisible && win.id === activeId;
@@ -179,17 +195,6 @@ function BioSlurmFunction({ onToggleServerManager }) {
                     </button>
                 );
             })}
-            <button
-                type="button"
-                onClick={() => onToggleServerManager?.()}
-                title="远程主机"
-                className={`mt-auto border-t border-[#2d2d2d] ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center text-gray-400 hover:text-white hover:bg-[#2d2d2d] transition-colors`}
-            >
-                <span className="text-xl leading-none">🖥️</span>
-                {railMode === 'labeled' && (
-                    <span className="text-[10px] leading-none whitespace-nowrap">远程</span>
-                )}
-            </button>
             {railMenu && createPortal(
                 <div
                     data-rail-menu
