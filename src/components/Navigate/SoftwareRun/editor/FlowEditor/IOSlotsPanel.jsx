@@ -241,7 +241,6 @@ export default function IOSlotsPanel({
     const isEdge = mode === 'edge';
     const isExtractor = mode === 'extractor';
     const isExtractorEdge = mode === 'extractor-edge';
-    const extractorEdgeIsOut = isExtractorEdge && fromNode?.node_type === 'extractor';
     // 单列模式没有列标题，内容直接从顶部开始
     const listTop = (isInputSource || isOutputSource) ? 10 : LIST_TOP;
     const LEFT_X = isEdge ? EDGE_LEFT_X : NODE_LEFT_X;
@@ -682,7 +681,7 @@ export default function IOSlotsPanel({
         <span className="truncate min-w-0">{node?.snapshot?.name || '节点'}</span>
     );
 
-    const bodyH = isExtractor ? 540 : (isExtractorEdge ? 112 : Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12);
+    const bodyH = isExtractor ? 540 : (isExtractorEdge ? 64 : Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12);
 
     const renderRows = (list, order, col) => (
         <div className="absolute" style={{ left: col === 'A' ? LEFT_X : rightXEff, top: listTop, width: COL_W }}>
@@ -932,7 +931,7 @@ export default function IOSlotsPanel({
             <div
                 ref={bodyRef}
                 className="relative"
-                style={{ height: isExtractor ? 540 : (isExtractorEdge ? 112 : Math.min(bodyH, 420)), overflowY: isExtractor ? 'hidden' : (bodyH > 420 ? 'auto' : 'visible') }}
+                style={{ height: isExtractor ? 540 : (isExtractorEdge ? 64 : Math.min(bodyH, 420)), overflowY: isExtractor ? 'hidden' : (bodyH > 420 ? 'auto' : 'visible') }}
                 onMouseDown={(e) => {
                     if (e.target === e.currentTarget) setConnect(null);
                 }}
@@ -951,10 +950,6 @@ export default function IOSlotsPanel({
                 {isExtractorEdge && (
                     <div className="absolute inset-0 z-20 bg-[#f7f7f7] p-3 flex flex-col gap-2">
                         <div className="bg-white border border-[#d8d8d8] rounded-lg p-2 text-[11px] text-[#333] flex flex-col gap-1.5">
-                            <div className="flex items-center gap-2">
-                                <span className="w-14 text-[#888] shrink-0">输入端口</span>
-                                <span className="truncate">{extractorEdgeIsOut ? '目标元素输入' : '解析器输入（唯一）'}</span>
-                            </div>
                             <div className="flex items-center gap-2">
                                 <span className="w-14 text-[#888] shrink-0">状态</span>
                                 <span className="inline-flex items-center gap-1 text-[#2f7d4a]">
