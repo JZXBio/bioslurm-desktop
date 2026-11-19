@@ -1253,6 +1253,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         && String(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchKey || '') === panelMergeBranchKey
     ));
     const panelMergeInvalid = !!panelRouteMergeNode && (!panelMergeBranchKey || panelMergeConflict || !panelMergeOptions.some((option) => option.value === panelMergeBranchKey));
+    const panelViaNode = panelRouteMergeNode || panelRouteSplitNode || null;
     const panelBranchSelect = panelRouteSplitNode ? {
         options: panelBranchOptions,
         value: panelBranchNo || '',
@@ -2132,6 +2133,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     edge={panelEdge}
                     fromNode={panelFromNode}
                     toNode={panelToNode}
+                    viaNode={panelViaNode}
                     anchor={{ x: ioPanel.x, y: ioPanel.y }}
                     getBounds={() => {
                         const el = containerRef.current;

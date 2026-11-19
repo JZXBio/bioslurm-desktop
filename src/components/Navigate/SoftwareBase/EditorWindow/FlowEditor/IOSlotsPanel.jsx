@@ -193,6 +193,7 @@ export default function IOSlotsPanel({
     edge,
     fromNode,
     toNode,
+    viaNode,
     anchor,
     getBounds,
     meta = {},
@@ -673,6 +674,12 @@ export default function IOSlotsPanel({
         <>
             <span className="truncate min-w-0">{aIsInputNode ? '输入(整个流程)' : (fromNode?.snapshot?.name || 'A')}</span>
             <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
+            {viaNode && (
+                <>
+                    <span className="truncate min-w-0">{viaNode?.snapshot?.name || '分歧'}</span>
+                    <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
+                </>
+            )}
             <span className="truncate min-w-0">{bIsOutputNode ? '输出(整个流程)' : (toNode?.snapshot?.name || 'B')}</span>
         </>
     ) : isInputSource ? (
