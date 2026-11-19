@@ -1714,8 +1714,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         />
                                         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                                             {mode === 'merger'
-                                                ? <BranchMergeIcon className="w-5 h-5 text-[#2f6fd0]" />
-                                                : <BranchSplitIcon className="w-5 h-5 text-[#2f6fd0]" />}
+                                                ? <BranchMergeIcon className="w-7 h-7 text-[#2f6fd0]" />
+                                                : <BranchSplitIcon className="w-7 h-7 text-[#2f6fd0]" />}
                                         </div>
                                         <span
                                             className={`absolute w-3 h-3 rounded-full border cursor-crosshair ${inputTone}`}
