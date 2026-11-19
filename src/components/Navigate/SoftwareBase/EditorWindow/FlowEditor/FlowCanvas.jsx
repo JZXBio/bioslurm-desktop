@@ -1308,13 +1308,13 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             return (isBranchNode(from) && branchKindOf(from) === 'route_split')
                 || (isBranchNode(to) && branchKindOf(to) === 'route_merge');
         };
-        const targetNode = panelRouteMergeNode ? panelToNode : nodeMap.get(panelEdge.to_node_id);
+        const targetNode = panelViaNode ? panelToNode : nodeMap.get(panelEdge.to_node_id);
         if (!targetNode) return set;
         const targetId = targetNode.id;
         if (targetNode && targetNode.node_type === 'output') {
             for (const e of edges || []) {
                 if (e.id === panelEdge.id) continue;
-                if (panelRouteMergeNode && edgeIsDashed(e)) continue;
+                if (panelViaNode && edgeIsDashed(e)) continue;
                 const toNode = nodeMap.get(e.to_node_id);
                 if (!toNode || toNode.node_type !== 'output') continue;
                 const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
@@ -1326,7 +1326,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             return set;
         }
 
-        if (panelRouteMergeNode) {
+        if (panelViaNode) {
             const targetSlots = inputSlotsOf(targetNode, flowOutputList);
             for (const e of edges || []) {
                 if (e.id === panelEdge.id) continue;
@@ -1349,7 +1349,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             if (usedByOther) set.add(idx);
         });
         return set;
-    }, [edgeAgg, panelEdge, panelEdgeKey, panelRouteMergeNode, panelToNode, edges, edgeMeta, nodeMap, flowOutputList]);
+    }, [edgeAgg, panelEdge, panelEdgeKey, panelViaNode, panelToNode, edges, edgeMeta, nodeMap, flowOutputList]);
 
     return (
         <div
@@ -2213,7 +2213,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     onPlaceholderOverride={handlePlaceholderOverride}
                     aUnique={panelToNodeRaw?.node_type === 'output'}
                     blockedB={blockedB}
-                    blockedBInputs={panelRouteMergeNode ? blockedB : blockedInB}
+                    blockedBInputs={panelViaNode ? blockedB : blockedInB}
                     usedInputs={panelUsage.usedInputs}
                     outputCounts={ioPanel?.mode === 'output-source' ? panelOutputSourceCounts : panelUsage.outputCounts}
                     inputTotalCounts={inputTotalCounts}
