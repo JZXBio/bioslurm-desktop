@@ -1718,7 +1718,6 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 ));
                                 const mergeInvalid = routeMergeEdge && (!mergeBranchKey || mergeConflict || !mergeOptions.some((option) => option.value === mergeBranchKey));
                                 const mergeGroupInvalid = routeMergeEdge ? !!routeMergeValidation.get(toNode?.id)?.invalid : false;
-                                const branchInvalidEdge = branchInvalid || mergeInvalid || mergeGroupInvalid;
                                 if (routeSplitEdge || routeMergeEdge) {
                                     const routeSplitInputEdge = routeSplitEdge
                                         ? (edges || []).find((item) => item.to_node_id === fromNode?.id)
@@ -1740,6 +1739,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         && mappingSlotIndex(item, 'to', toList) >= 0
                                     )).length;
                                 }
+                                const routeSplitCountInvalid = routeSplitEdge && linkCount <= 1;
+                                const branchInvalidEdge = branchInvalid || mergeInvalid || mergeGroupInvalid || routeSplitCountInvalid;
 
                                 return (
                                     <g key={edge.id}>
