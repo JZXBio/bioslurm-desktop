@@ -2191,7 +2191,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     onPlaceholderOverride={handlePlaceholderOverride}
                     aUnique={panelToNodeRaw?.node_type === 'output'}
                     blockedB={blockedB}
-                    blockedBInputs={blockedInB}
+                    blockedBInputs={panelRouteMergeNode ? blockedB : blockedInB}
                     usedInputs={panelUsage.usedInputs}
                     outputCounts={ioPanel?.mode === 'output-source' ? panelOutputSourceCounts : panelUsage.outputCounts}
                     inputTotalCounts={inputTotalCounts}

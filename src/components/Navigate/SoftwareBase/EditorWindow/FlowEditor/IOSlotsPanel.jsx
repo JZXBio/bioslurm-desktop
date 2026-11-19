@@ -1042,6 +1042,7 @@ export default function IOSlotsPanel({
                                         y2={y2}
                                         stroke="#4a90d9"
                                         strokeWidth="2"
+                                        strokeDasharray={viaNode ? '5,4' : undefined}
                                     />
                                     <line
                                         x1={x1}
