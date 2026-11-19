@@ -590,7 +590,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         setFlowPickerOpen(true);
         setFlowSearchInput('');
         setFlowSearch('');
-        if (flowRecords.length || flowLoading) return;
+        if (flowLoading) return;
         setFlowLoading(true);
         try {
             const res = await window.electronAPI.softwareCommandList({ keyword: '' });
