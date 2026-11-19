@@ -1987,7 +1987,17 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         : branchKind === 'branch_split'
                                             ? BranchSplitIcon
                                             : BranchMergeIcon;
-                                const inputTone = 'bg-[#f0f0f0] border-[#888]';
+                                const inputTone = (() => {
+                                    const incoming = (edges || []).filter((edge) => edge.to_node_id === node.id);
+                                    if (incoming.length === 0) return 'bg-[#f0f0f0] border-[#888]';
+                                    if (branchKind === 'route_split') return 'bg-[#34c46a] border-[#1f8f4c] ring-2 ring-[#34c46a]/25';
+                                    if (branchKind === 'route_merge') {
+                                        return routeMergeValidation.get(node.id)?.invalid
+                                            ? 'bg-[#f0f0f0] border-[#888]'
+                                            : 'bg-[#34c46a] border-[#1f8f4c] ring-2 ring-[#34c46a]/25';
+                                    }
+                                    return 'bg-[#f0f0f0] border-[#888]';
+                                })();
                                 return (
                                     <div
                                         key={node.id}
