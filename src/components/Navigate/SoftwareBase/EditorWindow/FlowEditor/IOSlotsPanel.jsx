@@ -6,6 +6,7 @@ import { normalizeColor, colorToCss } from '../CommandEditor/utils/naming';
 import { setDragging } from '../../shared/dragState';
 import { ArrowRightIcon } from '../../../../icons/Navigate';
 import ExtractorPanel from './ExtractorPanel';
+import RouteSplitPanel from './RouteSplitPanel';
 
 const ROW_H = 30;
 const COL_W = 200;
@@ -938,13 +939,21 @@ export default function IOSlotsPanel({
             >
                 {isExtractor && (
                     <div className="absolute inset-0 z-20 bg-[#f7f7f7] p-2">
-                        <ExtractorPanel
-                            node={node}
-                            sourceNode={extractorSourceNode}
-                            onChange={onExtractorChange}
-                            onCreateOutputParam={onCreateExtractorOutput}
-                            onDeleteOutputParam={onDeleteExtractorOutput}
-                        />
+                        {node?.snapshot?.branchKind === 'route_split' ? (
+                            <RouteSplitPanel
+                                node={node}
+                                sourceNode={extractorSourceNode}
+                                onChange={onExtractorChange}
+                            />
+                        ) : (
+                            <ExtractorPanel
+                                node={node}
+                                sourceNode={extractorSourceNode}
+                                onChange={onExtractorChange}
+                                onCreateOutputParam={onCreateExtractorOutput}
+                                onDeleteOutputParam={onDeleteExtractorOutput}
+                            />
+                        )}
                     </div>
                 )}
                 {isExtractorEdge && (
