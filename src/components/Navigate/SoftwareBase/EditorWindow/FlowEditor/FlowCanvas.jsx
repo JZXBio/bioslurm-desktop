@@ -1300,10 +1300,19 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         if (!panelEdge) return set;
 
         // 目标是输出组件：整个流程的输出列表只能被用一次（跨所有输出组件）
-        const targetNode = nodeMap.get(panelEdge.to_node_id);
+        const edgeIsDashed = (edge) => {
+            const from = nodeMap.get(edge.from_node_id);
+            const to = nodeMap.get(edge.to_node_id);
+            return (isBranchNode(from) && branchKindOf(from) === 'route_split')
+                || (isBranchNode(to) && branchKindOf(to) === 'route_merge');
+        };
+        const targetNode = panelRouteMergeNode ? panelToNode : nodeMap.get(panelEdge.to_node_id);
+        if (!targetNode) return set;
+        const targetId = targetNode.id;
         if (targetNode && targetNode.node_type === 'output') {
             for (const e of edges || []) {
                 if (e.id === panelEdge.id) continue;
+                if (panelRouteMergeNode && edgeIsDashed(e)) continue;
                 const toNode = nodeMap.get(e.to_node_id);
                 if (!toNode || toNode.node_type !== 'output') continue;
                 const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
@@ -1315,7 +1324,21 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             return set;
         }
 
-        const users = edgeAgg.inputUsers.get(panelEdge.to_node_id);
+        if (panelRouteMergeNode) {
+            for (const e of edges || []) {
+                if (e.id === panelEdge.id) continue;
+                if (e.to_node_id !== targetId) continue;
+                if (edgeIsDashed(e)) continue;
+                const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
+                for (const m of meta?.mapping || []) {
+                    const idx = mappingSlotIndex(m, 'to', flowOutputList);
+                    if (idx >= 0) set.add(idx);
+                }
+            }
+            return set;
+        }
+
+        const users = edgeAgg.inputUsers.get(targetId);
         if (!users) return set;
         users.forEach((keys, idx) => {
             let usedByOther = false;
@@ -1323,7 +1346,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             if (usedByOther) set.add(idx);
         });
         return set;
-    }, [edgeAgg, panelEdge, panelEdgeKey, edges, edgeMeta, nodeMap, flowOutputList]);
+    }, [edgeAgg, panelEdge, panelEdgeKey, panelRouteMergeNode, panelToNode, edges, edgeMeta, nodeMap, flowOutputList]);
 
     return (
         <div
@@ -1636,7 +1659,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                 setSelectedEdgeIds([]);
                                                 const fromNode = nodeMap.get(edge.from_node_id);
                                                 const toNode = nodeMap.get(edge.to_node_id);
-                                                if (fromNode?.node_type === 'extractor') {
+                                                if (fromNode?.node_type === 'extractor'
+                                                    || (isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_merge')) {
                                                     setIoPanel({ mode: 'extractor-edge', edgeId: edge.id, x: e.clientX, y: e.clientY });
                                                     return;
                                                 }
