@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 let seq = 0;
 const uid = (prefix) => `${prefix}_${Date.now().toString(36)}_${(seq += 1).toString(36)}`;
@@ -61,6 +61,16 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
     const hasSource = !!sourceNode;
     const sourceIsFile = sourceItems.some((item) => item.key === sourceKey)
         && String(sourceNode?.snapshot?.outputList?.[0]?.shape || '').toLowerCase() === 'path';
+
+    useEffect(() => {
+        if (hasSource) return;
+        if (sourceKey === SOURCE_NONE && fileMode === FILE_NONE && branches.length === 0) return;
+        setSourceKey(SOURCE_NONE);
+        setFileMode(FILE_NONE);
+        setBranches([]);
+        onChange?.({ ...config, sourceKey: SOURCE_NONE, fileMode: FILE_NONE, branches: [] });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [hasSource]);
 
     const commit = (next) => {
         setBranches(Array.isArray(next.branches) ? next.branches : []);
