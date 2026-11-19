@@ -31,18 +31,6 @@ const NAV_GROUPS = [
             { id: 'run', type: 'run', label: '运行', description: '任务生成和调度管理', icon: RunIcon },
         ],
     },
-    {
-        id: 'cluster',
-        title: '集群管理',
-        items: [],
-    },
-    {
-        id: 'r-plot',
-        title: 'R作图',
-        items: [
-            { id: 'r-plot-entry', type: 'r-plot-entry', label: 'R作图', icon: '📊' },
-        ],
-    },
 ];
 
 // 🔥 恢复原本的本地主机图标配置

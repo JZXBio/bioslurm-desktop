@@ -27,7 +27,7 @@ const WINDOW_LABELS = {
     'run': '运行',
 };
 
-const WINDOW_ORDER = ['code-editor', 'ace-code-editor', 'cmd-script', 'analysis-flow', 'soft-interface', 'run'];
+const WINDOW_ORDER = ['cmd-script', 'analysis-flow', 'soft-interface', 'run', 'code-editor', 'ace-code-editor'];
 const WINDOW_SHORT_LABELS = {
     'code-editor': 'Monaco',
     'ace-code-editor': 'ACE',
@@ -47,7 +47,7 @@ function readRailMode() {
     try { return localStorage.getItem(RAIL_MODE_LS_KEY) === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
 }
 
-function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false }) {
+function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false }) {
     const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
     const [railMode, setRailMode] = useState(readRailMode);
     const [openWindows, setOpenWindows] = useState([]);
@@ -152,6 +152,20 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false }
                 title="折叠"
             >
                 <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6.5,1.5 3,5 6.5,8.5" /></svg>
+            </button>
+            <button
+                type="button"
+                onClick={() => onToggleNavigate?.()}
+                title="导航"
+                className={`${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${navigateActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
+            >
+                <svg viewBox="0 0 24 24" className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M22 2L11 13" />
+                    <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+                </svg>
+                {railMode === 'labeled' && (
+                    <span className="text-[10px] leading-none whitespace-nowrap">导航</span>
+                )}
             </button>
             <button
                 type="button"
