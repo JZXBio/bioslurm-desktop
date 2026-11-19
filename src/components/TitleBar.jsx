@@ -191,9 +191,11 @@ function TitleBar({
     let buttonText = '选择服务器';
     let buttonTitle = '点击选择或切换服务器';
 
-    if (isConnected && currentServer) {
+    if (currentServer) {
         buttonText = currentServer.host;
-        buttonTitle = `已连接到 ${currentServer.host}（${currentServer.name}）\n右键可断开连接`;
+        buttonTitle = isConnected
+            ? `已连接到 ${currentServer.host}（${currentServer.name}）\n右键可断开连接`
+            : `当前服务器 ${currentServer.host}（${currentServer.name}）`;
     }
 
     const formatCount = (num) => (num > 99 ? '99+' : num);
