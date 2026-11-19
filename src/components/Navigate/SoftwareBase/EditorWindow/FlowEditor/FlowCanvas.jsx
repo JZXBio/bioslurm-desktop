@@ -3,7 +3,7 @@
 import { useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { findNodeById } from '../../utils/tree';
-import { ArrowRightIcon, ExtractRecordIcon, EditPageIcon, SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon, BranchMergeIcon, BranchSplitIcon } from '../../../../icons/Navigate';
+import { ArrowRightIcon, ExtractRecordIcon, EditPageIcon, SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon, BranchMergeIcon, BranchSplitIcon, RouteMergeIcon, RouteSplitIcon } from '../../../../icons/Navigate';
 import IOSlotsPanel from './IOSlotsPanel';
 import EllipsisText from '../../shared/EllipsisText';
 import { setDragging } from '../../shared/dragState';
@@ -25,6 +25,13 @@ const nodeOutputCount = () => 1;
 
 const isBranchNode = (n) => n?.node_type === 'branch' || n?.snapshot?.kind === 'branch';
 const branchModeOf = (n) => n?.snapshot?.branchMode || n?.source?.branchMode || 'generator';
+const branchKindOf = (n) => n?.snapshot?.branchKind || n?.source?.branchKind || (branchModeOf(n) === 'merger' ? 'branch_merge' : 'branch_split');
+const branchLabelOf = (kind) => ({
+    route_split: '路线分歧',
+    route_merge: '分歧汇合',
+    branch_split: '分支产生',
+    branch_merge: '分支合并',
+}[kind] || '分支');
 const nodeWidth = (n) => {
     if (n?.node_type === 'input') return INPUT_NODE_W;
     if (isBranchNode(n)) return BRANCH_NODE_W;
@@ -1456,8 +1463,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 const midX = (x1 + x2) / 2;
                                 const midY = (y1 + y2) / 2;
                                 const branchDashed = (
-                                    (isBranchNode(fromNode) && branchModeOf(fromNode) === 'generator')
-                                    || (isBranchNode(toNode) && branchModeOf(toNode) === 'merger')
+                                    (isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_split')
+                                    || (isBranchNode(toNode) && branchKindOf(toNode) === 'route_merge')
                                 );
 
                                 return (
@@ -1686,6 +1693,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
 
                             if (kind === 'branch') {
                                 const mode = branchModeOf(node);
+                                const branchKind = branchKindOf(node);
+                                const BranchIcon = branchKind === 'route_split'
+                                    ? RouteSplitIcon
+                                    : branchKind === 'route_merge'
+                                        ? RouteMergeIcon
+                                        : branchKind === 'branch_split'
+                                            ? BranchSplitIcon
+                                            : BranchMergeIcon;
                                 const inputTone = 'bg-[#f0f0f0] border-[#888]';
                                 return (
                                     <div
@@ -1704,7 +1719,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         onMouseEnter={() => { if (dragConn && dragConn.nodeId !== node.id) setDropHoverId(node.id); }}
                                         onMouseLeave={() => { setDropHoverId((cur) => (cur === node.id ? null : cur)); }}
                                         onContextMenu={(e) => handleNodeContextMenu(e, node)}
-                                        title={mode === 'merger' ? '分支合并器' : '分支生成器'}
+                                        title={branchLabelOf(branchKind)}
                                     >
                                         <div
                                             className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rotate-45 border-2 shadow-md
@@ -1713,9 +1728,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                             style={{ width: 64, height: 64 }}
                                         />
                                         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                                            {mode === 'merger'
-                                                ? <BranchMergeIcon className="w-7 h-7 text-[#2f6fd0]" />
-                                                : <BranchSplitIcon className="w-7 h-7 text-[#2f6fd0]" />}
+                                            <BranchIcon className="w-7 h-7 text-[#2f6fd0]" />
                                         </div>
                                         <span
                                             className={`absolute w-3 h-3 rounded-full border cursor-crosshair ${inputTone}`}
@@ -2068,8 +2081,6 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 ['command', '新建空白命令'],
                                 ['flow', '新建空白流程'],
                                 ['extractor', '新建参数解析器'],
-                                ['branch_generator', '新建分支生成器'],
-                                ['branch_merger', '新建分支合并器'],
                             ].map(([kind, label]) => (
                                 <button
                                     key={kind}
@@ -2086,6 +2097,34 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                             : kind === 'flow'
                                                 ? <SoftwareFlowIcon className="w-3.5 h-3.5" />
                                                 : <SoftwareCommandIcon className="w-3.5 h-3.5" />}
+                                    </span>
+                                    {label}
+                                </button>
+                            ))}
+                            <div className="h-px bg-[#d0d0d0] my-1" />
+                            {[
+                                ['route_split', '路线分歧'],
+                                ['route_merge', '分歧汇合'],
+                                ['branch_split', '分支产生'],
+                                ['branch_merge', '分支合并'],
+                            ].map(([kind, label]) => (
+                                <button
+                                    key={kind}
+                                    onClick={() => {
+                                        const { canvasX, canvasY } = menu;
+                                        setMenu(null);
+                                        onAddBlankAt?.(kind, canvasX, canvasY);
+                                    }}
+                                    className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                                >
+                                    <span className="w-4 h-4 flex items-center justify-center">
+                                        {kind === 'route_split'
+                                            ? <RouteSplitIcon className="w-3.5 h-3.5" />
+                                            : kind === 'route_merge'
+                                                ? <RouteMergeIcon className="w-3.5 h-3.5" />
+                                                : kind === 'branch_split'
+                                                    ? <BranchSplitIcon className="w-3.5 h-3.5" />
+                                                    : <BranchMergeIcon className="w-3.5 h-3.5" />}
                                     </span>
                                     {label}
                                 </button>

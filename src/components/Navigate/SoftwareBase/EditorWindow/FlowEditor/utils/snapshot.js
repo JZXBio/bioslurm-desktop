@@ -129,6 +129,9 @@ export async function createNodeSnapshot(source, pos = { x: 0, y: 0 }) {
     if (kind === 'branch') {
         if (!Array.isArray(snapshot.rules)) snapshot.rules = [];
         if (typeof snapshot.branchMode !== 'string') snapshot.branchMode = 'generator';
+        if (typeof snapshot.branchKind !== 'string') {
+            snapshot.branchKind = snapshot.branchMode === 'merger' ? 'branch_merge' : 'branch_split';
+        }
     }
 
     const snapshotHash = await hashSnapshot(snapshot);
