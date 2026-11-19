@@ -1217,7 +1217,13 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     const extractorSourceNode = extractorSourceNodeRaw?.node_type === 'input'
         ? { ...extractorSourceNodeRaw, snapshot: { ...extractorSourceNodeRaw.snapshot, inputList: flowInputList } }
         : extractorSourceNodeRaw;
-    const panelToNodeRaw = panelEdge ? (nodeMap.get(panelEdge.to_node_id) || null) : null;
+    const panelToNodeOriginal = panelEdge ? (nodeMap.get(panelEdge.to_node_id) || null) : null;
+    const panelMergeOutputEdge = (panelToNodeOriginal && isBranchNode(panelToNodeOriginal) && branchKindOf(panelToNodeOriginal) === 'route_merge')
+        ? (edges || []).find((edge) => edge.from_node_id === panelToNodeOriginal.id)
+        : null;
+    const panelToNodeRaw = panelMergeOutputEdge
+        ? (nodeMap.get(panelMergeOutputEdge.to_node_id) || null)
+        : panelToNodeOriginal;
     const panelToNode = panelToNodeRaw?.node_type === 'output'
         ? { ...panelToNodeRaw, snapshot: { ...panelToNodeRaw.snapshot, outputList: flowOutputList } }
         : panelToNodeRaw;
@@ -1235,8 +1241,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         && Number(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchNo || 0) === panelBranchNo
     ));
     const panelBranchInvalid = !!panelRouteSplitNode && (!panelBranchNo || panelBranchConflict || !panelBranchOptions.some((option) => option.value === panelBranchNo));
-    const panelRouteMergeNode = (panelToNodeRaw && isBranchNode(panelToNodeRaw) && branchKindOf(panelToNodeRaw) === 'route_merge')
-        ? panelToNodeRaw
+    const panelRouteMergeNode = (panelToNodeOriginal && isBranchNode(panelToNodeOriginal) && branchKindOf(panelToNodeOriginal) === 'route_merge')
+        ? panelToNodeOriginal
         : null;
     const panelMergeOptions = panelRouteMergeNode ? routeMergeBranchOptions(nodes) : [];
     const panelMergeBranchKey = panelRouteMergeNode ? String(panelMeta?.branchKey || '') : '';
