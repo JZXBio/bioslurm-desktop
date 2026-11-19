@@ -1,7 +1,7 @@
 function RouteSplitIcon({ className = 'w-4 h-4', ...props }) {
     return (
         <svg className={className} viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" {...props}>
-            <g fill="none" stroke="currentColor" strokeWidth="84" strokeLinecap="round" strokeLinejoin="miter">
+            <g fill="none" stroke="currentColor" strokeWidth="120" strokeLinecap="round" strokeLinejoin="miter">
                 <path d="M64 512H360" />
                 <path d="M360 512L640 280H820" />
                 <path d="M360 512L470 618" />
