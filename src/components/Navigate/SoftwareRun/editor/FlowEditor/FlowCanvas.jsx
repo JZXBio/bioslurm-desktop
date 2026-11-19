@@ -919,7 +919,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     const openNodeEditor = useCallback((node) => {
         if (!node?.id) return;
         if (!rootFlowId && !onOpenChild) return;
-        if (deriveNodeKind(node) === 'extractor') {
+        if (deriveNodeKind(node) === 'extractor' || isBranchNode(node)) {
             openParserPanel(node, Math.max(20, window.innerWidth / 2 - 410), Math.max(20, window.innerHeight / 2 - 260));
             return;
         }
@@ -940,7 +940,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     const handleRow2Click = useCallback((e, node) => {
         e.stopPropagation();
         nodeMovedRef.current = false;   // 双击本身就是要打开浮窗，清掉上一次拖拽的残留标记
-        if (deriveNodeKind(node) === 'extractor') {
+        if (deriveNodeKind(node) === 'extractor' || isBranchNode(node)) {
             openParserPanel(node, e.clientX, e.clientY);
             return;
         }
@@ -967,7 +967,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             setMenu({ type: 'output-node', nodeId: node.id, x: e.clientX, y: e.clientY });
             return;
         }
-        if (node.node_type === 'extractor') {
+        if (node.node_type === 'extractor' || isBranchNode(node)) {
             setSelectedIds([node.id]);
             setSelectedNode(node.id);
             setMenu({ type: 'extractor', nodeId: node.id, x: e.clientX, y: e.clientY });
@@ -1707,6 +1707,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         style={{ left: (node.pos_x || 0) + ox, top: (node.pos_y || 0) + oy, width: BRANCH_NODE_W, height: BRANCH_NODE_H, zIndex: zIndexById.get(node.id) || 10 }}
                                         onMouseDown={(e) => handleNodeMouseDown(e, node)}
                                         onMouseUp={(e) => handleNodeMouseUp(e, node)}
+                                        onDoubleClick={(e) => handleRow2Click(e, node)}
                                         onMouseEnter={() => { if (dragConn && dragConn.nodeId !== node.id) setDropHoverId(node.id); }}
                                         onMouseLeave={() => { setDropHoverId((cur) => (cur === node.id ? null : cur)); }}
                                         onContextMenu={(e) => handleNodeContextMenu(e, node)}
