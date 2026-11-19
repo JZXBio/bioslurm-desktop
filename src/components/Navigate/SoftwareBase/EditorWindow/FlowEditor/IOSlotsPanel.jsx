@@ -208,6 +208,7 @@ export default function IOSlotsPanel({
     portalTarget,
     onPlaceholderOverride,
     extractorSourceNode,
+    branchSelect,
     onExtractorChange,
     onCreateExtractorOutput,
     onDeleteExtractorOutput,
@@ -901,6 +902,21 @@ export default function IOSlotsPanel({
                 onMouseDown={startPanelDrag}
             >
                 <span className="flex items-center gap-1 min-w-0 text-[12px] font-semibold text-[#555]">{title}</span>
+                {branchSelect && (
+                    <span className="flex items-center gap-1 flex-shrink-0 text-[11px] text-[#666]" onMouseDown={(e) => e.stopPropagation()}>
+                        选择已有分支
+                        <select
+                            value={branchSelect.value || ''}
+                            onChange={(e) => branchSelect.onChange?.(e.target.value)}
+                            className={`h-[22px] min-w-[96px] rounded border bg-white px-1 text-[11px] ${branchSelect.invalid ? 'border-[#d9534f] text-[#b03030]' : 'border-[#d0d0d0]'}`}
+                        >
+                            <option value="">未选择</option>
+                            {(branchSelect.options || []).map((option) => (
+                                <option key={option.value} value={option.value}>{option.label}</option>
+                            ))}
+                        </select>
+                    </span>
+                )}
                 <span className="flex items-center gap-1 flex-shrink-0">
                     {!isExtractor && !isExtractorEdge && (
                     <span

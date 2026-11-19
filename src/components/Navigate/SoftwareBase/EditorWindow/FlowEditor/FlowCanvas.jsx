@@ -33,6 +33,17 @@ const branchLabelOf = (kind) => ({
     branch_split: '分支产生',
     branch_merge: '分支合并',
 }[kind] || '分支');
+const routeBranchOptions = (node) => {
+    const branches = Array.isArray(node?.snapshot?.extractor?.branches) ? node.snapshot.extractor.branches : [];
+    return branches.flatMap((branch) => {
+        const ex = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
+        const judgments = Array.isArray(ex?.judgments) ? ex.judgments : [];
+        return judgments.map((jd, index) => ({
+            value: index + 1,
+            label: `${index + 1}${jd?.note ? ` · ${jd.note}` : ''}`,
+        }));
+    });
+};
 const nodeWidth = (n) => {
     if (n?.node_type === 'input') return INPUT_NODE_W;
     if (isBranchNode(n)) return BRANCH_NODE_W;
@@ -1082,20 +1093,6 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         return { counts, usedInputs, outputCounts, inputUsers };
     }, [edges, edgeMeta, nodeMap, flowInputList, flowOutputList]);
 
-    // 路线分歧的出线按创建顺序显示分支编号
-    const branchSeqByEdge = useMemo(() => {
-        const result = new Map();
-        const counters = new Map();
-        (edges || []).forEach((edge) => {
-            const fromNode = nodeMap.get(edge.from_node_id);
-            if (!isBranchNode(fromNode) || branchKindOf(fromNode) !== 'route_split') return;
-            const next = (counters.get(fromNode.id) || 0) + 1;
-            counters.set(fromNode.id, next);
-            result.set(edge.id, next);
-        });
-        return result;
-    }, [edges, nodeMap]);
-
     const ox = canvas.ox;
     const oy = canvas.oy;
 
@@ -1212,6 +1209,17 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     // 浮窗里的对应关系 / 行顺序，按连线持久化（from::to）
     const panelEdgeKey = panelEdge ? makeEdgeKey(panelEdge.from_node_id, panelEdge.to_node_id) : null;
     const panelMeta = panelEdgeKey ? (edgeMeta?.[panelEdgeKey] || {}) : {};
+    const panelRouteSplitNode = (panelEdgeSourceRaw && isBranchNode(panelEdgeSourceRaw) && branchKindOf(panelEdgeSourceRaw) === 'route_split')
+        ? panelEdgeSourceRaw
+        : null;
+    const panelBranchOptions = panelRouteSplitNode ? routeBranchOptions(panelRouteSplitNode) : [];
+    const panelBranchNo = panelRouteSplitNode ? Number(panelMeta?.branchNo || 0) : 0;
+    const panelBranchConflict = panelRouteSplitNode && panelBranchNo > 0 && (edges || []).some((other) => (
+        other.id !== panelEdge?.id
+        && other.from_node_id === panelEdge?.from_node_id
+        && Number(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchNo || 0) === panelBranchNo
+    ));
+    const panelBranchInvalid = !!panelRouteSplitNode && (!panelBranchNo || panelBranchConflict || !panelBranchOptions.some((option) => option.value === panelBranchNo));
     const panelFromSlots = panelEdge
         ? outputSlotsOf(panelFromNode, flowInputList)
         : inputSlotsOf(panelNode, flowOutputList);
@@ -1517,11 +1525,19 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 const linkCount = edgeAgg.counts.get(edge.id) || 0;
                                 const midX = (x1 + x2) / 2;
                                 const midY = (y1 + y2) / 2;
-                                const branchSeq = branchSeqByEdge.get(edge.id);
                                 const branchDashed = (
                                     (isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_split')
                                     || (isBranchNode(toNode) && branchKindOf(toNode) === 'route_merge')
                                 );
+                                const routeSplitEdge = isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_split';
+                                const branchOptions = routeSplitEdge ? routeBranchOptions(fromNode) : [];
+                                const branchNo = routeSplitEdge ? Number(edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)]?.branchNo || 0) : 0;
+                                const branchConflict = routeSplitEdge && branchNo > 0 && (edges || []).some((other) => (
+                                    other.id !== edge.id
+                                    && other.from_node_id === edge.from_node_id
+                                    && Number(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchNo || 0) === branchNo
+                                ));
+                                const branchInvalid = routeSplitEdge && (!branchNo || branchConflict || !branchOptions.some((option) => option.value === branchNo));
 
                                 return (
                                     <g key={edge.id}>
@@ -1597,28 +1613,13 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         />
                                         <path
                                             d={getPath(x1, y1, x2, y2)}
-                                            stroke={isSelected ? '#4a90d9' : '#999'}
+                                            stroke={isSelected ? '#4a90d9' : (branchInvalid ? '#d9534f' : '#999')}
                                             strokeWidth={isSelected ? 3 : 2}
                                             strokeDasharray={branchDashed ? '7,5' : undefined}
                                             fill="none"
                                         />
-                                        {branchSeq && (
-                                            <g pointerEvents="none">
-                                                <circle cx={midX} cy={midY} r="9" fill="#fff" stroke="#4a90d9" strokeWidth="1.2" />
-                                                <text
-                                                    x={midX}
-                                                    y={midY + 3.5}
-                                                    textAnchor="middle"
-                                                    fontSize="10"
-                                                    fill="#4a90d9"
-                                                    fontWeight="700"
-                                                >
-                                                    {branchSeq}
-                                                </text>
-                                            </g>
-                                        )}
                                         {linkCount > 0 && (
-                                            <g pointerEvents="none" transform={`translate(${branchSeq ? 22 : 0}, 0)`}>
+                                            <g pointerEvents="none">
                                                 <circle cx={midX} cy={midY} r="9" fill="#fff" stroke="#4a90d9" strokeWidth="1" />
                                                 <text
                                                     x={midX}
@@ -2064,6 +2065,16 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     portalTarget={portalEl}
                     placeholders={flowPlaceholders}
                     extractorSourceNode={extractorSourceNode}
+                    branchSelect={panelRouteSplitNode ? {
+                        options: panelBranchOptions,
+                        value: panelBranchNo || '',
+                        invalid: panelBranchInvalid,
+                        onChange: (value) => {
+                            if (!panelEdgeKey) return;
+                            const next = Number(value) || 0;
+                            updateEdgeMeta(panelEdgeKey, { ...panelMeta, branchNo: next || undefined });
+                        },
+                    } : null}
                     onExtractorChange={(nextConfig) => {
                         if (!ioPanel?.nodeId) return;
                         mapNodes((n) => (n.id === ioPanel.nodeId
