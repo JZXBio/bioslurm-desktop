@@ -1958,7 +1958,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                 : 'bg-[#d8d8d8] border-[#9a9a9a]'
                                         }`}
                                         title="整个流程输出（把别的元素的输出连到这里；右键删除该点连线）"
-                                        onMouseDown={(e) => e.stopPropagation()}
+                                        onMouseDown={(e) => {
+                                            e.stopPropagation();
+                                            if (armedRef.current && armedRef.current !== node.id) {
+                                                tryAddEdge(armedRef.current, { kind: 'output', index: armedIndexRef.current }, node.id, { kind: 'input', index: 0 });
+                                                connHandledRef.current = true;
+                                                setArmedFrom(null);
+                                            }
+                                        }}
                                         onMouseUp={(e) => handleInputMouseUp(e, node)}
                                         onClick={(e) => e.stopPropagation()}
                                         onContextMenu={(e) => {
