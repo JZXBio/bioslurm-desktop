@@ -41,6 +41,7 @@ function makeJudgment() {
 function sourceLabel(key, sourceItems) {
     if (key === 'stdout') return '标准输出（stdout）';
     if (key === 'stderr') return '标准错误（stderr）';
+    if (key === 'directory') return '目录文件列表';
     const item = sourceItems.find((x) => x.key === key);
     return item ? item.label : '未选择';
 }
@@ -210,7 +211,7 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
     const [branches, setBranches] = useState(() => (Array.isArray(config.branches) ? config.branches : []));
     const hasSource = !!sourceNode;
     const sourceKeysSig = hasSource
-        ? ['stdout', 'stderr', ...sourceItems.map((x) => x.key)].join('|')
+        ? ['stdout', 'stderr', 'directory', ...sourceItems.map((x) => x.key)].join('|')
         : '';
     const outputIdsSig = outputParams.map((p) => p.slotId || p.name).join('|');
 
@@ -218,7 +219,7 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
     // 对应来源分支也要自动消失。
     useEffect(() => {
         if (branches.length === 0) return;
-        const validSources = new Set(hasSource ? ['stdout', 'stderr', ...sourceItems.map((x) => x.key)] : []);
+        const validSources = new Set(hasSource ? ['stdout', 'stderr', 'directory', ...sourceItems.map((x) => x.key)] : []);
         const validOutputs = new Set(outputParams.map((p) => p.slotId || p.name).filter(Boolean));
         let changed = false;
         const next = branches
@@ -378,6 +379,7 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                     className="h-[24px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white max-w-[220px]"
                 >
                     <option value={SOURCE_NONE}>未选择</option>
+                    <option value="directory">目录文件列表</option>
                     {hasSource && <option value="stdout">标准输出（stdout）</option>}
                     {hasSource && <option value="stderr">标准错误（stderr）</option>}
                     {hasSource && sourceItems.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
@@ -474,9 +476,19 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                                                 className="h-[22px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white flex-1 min-w-0"
                                             >
                                                 <option value={METHOD_NONE}>未选择</option>
-                                                <option value="all">全部</option>
-                                                <option value="rowcol">行列</option>
-                                                <option value="regex">正则</option>
+                                                {sourceKey === 'directory' ? (
+                                                    <>
+                                                        <option value="root_dir">根目录</option>
+                                                        <option value="sub_dir">子目录</option>
+                                                        <option value="specific_file">特定文件</option>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <option value="all">全部</option>
+                                                        <option value="rowcol">行列</option>
+                                                        <option value="regex">正则</option>
+                                                    </>
+                                                )}
                                             </select>
                                             <button type="button" className="w-4 h-4 text-[12px] text-[#4a90d9]" onClick={() => addExtraction(branch.id)} title="增加数据提取分支">＋</button>
                                             <button type="button" className="w-4 h-4 text-[12px] text-[#c0392b]" onClick={() => removeExtraction(branch.id, ex.id)} title="删除此分支">－</button>
@@ -502,6 +514,22 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                                                 className="ml-10 h-[22px] text-[10px] border rounded px-1 font-mono"
                                             />
                                         )}
+                                        {ex.method === 'sub_dir' && (
+                                            <input
+                                                value={ex.subPath || ''}
+                                                onChange={(e) => updateExtraction(branch.id, ex.id, { subPath: e.target.value })}
+                                                placeholder="子目录路径"
+                                                className="ml-10 h-[22px] text-[10px] border rounded px-1 font-mono"
+                                            />
+                                        )}
+                                        {ex.method === 'specific_file' && (
+                                            <input
+                                                value={ex.filePattern || ''}
+                                                onChange={(e) => updateExtraction(branch.id, ex.id, { filePattern: e.target.value })}
+                                                placeholder="文件名，例如 *.bam"
+                                                className="ml-10 h-[22px] text-[10px] border rounded px-1 font-mono"
+                                            />
+                                        )}
                                     </div>
 
                                     <div className="flex-1 min-w-0 flex flex-col gap-1 border-l-2 border-[#d5e3f7] pl-2">
@@ -509,17 +537,27 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                                             <div key={jd.id} className="flex items-start gap-2">
                                                 <div className="w-[195px] flex flex-col gap-1">
                                                     <div className="flex items-center gap-1">
-                                                        <span className="text-[10px] text-[#777] shrink-0">数据判断</span>
+                                                        <span className="text-[10px] text-[#777] shrink-0">{sourceKey === 'directory' ? '选文件数量' : '数据判断'}</span>
                                                         <select
                                                             value={jd.mode}
                                                             onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { mode: e.target.value })}
                                                             className="h-[22px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white flex-1 min-w-0"
                                                         >
-                                                            <option value={JUDGE_NONE}>未选择</option>
-                                                            <option value="exists">有值</option>
-                                                            <option value="empty">无值</option>
-                                                            <option value="mismatch">匹配失败</option>
-                                                            <option value="formula">公式</option>
+                                                            {sourceKey === 'directory' ? (
+                                                                <>
+                                                                    <option value="count0">0</option>
+                                                                    <option value="count1">1</option>
+                                                                    <option value="formula">公式</option>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <option value={JUDGE_NONE}>未选择</option>
+                                                                    <option value="exists">有值</option>
+                                                                    <option value="empty">无值</option>
+                                                                    <option value="mismatch">匹配失败</option>
+                                                                    <option value="formula">公式</option>
+                                                                </>
+                                                            )}
                                                         </select>
                                                         <button type="button" className="w-4 h-4 text-[9px] text-[#4a90d9]" onClick={() => moveJudgmentUp(branch.id, ex.id, jd.id)} title="向上移动判断条件">▲</button>
                                                         <button type="button" className="w-4 h-4 text-[12px] text-[#4a90d9]" onClick={() => addJudgment(branch.id, ex.id)} title="增加判断条件">＋</button>
