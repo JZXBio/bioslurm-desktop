@@ -172,14 +172,35 @@ export default function useFlowGraph() {
         });
     }, []);
 
+    const removeEdgeMetaKeys = useCallback((keys) => {
+        const remove = keys instanceof Set ? keys : new Set(keys || []);
+        if (remove.size === 0) return;
+        setEdgeMeta((prev) => {
+            let changed = false;
+            const next = {};
+            Object.entries(prev || {}).forEach(([key, meta]) => {
+                if (remove.has(key)) changed = true;
+                else next[key] = meta;
+            });
+            return changed ? next : prev;
+        });
+    }, []);
+
     const removeNode = useCallback((nodeId) => {
+        const keys = (edges || [])
+            .filter((edge) => edge.from_node_id === nodeId || edge.to_node_id === nodeId)
+            .map((edge) => makeEdgeKey(edge.from_node_id, edge.to_node_id));
+        removeEdgeMetaKeys(keys);
         setNodes((prev) => prev.filter((n) => n.id !== nodeId));
         setEdges((prev) => prev.filter((e) => e.from_node_id !== nodeId && e.to_node_id !== nodeId));
         setSelectedNodeId((prev) => (prev === nodeId ? null : prev));
-    }, []);
+    }, [edges, removeEdgeMetaKeys]);
 
     const addEdge = useCallback((fromNodeId, fromSlot, toNodeId, toSlot) => {
         if (fromNodeId === toNodeId) return; // 禁止自连
+        const key = makeEdgeKey(fromNodeId, toNodeId);
+        const alreadyExists = (edges || []).some((edge) => edge.from_node_id === fromNodeId && edge.to_node_id === toNodeId);
+        if (!alreadyExists) removeEdgeMetaKeys([key]);
         setEdges((prev) => {
             const targetNode = nodes.find((n) => n.id === toNodeId);
             const sourceNode = nodes.find((n) => n.id === fromNodeId);
@@ -211,7 +232,7 @@ export default function useFlowGraph() {
                 transform: '',
             }];
         });
-    }, [nodes]);
+    }, [nodes, edges, removeEdgeMetaKeys]);
 
     // 画布上的“输入元素”（关联右侧输入列表）
     const addInputNode = useCallback((x = 400, y = 300) => {
@@ -232,9 +253,12 @@ export default function useFlowGraph() {
     const removeInputNodes = useCallback(() => {
         const ids = new Set((nodes || []).filter((n) => n.node_type === 'input').map((n) => n.id));
         if (ids.size === 0) return;
+        removeEdgeMetaKeys((edges || [])
+            .filter((edge) => ids.has(edge.from_node_id) || ids.has(edge.to_node_id))
+            .map((edge) => makeEdgeKey(edge.from_node_id, edge.to_node_id)));
         setNodes((prev) => prev.filter((n) => !ids.has(n.id)));
         setEdges((prev) => prev.filter((e) => !ids.has(e.from_node_id) && !ids.has(e.to_node_id)));
-    }, [nodes]);
+    }, [nodes, edges, removeEdgeMetaKeys]);
 
     const addOutputNode = useCallback((x = 400, y = 300) => {
         const node = {
@@ -254,34 +278,46 @@ export default function useFlowGraph() {
     const removeOutputNodes = useCallback(() => {
         const ids = new Set((nodes || []).filter((n) => n.node_type === 'output').map((n) => n.id));
         if (ids.size === 0) return;
+        removeEdgeMetaKeys((edges || [])
+            .filter((edge) => ids.has(edge.from_node_id) || ids.has(edge.to_node_id))
+            .map((edge) => makeEdgeKey(edge.from_node_id, edge.to_node_id)));
         setNodes((prev) => prev.filter((n) => !ids.has(n.id)));
         setEdges((prev) => prev.filter((e) => !ids.has(e.from_node_id) && !ids.has(e.to_node_id)));
-    }, [nodes]);
+    }, [nodes, edges, removeEdgeMetaKeys]);
 
     const removeNodes = useCallback((ids) => {
         const set = new Set(ids || []);
         if (set.size === 0) return;
+        removeEdgeMetaKeys((edges || [])
+            .filter((edge) => set.has(edge.from_node_id) || set.has(edge.to_node_id))
+            .map((edge) => makeEdgeKey(edge.from_node_id, edge.to_node_id)));
         setNodes((prev) => prev.filter((n) => !set.has(n.id)));
         setEdges((prev) => prev.filter((e) => !set.has(e.from_node_id) && !set.has(e.to_node_id)));
         setSelectedNodeId((prev) => (set.has(prev) ? null : prev));
-    }, []);
+    }, [edges, removeEdgeMetaKeys]);
 
     const removeEdges = useCallback((ids) => {
         const set = new Set(ids || []);
         if (set.size === 0) return;
+        removeEdgeMetaKeys((edges || [])
+            .filter((edge) => set.has(edge.id))
+            .map((edge) => makeEdgeKey(edge.from_node_id, edge.to_node_id)));
         setEdges((prev) => prev.filter((e) => !set.has(e.id)));
         setSelectedEdgeId((prev) => (set.has(prev) ? null : prev));
-    }, []);
+    }, [edges, removeEdgeMetaKeys]);
 
     const removeEdgesBetween = useCallback((fromId, toId) => {
         if (fromId == null || toId == null) return;
+        removeEdgeMetaKeys([makeEdgeKey(fromId, toId)]);
         setEdges((prev) => prev.filter((e) => !(e.from_node_id === fromId && e.to_node_id === toId)));
-    }, []);
+    }, [removeEdgeMetaKeys]);
 
     const removeEdge = useCallback((edgeId) => {
+        const edge = (edges || []).find((item) => item.id === edgeId);
+        if (edge) removeEdgeMetaKeys([makeEdgeKey(edge.from_node_id, edge.to_node_id)]);
         setEdges((prev) => prev.filter((e) => e.id !== edgeId));
         setSelectedEdgeId((prev) => (prev === edgeId ? null : prev));
-    }, []);
+    }, [edges, removeEdgeMetaKeys]);
 
     const setSelectedNode = useCallback((id) => {
         setSelectedNodeId(id);

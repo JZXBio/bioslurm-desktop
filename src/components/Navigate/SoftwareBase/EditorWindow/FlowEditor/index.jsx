@@ -9,7 +9,7 @@ import useSoftwareCommandStore from '../../../../../store/softwareCommandStore';
 import useQuickUseStore from '../../../../../store/quickUseStore';
 import { useDeleteInEditor } from '../../hooks/useDeleteInEditor';
 import { registerSave } from '../saveRegistry';
-import { makeEdgeKey } from './utils/edgeKey';
+import { sanitizeFlowGraph } from './utils/sanitizeFlowGraph';
 import { ExtractRecordIcon } from '../../../../icons/Navigate';
 import { addExtractedHistory } from '../../historyStorage';
 
@@ -65,15 +65,6 @@ function pruneNodeOverrides(node) {
     else delete overrides.placeholderModes;
 
     return { ...node, overrides };
-}
-
-function pruneEdgeMeta(meta, edgeList) {
-    const keys = new Set((edgeList || []).map((e) => makeEdgeKey(e.from_node_id, e.to_node_id)));
-    const out = {};
-    Object.entries(meta || {}).forEach(([k, v]) => {
-        if (keys.has(k)) out[k] = v;
-    });
-    return out;
 }
 
 function parseCategoryLabel(raw) {
@@ -626,13 +617,14 @@ export default function FlowEditor({
 
     const handleExtractRecord = useCallback(async () => {
         try {
+            const clean = sanitizeFlowGraph({ nodes, edges, edgeMeta, flowInputList, flowOutputList });
             const snapshot = {
                 kind: 'flow',
                 name: formData.name || '未命名',
                 category: formData.category || '',
-                nodes: (nodes || []).map(pruneNodeOverrides),
+                nodes: (clean.nodes || []).map(pruneNodeOverrides),
                 edges,
-                edge_meta: pruneEdgeMeta(edgeMeta, edges),
+                edge_meta: clean.edgeMeta,
                 script_header: initialData?.script_header || 'set -euo pipefail',
                 placeholders,
                 inputList: flowInputList,
@@ -668,13 +660,14 @@ export default function FlowEditor({
         setSaving(true);
 
         try {
+            const clean = sanitizeFlowGraph({ nodes, edges, edgeMeta, flowInputList, flowOutputList });
             const newNodeData = {
                 kind: 'flow',
                 name: formData.name,
                 category: formData.category,
-                nodes: (nodes || []).map(pruneNodeOverrides),
+                nodes: (clean.nodes || []).map(pruneNodeOverrides),
                 edges,
-                edge_meta: pruneEdgeMeta(edgeMeta, edges),
+                edge_meta: clean.edgeMeta,
                 script_header: initialData?.script_header || 'set -euo pipefail',
                 placeholders,
                 inputList: flowInputList,
