@@ -60,6 +60,16 @@ const routeMergeBranchOptions = (nodes) => {
     });
     return options;
 };
+const edgeMappingCount = (edge, fromNode, toNode, edgeMeta, flowInputList, flowOutputList) => {
+    if (!edge || !fromNode || !toNode) return 0;
+    const fromList = outputSlotsOf(fromNode, flowInputList);
+    const toList = inputSlotsOf(toNode, flowOutputList);
+    const mappings = edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)]?.mapping || [];
+    return mappings.filter((item) => (
+        mappingSlotIndex(item, 'from', fromList) >= 0
+        && mappingSlotIndex(item, 'to', toList) >= 0
+    )).length;
+};
 const nodeWidth = (n) => {
     if (n?.node_type === 'input') return INPUT_NODE_W;
     if (isBranchNode(n)) return BRANCH_NODE_W;
@@ -1109,6 +1119,33 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         return { counts, usedInputs, outputCounts, inputUsers };
     }, [edges, edgeMeta, nodeMap, flowInputList, flowOutputList]);
 
+    // 分歧汇合入线的整组校验：分歧必选且不能重复，映射数量必须相同且大于 0。
+    const routeMergeValidation = useMemo(() => {
+        const result = new Map();
+        const options = routeMergeBranchOptions(nodes);
+        (nodes || []).forEach((mergeNode) => {
+            if (!isBranchNode(mergeNode) || branchKindOf(mergeNode) !== 'route_merge') return;
+            const incoming = (edges || []).filter((edge) => edge.to_node_id === mergeNode.id);
+            if (incoming.length === 0) return;
+            const outputEdge = (edges || []).find((edge) => edge.from_node_id === mergeNode.id);
+            const downstream = outputEdge ? nodeMap.get(outputEdge.to_node_id) : null;
+            const keys = incoming.map((edge) => String(edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)]?.branchKey || ''));
+            const counts = incoming.map((edge) => {
+                const source = nodeMap.get(edge.from_node_id);
+                return edgeMappingCount(edge, source, downstream, edgeMeta, flowInputList, flowOutputList);
+            });
+            const allSpecified = keys.every((key) => key && options.some((option) => option.value === key));
+            const allDistinct = new Set(keys).size === keys.length;
+            const countsValid = counts.every((count) => count > 0)
+                && new Set(counts).size === 1;
+            result.set(mergeNode.id, {
+                invalid: !(allSpecified && allDistinct && countsValid),
+                counts,
+            });
+        });
+        return result;
+    }, [nodes, edges, edgeMeta, nodeMap, flowInputList, flowOutputList]);
+
     const ox = canvas.ox;
     const oy = canvas.oy;
 
@@ -1252,7 +1289,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         && other.to_node_id === panelEdge?.to_node_id
         && String(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchKey || '') === panelMergeBranchKey
     ));
-    const panelMergeInvalid = !!panelRouteMergeNode && (!panelMergeBranchKey || panelMergeConflict || !panelMergeOptions.some((option) => option.value === panelMergeBranchKey));
+    const panelMergeInvalid = !!panelRouteMergeNode && (!panelMergeBranchKey || panelMergeConflict || !panelMergeOptions.some((option) => option.value === panelMergeBranchKey)
+        || !!routeMergeValidation.get(panelRouteMergeNode.id)?.invalid);
     const panelViaNode = panelRouteMergeNode || panelRouteSplitNode || null;
     const panelBranchSelect = panelRouteSplitNode ? {
         options: panelBranchOptions,
@@ -1623,7 +1661,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                     && String(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchKey || '') === mergeBranchKey
                                 ));
                                 const mergeInvalid = routeMergeEdge && (!mergeBranchKey || mergeConflict || !mergeOptions.some((option) => option.value === mergeBranchKey));
-                                const branchInvalidEdge = branchInvalid || mergeInvalid;
+                                const mergeGroupInvalid = routeMergeEdge ? !!routeMergeValidation.get(toNode?.id)?.invalid : false;
+                                const branchInvalidEdge = branchInvalid || mergeInvalid || mergeGroupInvalid;
                                 if (routeSplitEdge || routeMergeEdge) {
                                     const routeSplitInputEdge = routeSplitEdge
                                         ? (edges || []).find((item) => item.to_node_id === fromNode?.id)
