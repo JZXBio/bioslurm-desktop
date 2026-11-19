@@ -137,6 +137,21 @@ export function sanitizeFlowGraph({ nodes = [], edges = [], edgeMeta = {}, flowI
             }
         }
 
+        const validOrder = (order, length) => (
+            Array.isArray(order)
+            && order.length === length
+            && order.every((index) => Number.isInteger(index) && index >= 0 && index < length)
+            && new Set(order).size === length
+        );
+        if (next.orderA !== undefined && !validOrder(next.orderA, fromSlots.length)) {
+            delete next.orderA;
+            changed = true;
+        }
+        if (next.orderB !== undefined && !validOrder(next.orderB, toSlots.length)) {
+            delete next.orderB;
+            changed = true;
+        }
+
         if (Object.keys(next).length > 0) nextMeta[key] = next;
         else changed = true;
     });

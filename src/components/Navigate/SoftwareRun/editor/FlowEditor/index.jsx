@@ -33,7 +33,7 @@ function findNodeById(nodes, nodeId) {
 
 // 只保留仍然存在的连线对应的元数据（对应关系 / 行顺序）
 // 清理节点上失效的手写覆盖：占位符被删、改名，或不再是“执行前手动选择”
-function pruneNodeOverrides(node) {
+function pruneNodeOverrides(node, flowInputList = [], flowOutputList = []) {
     if (!node || !node.overrides) return node;
     const placeholders = Array.isArray(node.snapshot?.placeholders) ? node.snapshot.placeholders : [];
     const allowed = new Set(
@@ -57,14 +57,51 @@ function pruneNodeOverrides(node) {
         else changed = true;
     });
 
-    if (!changed) return node;
     const overrides = { ...node.overrides };
     if (Object.keys(nextValues).length > 0) overrides.placeholders = nextValues;
     else delete overrides.placeholders;
     if (Object.keys(nextModes).length > 0) overrides.placeholderModes = nextModes;
     else delete overrides.placeholderModes;
 
-    return { ...node, overrides };
+    const keepIndexedItems = (items, length) => (Array.isArray(items) ? items : [])
+        .filter((item) => item && Number.isInteger(item.index) && item.index >= 0 && item.index < length);
+    const inputItems = keepIndexedItems(node.overrides.inputList, (flowInputList || []).length);
+    const outputItems = keepIndexedItems(node.overrides.outputList, (flowOutputList || []).length);
+    if (JSON.stringify(inputItems) !== JSON.stringify(node.overrides.inputList || [])) changed = true;
+    if (JSON.stringify(outputItems) !== JSON.stringify(node.overrides.outputList || [])) changed = true;
+    if (inputItems.length > 0) overrides.inputList = inputItems;
+    else delete overrides.inputList;
+    if (outputItems.length > 0) overrides.outputList = outputItems;
+    else delete overrides.outputList;
+
+    return changed ? { ...node, overrides } : node;
+}
+
+async function dropMissingSourceRefs(nodes) {
+    const ids = [...new Set((nodes || []).map((node) => node?.source?.id).filter(Boolean))];
+    if (ids.length === 0 || !window.electronAPI?.softwareCommandGet) return nodes;
+    const results = await Promise.all(ids.map(async (id) => {
+        try {
+            const res = await window.electronAPI.softwareCommandGet(id);
+            return { id, missing: res?.success === true && !res?.record };
+        } catch {
+            return { id, missing: false };
+        }
+    }));
+    const missing = new Set(results.filter((item) => item.missing).map((item) => item.id));
+    if (missing.size === 0) return nodes;
+    return (nodes || []).map((node) => {
+        if (!missing.has(node?.source?.id)) return node;
+        return {
+            ...node,
+            source: {
+                ...node.source,
+                id: null,
+                sourceId: null,
+                rootSourceId: null,
+            },
+        };
+    });
 }
 
 function parseCategoryLabel(raw) {
@@ -620,12 +657,13 @@ export default function FlowEditor({
 
     const handleExtractRecord = useCallback(async () => {
         try {
-            const clean = sanitizeFlowGraph({ nodes, edges, edgeMeta, flowInputList, flowOutputList });
+            const sourceNodes = await dropMissingSourceRefs(nodes);
+            const clean = sanitizeFlowGraph({ nodes: sourceNodes, edges, edgeMeta, flowInputList, flowOutputList });
             const snapshot = {
                 kind: 'flow',
                 name: formData.name || '未命名',
                 category: formData.category || '',
-                nodes: (clean.nodes || []).map(pruneNodeOverrides),
+                nodes: (clean.nodes || []).map((node) => pruneNodeOverrides(node, flowInputList, flowOutputList)),
                 edges,
                 edge_meta: clean.edgeMeta,
                 script_header: initialData?.script_header || 'set -euo pipefail',
@@ -663,12 +701,13 @@ export default function FlowEditor({
         setSaving(true);
 
         try {
-            const clean = sanitizeFlowGraph({ nodes, edges, edgeMeta, flowInputList, flowOutputList });
+            const sourceNodes = await dropMissingSourceRefs(nodes);
+            const clean = sanitizeFlowGraph({ nodes: sourceNodes, edges, edgeMeta, flowInputList, flowOutputList });
             const newNodeData = {
                 kind: 'flow',
                 name: formData.name,
                 category: formData.category,
-                nodes: (clean.nodes || []).map(pruneNodeOverrides),
+                nodes: (clean.nodes || []).map((node) => pruneNodeOverrides(node, flowInputList, flowOutputList)),
                 edges,
                 edge_meta: clean.edgeMeta,
                 script_header: initialData?.script_header || 'set -euo pipefail',
