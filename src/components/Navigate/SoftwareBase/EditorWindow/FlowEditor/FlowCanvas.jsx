@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { findNodeById } from '../../utils/tree';
 import { ArrowRightIcon, ExtractRecordIcon, EditPageIcon, SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon, BranchMergeIcon, BranchSplitIcon, RouteMergeIcon, RouteSplitIcon } from '../../../../icons/Navigate';
 import IOSlotsPanel from './IOSlotsPanel';
+import BranchInfoPanel from './BranchInfoPanel';
 import EllipsisText from '../../shared/EllipsisText';
 import { setDragging } from '../../shared/dragState';
 import ConfirmDialog from '../../shared/ConfirmDialog';
@@ -922,8 +923,20 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         ));
     }, [edges]);
 
+    const openBranchMergePanel = useCallback((node, x, y) => {
+        setIoPanel((cur) => (
+            cur && cur.mode === 'branch-merge' && cur.nodeId === node.id
+                ? null
+                : { mode: 'branch-merge', nodeId: node.id, x, y }
+        ));
+    }, []);
+
     const openNodeEditor = useCallback((node) => {
         if (!node?.id || !rootFlowId) return;
+        if (isBranchNode(node) && branchKindOf(node) === 'route_merge') {
+            openBranchMergePanel(node, Math.max(20, window.innerWidth / 2 - 180), Math.max(20, window.innerHeight / 2 - 60));
+            return;
+        }
         if (deriveNodeKind(node) === 'extractor' || isBranchNode(node)) {
             openParserPanel(node, Math.max(20, window.innerWidth / 2 - 410), Math.max(20, window.innerHeight / 2 - 260));
             return;
@@ -935,13 +948,17 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 kind: deriveNodeKind(node),
             },
         }));
-    }, [rootFlowId, openParserPanel]);
+    }, [rootFlowId, openParserPanel, openBranchMergePanel]);
 
     // 第二排空白处单击：等 220ms 确认不是双击，再打开“输入 + 输出”
     // 第二排双击：打开输入/输出属性浮窗
     const handleRow2Click = useCallback((e, node) => {
         e.stopPropagation();
         nodeMovedRef.current = false;   // 双击本身就是要打开浮窗，清掉上一次拖拽的残留标记
+        if (isBranchNode(node) && branchKindOf(node) === 'route_merge') {
+            openBranchMergePanel(node, e.clientX, e.clientY);
+            return;
+        }
         if (deriveNodeKind(node) === 'extractor' || isBranchNode(node)) {
             openParserPanel(node, e.clientX, e.clientY);
             return;
@@ -952,7 +969,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 ? null
                 : { mode: 'node', nodeId: node.id, x: e.clientX, y: e.clientY }
         ));
-    }, [openParserPanel]);
+    }, [openParserPanel, openBranchMergePanel]);
 
     const handleNodeContextMenu = useCallback((e, node) => {
         e.preventDefault();
@@ -967,6 +984,12 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         }
         if (node.node_type === 'output') {
             setMenu({ type: 'output-node', nodeId: node.id, x: e.clientX, y: e.clientY });
+            return;
+        }
+        if (isBranchNode(node) && branchKindOf(node) === 'route_merge') {
+            setSelectedIds([node.id]);
+            setSelectedNode(node.id);
+            setMenu({ type: 'branch', nodeId: node.id, x: e.clientX, y: e.clientY });
             return;
         }
         if (node.node_type === 'extractor' || isBranchNode(node)) {
@@ -1950,7 +1973,23 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             </div>
 
             {/* 输入/输出浮窗 */}
-                    {isActive && ioPanel && (panelNodeRaw || (panelEdge && panelFromNode && panelToNode)) && createPortal(
+                    {isActive && ioPanel?.mode === 'branch-merge' && (
+                <BranchInfoPanel
+                    title="分歧汇合"
+                    description="收集所有分歧，任意一条被执行过即进入下一步。"
+                    anchor={{ x: ioPanel.x, y: ioPanel.y }}
+                    getBounds={() => {
+                        const el = containerRef.current;
+                        const host = (el && el.closest && el.closest('[data-editor-window]')) || el;
+                        if (!host || !host.getBoundingClientRect) return null;
+                        const r = host.getBoundingClientRect();
+                        return { left: r.left, top: r.top, width: r.width, height: r.height };
+                    }}
+                    onClose={() => setIoPanel(null)}
+                />
+            )}
+
+            {isActive && ioPanel?.mode !== 'branch-merge' && ioPanel && (panelNodeRaw || (panelEdge && panelFromNode && panelToNode)) && createPortal(
                 <IOSlotsPanel
                     key={ioPanel.mode === 'edge'
                         ? `edge_${ioPanel.edgeId}`
@@ -2206,6 +2245,27 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             >
                                 <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
                                 删除该圆点的所有连线
+                            </button>
+                        </>
+                    ) : menu.type === 'branch' ? (
+                        <>
+                            <button
+                                onClick={() => {
+                                    const branchNode = nodeMap.get(menu.nodeId);
+                                    setMenu(null);
+                                    if (branchNode) openBranchMergePanel(branchNode, menu.x, menu.y);
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
+                                信息
+                            </button>
+                            <button
+                                onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#b03030] hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
+                                删除
                             </button>
                         </>
                     ) : menu.type === 'edge' ? (
