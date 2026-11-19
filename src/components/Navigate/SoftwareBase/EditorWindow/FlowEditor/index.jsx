@@ -172,7 +172,7 @@ export default function FlowEditor({
     const dirtySignature = useMemo(() => JSON.stringify({
         name: formData.name || '',
         category: formData.category || '',
-        nodes: (nodes || []).map(n => [n.id, Math.round(n.pos_x || 0), Math.round(n.pos_y || 0), n.node_type === 'extractor' ? JSON.stringify(n.snapshot?.extractor || null) : null]),
+        nodes: (nodes || []).map(n => [n.id, Math.round(n.pos_x || 0), Math.round(n.pos_y || 0), (n.node_type === 'extractor' || n.snapshot?.kind === 'branch') ? JSON.stringify(n.snapshot?.extractor || null) : null]),
         edges: (edges || []).map(e => [e.from_node_id, e.to_node_id]),
         edge_meta: edgeMeta || {},
         placeholders: JSON.stringify(placeholders || []),
@@ -725,7 +725,7 @@ export default function FlowEditor({
                     const dbNode = dbNodeMap.get(node.id);
                     if (!dbNode) return node;   // 本地新增、库里还没有 → 保留本地
                     // 解析器配置是本层本地编辑，库里没有；不能被旧快照覆盖。
-                    if (node.node_type === 'extractor' || node.snapshot?.kind === 'extractor') {
+                    if (node.node_type === 'extractor' || node.snapshot?.kind === 'extractor' || node.snapshot?.kind === 'branch') {
                         return node;
                     }
                     return {
@@ -782,7 +782,7 @@ export default function FlowEditor({
             const mergedChildNodes = (newNodeData.nodes || []).map((n) => {
                 const db = dbChildMap.get(n.id);
                 if (!db) return n;
-                if (n.node_type === 'extractor' || n.snapshot?.kind === 'extractor') return n;
+                if (n.node_type === 'extractor' || n.snapshot?.kind === 'extractor' || n.snapshot?.kind === 'branch') return n;
                 return {
                     ...n,
                     snapshot: db.snapshot ?? n.snapshot,
