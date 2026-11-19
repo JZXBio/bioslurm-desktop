@@ -681,7 +681,7 @@ export default function IOSlotsPanel({
         <span className="truncate min-w-0">{node?.snapshot?.name || '节点'}</span>
     );
 
-    const bodyH = isExtractor ? 540 : (isExtractorEdge ? 64 : Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12);
+    const bodyH = isExtractor ? 540 : (isExtractorEdge ? 110 : Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12);
 
     const renderRows = (list, order, col) => (
         <div className="absolute" style={{ left: col === 'A' ? LEFT_X : rightXEff, top: listTop, width: COL_W }}>
@@ -931,7 +931,7 @@ export default function IOSlotsPanel({
             <div
                 ref={bodyRef}
                 className="relative"
-                style={{ height: isExtractor ? 540 : (isExtractorEdge ? 64 : Math.min(bodyH, 420)), overflowY: isExtractor ? 'hidden' : (bodyH > 420 ? 'auto' : 'visible') }}
+                style={{ height: isExtractor ? 540 : (isExtractorEdge ? 110 : Math.min(bodyH, 420)), overflowY: isExtractor ? 'hidden' : (bodyH > 420 ? 'auto' : 'visible') }}
                 onMouseDown={(e) => {
                     if (e.target === e.currentTarget) setConnect(null);
                 }}
