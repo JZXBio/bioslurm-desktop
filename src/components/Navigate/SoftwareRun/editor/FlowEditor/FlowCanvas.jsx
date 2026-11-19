@@ -130,11 +130,11 @@ function boundsOf(list) {
 
 // 圆点中心（世界坐标）
 const inDot = (n) => {
-    if (isBranchNode(n)) return { x: (n.pos_x || 0) + 2, y: (n.pos_y || 0) + BRANCH_NODE_H / 2 };
+    if (isBranchNode(n)) return { x: (n.pos_x || 0) + 20, y: (n.pos_y || 0) + BRANCH_NODE_H / 2 };
     return { x: (n.pos_x || 0) + 6 + DOT / 2, y: (n.pos_y || 0) + NODE_H - ROW2_H / 2 };
 };
 const outDot = (n, index = 0) => {
-    if (isBranchNode(n)) return { x: (n.pos_x || 0) + BRANCH_NODE_W - 2, y: (n.pos_y || 0) + BRANCH_NODE_H / 2 };
+    if (isBranchNode(n)) return { x: (n.pos_x || 0) + BRANCH_NODE_W - 20, y: (n.pos_y || 0) + BRANCH_NODE_H / 2 };
     if (n?.node_type === 'extractor') {
         const count = Math.max(1, nodeOutputCount(n));
         const i = Math.max(0, Math.min(index, count - 1));
@@ -1703,15 +1703,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                 ${mode === 'merger' ? 'bg-[#f3f0ff]' : 'bg-[#fffaf0]'}`}
                                             style={{ width: 64, height: 64 }}
                                         />
-                                        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none gap-0.5">
+                                        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                                             {mode === 'merger'
-                                                ? <BranchMergeIcon className="w-5 h-5 text-[#5b4b8a]" />
-                                                : <BranchSplitIcon className="w-5 h-5 text-[#8a6d1d]" />}
-                                            <span className="text-[8px] text-[#7c6a9e]">{mode === 'merger' ? 'MERGE' : 'SPLIT'}</span>
+                                                ? <BranchMergeIcon className="w-5 h-5 text-[#2f6fd0]" />
+                                                : <BranchSplitIcon className="w-5 h-5 text-[#2f6fd0]" />}
                                         </div>
                                         <span
                                             className="absolute w-3 h-3 rounded-full border cursor-crosshair bg-[#f0f0f0] border-[#888]"
-                                            style={{ left: -6, top: BRANCH_NODE_H / 2 - 6 }}
+                                            style={{ left: 14, top: BRANCH_NODE_H / 2 - 6 }}
                                             title="分支输入"
                                             onMouseDown={(e) => {
                                                 e.stopPropagation();
@@ -1730,7 +1729,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         />
                                         <span
                                             className={`absolute w-3 h-3 rounded-full border cursor-crosshair ${(dragConn && dragConn.nodeId === node.id) || armedFrom === node.id ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30' : 'bg-blue-300 border-blue-500'}`}
-                                            style={{ right: -6, top: BRANCH_NODE_H / 2 - 6 }}
+                                            style={{ right: 14, top: BRANCH_NODE_H / 2 - 6 }}
                                             title="分支输出"
                                             onMouseDown={(e) => handleOutputMouseDown(e, node, 0)}
                                             onClick={(e) => e.stopPropagation()}
