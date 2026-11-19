@@ -191,6 +191,13 @@ export default function useFlowGraph() {
             if (sourceNode?.node_type === 'extractor' && targetNode?.node_type === 'extractor') return prev;
             if ((sourceNode?.node_type === 'branch' || sourceNode?.snapshot?.kind === 'branch')
                 && (targetNode?.node_type === 'branch' || targetNode?.snapshot?.kind === 'branch')) return prev;
+            if ((sourceNode?.snapshot?.branchKind === 'route_split')
+                && (targetNode?.node_type === 'command' || targetNode?.node_type === 'flow')
+                && prev.some((edge) => {
+                    if (edge.to_node_id !== toNodeId) return false;
+                    const otherFrom = nodes.find((n) => n.id === edge.from_node_id);
+                    return otherFrom?.snapshot?.branchKind === 'route_split';
+                })) return prev;
             // 同一对节点之间只保留一条连线：否则两条连线会共用同一份对应关系
             if (prev.some((e) => e.from_node_id === fromNodeId && e.to_node_id === toNodeId)) {
                 return prev;

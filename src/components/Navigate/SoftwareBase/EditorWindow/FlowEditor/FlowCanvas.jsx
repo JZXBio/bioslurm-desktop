@@ -335,6 +335,16 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             showFlowToast('分歧节点不能直接连接另一个分歧节点');
             return false;
         }
+        if (isBranchNode(sourceNode) && branchKindOf(sourceNode) === 'route_split'
+            && (targetNode?.node_type === 'command' || targetNode?.node_type === 'flow')
+            && (edges || []).some((edge) => {
+                if (edge.to_node_id !== toNodeId) return false;
+                const otherFrom = (nodes || []).find((n) => n.id === edge.from_node_id);
+                return isBranchNode(otherFrom) && branchKindOf(otherFrom) === 'route_split';
+            })) {
+            showFlowToast('一个普通元素不能同时接收两条路线分歧出线');
+            return false;
+        }
         if (targetNode?.node_type === 'extractor') {
             if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow' && sourceNode?.node_type !== 'input') {
                 showFlowToast('解析器只能连接普通命令、Flow 元素或输入元素');
@@ -2310,7 +2320,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     onPlaceholderOverride={handlePlaceholderOverride}
                     aUnique={panelToNodeRaw?.node_type === 'output'}
                     blockedB={blockedB}
-                    blockedBInputs={panelRouteSplitNode ? EMPTY_SET : (panelViaNode ? blockedB : blockedInB)}
+                    blockedBInputs={panelViaNode ? blockedB : blockedInB}
                     usedInputs={panelUsage.usedInputs}
                     mergeChecks={panelNode?.id ? mergeTargetChecks.get(panelNode.id) : null}
                     outputCounts={ioPanel?.mode === 'output-source' ? panelOutputSourceCounts : panelUsage.outputCounts}
