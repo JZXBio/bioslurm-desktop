@@ -100,6 +100,10 @@ export default function useFlowGraph() {
         if (Array.isArray(nextNodes)) setNodes(nextNodes);
     }, []);
 
+    const replaceEdgeMeta = useCallback((nextMeta) => {
+        setEdgeMeta(nextMeta && typeof nextMeta === 'object' ? nextMeta : {});
+    }, []);
+
     // 批量更新节点（改名引用重写等用）
     const mapNodes = useCallback((mapper) => {
         if (typeof mapper !== 'function') return;
@@ -350,6 +354,7 @@ export default function useFlowGraph() {
         updateNodeOverrides,
         mapNodes,
         replaceNodes,
+        replaceEdgeMeta,
         removeNode,
         removeNodes,
         addInputNode,

@@ -152,7 +152,7 @@ export default function FlowEditor({
 }) {
     // 🔥 局部状态实例
     const flowGraph = useFlowGraph();
-    const { nodes, edges, edgeMeta, initGraph, replaceNodes, mapNodes, addNode, addInputNode, removeInputNodes, addOutputNode, removeOutputNodes } = flowGraph;    const { saveCommand, deleteCommand } = useSoftwareCommandStore();
+    const { nodes, edges, edgeMeta, initGraph, replaceNodes, replaceEdgeMeta, mapNodes, addNode, addInputNode, removeInputNodes, addOutputNode, removeOutputNodes } = flowGraph;    const { saveCommand, deleteCommand } = useSoftwareCommandStore();
     const quickItems = useQuickUseStore(s => s.items);
 
     const [formData, setFormData] = useState({
@@ -703,6 +703,11 @@ export default function FlowEditor({
         try {
             const sourceNodes = await dropMissingSourceRefs(nodes);
             const clean = sanitizeFlowGraph({ nodes: sourceNodes, edges, edgeMeta, flowInputList, flowOutputList });
+            const applySavedGraph = () => {
+                replaceNodes(clean.nodes || []);
+                replaceEdgeMeta(clean.edgeMeta || {});
+                setTimeout(markClean, 0);
+            };
             const newNodeData = {
                 kind: 'flow',
                 name: formData.name,
@@ -718,7 +723,7 @@ export default function FlowEditor({
 
             if (runMode) {
                 await onSaveSnapshot?.(newNodeData);
-                markClean();
+                applySavedGraph();
                 setFormError('✅ 已保存到当前作业');
                 return;
             }
@@ -743,7 +748,7 @@ export default function FlowEditor({
                     setFormData(prev => ({ ...prev, id: newId }));
                 }
 
-                markClean();
+                applySavedGraph();
                 setFormError('✅ 已保存');
                 onSaved?.({ id: newId, name: formData.name, content_json: newNodeData });
                 return;
@@ -798,7 +803,7 @@ export default function FlowEditor({
                     return;
                 }
 
-                markClean();
+                applySavedGraph();
                 setFormError('✅ 已保存');
                 onSaved?.({ id: rootFlowId, name: formData.name, content_json: updated });
                 return;
@@ -856,7 +861,7 @@ export default function FlowEditor({
                 return;
             }
 
-            markClean();
+            applySavedGraph();
             setFormError('✅ 已保存');
             // content_json 是当前节点自己的内容；root_content_json 是整棵父流程，
             // 供父 tab 同步画布快照。
