@@ -291,8 +291,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             return false;
         }
         if (targetNode?.node_type === 'extractor') {
-            if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow') {
-                showFlowToast('解析器只能连接普通命令或 Flow 元素');
+            if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow' && sourceNode?.node_type !== 'input') {
+                showFlowToast('解析器只能连接普通命令、Flow 元素或输入元素');
                 return false;
             }
             if ((edges || []).some((e) => e.to_node_id === toNodeId)) {
@@ -1173,6 +1173,10 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     const panelFromNode = panelFromNodeRaw?.node_type === 'input'
         ? { ...panelFromNodeRaw, snapshot: { ...panelFromNodeRaw.snapshot, inputList: flowInputList } }
         : panelFromNodeRaw;
+    const extractorSourceNodeRaw = ioPanel?.sourceNodeId ? (nodeMap.get(ioPanel.sourceNodeId) || null) : null;
+    const extractorSourceNode = extractorSourceNodeRaw?.node_type === 'input'
+        ? { ...extractorSourceNodeRaw, snapshot: { ...extractorSourceNodeRaw.snapshot, inputList: flowInputList } }
+        : extractorSourceNodeRaw;
     const panelToNodeRaw = panelEdge ? (nodeMap.get(panelEdge.to_node_id) || null) : null;
     const panelToNode = panelToNodeRaw?.node_type === 'output'
         ? { ...panelToNodeRaw, snapshot: { ...panelToNodeRaw.snapshot, outputList: flowOutputList } }
@@ -2015,7 +2019,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     meta={panelMetaUi}
                     portalTarget={portalEl}
                     placeholders={flowPlaceholders}
-                    extractorSourceNode={ioPanel?.sourceNodeId ? nodeMap.get(ioPanel.sourceNodeId) : null}
+                    extractorSourceNode={extractorSourceNode}
                     onExtractorChange={(nextConfig) => {
                         if (!ioPanel?.nodeId) return;
                         mapNodes((n) => (n.id === ioPanel.nodeId

@@ -184,14 +184,17 @@ function ParamPicker({ params, value, onChange, onCreate, onDelete }) {
 export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOutputParam, onDeleteOutputParam }) {
     const config = node?.snapshot?.extractor || {};
     const sourceItems = useMemo(() => {
-        const list = Array.isArray(sourceNode?.snapshot?.outputList) ? sourceNode.snapshot.outputList : [];
+        const isInputSource = sourceNode?.node_type === 'input';
+        const list = isInputSource
+            ? (Array.isArray(sourceNode?.snapshot?.inputList) ? sourceNode.snapshot.inputList : [])
+            : (Array.isArray(sourceNode?.snapshot?.outputList) ? sourceNode.snapshot.outputList : []);
         return list.map((item, i) => {
             const name = String(item.name || '').trim();
             const content = typeof item.value === 'string'
                 ? item.value
                 : (typeof item.value?.text === 'string' ? item.value.text : '');
             return {
-                key: `out:${item.slotId || i}`,
+                key: `${isInputSource ? 'in' : 'out'}:${item.slotId || i}`,
                 item,
                 index: i + 1,
                 name,
@@ -380,8 +383,8 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                 >
                     <option value={SOURCE_NONE}>未选择</option>
                     {hasSource && <option value="directory">目录文件列表</option>}
-                    {hasSource && <option value="stdout">标准输出（stdout）</option>}
-                    {hasSource && <option value="stderr">标准错误（stderr）</option>}
+                    {hasSource && sourceNode?.node_type !== 'input' && <option value="stdout">标准输出（stdout）</option>}
+                    {hasSource && sourceNode?.node_type !== 'input' && <option value="stderr">标准错误（stderr）</option>}
                     {hasSource && sourceItems.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
                 </select>
                 {sourceIsFile && (
@@ -420,7 +423,7 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                         <div className="flex items-center gap-2">
                             <span className="px-2 py-1 rounded border border-[#c8d8ea] bg-[#eef5ff] text-[#4a90d9] text-[11px] font-medium inline-flex items-center">
                                 数据来源
-                                {String(branch.sourceKey).startsWith('out:') && branch.fileMode ? (
+                                {(String(branch.sourceKey).startsWith('out:') || String(branch.sourceKey).startsWith('in:')) && branch.fileMode ? (
                                     <>
                                         <SourceSep />
                                         {fileModeLabel(branch.fileMode)}
