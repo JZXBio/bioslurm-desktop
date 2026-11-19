@@ -1327,13 +1327,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         }
 
         if (panelRouteMergeNode) {
+            const targetSlots = inputSlotsOf(targetNode, flowOutputList);
             for (const e of edges || []) {
                 if (e.id === panelEdge.id) continue;
                 if (e.to_node_id !== targetId) continue;
                 if (edgeIsDashed(e)) continue;
                 const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
                 for (const m of meta?.mapping || []) {
-                    const idx = mappingSlotIndex(m, 'to', flowOutputList);
+                    const idx = mappingSlotIndex(m, 'to', targetSlots);
                     if (idx >= 0) set.add(idx);
                 }
             }
