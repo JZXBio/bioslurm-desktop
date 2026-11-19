@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { findNodeById } from '../../utils/tree';
 import { ArrowRightIcon, ExtractRecordIcon, EditPageIcon, SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon, BranchMergeIcon, BranchSplitIcon, RouteMergeIcon, RouteSplitIcon } from '../../../../icons/Navigate';
 import IOSlotsPanel from './IOSlotsPanel';
+import BranchInfoPanel from './BranchInfoPanel';
 import EllipsisText from '../../shared/EllipsisText';
 import { setDragging } from '../../shared/dragState';
 import ConfirmDialog from '../../shared/ConfirmDialog';
@@ -22,6 +23,7 @@ const BRANCH_NODE_W = 104;
 const BRANCH_NODE_H = 84;
 
 const nodeOutputCount = () => 1;
+
 const isBranchNode = (n) => n?.node_type === 'branch' || n?.snapshot?.kind === 'branch';
 const branchModeOf = (n) => n?.snapshot?.branchMode || n?.source?.branchMode || 'generator';
 const branchKindOf = (n) => n?.snapshot?.branchKind || n?.source?.branchKind || (branchModeOf(n) === 'merger' ? 'branch_merge' : 'branch_split');
@@ -31,7 +33,43 @@ const branchLabelOf = (kind) => ({
     branch_split: '分支产生',
     branch_merge: '分支合并',
 }[kind] || '分支');
-
+const routeBranchOptions = (node) => {
+    const branches = Array.isArray(node?.snapshot?.extractor?.branches) ? node.snapshot.extractor.branches : [];
+    const branch = branches[0];
+    const ex = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
+    const judgments = Array.isArray(ex?.judgments) ? ex.judgments : [];
+    const nodeName = node?.snapshot?.name || '路线分歧';
+    return judgments.map((jd, index) => ({
+        value: index + 1,
+        label: `${nodeName}${index + 1}${jd?.note ? ` · ${jd.note}` : ''}`,
+    }));
+};
+const routeMergeBranchOptions = (nodes) => {
+    const options = [];
+    const seen = new Set();
+    (nodes || []).forEach((node) => {
+        if (!isBranchNode(node) || branchKindOf(node) !== 'route_split') return;
+        routeBranchOptions(node).forEach((option) => {
+            if (seen.has(option.value)) return;
+            seen.add(option.value);
+            options.push({
+                value: `${node.id}:${option.value}`,
+                label: option.label,
+            });
+        });
+    });
+    return options;
+};
+const edgeMappingCount = (edge, fromNode, toNode, edgeMeta, flowInputList, flowOutputList) => {
+    if (!edge || !fromNode || !toNode) return 0;
+    const fromList = outputSlotsOf(fromNode, flowInputList);
+    const toList = inputSlotsOf(toNode, flowOutputList);
+    const mappings = edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)]?.mapping || [];
+    return mappings.filter((item) => (
+        mappingSlotIndex(item, 'from', fromList) >= 0
+        && mappingSlotIndex(item, 'to', toList) >= 0
+    )).length;
+};
 const nodeWidth = (n) => {
     if (n?.node_type === 'input') return INPUT_NODE_W;
     if (isBranchNode(n)) return BRANCH_NODE_W;
@@ -79,7 +117,9 @@ function loadCanvasView() {
 
 // kind 推导（五级）
 function deriveNodeKind(node) {
-    if (node?.source?.kind === 'branch' || node?.snapshot?.kind === 'branch' || node?.node_type === 'branch') return 'branch';
+    if (node?.source?.kind === 'branch' || node?.snapshot?.kind === 'branch' || node?.node_type === 'branch') {
+        return 'branch';
+    }
     if (node?.source?.kind === 'flow' || node?.source?.kind === 'command' || node?.source?.kind === 'extractor') {
         return node.source.kind;
     }
@@ -137,11 +177,15 @@ function boundsOf(list) {
 
 // 圆点中心（世界坐标）
 const inDot = (n) => {
-    if (isBranchNode(n)) return { x: (n.pos_x || 0) + 20, y: (n.pos_y || 0) + BRANCH_NODE_H / 2 };
+    if (isBranchNode(n)) {
+        return { x: (n.pos_x || 0) + 20, y: (n.pos_y || 0) + BRANCH_NODE_H / 2 };
+    }
     return { x: (n.pos_x || 0) + 6 + DOT / 2, y: (n.pos_y || 0) + NODE_H - ROW2_H / 2 };
 };
 const outDot = (n, index = 0) => {
-    if (isBranchNode(n)) return { x: (n.pos_x || 0) + BRANCH_NODE_W - 20, y: (n.pos_y || 0) + BRANCH_NODE_H / 2 };
+    if (isBranchNode(n)) {
+        return { x: (n.pos_x || 0) + BRANCH_NODE_W - 20, y: (n.pos_y || 0) + BRANCH_NODE_H / 2 };
+    }
     if (n?.node_type === 'extractor') {
         const count = Math.max(1, nodeOutputCount(n));
         const i = Math.max(0, Math.min(index, count - 1));
@@ -283,9 +327,27 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             showFlowToast('输入元素不能直接连接输出元素');
             return false;
         }
+        if (sourceNode?.node_type === 'input' && isBranchNode(targetNode) && branchKindOf(targetNode) === 'route_merge') {
+            showFlowToast('输入元素不能直接连接分歧汇合');
+            return false;
+        }
+        if (isBranchNode(sourceNode) && isBranchNode(targetNode)) {
+            showFlowToast('分歧节点不能直接连接另一个分歧节点');
+            return false;
+        }
+        if (isBranchNode(sourceNode) && branchKindOf(sourceNode) === 'route_split'
+            && (targetNode?.node_type === 'command' || targetNode?.node_type === 'flow')
+            && (edges || []).some((edge) => {
+                if (edge.to_node_id !== toNodeId) return false;
+                const otherFrom = (nodes || []).find((n) => n.id === edge.from_node_id);
+                return isBranchNode(otherFrom) && branchKindOf(otherFrom) === 'route_split';
+            })) {
+            showFlowToast('一个普通元素不能同时接收两条路线分歧出线');
+            return false;
+        }
         if (targetNode?.node_type === 'extractor') {
-            if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow') {
-                showFlowToast('解析器只能连接普通命令或 Flow 元素');
+            if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow' && sourceNode?.node_type !== 'input') {
+                showFlowToast('解析器只能连接普通命令、Flow 元素或输入元素');
                 return false;
             }
             if ((edges || []).some((e) => e.to_node_id === toNodeId)) {
@@ -916,9 +978,21 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         ));
     }, [edges]);
 
+    const openBranchMergePanel = useCallback((node, x, y) => {
+        setIoPanel((cur) => (
+            cur && cur.mode === 'branch-merge' && cur.nodeId === node.id
+                ? null
+                : { mode: 'branch-merge', nodeId: node.id, x, y }
+        ));
+    }, []);
+
     const openNodeEditor = useCallback((node) => {
         if (!node?.id) return;
         if (!rootFlowId && !onOpenChild) return;
+        if (isBranchNode(node) && branchKindOf(node) === 'route_merge') {
+            openBranchMergePanel(node, Math.max(20, window.innerWidth / 2 - 180), Math.max(20, window.innerHeight / 2 - 60));
+            return;
+        }
         if (deriveNodeKind(node) === 'extractor' || isBranchNode(node)) {
             openParserPanel(node, Math.max(20, window.innerWidth / 2 - 410), Math.max(20, window.innerHeight / 2 - 260));
             return;
@@ -933,13 +1007,17 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             return;
         }
         window.dispatchEvent(new CustomEvent('bioslurm-workspace-open-child', { detail }));
-    }, [rootFlowId, openParserPanel, onOpenChild]);
+    }, [rootFlowId, openParserPanel, openBranchMergePanel, onOpenChild]);
 
     // 第二排空白处单击：等 220ms 确认不是双击，再打开“输入 + 输出”
     // 第二排双击：打开输入/输出属性浮窗
     const handleRow2Click = useCallback((e, node) => {
         e.stopPropagation();
         nodeMovedRef.current = false;   // 双击本身就是要打开浮窗，清掉上一次拖拽的残留标记
+        if (isBranchNode(node) && branchKindOf(node) === 'route_merge') {
+            openBranchMergePanel(node, e.clientX, e.clientY);
+            return;
+        }
         if (deriveNodeKind(node) === 'extractor' || isBranchNode(node)) {
             openParserPanel(node, e.clientX, e.clientY);
             return;
@@ -950,7 +1028,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 ? null
                 : { mode: 'node', nodeId: node.id, x: e.clientX, y: e.clientY }
         ));
-    }, [openParserPanel]);
+    }, [openParserPanel, openBranchMergePanel]);
 
     const handleNodeContextMenu = useCallback((e, node) => {
         e.preventDefault();
@@ -965,6 +1043,12 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         }
         if (node.node_type === 'output') {
             setMenu({ type: 'output-node', nodeId: node.id, x: e.clientX, y: e.clientY });
+            return;
+        }
+        if (isBranchNode(node) && branchKindOf(node) === 'route_merge') {
+            setSelectedIds([node.id]);
+            setSelectedNode(node.id);
+            setMenu({ type: 'branch', nodeId: node.id, x: e.clientX, y: e.clientY });
             return;
         }
         if (node.node_type === 'extractor' || isBranchNode(node)) {
@@ -1049,6 +1133,88 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         return { counts, usedInputs, outputCounts, inputUsers };
     }, [edges, edgeMeta, nodeMap, flowInputList, flowOutputList]);
 
+    // 分歧汇合入线的整组校验：分歧必选且不能重复，映射数量必须相同且大于 0。
+    const routeMergeValidation = useMemo(() => {
+        const result = new Map();
+        const options = routeMergeBranchOptions(nodes);
+        (nodes || []).forEach((mergeNode) => {
+            if (!isBranchNode(mergeNode) || branchKindOf(mergeNode) !== 'route_merge') return;
+            const incoming = (edges || []).filter((edge) => edge.to_node_id === mergeNode.id);
+            if (incoming.length === 0) return;
+            const outputEdge = (edges || []).find((edge) => edge.from_node_id === mergeNode.id);
+            const downstream = outputEdge ? nodeMap.get(outputEdge.to_node_id) : null;
+            const keys = incoming.map((edge) => String(edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)]?.branchKey || ''));
+            const counts = incoming.map((edge) => {
+                const source = nodeMap.get(edge.from_node_id);
+                return edgeMappingCount(edge, source, downstream, edgeMeta, flowInputList, flowOutputList);
+            });
+            const targetSlots = inputSlotsOf(downstream, flowOutputList);
+            const targetIndices = incoming.map((edge) => {
+                const meta = edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)];
+                return [...new Set((meta?.mapping || [])
+                    .map((item) => mappingSlotIndex(item, 'to', targetSlots))
+                    .filter((index) => index >= 0))].sort((a, b) => a - b);
+            });
+            const targetSignature = targetIndices.map((indices) => indices.join(','));
+            const sameTargets = targetSignature.every((signature) => signature === targetSignature[0]);
+            const allSpecified = keys.every((key) => key && options.some((option) => option.value === key));
+            const allDistinct = new Set(keys).size === keys.length;
+            const countsValid = counts.every((count) => count > 0)
+                && new Set(counts).size === 1;
+            const invalid = !(allSpecified && allDistinct && countsValid && sameTargets);
+            const targetCounts = new Map();
+            if (!invalid) {
+                targetIndices[0].forEach((index) => targetCounts.set(index, incoming.length));
+            }
+            result.set(mergeNode.id, {
+                invalid,
+                counts,
+                targetNodeId: downstream?.id || null,
+                targetCounts,
+            });
+        });
+        return result;
+    }, [nodes, edges, edgeMeta, nodeMap, flowInputList, flowOutputList]);
+
+    // 校验通过的分歧汇合，其下游目标输入会得到每个入线各一个对号。
+    const mergeTargetChecks = useMemo(() => {
+        const result = new Map();
+        routeMergeValidation.forEach((state) => {
+            if (state.invalid || !state.targetNodeId || !state.targetCounts?.size) return;
+            const prev = result.get(state.targetNodeId) || new Map();
+            state.targetCounts.forEach((count, index) => {
+                prev.set(index, Math.max(prev.get(index) || 0, count));
+            });
+            result.set(state.targetNodeId, prev);
+        });
+        return result;
+    }, [routeMergeValidation]);
+
+    // 所有虚线映射实际落到哪个目标输入，供普通实线属性判断占用。
+    const dashedTargetUsage = useMemo(() => {
+        const result = new Map();
+        (edges || []).forEach((edge) => {
+            const from = nodeMap.get(edge.from_node_id);
+            const to = nodeMap.get(edge.to_node_id);
+            const isDashed = (isBranchNode(from) && branchKindOf(from) === 'route_split')
+                || (isBranchNode(to) && branchKindOf(to) === 'route_merge');
+            if (!isDashed) return;
+            const target = (isBranchNode(to) && branchKindOf(to) === 'route_merge')
+                ? nodeMap.get((edges || []).find((item) => item.from_node_id === to.id)?.to_node_id)
+                : to;
+            if (!target) return;
+            const targetSlots = inputSlotsOf(target, flowOutputList);
+            const meta = edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)];
+            const used = result.get(target.id) || new Set();
+            (meta?.mapping || []).forEach((item) => {
+                const index = mappingSlotIndex(item, 'to', targetSlots);
+                if (index >= 0) used.add(index);
+            });
+            if (used.size > 0) result.set(target.id, used);
+        });
+        return result;
+    }, [edges, edgeMeta, nodeMap, flowOutputList]);
+
     const ox = canvas.ox;
     const oy = canvas.oy;
 
@@ -1130,6 +1296,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         const set = new Set();
         const targetId = panelEdge?.to_node_id;
         if (!panelEdge || !targetId) return set;
+        (dashedTargetUsage.get(targetId) || []).forEach((index) => set.add(index));
         for (const e of edges || []) {
             if (!e || e.id === panelEdge.id) continue;
             if (e.to_node_id !== targetId) continue;
@@ -1142,19 +1309,77 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             }
         }
         return set;
-    }, [edges, edgeMeta, panelEdge, nodeMap, flowOutputList]);
+    }, [edges, edgeMeta, panelEdge, nodeMap, flowOutputList, dashedTargetUsage]);
 
-    const panelFromNodeRaw = panelEdge ? (nodeMap.get(panelEdge.from_node_id) || null) : null;
+    const panelEdgeSourceRaw = panelEdge ? (nodeMap.get(panelEdge.from_node_id) || null) : null;
+    const panelRouteSplitInputEdge = (panelEdgeSourceRaw && isBranchNode(panelEdgeSourceRaw) && branchKindOf(panelEdgeSourceRaw) === 'route_split')
+        ? (edges || []).find((edge) => edge.to_node_id === panelEdgeSourceRaw.id)
+        : null;
+    const panelFromNodeRaw = panelRouteSplitInputEdge
+        ? (nodeMap.get(panelRouteSplitInputEdge.from_node_id) || null)
+        : panelEdgeSourceRaw;
     const panelFromNode = panelFromNodeRaw?.node_type === 'input'
         ? { ...panelFromNodeRaw, snapshot: { ...panelFromNodeRaw.snapshot, inputList: flowInputList } }
         : panelFromNodeRaw;
-    const panelToNodeRaw = panelEdge ? (nodeMap.get(panelEdge.to_node_id) || null) : null;
+    const extractorSourceNodeRaw = ioPanel?.sourceNodeId ? (nodeMap.get(ioPanel.sourceNodeId) || null) : null;
+    const extractorSourceNode = extractorSourceNodeRaw?.node_type === 'input'
+        ? { ...extractorSourceNodeRaw, snapshot: { ...extractorSourceNodeRaw.snapshot, inputList: flowInputList } }
+        : extractorSourceNodeRaw;
+    const panelToNodeOriginal = panelEdge ? (nodeMap.get(panelEdge.to_node_id) || null) : null;
+    const panelMergeOutputEdge = (panelToNodeOriginal && isBranchNode(panelToNodeOriginal) && branchKindOf(panelToNodeOriginal) === 'route_merge')
+        ? (edges || []).find((edge) => edge.from_node_id === panelToNodeOriginal.id)
+        : null;
+    const panelToNodeRaw = panelMergeOutputEdge
+        ? (nodeMap.get(panelMergeOutputEdge.to_node_id) || null)
+        : panelToNodeOriginal;
     const panelToNode = panelToNodeRaw?.node_type === 'output'
         ? { ...panelToNodeRaw, snapshot: { ...panelToNodeRaw.snapshot, outputList: flowOutputList } }
         : panelToNodeRaw;
     // 浮窗里的对应关系 / 行顺序，按连线持久化（from::to）
     const panelEdgeKey = panelEdge ? makeEdgeKey(panelEdge.from_node_id, panelEdge.to_node_id) : null;
     const panelMeta = panelEdgeKey ? (edgeMeta?.[panelEdgeKey] || {}) : {};
+    const panelRouteSplitNode = (panelEdgeSourceRaw && isBranchNode(panelEdgeSourceRaw) && branchKindOf(panelEdgeSourceRaw) === 'route_split')
+        ? panelEdgeSourceRaw
+        : null;
+    const panelBranchOptions = panelRouteSplitNode ? routeBranchOptions(panelRouteSplitNode) : [];
+    const panelBranchNo = panelRouteSplitNode ? Number(panelMeta?.branchNo || 0) : 0;
+    const panelBranchConflict = panelRouteSplitNode && panelBranchNo > 0 && (edges || []).some((other) => (
+        other.id !== panelEdge?.id
+        && other.from_node_id === panelEdge?.from_node_id
+        && Number(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchNo || 0) === panelBranchNo
+    ));
+    const panelBranchInvalid = !!panelRouteSplitNode && (!panelBranchNo || panelBranchConflict || !panelBranchOptions.some((option) => option.value === panelBranchNo));
+    const panelRouteMergeNode = (panelToNodeOriginal && isBranchNode(panelToNodeOriginal) && branchKindOf(panelToNodeOriginal) === 'route_merge')
+        ? panelToNodeOriginal
+        : null;
+    const panelMergeOptions = panelRouteMergeNode ? routeMergeBranchOptions(nodes) : [];
+    const panelMergeBranchKey = panelRouteMergeNode ? String(panelMeta?.branchKey || '') : '';
+    const panelMergeConflict = panelRouteMergeNode && !!panelMergeBranchKey && (edges || []).some((other) => (
+        other.id !== panelEdge?.id
+        && other.to_node_id === panelEdge?.to_node_id
+        && String(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchKey || '') === panelMergeBranchKey
+    ));
+    const panelMergeInvalid = !!panelRouteMergeNode && (!panelMergeBranchKey || panelMergeConflict || !panelMergeOptions.some((option) => option.value === panelMergeBranchKey)
+        || !!routeMergeValidation.get(panelRouteMergeNode.id)?.invalid);
+    const panelViaNode = panelRouteMergeNode || panelRouteSplitNode || null;
+    const panelBranchSelect = panelRouteSplitNode ? {
+        options: panelBranchOptions,
+        value: panelBranchNo || '',
+        invalid: panelBranchInvalid,
+        onChange: (value) => {
+            if (!panelEdgeKey) return;
+            const next = Number(value) || 0;
+            updateEdgeMeta(panelEdgeKey, { ...panelMeta, branchNo: next || undefined });
+        },
+    } : panelRouteMergeNode ? {
+        options: panelMergeOptions,
+        value: panelMergeBranchKey,
+        invalid: panelMergeInvalid,
+        onChange: (value) => {
+            if (!panelEdgeKey) return;
+            updateEdgeMeta(panelEdgeKey, { ...panelMeta, branchKey: value || undefined });
+        },
+    } : null;
     const panelFromSlots = panelEdge
         ? outputSlotsOf(panelFromNode, flowInputList)
         : inputSlotsOf(panelNode, flowOutputList);
@@ -1185,10 +1410,19 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         if (!panelEdge) return set;
 
         // 目标是输出组件：整个流程的输出列表只能被用一次（跨所有输出组件）
-        const targetNode = nodeMap.get(panelEdge.to_node_id);
+        const edgeIsDashed = (edge) => {
+            const from = nodeMap.get(edge.from_node_id);
+            const to = nodeMap.get(edge.to_node_id);
+            return (isBranchNode(from) && branchKindOf(from) === 'route_split')
+                || (isBranchNode(to) && branchKindOf(to) === 'route_merge');
+        };
+        const targetNode = panelViaNode ? panelToNode : nodeMap.get(panelEdge.to_node_id);
+        if (!targetNode) return set;
+        const targetId = targetNode.id;
         if (targetNode && targetNode.node_type === 'output') {
             for (const e of edges || []) {
                 if (e.id === panelEdge.id) continue;
+                if (panelViaNode && edgeIsDashed(e)) continue;
                 const toNode = nodeMap.get(e.to_node_id);
                 if (!toNode || toNode.node_type !== 'output') continue;
                 const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
@@ -1200,7 +1434,22 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             return set;
         }
 
-        const users = edgeAgg.inputUsers.get(panelEdge.to_node_id);
+        if (panelViaNode) {
+            const targetSlots = inputSlotsOf(targetNode, flowOutputList);
+            for (const e of edges || []) {
+                if (e.id === panelEdge.id) continue;
+                if (e.to_node_id !== targetId) continue;
+                if (edgeIsDashed(e)) continue;
+                const meta = edgeMeta?.[makeEdgeKey(e.from_node_id, e.to_node_id)];
+                for (const m of meta?.mapping || []) {
+                    const idx = mappingSlotIndex(m, 'to', targetSlots);
+                    if (idx >= 0) set.add(idx);
+                }
+            }
+            return set;
+        }
+
+        const users = edgeAgg.inputUsers.get(targetId);
         if (!users) return set;
         users.forEach((keys, idx) => {
             let usedByOther = false;
@@ -1208,7 +1457,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             if (usedByOther) set.add(idx);
         });
         return set;
-    }, [edgeAgg, panelEdge, panelEdgeKey, edges, edgeMeta, nodeMap, flowOutputList]);
+    }, [edgeAgg, panelEdge, panelEdgeKey, panelViaNode, panelToNode, edges, edgeMeta, nodeMap, flowOutputList]);
 
     return (
         <div
@@ -1457,13 +1706,55 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 const isSelected = selectedEdgeId === edge.id
                                     || activeEdgeId === edge.id
                                     || selectedEdgeIds.includes(edge.id);
-                                const linkCount = edgeAgg.counts.get(edge.id) || 0;
+                                let linkCount = edgeAgg.counts.get(edge.id) || 0;
                                 const midX = (x1 + x2) / 2;
                                 const midY = (y1 + y2) / 2;
                                 const branchDashed = (
                                     (isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_split')
                                     || (isBranchNode(toNode) && branchKindOf(toNode) === 'route_merge')
                                 );
+                                const routeSplitEdge = isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_split';
+                                const routeMergeEdge = isBranchNode(toNode) && branchKindOf(toNode) === 'route_merge';
+                                const branchOptions = routeSplitEdge ? routeBranchOptions(fromNode) : [];
+                                const branchNo = routeSplitEdge ? Number(edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)]?.branchNo || 0) : 0;
+                                const branchConflict = routeSplitEdge && branchNo > 0 && (edges || []).some((other) => (
+                                    other.id !== edge.id
+                                    && other.from_node_id === edge.from_node_id
+                                    && Number(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchNo || 0) === branchNo
+                                ));
+                                const branchInvalid = routeSplitEdge && (!branchNo || branchConflict || !branchOptions.some((option) => option.value === branchNo));
+                                const mergeOptions = routeMergeEdge ? routeMergeBranchOptions(nodes) : [];
+                                const mergeBranchKey = routeMergeEdge ? String(edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)]?.branchKey || '') : '';
+                                const mergeConflict = routeMergeEdge && !!mergeBranchKey && (edges || []).some((other) => (
+                                    other.id !== edge.id
+                                    && other.to_node_id === edge.to_node_id
+                                    && String(edgeMeta?.[makeEdgeKey(other.from_node_id, other.to_node_id)]?.branchKey || '') === mergeBranchKey
+                                ));
+                                const mergeInvalid = routeMergeEdge && (!mergeBranchKey || mergeConflict || !mergeOptions.some((option) => option.value === mergeBranchKey));
+                                const mergeGroupInvalid = routeMergeEdge ? !!routeMergeValidation.get(toNode?.id)?.invalid : false;
+                                if (routeSplitEdge || routeMergeEdge) {
+                                    const routeSplitInputEdge = routeSplitEdge
+                                        ? (edges || []).find((item) => item.to_node_id === fromNode?.id)
+                                        : null;
+                                    const routeMergeOutputEdge = routeMergeEdge
+                                        ? (edges || []).find((item) => item.from_node_id === toNode?.id)
+                                        : null;
+                                    const effectiveFrom = routeSplitInputEdge
+                                        ? nodeMap.get(routeSplitInputEdge.from_node_id)
+                                        : fromNode;
+                                    const effectiveTo = routeMergeOutputEdge
+                                        ? nodeMap.get(routeMergeOutputEdge.to_node_id)
+                                        : toNode;
+                                    const fromList = outputSlotsOf(effectiveFrom, flowInputList);
+                                    const toList = inputSlotsOf(effectiveTo, flowOutputList);
+                                    const edgeMappings = edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)]?.mapping || [];
+                                    linkCount = edgeMappings.filter((item) => (
+                                        mappingSlotIndex(item, 'from', fromList) >= 0
+                                        && mappingSlotIndex(item, 'to', toList) >= 0
+                                    )).length;
+                                }
+                                const routeSplitCountInvalid = routeSplitEdge && linkCount <= 0;
+                                const branchInvalidEdge = branchInvalid || mergeInvalid || mergeGroupInvalid || routeSplitCountInvalid;
 
                                 return (
                                     <g key={edge.id}>
@@ -1539,7 +1830,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         />
                                         <path
                                             d={getPath(x1, y1, x2, y2)}
-                                            stroke={isSelected ? '#4a90d9' : '#999'}
+                                            stroke={isSelected ? '#4a90d9' : (branchInvalidEdge ? '#d9534f' : '#999')}
                                             strokeWidth={isSelected ? 3 : 2}
                                             strokeDasharray={branchDashed ? '7,5' : undefined}
                                             fill="none"
@@ -1700,12 +1991,19 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         : branchKind === 'branch_split'
                                             ? BranchSplitIcon
                                             : BranchMergeIcon;
+                                const inputTone = 'bg-[#f0f0f0] border-[#888]';
                                 return (
                                     <div
                                         key={node.id}
                                         data-node-id={node.id}
                                         className="absolute select-none overflow-visible"
-                                        style={{ left: (node.pos_x || 0) + ox, top: (node.pos_y || 0) + oy, width: BRANCH_NODE_W, height: BRANCH_NODE_H, zIndex: zIndexById.get(node.id) || 10 }}
+                                        style={{
+                                            left: (node.pos_x || 0) + ox,
+                                            top: (node.pos_y || 0) + oy,
+                                            width: BRANCH_NODE_W,
+                                            height: BRANCH_NODE_H,
+                                            zIndex: zIndexById.get(node.id) || 10,
+                                        }}
                                         onMouseDown={(e) => handleNodeMouseDown(e, node)}
                                         onMouseUp={(e) => handleNodeMouseUp(e, node)}
                                         onDoubleClick={(e) => handleRow2Click(e, node)}
@@ -1724,7 +2022,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                             <BranchIcon className="w-7 h-7 text-[#2f6fd0]" />
                                         </div>
                                         <span
-                                            className="absolute w-3 h-3 rounded-full border cursor-crosshair bg-[#f0f0f0] border-[#888]"
+                                            className={`absolute w-3 h-3 rounded-full border cursor-crosshair ${inputTone}`}
                                             style={{ left: 14, top: BRANCH_NODE_H / 2 - 6 }}
                                             title="分支输入"
                                             onMouseDown={(e) => {
@@ -1743,7 +2041,9 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                             }}
                                         />
                                         <span
-                                            className={`absolute w-3 h-3 rounded-full border cursor-crosshair ${(dragConn && dragConn.nodeId === node.id) || armedFrom === node.id ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30' : 'bg-blue-300 border-blue-500'}`}
+                                            className={`absolute w-3 h-3 rounded-full border cursor-crosshair ${(dragConn && dragConn.nodeId === node.id) || armedFrom === node.id
+                                                ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
+                                                : 'bg-blue-300 border-blue-500'}`}
                                             style={{ right: 14, top: BRANCH_NODE_H / 2 - 6 }}
                                             title="分支输出"
                                             onMouseDown={(e) => handleOutputMouseDown(e, node, 0)}
@@ -1890,7 +2190,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                             className={`w-3 h-3 rounded-full cursor-crosshair border ${(() => {
                                                 const inputs = node.snapshot?.inputList || [];
                                                 const used = edgeAgg.usedInputs.get(node.id);
-                                                const allUsed = inputs.length > 0 && used && inputs.every((_, i) => used.has(i));
+                                                const mergeUsed = mergeTargetChecks.get(node.id);
+                                                const allUsed = inputs.length > 0 && inputs.every((_, i) => used?.has(i) || mergeUsed?.has(i));
                                                 return allUsed
                                                     ? 'bg-[#34c46a] border-[#1f8f4c] ring-2 ring-[#34c46a]/25'
                                                     : 'bg-gray-300 border-gray-500';
@@ -1939,7 +2240,23 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             </div>
 
             {/* 输入/输出浮窗 */}
-                    {isActive && ioPanel && (panelNodeRaw || (panelEdge && panelFromNode && panelToNode)) && createPortal(
+                    {isActive && ioPanel?.mode === 'branch-merge' && (
+                <BranchInfoPanel
+                    title="分歧汇合"
+                    description="收集所有分歧，任意一条被执行过即进入下一步。"
+                    anchor={{ x: ioPanel.x, y: ioPanel.y }}
+                    getBounds={() => {
+                        const el = containerRef.current;
+                        const host = (el && el.closest && el.closest('[data-editor-window]')) || el;
+                        if (!host || !host.getBoundingClientRect) return null;
+                        const r = host.getBoundingClientRect();
+                        return { left: r.left, top: r.top, width: r.width, height: r.height };
+                    }}
+                    onClose={() => setIoPanel(null)}
+                />
+            )}
+
+            {isActive && ioPanel?.mode !== 'branch-merge' && ioPanel && (panelNodeRaw || (panelEdge && panelFromNode && panelToNode)) && createPortal(
                 <IOSlotsPanel
                     key={ioPanel.mode === 'edge'
                         ? `edge_${ioPanel.edgeId}`
@@ -1949,6 +2266,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     edge={panelEdge}
                     fromNode={panelFromNode}
                     toNode={panelToNode}
+                    viaNode={panelViaNode}
                     anchor={{ x: ioPanel.x, y: ioPanel.y }}
                     getBounds={() => {
                         const el = containerRef.current;
@@ -1965,7 +2283,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     meta={panelMetaUi}
                     portalTarget={portalEl}
                     placeholders={flowPlaceholders}
-                    extractorSourceNode={ioPanel?.sourceNodeId ? nodeMap.get(ioPanel.sourceNodeId) : null}
+                    extractorSourceNode={extractorSourceNode}
+                    branchSelect={panelBranchSelect}
                     onExtractorChange={(nextConfig) => {
                         if (!ioPanel?.nodeId) return;
                         mapNodes((n) => (n.id === ioPanel.nodeId
@@ -2005,8 +2324,9 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     onPlaceholderOverride={handlePlaceholderOverride}
                     aUnique={panelToNodeRaw?.node_type === 'output'}
                     blockedB={blockedB}
-                    blockedBInputs={blockedInB}
+                    blockedBInputs={panelViaNode ? blockedB : blockedInB}
                     usedInputs={panelUsage.usedInputs}
+                    mergeChecks={panelNode?.id ? mergeTargetChecks.get(panelNode.id) : null}
                     outputCounts={ioPanel?.mode === 'output-source' ? panelOutputSourceCounts : panelUsage.outputCounts}
                     inputTotalCounts={inputTotalCounts}
                     inputCurrentCounts={panelUsage.outputCounts}
@@ -2023,7 +2343,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                         const newToIds = new Set(nextMapping.map((m) => m.toSlotId).filter(Boolean));
                         updateEdgeMeta(panelEdgeKey, { ...next, mapping: nextMapping });
                         // 一一对应：同一个输入槽只能属于一条连线
-                        if (newTos.size > 0 && toId) {
+                        if (newTos.size > 0 && toId && !panelViaNode) {
                             const targetIsOutput = (nodeMap.get(toId) || null)?.node_type === 'output';
                             Object.entries(edgeMeta || {}).forEach(([k, meta]) => {
                                 if (k === panelEdgeKey) return;
@@ -2195,6 +2515,27 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             >
                                 <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
                                 删除该圆点的所有连线
+                            </button>
+                        </>
+                    ) : menu.type === 'branch' ? (
+                        <>
+                            <button
+                                onClick={() => {
+                                    const branchNode = nodeMap.get(menu.nodeId);
+                                    setMenu(null);
+                                    if (branchNode) openBranchMergePanel(branchNode, menu.x, menu.y);
+                                }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
+                                信息
+                            </button>
+                            <button
+                                onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
+                                className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#b03030] hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
+                                删除
                             </button>
                         </>
                     ) : menu.type === 'edge' ? (
