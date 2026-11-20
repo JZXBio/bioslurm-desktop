@@ -82,14 +82,16 @@ select,
 .transfer-dots {
     display: inline-grid;
     grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
     gap: 2px;
-    flex-shrink: 0;
+    box-sizing: border-box;
     vertical-align: middle;
+    flex-shrink: 0;
 }
 
 .transfer-dot {
     width: 100%;
-    aspect-ratio: 1;
+    height: 100%;
     border-radius: 1px;
     background: #55555f;
     animation: transfer-dot-cycle 1.6s linear infinite;
@@ -102,6 +104,36 @@ select,
         box-shadow: 0 0 3px rgba(52, 196, 106, 0.55);
     }
     25%,
+    100% {
+        background: #55555f;
+        box-shadow: none;
+    }
+}
+
+.transfer-pulse-dots {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    flex-shrink: 0;
+    vertical-align: middle;
+}
+
+.transfer-pulse-dot {
+    width: 3px;
+    height: 3px;
+    border-radius: 1px;
+    background: #55555f;
+    animation: transfer-pulse-dot 1.2s linear infinite;
+}
+
+@keyframes transfer-pulse-dot {
+    0%,
+    32% {
+        background: #34c46a;
+        box-shadow: 0 0 3px rgba(52, 196, 106, 0.55);
+    }
+    33%,
     100% {
         background: #55555f;
         box-shadow: none;

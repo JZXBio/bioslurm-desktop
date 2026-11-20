@@ -130,7 +130,7 @@ const TASK_STATUS_TEXT = {
 };
 
 function TransferSpinner({ size = 12 }) {
-    const delays = [0, -0.4, -1.2, -0.8];
+    const delays = [0, -1.2, -0.4, -0.8];
     return (
         <span
             className="transfer-dots"
@@ -141,6 +141,21 @@ function TransferSpinner({ size = 12 }) {
                 <span
                     key={index}
                     className="transfer-dot"
+                    style={{ animationDelay: `${delay}s` }}
+                />
+            ))}
+        </span>
+    );
+}
+
+function TransferPulseDots() {
+    const delays = [0, -0.4, -0.8];
+    return (
+        <span className="transfer-pulse-dots" aria-hidden="true">
+            {delays.map((delay, index) => (
+                <span
+                    key={index}
+                    className="transfer-pulse-dot"
                     style={{ animationDelay: `${delay}s` }}
                 />
             ))}
@@ -387,7 +402,7 @@ const ChildRow = memo(function ChildRow({
             {renderTimeOrProgress()}
 
             <span
-                className={`self-center ${
+                className={`self-center flex items-center justify-center ${
                     FILE_STATUS_COLOR[child.status] || 'text-gray-500'
                 }`}
                 style={{ fontSize: '11px' }}
@@ -575,7 +590,7 @@ const EntryBlock = memo(function EntryBlock({
                     }`}
                 >
                     {entry.status === FILE_STATUS.RUNNING
-                        ? null
+                        ? <TransferPulseDots />
                         : (FILE_STATUS_ICON[entry.status] || '?')}
                 </span>
 
@@ -826,7 +841,7 @@ function TransferItem({ task, onResume, onDiscard }) {
                 </span>
 
                 <span
-                    className="text-base flex-shrink-0"
+                    className="text-base flex-shrink-0 flex items-center justify-center"
                     title={TASK_STATUS_TEXT[status] || status}
                 >
                     {status === TRANSFER_STATUS.RUNNING
