@@ -129,6 +129,21 @@ const TASK_STATUS_TEXT = {
     [TRANSFER_STATUS.PAUSED]: '已暂停',
 };
 
+function TransferSpinner({ size = 12, className = '' }) {
+    return (
+        <svg
+            className={`animate-spin ${className}`}
+            style={{ width: size, height: size }}
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+        >
+            <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
+            <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+    );
+}
+
 function isFinalStatus(status) {
     return (
         status === FILE_STATUS.SUCCESS ||
@@ -373,7 +388,9 @@ const ChildRow = memo(function ChildRow({
                 }`}
                 style={{ fontSize: '11px' }}
             >
-                {FILE_STATUS_ICON[child.status] || '?'}
+                {child.status === FILE_STATUS.RUNNING
+                    ? <TransferSpinner size={12} className="text-blue-400" />
+                    : (FILE_STATUS_ICON[child.status] || '?')}
             </span>
 
             <span className="self-center" style={{ fontSize: '11px' }}>
@@ -553,7 +570,9 @@ const EntryBlock = memo(function EntryBlock({
                         FILE_STATUS_COLOR[entry.status] || 'text-gray-500'
                     }`}
                 >
-                    {FILE_STATUS_ICON[entry.status] || '?'}
+                    {entry.status === FILE_STATUS.RUNNING
+                        ? <TransferSpinner size={12} className="text-blue-400" />
+                        : (FILE_STATUS_ICON[entry.status] || '?')}
                 </span>
 
                 {canCancelEntry && (
@@ -806,7 +825,9 @@ function TransferItem({ task, onResume, onDiscard }) {
                     className="text-base flex-shrink-0"
                     title={TASK_STATUS_TEXT[status] || status}
                 >
-                    {TASK_STATUS_ICON[status] || '❓'}
+                    {status === TRANSFER_STATUS.RUNNING
+                        ? <TransferSpinner size={14} className="text-blue-400" />
+                        : (TASK_STATUS_ICON[status] || '❓')}
                 </span>
 
                 {isRunning && (
