@@ -275,6 +275,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         inputFields,
         placeholderHints,
         preSelectFields,
+        refreshSoftwareInterfaces,
     } = useSoftwareOptions({
         visible,
         userUuid,
@@ -401,6 +402,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
     };
 
     const openCreate = () => {
+        refreshSoftwareInterfaces?.();
         const next = makeDefaultDraft();
         if (homeDir) {
             next.intermediate = absolutizePath(next.intermediate, homeDir);
@@ -420,7 +422,8 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         setCreateOpen(true);
     };
 
-    const openRunEditor = async (run) => {        const config = run.config || {};
+    const openRunEditor = async (run) => {        refreshSoftwareInterfaces?.();
+        const config = run.config || {};
         setRunMenu(null);
         setDraftId(run.id);
         setDraft({
