@@ -2437,7 +2437,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         {[
                             ['all', '全部'],
                             ['internal', '软件接口（不含外源）'],
-                            ['external', '只含外源（路径不等于符号环境）'],
+                            ['external', '只含外源（路径≠所属环境）'],
                             ['manual', '手动'],
                             ['auto', '自动'],
                         ].map(([v, l]) => (
