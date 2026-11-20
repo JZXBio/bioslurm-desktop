@@ -1213,25 +1213,47 @@ function TransferPanel({
         const filesToUpload = localFiles.filter((f) => localSelected.includes(f.id));
 
         const activeStatuses = new Set(['pending', 'running', 'verifying']);
-        const normalizeDir = (value) => String(value || '').replace(/[\\/]+$/, '');
-        const inFlightNames = new Set();
+        const joinRemotePath = (dir, rel) => {
+            const base = String(dir || '').replace(/\/+$/, '');
+            const cleanRel = String(rel || '').replace(/^\/+/, '');
+            if (!base || base === '/') return `/${cleanRel}`;
+            return `${base}/${cleanRel}`;
+        };
+        const inFlightTargets = new Set();
         for (const task of transferTasks || []) {
             if (task.direction !== 'upload') continue;
             if (!['pending', 'running', 'paused'].includes(task.status)) continue;
-            if (normalizeDir(task.sourcePath) !== normalizeDir(localPath)) continue;
-            if (normalizeDir(task.targetPath) !== normalizeDir(remotePath)) continue;
             for (const entry of task.entries || []) {
+                const entryRel = entry.relPath || entry.name;
                 if (!entry?.name) continue;
-                if (!activeStatuses.has(entry.status)) continue;
-                inFlightNames.add(String(entry.name).toLowerCase());
+                if (entry.isDirectory) {
+                    inFlightTargets.add(joinRemotePath(task.targetPath, entryRel));
+                    for (const child of entry.children || []) {
+                        if (child.isDirectory) continue;
+                        if (!activeStatuses.has(child.status)) continue;
+                        inFlightTargets.add(joinRemotePath(task.targetPath, child.relPath || child.name));
+                    }
+                } else if (activeStatuses.has(entry.status)) {
+                    inFlightTargets.add(joinRemotePath(task.targetPath, entryRel));
+                }
             }
         }
-        const skippedFiles = filesToUpload.filter((file) => inFlightNames.has(String(file.name).toLowerCase()));
-        let uploadFiles = filesToUpload.filter((file) => !inFlightNames.has(String(file.name).toLowerCase()));
+
+        const skippedFiles = [];
+        let uploadFiles = [];
+        for (const file of filesToUpload) {
+            const target = joinRemotePath(remotePath, file.name);
+            const prefix = target.endsWith('/') ? target : `${target}/`;
+            const occupied = file.isDirectory
+                ? [...inFlightTargets].some((path) => path === target || path.startsWith(prefix))
+                : inFlightTargets.has(target);
+            if (occupied) skippedFiles.push(file);
+            else uploadFiles.push(file);
+        }
         if (skippedFiles.length > 0) {
             const first = skippedFiles[0].name;
             const suffix = skippedFiles.length > 1 ? ` 等 ${skippedFiles.length} 个文件` : '';
-            toast.warning(`「${first}」${suffix}正在传输中，已跳过`);
+            toast.warning(`「${first}」${suffix}的远程目标正在被其他任务传输，已跳过`);
         }
         if (uploadFiles.length === 0) return;
 
