@@ -7,6 +7,7 @@ import useTransferStore, {
 } from '../../store/transferStore';
 import { useTimezone } from '../../hooks/useTimezone';
 import { useConfirm } from './hooks/useConfirm';
+import { useToast } from './hooks/useToast';
 
 function formatSize(bytes) {
     if (bytes === undefined || bytes === null) return '—';
@@ -630,8 +631,10 @@ const EntryBlock = memo(function EntryBlock({
 // ============================================================
 function TransferItem({ task, onResume, onDiscard }) {
     const cancelTask = useTransferStore((s) => s.cancelTask);
+    const pauseTask = useTransferStore((s) => s.pauseTask);
     const removeTask = useTransferStore((s) => s.removeTask);
     const confirm = useConfirm();
+    const toast = useToast();
     const tz = useTimezone();
 
     const {
@@ -717,6 +720,19 @@ function TransferItem({ task, onResume, onDiscard }) {
         cancelTask(id);
     }, [id, cancelTask, confirm]);
 
+    const handlePauseTask = useCallback(async () => {
+        try {
+            const res = await window.electronAPI.transferPause({ taskId: id });
+            if (!res?.success) {
+                toast.error(`暂停失败: ${res?.error || '未知错误'}`);
+                return;
+            }
+            pauseTask(id);
+        } catch (e) {
+            toast.error(`暂停异常: ${e.message}`);
+        }
+    }, [id, pauseTask, toast]);
+
     const handleRemove = useCallback(async () => {
         try {
             await window.electronAPI.transferHideTasks({ taskIds: [id] });
@@ -794,19 +810,37 @@ function TransferItem({ task, onResume, onDiscard }) {
                 </span>
 
                 {isRunning && (
-                    <button
-                        onClick={handleCancelTask}
-                        className={`text-xs flex-shrink-0
-                                   w-5 h-5 flex items-center justify-center rounded
-                                   transition-colors ${
-                                       isDownload
-                                           ? 'text-sky-100 hover:text-white hover:bg-sky-500/30'
-                                           : 'text-orange-100 hover:text-white hover:bg-orange-500/30'
-                                   }`}
-                        title="取消整个任务"
-                    >
-                        ✕
-                    </button>
+                    <>
+                        <button
+                            onClick={handlePauseTask}
+                            className={`text-xs flex-shrink-0
+                                       w-5 h-5 flex items-center justify-center rounded
+                                       transition-colors ${
+                                           isDownload
+                                               ? 'text-sky-100 hover:text-white hover:bg-sky-500/30'
+                                               : 'text-orange-100 hover:text-white hover:bg-orange-500/30'
+                                       }`}
+                            title="暂停任务"
+                        >
+                            <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="currentColor">
+                                <rect x="2" y="1.5" width="2.2" height="7" rx="0.6" />
+                                <rect x="5.8" y="1.5" width="2.2" height="7" rx="0.6" />
+                            </svg>
+                        </button>
+                        <button
+                            onClick={handleCancelTask}
+                            className={`text-xs flex-shrink-0
+                                       w-5 h-5 flex items-center justify-center rounded
+                                       transition-colors ${
+                                           isDownload
+                                               ? 'text-sky-100 hover:text-white hover:bg-sky-500/30'
+                                               : 'text-orange-100 hover:text-white hover:bg-orange-500/30'
+                                       }`}
+                            title="取消整个任务"
+                        >
+                            ✕
+                        </button>
+                    </>
                 )}
 
                 {isPaused && (
