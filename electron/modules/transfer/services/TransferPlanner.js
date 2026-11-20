@@ -2,9 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import {
-    getSshClient,
-    getConnectedStatus,
-    getSftpClient,
+    ensureSftp,
 } from '../../../services/ssh/SSHConnectionPool.js';
 import { executeCommand } from '../../../services/ssh/SSHCommandExecutor.js';
 import {
@@ -19,26 +17,6 @@ import {
 // shell 安全引用
 // ============================================================
 const shellQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
-
-// ============================================================
-// 确保 SFTP
-// ============================================================
-async function ensureSftp() {
-    const existing = getSftpClient();
-    if (existing) return existing;
-
-    const client = getSshClient();
-    if (!client || !getConnectedStatus()) {
-        throw new Error('未连接到服务器');
-    }
-
-    return new Promise((resolve, reject) => {
-        client.sftp((err, sftp) => {
-            if (err) reject(new Error('SFTP 连接失败: ' + err.message));
-            else resolve(sftp);
-        });
-    });
-}
 
 // ============================================================
 // 远端路径拼接

@@ -1212,7 +1212,7 @@ function TransferPanel({
 
         const filesToUpload = localFiles.filter((f) => localSelected.includes(f.id));
 
-        const activeStatuses = new Set(['pending', 'running', 'verifying']);
+        const activeStatuses = new Set(['pending', 'running', 'verifying', 'paused']);
         const joinRemotePath = (dir, rel) => {
             const base = String(dir || '').replace(/\/+$/, '');
             const cleanRel = String(rel || '').replace(/^\/+/, '');
@@ -1227,7 +1227,9 @@ function TransferPanel({
                 const entryRel = entry.relPath || entry.name;
                 if (!entry?.name) continue;
                 if (entry.isDirectory) {
-                    inFlightTargets.add(joinRemotePath(task.targetPath, entryRel));
+                    if (activeStatuses.has(entry.status)) {
+                        inFlightTargets.add(joinRemotePath(task.targetPath, entryRel));
+                    }
                     for (const child of entry.children || []) {
                         if (child.isDirectory) continue;
                         if (!activeStatuses.has(child.status)) continue;

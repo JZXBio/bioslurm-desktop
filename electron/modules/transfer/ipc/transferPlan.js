@@ -37,6 +37,39 @@ import {
 // ============================================================
 const taskControls = new Map();
 
+const TASK_FILE_CONCURRENCY = 3;
+const GLOBAL_FILE_CONCURRENCY = 5;
+
+class FileTransferSemaphore {
+    constructor(limit) {
+        this.limit = limit;
+        this.active = 0;
+        this.queue = [];
+    }
+
+    acquire() {
+        return new Promise((resolve) => {
+            if (this.active < this.limit) {
+                this.active++;
+                resolve();
+                return;
+            }
+            this.queue.push(resolve);
+        });
+    }
+
+    release() {
+        if (this.queue.length > 0) {
+            const next = this.queue.shift();
+            next();
+            return;
+        }
+        this.active = Math.max(0, this.active - 1);
+    }
+}
+
+const globalFileSemaphore = new FileTransferSemaphore(GLOBAL_FILE_CONCURRENCY);
+
 export function getTaskControl(taskId) {
     return taskControls.get(taskId);
 }
@@ -46,11 +79,17 @@ export function ensureTaskControl(taskId) {
         taskControls.set(taskId, {
             cancelled: false,
             paused: false,
+            running: false,
             currentRead: null,
             currentWrite: null,
             currentFileName: null,
             currentFileRelPath: null,
             cancelledFiles: new Set(),
+            pausedFiles: new Set(),
+            activeStreams: new Map(),
+            extraFiles: [],
+            wakeWorkers: null,
+            enqueueFile: null,
         });
     }
     return taskControls.get(taskId);
@@ -69,6 +108,29 @@ function isFileCancelled(ctl, f) {
         ctl.cancelledFiles.has(f.name) ||
         (f.rel_path && ctl.cancelledFiles.has(f.rel_path))
     );
+}
+
+function isFilePaused(ctl, f) {
+    if (!ctl || !ctl.pausedFiles) return false;
+    return (
+        ctl.pausedFiles.has(f.name) ||
+        (f.rel_path && ctl.pausedFiles.has(f.rel_path))
+    );
+}
+
+function clearFileMarker(ctl, set, f) {
+    if (!ctl || !set) return;
+    set.delete(f.name);
+    if (f.rel_path) set.delete(f.rel_path);
+}
+
+export function destroyActiveStreams(ctl, matcher = null) {    if (!ctl?.activeStreams) return;
+    for (const [fileCtl, streams] of ctl.activeStreams.entries()) {
+        if (matcher && !matcher(fileCtl)) continue;
+        try { streams.read?.destroy(); } catch (e) {}
+        try { streams.write?.destroy(); } catch (e) {}
+        ctl.activeStreams.delete(fileCtl);
+    }
 }
 
 // ============================================================
@@ -491,6 +553,22 @@ export function registerTransferPlanIpc() {
         ctl.cancelled = false;
         ctl.paused = false;
         ctl.cancelledFiles.clear();
+        ctl.pausedFiles.clear();
+        ctl.extraFiles = [];
+
+        const files = await getFilesByTask(taskId);
+        for (const f of files) {
+            if (f.status !== 'paused') continue;
+            await updateTransferFile(f.id, { status: 'pending' });
+            if (ctl.running && ctl.enqueueFile) ctl.enqueueFile(f);
+            event.sender.send('transfer:file-status', {
+                taskId,
+                fileName: f.name,
+                relPath: f.rel_path,
+                entryId: f.entry_id,
+                status: 'pending',
+            });
+        }
 
         runTask(event, task, ctl).catch((err) => {
             console.error(`❌ 恢复任务 ${taskId} 异常:`, err);
@@ -560,6 +638,8 @@ export function registerTransferPlanIpc() {
         ctl.cancelled = false;
         ctl.paused = false;
         ctl.cancelledFiles.clear();
+        ctl.pausedFiles.clear();
+        ctl.extraFiles = [];
 
         const files = await getFilesByTask(taskId);
         if (files.length === 0) {
@@ -593,13 +673,84 @@ export function registerTransferPlanIpc() {
         const ctl = taskControls.get(taskId);
         if (ctl) {
             ctl.paused = true;
-            try { ctl.currentRead?.destroy(); } catch (e) {}
-            try { ctl.currentWrite?.destroy(); } catch (e) {}
-            ctl.currentRead = null;
-            ctl.currentWrite = null;
+            destroyActiveStreams(ctl);
         }
 
         await updateTransferTask(taskId, { status: 'paused' });
+        return { success: true };
+    });
+
+    // 暂停单个文件
+    ipcMain.handle('transfer:pause-file', async (event, payload) => {
+        const { taskId, fileName, relPath } = payload || {};
+        if (!taskId || !fileName) return { success: false, error: '缺少参数' };
+
+        const ctl = ensureTaskControl(taskId);
+        ctl.pausedFiles.add(fileName);
+        if (relPath) ctl.pausedFiles.add(relPath);
+
+        for (const fileCtl of ctl.activeStreams.keys()) {
+            if (fileCtl.fileName === fileName || (relPath && fileCtl.relPath === relPath)) {
+                fileCtl.filePaused = true;
+                destroyActiveStreams(ctl, (candidate) => candidate === fileCtl);
+                break;
+            }
+        }
+
+        const files = await getFilesByTask(taskId);
+        const target = files.find((f) => (relPath ? f.rel_path === relPath : f.name === fileName));
+        if (target) {
+            await updateTransferFile(target.id, { status: 'paused' });
+            event.sender.send('transfer:file-status', {
+                taskId,
+                fileName: target.name,
+                relPath: target.rel_path,
+                entryId: target.entry_id,
+                status: 'paused',
+            });
+        }
+
+        return { success: true };
+    });
+
+    // 恢复单个文件
+    ipcMain.handle('transfer:resume-file', async (event, payload) => {
+        const { taskId, fileName, relPath } = payload || {};
+        if (!taskId || !fileName) return { success: false, error: '缺少参数' };
+
+        const task = await getTransferTask(taskId);
+        if (!task) return { success: false, error: '任务不存在' };
+
+        const ctl = ensureTaskControl(taskId);
+        ctl.pausedFiles.delete(fileName);
+        if (relPath) ctl.pausedFiles.delete(relPath);
+        ctl.cancelledFiles.delete(fileName);
+        if (relPath) ctl.cancelledFiles.delete(relPath);
+        ctl.paused = false;
+
+        const files = await getFilesByTask(taskId);
+        const target = files.find((f) => (relPath ? f.rel_path === relPath : f.name === fileName));
+        if (!target) return { success: false, error: '文件不存在' };
+
+        await updateTransferFile(target.id, { status: 'pending' });
+        event.sender.send('transfer:file-status', {
+            taskId,
+            fileName: target.name,
+            relPath: target.rel_path,
+            entryId: target.entry_id,
+            status: 'pending',
+        });
+
+        if (ctl.running && ctl.enqueueFile) {
+            ctl.enqueueFile(target);
+        } else if (ctl.running) {
+            ctl.extraFiles?.push(target);
+        } else {
+            runTask(event, task, ctl).catch((err) => {
+                console.error(`❌ 恢复文件 ${fileName} 异常:`, err);
+            });
+        }
+
         return { success: true };
     });
 
@@ -613,279 +764,385 @@ async function runTask(event, task, ctl) {
     const taskId = task.id;
     const { sender } = event;
 
-    await updateTransferTask(taskId, { status: 'running', error: '' });
+    if (ctl.running) return;
+    ctl.running = true;
 
-    const files = await getFilesByTask(taskId);
-
-    const dirs = files
-        .filter((f) => f.is_directory)
-        .sort((a, b) => a.rel_path.split('/').length - b.rel_path.split('/').length);
-    const fileList = files.filter((f) => !f.is_directory);
-
-    // 建目录
-    for (const d of dirs) {
-        if (ctl.cancelled || ctl.paused) break;
-
-        if (d.status === 'success') continue;
-        if (d.status === 'cancelled') continue;
-
-        try {
-            if (task.direction === 'upload') {
-                await mkdirRemoteRecursive(d.target_path);
-            } else {
-                if (!fs.existsSync(d.target_path)) {
-                    fs.mkdirSync(d.target_path, { recursive: true });
-                }
-            }
-            await updateTransferFile(d.id, { status: 'success' });
-            sender.send('transfer:file-status', {
-                taskId,
-                fileName: d.name,
-                relPath: d.rel_path,
-                entryId: d.entry_id,
-                status: 'success',
-                isDirectory: true,
-            });
-        } catch (e) {
-            console.warn(`⚠️ 建目录失败: ${d.target_path} - ${e.message}`);
-            await updateTransferFile(d.id, {
-                status: 'failed',
-                error: e.message,
-            });
-            sender.send('transfer:file-status', {
-                taskId,
-                fileName: d.name,
-                relPath: d.rel_path,
-                entryId: d.entry_id,
-                status: 'failed',
-                error: e.message,
-                isDirectory: true,
-            });
-        }
-    }
-
-    const totalBytes = task.total_size || fileList.reduce((s, f) => s + (f.size || 0), 0);
-
-    let doneBytes = 0;
-    let doneFiles = 0;
-    let failFiles = 0;
-    let skipFiles = 0;
-
-    for (const f of fileList) {
-        if (f.status === 'success') {
-            doneBytes += f.size || 0;
-            doneFiles++;
-            skipFiles++;
-        }
-    }
-
-    for (let i = 0; i < fileList.length; i++) {
-        const f = fileList[i];
-
-        if (ctl.cancelled || ctl.paused) break;
-
-        if (f.status === 'success') continue;
-        if (f.status === 'cancelled') continue;
-
-        if (isFileCancelled(ctl, f)) {
-            await updateTransferFile(f.id, { status: 'cancelled' });
-            sender.send('transfer:file-status', {
-                taskId,
-                fileName: f.name,
-                relPath: f.rel_path,
-                entryId: f.entry_id,
-                status: 'cancelled',
-            });
-            ctl.cancelledFiles.delete(f.name);
-            if (f.rel_path) ctl.cancelledFiles.delete(f.rel_path);
-            continue;
-        }
-
-        ctl.currentFileName = f.name;
-        ctl.currentFileRelPath = f.rel_path;
-
-        await updateTransferFile(f.id, { status: 'running' });
-
+    const sendFileStatus = async (f, status, extra = {}) => {
+        await updateTransferFile(f.id, { status, ...extra });
         sender.send('transfer:file-status', {
             taskId,
             fileName: f.name,
             relPath: f.rel_path,
             entryId: f.entry_id,
-            status: 'running',
+            status,
+            ...(extra.error ? { error: extra.error } : {}),
         });
+    };
 
-        let lastDbWrite = 0;
-        const onProgress = (transferred, fileTotal) => {
-            const overall = doneBytes + transferred;
-            sender.send('transfer:progress', {
-                taskId,
-                currentFile: f.name,
-                currentFileRelPath: f.rel_path,
-                currentEntryId: f.entry_id,
-                transferredBytes: overall,
-                totalBytes,
-                fileTransferred: transferred,
-                fileTotal,
-            });
+    try {
+        await updateTransferTask(taskId, { status: 'running', error: '' });
 
-            const now = Date.now();
-            if (now - lastDbWrite > 1000) {
-                lastDbWrite = now;
-                updateTransferFile(f.id, { transferred_size: transferred }).catch(() => {});
-                updateTransferTask(taskId, { transferred_size: overall }).catch(() => {});
-            }
-        };
+        const files = await getFilesByTask(taskId);
 
-        const options = {
-            resume: true,
-            verify: !!task.verify_hash,
-            conflictAction: task.conflict_action || 'overwrite',
-            taskId,
-            fileRecordId: f.id,
-        };
+        // 目录阶段严格串行，全部目录完成后才允许开始文件传输
+        const dirs = files
+            .filter((f) => f.is_directory)
+            .sort((a, b) => a.rel_path.split('/').length - b.rel_path.split('/').length);
+        const fileList = files.filter((f) => !f.is_directory);
 
-        let result = null;
-        let lastError = null;
-        let wasCancelled = false;
-        const MAX_RETRY = 2;
-
-        for (let attempt = 0; attempt <= MAX_RETRY; attempt++) {
+        for (const d of dirs) {
             if (ctl.cancelled || ctl.paused) break;
-            if (isFileCancelled(ctl, f)) {
-                wasCancelled = true;
-                break;
-            }
+            if (d.status === 'success') continue;
+            if (d.status === 'cancelled') continue;
 
             try {
                 if (task.direction === 'upload') {
-                    result = await uploadFile(f.source_path, f.target_path, onProgress, ctl, options);
-                } else {
-                    result = await downloadFile(f.source_path, f.target_path, onProgress, ctl, options);
+                    await mkdirRemoteRecursive(d.target_path);
+                } else if (!fs.existsSync(d.target_path)) {
+                    fs.mkdirSync(d.target_path, { recursive: true });
                 }
-                lastError = null;
-                break;
-            } catch (err) {
-                if (err.message === 'CANCELLED' || err.message === 'PAUSED') {
-                    lastError = err;
-                    break;
-                }
-                lastError = err;
-                await updateTransferFile(f.id, { retry_count: attempt + 1, error: err.message });
-                console.warn(`文件 ${f.name} 第 ${attempt + 1} 次失败: ${err.message}`);
-                await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+                await sendFileStatus(d, 'success');
+            } catch (e) {
+                console.warn(`⚠️ 建目录失败: ${d.target_path} - ${e.message}`);
+                await sendFileStatus(d, 'failed', { error: e.message });
             }
-        }
-
-        if (wasCancelled || isFileCancelled(ctl, f)) {
-            await updateTransferFile(f.id, { status: 'cancelled' });
-            sender.send('transfer:file-status', {
-                taskId,
-                fileName: f.name,
-                relPath: f.rel_path,
-                entryId: f.entry_id,
-                status: 'cancelled',
-            });
-            ctl.cancelledFiles.delete(f.name);
-            if (f.rel_path) ctl.cancelledFiles.delete(f.rel_path);
-            continue;
         }
 
         if (ctl.cancelled || ctl.paused) {
-            const newStatus = ctl.paused ? 'pending' : 'cancelled';
-
-            await updateTransferFile(f.id, { status: newStatus });
-            sender.send('transfer:file-status', {
-                taskId,
-                fileName: f.name,
-                relPath: f.rel_path,
-                entryId: f.entry_id,
-                status: newStatus,
-            });
-
-            for (let j = i + 1; j < fileList.length; j++) {
-                const rf = fileList[j];
-                if (rf.status === 'success') continue;
-                if (rf.status === 'cancelled') continue;
-                await updateTransferFile(rf.id, { status: newStatus });
-                sender.send('transfer:file-status', {
-                    taskId,
-                    fileName: rf.name,
-                    relPath: rf.rel_path,
-                    entryId: rf.entry_id,
-                    status: newStatus,
-                });
-            }
-
-            break;
+            const finalFiles = await getFilesByTask(taskId);
+            await finishTask(event, task, ctl, finalFiles);
+            ctl.running = false;
+            if (ctl.cancelled) cleanupTaskControl(taskId);
+            return;
         }
 
-        if (lastError) {
-            failFiles++;
-            await updateTransferFile(f.id, {
-                status: 'failed',
-                error: lastError.message,
-            });
-            sender.send('transfer:file-status', {
-                taskId,
+        const totalBytes = task.total_size || fileList.reduce((s, f) => s + (f.size || 0), 0);
+        const progressByFile = new Map();
+        let completedBytes = 0;
+        let doneFiles = 0;
+
+        for (const f of fileList) {
+            if (f.status === 'success') {
+                completedBytes += f.size || 0;
+                doneFiles++;
+            }
+        }
+
+        const getOverallBytes = () => {
+            let active = 0;
+            for (const bytes of progressByFile.values()) active += bytes;
+            return completedBytes + active;
+        };
+
+        // 文件级控制：每个文件独立暂停/取消，多个文件共享一个任务级暂停
+        const pendingFiles = [];
+        for (const f of fileList) {
+            if (f.status === 'success' || f.status === 'cancelled') continue;
+            if (isFilePaused(ctl, f)) {
+                await sendFileStatus(f, 'paused');
+                continue;
+            }
+            pendingFiles.push(f);
+        }
+
+        let cursor = 0;
+        let activeCount = 0;
+        const waiters = [];
+        const processedIds = new Set();
+        const extraFiles = ctl.extraFiles || (ctl.extraFiles = []);
+
+        const wakeWorkers = () => {
+            while (waiters.length > 0) waiters.shift()();
+        };
+        ctl.wakeWorkers = wakeWorkers;
+        ctl.enqueueFile = (f) => {
+            processedIds.delete(f.id);
+            extraFiles.push(f);
+            wakeWorkers();
+        };
+
+        const takeNextFile = () => {
+            while (extraFiles.length > 0) {
+                const f = extraFiles.shift();
+                if (f && !processedIds.has(f.id)) return f;
+            }
+            while (cursor < pendingFiles.length) {
+                const f = pendingFiles[cursor++];
+                if (processedIds.has(f.id)) continue;
+                if (f.status === 'success' || f.status === 'cancelled') continue;
+                return f;
+            }
+            return null;
+        };
+
+        const processFile = async (f) => {
+            processedIds.add(f.id);
+            const fileCtl = {
                 fileName: f.name,
                 relPath: f.rel_path,
-                entryId: f.entry_id,
-                status: 'failed',
-                error: lastError.message,
-            });
-        } else {
+                filePaused: false,
+                currentRead: null,
+                currentWrite: null,
+                get cancelled() {
+                    return ctl.cancelled || isFileCancelled(ctl, f);
+                },
+                get paused() {
+                    return ctl.paused || isFilePaused(ctl, f);
+                },
+                registerStreams(readStream, writeStream) {
+                    fileCtl.currentRead = readStream;
+                    fileCtl.currentWrite = writeStream;
+                    ctl.activeStreams.set(fileCtl, { read: readStream, write: writeStream });
+                },
+                clearStreams() {
+                    ctl.activeStreams.delete(fileCtl);
+                    fileCtl.currentRead = null;
+                    fileCtl.currentWrite = null;
+                },
+            };
+
+            if (ctl.cancelled || isFileCancelled(ctl, f)) {
+                clearFileMarker(ctl, ctl.cancelledFiles, f);
+                await sendFileStatus(f, 'cancelled');
+                return;
+            }
+            if (ctl.paused) {
+                await sendFileStatus(f, 'pending');
+                return;
+            }
+            if (isFilePaused(ctl, f)) {
+                await sendFileStatus(f, 'paused');
+                return;
+            }
+
+            await sendFileStatus(f, 'running');
+
+            let lastDbWrite = 0;
+            const onProgress = (transferred, fileTotal) => {
+                progressByFile.set(f.id, transferred);
+                sender.send('transfer:progress', {
+                    taskId,
+                    currentFile: f.name,
+                    currentFileRelPath: f.rel_path,
+                    currentEntryId: f.entry_id,
+                    transferredBytes: getOverallBytes(),
+                    totalBytes,
+                    fileTransferred: transferred,
+                    fileTotal,
+                });
+
+                const now = Date.now();
+                if (now - lastDbWrite > 1000) {
+                    lastDbWrite = now;
+                    updateTransferFile(f.id, { transferred_size: transferred }).catch(() => {});
+                    updateTransferTask(taskId, {
+                        transferred_size: getOverallBytes(),
+                    }).catch(() => {});
+                }
+            };
+
+            const options = {
+                resume: true,
+                verify: !!task.verify_hash,
+                conflictAction: task.conflict_action || 'overwrite',
+                taskId,
+                fileRecordId: f.id,
+            };
+
+            let result = null;
+            let lastError = null;
+            let filePauseHit = false;
+            let taskPauseHit = false;
+            const MAX_RETRY = 2;
+
+            for (let attempt = 0; attempt <= MAX_RETRY; attempt++) {
+                if (ctl.cancelled) break;
+                if (ctl.paused) { taskPauseHit = true; break; }
+                if (isFileCancelled(ctl, f)) break;
+                if (isFilePaused(ctl, f)) { filePauseHit = true; break; }
+
+                try {
+                    if (task.direction === 'upload') {
+                        result = await uploadFile(f.source_path, f.target_path, onProgress, fileCtl, options);
+                    } else {
+                        result = await downloadFile(f.source_path, f.target_path, onProgress, fileCtl, options);
+                    }
+                    lastError = null;
+                    break;
+                } catch (err) {
+                    if (err.message === 'CANCELLED') {
+                        lastError = err;
+                        break;
+                    }
+                    if (err.message === 'FILE_PAUSED') {
+                        filePauseHit = true;
+                        lastError = err;
+                        break;
+                    }
+                    if (err.message === 'PAUSED') {
+                        if (isFilePaused(ctl, f)) {
+                            filePauseHit = true;
+                        } else {
+                            taskPauseHit = true;
+                        }
+                        lastError = err;
+                        break;
+                    }
+                    lastError = err;
+                    await updateTransferFile(f.id, { retry_count: attempt + 1, error: err.message });
+                    console.warn(`文件 ${f.name} 第 ${attempt + 1} 次失败: ${err.message}`);
+                    await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+                }
+            }
+
+            if (ctl.cancelled || isFileCancelled(ctl, f)) {
+                clearFileMarker(ctl, ctl.cancelledFiles, f);
+                progressByFile.delete(f.id);
+                await sendFileStatus(f, 'cancelled');
+                return;
+            }
+
+            if (filePauseHit || isFilePaused(ctl, f)) {
+                progressByFile.delete(f.id);
+                await sendFileStatus(f, 'paused');
+                return;
+            }
+
+            if (taskPauseHit || ctl.paused) {
+                progressByFile.delete(f.id);
+                await sendFileStatus(f, 'pending');
+                return;
+            }
+
+            if (lastError) {
+                progressByFile.delete(f.id);
+                await sendFileStatus(f, 'failed', { error: lastError.message });
+                return;
+            }
+
+            progressByFile.delete(f.id);
+            completedBytes += f.size || 0;
             doneFiles++;
-            doneBytes += f.size || 0;
-            await updateTransferFile(f.id, {
-                status: 'success',
+            await sendFileStatus(f, 'success', {
                 transferred_size: f.size || 0,
                 hash_verified: options.verify ? 1 : 0,
                 source_hash: result?.sourceHash || '',
             });
+            clearFileMarker(ctl, ctl.pausedFiles, f);
+            await updateTransferTask(taskId, { transferred_size: completedBytes });
+        };
 
-            sender.send('transfer:file-status', {
-                taskId,
-                fileName: f.name,
-                relPath: f.rel_path,
-                entryId: f.entry_id,
-                status: 'success',
+        const worker = async () => {
+            while (true) {
+                if (ctl.cancelled || ctl.paused) return;
+                const f = takeNextFile();
+                if (!f) {
+                    if (activeCount === 0) return;
+                    await new Promise((resolve) => waiters.push(resolve));
+                    continue;
+                }
+                if (ctl.cancelled || ctl.paused) return;
+                if (f.status === 'success' || f.status === 'cancelled') continue;
+                if (isFileCancelled(ctl, f)) {
+                    clearFileMarker(ctl, ctl.cancelledFiles, f);
+                    await sendFileStatus(f, 'cancelled');
+                    continue;
+                }
+                if (isFilePaused(ctl, f)) {
+                    await sendFileStatus(f, 'paused');
+                    continue;
+                }
+
+                activeCount++;
+                await globalFileSemaphore.acquire();
+                try {
+                    if (ctl.cancelled || ctl.paused) continue;
+                    if (isFilePaused(ctl, f)) {
+                        await sendFileStatus(f, 'paused');
+                        continue;
+                    }
+                    await processFile(f);
+                } finally {
+                    globalFileSemaphore.release();
+                    activeCount--;
+                    wakeWorkers();
+                }
+            }
+        };
+
+        const workerCount = TASK_FILE_CONCURRENCY;
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+        ctl.wakeWorkers = null;
+        ctl.enqueueFile = null;
+        const finalFiles = await getFilesByTask(taskId);
+        await finishTask(event, task, ctl, finalFiles);
+
+        // 极端时序：任务收尾瞬间恢复了一个文件，重新启动一次
+        if (!ctl.cancelled && !ctl.paused && ctl.extraFiles?.length > 0) {
+            ctl.running = false;
+            setImmediate(() => {
+                runTask(event, task, ctl).catch((err) => {
+                    console.error(`❌ 恢复文件后重跑任务 ${taskId} 异常:`, err);
+                });
             });
+            return;
         }
 
-        await updateTransferTask(taskId, {
-            transferred_size: doneBytes,
-            status: 'running',
-        });
+        ctl.running = false;
+        if (!ctl.paused) cleanupTaskControl(taskId);
+    } catch (err) {
+        console.error(`❌ 任务 ${taskId} 执行异常:`, err);
+        try {
+            const finalFiles = await getFilesByTask(taskId);
+            await finishTask(event, task, ctl, finalFiles, err);
+        } catch (e) {
+            console.error(`❌ 任务 ${taskId} 收尾失败:`, e);
+        }
+        ctl.running = false;
+        cleanupTaskControl(taskId);
     }
+}
 
-    ctl.currentFileName = null;
-    ctl.currentFileRelPath = null;
+async function finishTask(event, task, ctl, files, fatalError = null) {
+    const taskId = task.id;
+    const { sender } = event;
 
+    const successCount = files.filter((f) => f.status === 'success').length;
+    const failedCount = files.filter((f) => f.status === 'failed').length;
+    const pausedCount = files.filter((f) => f.status === 'paused').length;
+    const pendingCount = files.filter((f) => f.status === 'pending').length;
+    const cancelledCount = files.filter((f) => f.status === 'cancelled').length;
+
+    let status;
+    let payload = { taskId };
     if (ctl.cancelled) {
-        await updateTransferTask(taskId, { status: 'cancelled' });
-        sender.send('transfer:task-complete', { taskId, status: 'cancelled' });
-    } else if (ctl.paused) {
-        await updateTransferTask(taskId, { status: 'paused' });
-        sender.send('transfer:task-complete', { taskId, status: 'paused' });
-    } else if (failFiles > 0 && doneFiles > 0) {
-        await updateTransferTask(taskId, {
-            status: 'partial',
-            completed_at: new Date().toISOString(),
-        });
-        sender.send('transfer:task-complete', { taskId, status: 'partial', doneFiles, failFiles });
-    } else if (failFiles > 0) {
-        await updateTransferTask(taskId, {
-            status: 'failed',
-            completed_at: new Date().toISOString(),
-        });
-        sender.send('transfer:task-complete', { taskId, status: 'failed', failFiles });
+        status = 'cancelled';
+        payload.status = status;
+    } else if (ctl.paused || pausedCount > 0 || pendingCount > 0) {
+        status = 'paused';
+        payload.status = status;
+    } else if (fatalError) {
+        status = failedCount > 0 ? 'partial' : 'failed';
+        payload = { ...payload, status, doneFiles: successCount, failFiles: failedCount };
+    } else if (failedCount > 0 && successCount > 0) {
+        status = 'partial';
+        payload = { ...payload, status, doneFiles: successCount, failFiles: failedCount };
+    } else if (failedCount > 0) {
+        status = 'failed';
+        payload = { ...payload, status, failFiles: failedCount };
+    } else if (cancelledCount > 0 && successCount === 0) {
+        status = 'cancelled';
+        payload.status = status;
     } else {
-        await updateTransferTask(taskId, {
-            status: 'success',
-            completed_at: new Date().toISOString(),
-        });
-        sender.send('transfer:task-complete', { taskId, status: 'success', doneFiles, skipFiles });
+        status = 'success';
+        payload = { ...payload, status, doneFiles: successCount };
     }
 
-    cleanupTaskControl(taskId);
+    const update = { status };
+    if (status !== 'paused') {
+        update.completed_at = new Date().toISOString();
+    }
+    await updateTransferTask(taskId, update);
+    sender.send('transfer:task-complete', payload);
 }
