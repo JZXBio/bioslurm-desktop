@@ -79,6 +79,7 @@ function TransferPanel({
     const pendingIntentRef = useRef(null);
     const pendingLocalIntentRef = useRef(null);
     const handledLocalIntentRef = useRef(null);
+    const [localIntentVersion, setLocalIntentVersion] = useState(0);
     const [remoteIntentVersion, setRemoteIntentVersion] = useState(0);
 
     const localInitializedRef = useRef(false);
@@ -813,6 +814,7 @@ function TransferPanel({
         localShortcuts,
         localPath,
         openIntent,
+        localIntentVersion,
         navigateLocal,
         loadLocal,
     ]);
@@ -875,6 +877,7 @@ function TransferPanel({
                 localDir: openIntent.localDir,
                 localPaths: openIntent.localPaths,
             };
+            setLocalIntentVersion((version) => version + 1);
             if (openIntent.remoteDir) {
                 pendingIntentRef.current = { remoteDir: openIntent.remoteDir };
                 setRemoteIntentVersion((version) => version + 1);
