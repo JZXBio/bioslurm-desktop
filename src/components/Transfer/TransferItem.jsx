@@ -571,7 +571,7 @@ const EntryBlock = memo(function EntryBlock({
                     }`}
                 >
                     {entry.status === FILE_STATUS.RUNNING
-                        ? <TransferSpinner size={12} className="text-blue-400" />
+                        ? null
                         : (FILE_STATUS_ICON[entry.status] || '?')}
                 </span>
 
