@@ -1267,10 +1267,18 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     );
 
     const filteredSoftware = useMemo(() => {
+        const isAutoRecord = (record) => String(record?.note || '').startsWith('自动检测')
+            || String(record?.check_message || '').startsWith('自动检测');
+        const isExternalRecord = (record) => String(record?.note || '').includes('外源');
+        let rows = software || [];
+        if (tab === 'internal') rows = rows.filter((record) => !isExternalRecord(record));
+        else if (tab === 'external') rows = rows.filter(isExternalRecord);
+        else if (tab === 'manual') rows = rows.filter((record) => !isAutoRecord(record));
+        else if (tab === 'auto') rows = rows.filter(isAutoRecord);
         const kw = String(keyword || '').trim().toLowerCase();
-        if (!kw) return software;
-        return software.filter((record) => String(record.name || '').toLowerCase().includes(kw));
-    }, [software, keyword]);
+        if (!kw) return rows;
+        return rows.filter((record) => String(record.name || '').toLowerCase().includes(kw));
+    }, [software, keyword, tab]);
 
     const sortedSoftware = useMemo(() => {
         const rows = [...filteredSoftware];
@@ -1808,7 +1816,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         setPendingDelete({ record: win.draft, editorKey: win.key });
     };
 
-    const showSoftware = connected && (tab === 'all' || tab === 'software');
+    const showSoftware = connected;
     const softwareUnavailable = !connected;
     const totalCount = connected ? filteredSoftware.length : 0;
 
@@ -2428,7 +2436,10 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     <div className="flex items-center rounded border border-[#d0d0d0] overflow-hidden">
                         {[
                             ['all', '全部'],
-                            ['software', '软件接口'],
+                            ['internal', '软件接口（不含外源）'],
+                            ['external', '只含外源'],
+                            ['manual', '手动'],
+                            ['auto', '自动'],
                         ].map(([v, l]) => (
                             <button
                                 key={v}
