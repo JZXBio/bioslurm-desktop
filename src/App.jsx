@@ -181,10 +181,16 @@ function App() {
                 ? firstPath.substring(0, sepIndex)
                 : '';
 
+            const maximizedManager = Array.from(
+                document.querySelectorAll('[data-desktop-window="true"][data-maximized="true"] [data-filemanager-path]')
+            ).find((el) => el.getClientRects().length > 0);
+            const remoteDir = maximizedManager?.getAttribute('data-filemanager-path') || '';
+
             setTransferOpenIntent({
                 mode: 'local-drop',
                 localDir,
                 localPaths: paths,
+                remoteDir,
             });
             setShowTransfer(true);
         };

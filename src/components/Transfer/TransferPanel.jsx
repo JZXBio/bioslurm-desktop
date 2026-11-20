@@ -78,6 +78,9 @@ function TransferPanel({
 
     const pendingIntentRef = useRef(null);
     const pendingLocalIntentRef = useRef(null);
+    const handledLocalIntentRef = useRef(null);
+    const [localIntentVersion, setLocalIntentVersion] = useState(0);
+    const [remoteIntentVersion, setRemoteIntentVersion] = useState(0);
 
     const localInitializedRef = useRef(false);
 
@@ -254,6 +257,7 @@ function TransferPanel({
             if (!(target instanceof Element)) return;
 
             if (target.closest('[data-file-item="true"]')) return;
+            if (target.closest('[data-transfer-list="true"]')) return;
             if (target.closest('button')) return;
             if (target.closest('input')) return;
             if (target.closest('textarea')) return;
@@ -776,14 +780,18 @@ function TransferPanel({
         if (intent && intent.localDir) {
             localInitializedRef.current = true;
 
-            if (intent.localDir !== localPath) {
-                navigateLocal(intent.localDir);
-            } else {
-                loadLocal(intent.localDir);
+            if (handledLocalIntentRef.current !== intent) {
+                handledLocalIntentRef.current = intent;
+                if (intent.localDir !== localPath) {
+                    navigateLocal(intent.localDir);
+                } else {
+                    loadLocal(intent.localDir);
+                }
             }
             return;
         }
 
+        handledLocalIntentRef.current = null;
         if (localInitializedRef.current) return;
 
         const isWindows = localDrives.some((d) => /^[A-Za-z]:/.test(d.path));
@@ -806,6 +814,7 @@ function TransferPanel({
         localShortcuts,
         localPath,
         openIntent,
+        localIntentVersion,
         navigateLocal,
         loadLocal,
     ]);
@@ -821,8 +830,14 @@ function TransferPanel({
         if (intent && intent.remoteDir) {
             if (intent.remoteDir !== remotePath) {
                 navigateRemote(intent.remoteDir);
+                if (!Array.isArray(intent.remotePaths)) {
+                    pendingIntentRef.current = null;
+                }
             } else {
                 loadRemote(intent.remoteDir);
+                if (!Array.isArray(intent.remotePaths)) {
+                    pendingIntentRef.current = null;
+                }
             }
             return;
         }
@@ -836,6 +851,7 @@ function TransferPanel({
         remoteHomeDir,
         remotePath,
         openIntent,
+        remoteIntentVersion,
         navigateRemote,
         loadRemote,
     ]);
@@ -861,6 +877,13 @@ function TransferPanel({
                 localDir: openIntent.localDir,
                 localPaths: openIntent.localPaths,
             };
+            setLocalIntentVersion((version) => version + 1);
+            if (openIntent.remoteDir) {
+                pendingIntentRef.current = { remoteDir: openIntent.remoteDir };
+                setRemoteIntentVersion((version) => version + 1);
+            } else {
+                pendingIntentRef.current = null;
+            }
             setQueueOpen(true);
             return;
         }
@@ -1172,7 +1195,31 @@ function TransferPanel({
         if (!sshConnected) { toast.error('未连接到服务器'); return; }
 
         const filesToUpload = localFiles.filter((f) => localSelected.includes(f.id));
-        const conflicts = await checkRemoteConflicts(filesToUpload, remotePath);
+
+        const activeStatuses = new Set(['pending', 'running', 'verifying']);
+        const normalizeDir = (value) => String(value || '').replace(/[\\/]+$/, '');
+        const inFlightNames = new Set();
+        for (const task of transferTasks || []) {
+            if (task.direction !== 'upload') continue;
+            if (!['pending', 'running', 'paused'].includes(task.status)) continue;
+            if (normalizeDir(task.sourcePath) !== normalizeDir(localPath)) continue;
+            if (normalizeDir(task.targetPath) !== normalizeDir(remotePath)) continue;
+            for (const entry of task.entries || []) {
+                if (!entry?.name) continue;
+                if (!activeStatuses.has(entry.status)) continue;
+                inFlightNames.add(String(entry.name).toLowerCase());
+            }
+        }
+        const skippedFiles = filesToUpload.filter((file) => inFlightNames.has(String(file.name).toLowerCase()));
+        let uploadFiles = filesToUpload.filter((file) => !inFlightNames.has(String(file.name).toLowerCase()));
+        if (skippedFiles.length > 0) {
+            const first = skippedFiles[0].name;
+            const suffix = skippedFiles.length > 1 ? ` 等 ${skippedFiles.length} 个文件` : '';
+            toast.warning(`「${first}」${suffix}正在传输中，已跳过`);
+        }
+        if (uploadFiles.length === 0) return;
+
+        const conflicts = await checkRemoteConflicts(uploadFiles, remotePath);
 
         let conflictAction = 'overwrite';
         if (conflicts.length > 0) {
@@ -1181,10 +1228,19 @@ function TransferPanel({
             conflictAction = choice;
         }
 
+        if (conflictAction === 'skip' && conflicts.length > 0) {
+            const conflictNames = new Set(conflicts);
+            uploadFiles = uploadFiles.filter((file) => !conflictNames.has(file.name));
+            if (uploadFiles.length === 0) {
+                toast.info('已跳过全部同名文件，未创建传输任务');
+                return;
+            }
+        }
+
         const taskId = `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const plan = await window.electronAPI.transferPlanUpload({
             taskId,
-            localPaths: filesToUpload.map((f) => f.path),
+            localPaths: uploadFiles.map((f) => f.path),
             remoteDir: remotePath,
             conflictAction,
             verify: true,
@@ -1205,7 +1261,7 @@ function TransferPanel({
         setLocalSelected([]);
     }, [
         localSelected, localPath, sshConnected, localFiles, remotePath,
-        addTaskWithId, toast, checkRemoteConflicts, conflictChoice,
+        transferTasks, addTaskWithId, toast, checkRemoteConflicts, conflictChoice,
     ]);
 
     const handleDownload = useCallback(async () => {

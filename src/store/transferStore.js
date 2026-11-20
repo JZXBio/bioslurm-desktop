@@ -516,6 +516,20 @@ const useTransferStore = create((set, get) => ({
         }));
     },
 
+    pauseTask: (id) => {
+        set((state) => ({
+            tasks: state.tasks.map((t) => {
+                if (t.id !== id) return t;
+                return {
+                    ...t,
+                    status: TRANSFER_STATUS.PAUSED,
+                    bytesPerSecond: 0,
+                    updatedAt: Date.now(),
+                };
+            }),
+        }));
+    },
+
     cancelTask: (id) => {
         set((state) => ({
             tasks: state.tasks.map((t) => {

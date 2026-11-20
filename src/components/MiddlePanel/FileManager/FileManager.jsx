@@ -212,6 +212,7 @@ function FileManager({
           if (containerRef) containerRef.current = el;
         }}
         className="flex-1 flex flex-col overflow-hidden h-full bg-[#fafafa] relative"
+        data-filemanager-path={currentPath || ''}
         onClick={() => {
           if (contextMenu) {
             setContextMenu(null);

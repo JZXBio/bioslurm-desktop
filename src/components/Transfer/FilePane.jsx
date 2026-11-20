@@ -297,6 +297,26 @@ function FilePane({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [currentPath, sortConfig.key, sortConfig.direction, searchQuery, showHiddenFiles]);
 
+    const firstSelectedId = selectedFiles[0];
+    useEffect(() => {
+        if (loading || !firstSelectedId) return;
+        const index = displayFiles.findIndex((file) => file.id === firstSelectedId);
+        const scrollEl = listContainerRef.current;
+        if (index < 0 || !scrollEl) return;
+
+        const itemTop = index * ROW_HEIGHT;
+        const itemBottom = itemTop + ROW_HEIGHT;
+        const viewTop = scrollEl.scrollTop;
+        const viewBottom = viewTop + scrollEl.clientHeight;
+        if (itemTop >= viewTop && itemBottom <= viewBottom) return;
+
+        const raf = requestAnimationFrame(() => {
+            virtualizer.scrollToIndex(index, { align: 'start' });
+        });
+        return () => cancelAnimationFrame(raf);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [firstSelectedId, displayFiles, loading]);
+
     const [contextMenu, setContextMenu] = useState(null);
 
     useEffect(() => {
@@ -746,6 +766,7 @@ function FilePane({
 
                 <div
                     ref={listContainerRef}
+                    data-transfer-list="true"
                     className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 bg-[#232326]
                                [&::-webkit-scrollbar]:w-2
                                [&::-webkit-scrollbar-track]:bg-transparent
