@@ -1367,14 +1367,6 @@ export default function SoftwareRunWorkspace({ visible = true }) {
 
                         {step === 5 && (
                             <div className="flex flex-col gap-2">
-                                <div className="text-[12px] text-[#666]">备注</div>
-                                <textarea
-                                    value={draft.note}
-                                    onChange={(event) => patchDraft({ note: event.target.value })}
-                                    rows={3}
-                                    placeholder="作业备注"
-                                    className="w-full px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9] resize-none"
-                                />
                                 <div className="text-[12px] text-[#666]">信息</div>
                                 <div className="border border-[#e0e0e0] rounded-md bg-[#fafafa] p-2 flex flex-col gap-1 text-[11px] text-[#555] select-text">
                                     <div>作业名称：{draft.name || '-'}</div>
@@ -1383,6 +1375,14 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                                     <div>输入参数：{Object.values(inputValues).filter(Boolean).length} / {inputFields.length} 个</div>
                                     <div>运行方式：{draft.runMode === 'slurm' ? 'Slurm' : '直接运行'}</div>
                                 </div>
+                                <div className="text-[12px] text-[#666]">备注</div>
+                                <textarea
+                                    value={draft.note}
+                                    onChange={(event) => patchDraft({ note: event.target.value })}
+                                    rows={3}
+                                    placeholder="作业备注"
+                                    className="w-full px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9] resize-none"
+                                />
                             </div>
                         )}
                         </div>
