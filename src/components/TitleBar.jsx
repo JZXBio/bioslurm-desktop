@@ -266,7 +266,7 @@ function TitleBar({
                     onMouseEnter={() => setIsHovered(true)}
                     onMouseLeave={() => setIsHovered(false)}
                     title={isHovered && currentServer ? currentServer.name : buttonTitle}
-                    className={`px-3 py-1 text-sm rounded transition-all duration-200 focus:outline-none
+                    className={`px-3 py-1 text-sm rounded focus:outline-none
                                flex items-center gap-1.5
                                ${
                                    serverManagerActive
