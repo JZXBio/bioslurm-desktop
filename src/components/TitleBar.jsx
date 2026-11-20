@@ -5,6 +5,7 @@ import useTaskStore from '../store/taskStore';
 import useTransferStore from '../store/transferStore';
 import TaskStatusDropdown from './TaskStatusDropdown';
 import ClipboardStatus from './ClipboardStatus';
+import { RemoteHostIcon, RemoteHostConnectedIcon } from './icons/Navigate';
 
 // ============================================================
 // 🔥 连接中 spinner（样式模仿文件树的 SpinnerIcon，用固定颜色）
@@ -191,9 +192,15 @@ function TitleBar({
     let buttonText = '选择服务器';
     let buttonTitle = '点击选择或切换服务器';
 
-    if (isConnected && currentServer) {
+    if (currentServer) {
         buttonText = currentServer.host;
-        buttonTitle = `已连接到 ${currentServer.host}（${currentServer.name}）\n右键可断开连接`;
+        buttonTitle = isConnected
+            ? `已连接到 ${currentServer.host}（${currentServer.name}）\n右键可断开连接`
+            : `当前服务器 ${currentServer.host}（${currentServer.name}）`;
+    }
+    if (serverManagerActive && isConnecting && currentServer) {
+        buttonText = '选择服务器';
+        buttonTitle = `正在连接 ${currentServer.host}，点击收起服务器选择页`;
     }
 
     const formatCount = (num) => (num > 99 ? '99+' : num);
@@ -271,10 +278,10 @@ function TitleBar({
                     <span className="flex items-center justify-center flex-shrink-0 w-4 h-4">
                         {isConnecting ? (
                             <TitleBarSpinner size={14} />
+                        ) : isConnected ? (
+                            <RemoteHostConnectedIcon className="w-4 h-4" />
                         ) : (
-                            <span className="text-sm leading-none">
-                                {isConnected ? '🔗' : '🖥️'}
-                            </span>
+                            <RemoteHostIcon className="w-4 h-4" />
                         )}
                     </span>
 

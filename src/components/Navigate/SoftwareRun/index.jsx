@@ -282,6 +282,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         selectedFlowRecord,
         draftFlowId: draft.flowId,
         flowSnapshot,
+        flowPickerOpen,
     });
     const totalSamples = useMemo(() => {
         const counts = inputFields.map((field) => {

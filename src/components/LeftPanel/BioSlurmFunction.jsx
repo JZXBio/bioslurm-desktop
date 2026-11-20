@@ -7,6 +7,8 @@ import {
     SoftwareWorkspaceIcon,
     SoftwareInterfaceIcon,
     RunIcon,
+    RemoteHostIcon,
+    RemoteHostConnectedIcon,
 } from '../icons/Navigate';
 
 const WINDOW_ICONS = {
@@ -27,7 +29,7 @@ const WINDOW_LABELS = {
     'run': '运行',
 };
 
-const WINDOW_ORDER = ['code-editor', 'ace-code-editor', 'cmd-script', 'analysis-flow', 'soft-interface', 'run'];
+const WINDOW_ORDER = ['cmd-script', 'analysis-flow', 'soft-interface', 'run', 'code-editor', 'ace-code-editor'];
 const WINDOW_SHORT_LABELS = {
     'code-editor': 'Monaco',
     'ace-code-editor': 'ACE',
@@ -47,7 +49,7 @@ function readRailMode() {
     try { return localStorage.getItem(RAIL_MODE_LS_KEY) === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
 }
 
-function BioSlurmFunction() {
+function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false }) {
     const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
     const [railMode, setRailMode] = useState(readRailMode);
     const [openWindows, setOpenWindows] = useState([]);
@@ -153,6 +155,34 @@ function BioSlurmFunction() {
             >
                 <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6.5,1.5 3,5 6.5,8.5" /></svg>
             </button>
+            <button
+                type="button"
+                onClick={() => onToggleNavigate?.()}
+                title="导航"
+                className={`${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${navigateActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
+            >
+                <svg viewBox="0 0 24 24" className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M22 2L11 13" />
+                    <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+                </svg>
+                {railMode === 'labeled' && (
+                    <span className="text-[10px] leading-none whitespace-nowrap">导航</span>
+                )}
+            </button>
+            <button
+                type="button"
+                onClick={() => onToggleServerManager?.()}
+                title="远程主机"
+                style={{ order: 2 }}
+                className={`mb-1 border-b border-[#2d2d2d] ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${serverManagerActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
+            >
+                {connected
+                    ? <RemoteHostConnectedIcon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />
+                    : <RemoteHostIcon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />}
+                {railMode === 'labeled' && (
+                    <span className="text-[10px] leading-none whitespace-nowrap">远程</span>
+                )}
+            </button>
             {visibleWindows.map((win) => {
                 const Icon = WINDOW_ICONS[win.type];
                 const active = pageVisible && win.id === activeId;
@@ -170,6 +200,7 @@ function BioSlurmFunction() {
                             setRailMenu({ x: e.clientX, y: e.clientY, win });
                         }}
                         className={`${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${active ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
+                        style={{ order: (win.type === 'code-editor' || win.type === 'ace-code-editor') ? 1 : 3 }}
                         title={WINDOW_LABELS[win.type] || win.title || '窗口'}
                     >
                         <Icon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />

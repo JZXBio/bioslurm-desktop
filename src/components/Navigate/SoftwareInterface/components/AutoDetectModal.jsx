@@ -19,6 +19,8 @@ export default function AutoDetectModal({
     setDeepCommands,
     deepCheckHelp,
     setDeepCheckHelp,
+    deepSkipExisting,
+    setDeepSkipExisting,
     deepEnvironments,
     deepChecked,
     setDeepChecked,
@@ -60,7 +62,7 @@ export default function AutoDetectModal({
                     <div className="w-[150px] flex-shrink-0 border-r border-[#e6e6e6] bg-[#fafafa] p-2 flex flex-col gap-1">
                         {[
                             ['engine', '常用引擎检测'],
-                            ['deep', '深度命令检测'],
+                            ['deep', '环境命令检测'],
                             ['help', '只检测帮助'],
                         ].map(([id, label]) => (
                             <button
@@ -148,14 +150,24 @@ export default function AutoDetectModal({
                                                 ))}
                                             </div>
                                         </div>
-                                        <label className="flex items-center gap-2 self-start px-1 py-1 text-[11px] text-[#555] cursor-pointer select-none">
-                                            <input
-                                                type="checkbox"
-                                                checked={deepCheckHelp}
-                                                onChange={(e) => setDeepCheckHelp(e.target.checked)}
-                                            />
-                                            同时检测帮助命令
-                                        </label>
+                                        <div className="flex items-center gap-4 self-start px-1 py-1 text-[11px] text-[#555] select-none">
+                                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={deepSkipExisting}
+                                                    onChange={(e) => setDeepSkipExisting(e.target.checked)}
+                                                />
+                                                跳过已有命令
+                                            </label>
+                                            <label className="flex items-center gap-1.5 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={deepCheckHelp}
+                                                    onChange={(e) => setDeepCheckHelp(e.target.checked)}
+                                                />
+                                                同时检测帮助命令
+                                            </label>
+                                        </div>
                                     </>
                                 )}
 
