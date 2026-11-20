@@ -78,6 +78,7 @@ function TransferPanel({
 
     const pendingIntentRef = useRef(null);
     const pendingLocalIntentRef = useRef(null);
+    const handledLocalIntentRef = useRef(null);
     const [remoteIntentVersion, setRemoteIntentVersion] = useState(0);
 
     const localInitializedRef = useRef(false);
@@ -777,14 +778,18 @@ function TransferPanel({
         if (intent && intent.localDir) {
             localInitializedRef.current = true;
 
-            if (intent.localDir !== localPath) {
-                navigateLocal(intent.localDir);
-            } else {
-                loadLocal(intent.localDir);
+            if (handledLocalIntentRef.current !== intent) {
+                handledLocalIntentRef.current = intent;
+                if (intent.localDir !== localPath) {
+                    navigateLocal(intent.localDir);
+                } else {
+                    loadLocal(intent.localDir);
+                }
             }
             return;
         }
 
+        handledLocalIntentRef.current = null;
         if (localInitializedRef.current) return;
 
         const isWindows = localDrives.some((d) => /^[A-Za-z]:/.test(d.path));
