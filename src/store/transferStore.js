@@ -517,17 +517,14 @@ const useTransferStore = create((set, get) => ({
     },
 
     retryTask: (id) => {
-        const resetEntry = (entry) => {
-            const nextStatus = entry.status === FILE_STATUS.FAILED || entry.status === FILE_STATUS.CANCELLED
-                ? FILE_STATUS.PENDING
-                : entry.status;
-            return {
-                ...entry,
-                status: nextStatus,
-                error: nextStatus === FILE_STATUS.PENDING ? null : entry.error,
-                children: entry.children?.map(resetEntry),
-            };
-        };
+        const resetEntry = (entry) => ({
+            ...entry,
+            status: FILE_STATUS.PENDING,
+            error: null,
+            transferredSize: 0,
+            completedAt: null,
+            children: entry.children?.map(resetEntry),
+        });
         set((state) => ({
             tasks: state.tasks.map((t) => {
                 if (t.id !== id) return t;
@@ -537,6 +534,7 @@ const useTransferStore = create((set, get) => ({
                     entries: t.entries.map(resetEntry),
                     error: null,
                     completedAt: null,
+                    transferredBytes: 0,
                     bytesPerSecond: 0,
                     currentFile: '',
                     currentFileRelPath: '',

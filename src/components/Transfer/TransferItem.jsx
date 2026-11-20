@@ -744,11 +744,7 @@ function TransferItem({ task, onResume, onDiscard }) {
     const isRunning = status === TRANSFER_STATUS.RUNNING || status === TRANSFER_STATUS.PENDING;
     const isPaused = status === TRANSFER_STATUS.PAUSED;
     const isFinished = !isRunning && !isPaused;
-    const canRetry = isFinished && (
-        status === TRANSFER_STATUS.FAILED ||
-        status === TRANSFER_STATUS.PARTIAL ||
-        status === TRANSFER_STATUS.CANCELLED
-    );
+    const canRetry = isFinished;
 
     const handleCancelTask = useCallback(async () => {
         const ok = await confirm({
@@ -778,6 +774,15 @@ function TransferItem({ task, onResume, onDiscard }) {
     }, [id, pauseTask, toast]);
 
     const handleRetryTask = useCallback(async () => {
+        const ok = await confirm({
+            title: '重新传输',
+            message: '将重新传输该任务的全部文件，并用源文件覆盖目标目录中的同名文件。\n\n确定继续吗？',
+            confirmText: '覆盖并重新传输',
+            cancelText: '取消',
+            danger: true,
+        });
+        if (!ok) return;
+
         try {
             const res = await window.electronAPI.transferRetry({ taskId: id });
             if (!res?.success) {
@@ -788,7 +793,7 @@ function TransferItem({ task, onResume, onDiscard }) {
         } catch (e) {
             toast.error(`重新传输异常: ${e.message}`);
         }
-    }, [id, retryTask, toast]);
+    }, [id, retryTask, toast, confirm]);
 
     const handleRemove = useCallback(async () => {
         try {
@@ -932,7 +937,7 @@ function TransferItem({ task, onResume, onDiscard }) {
                         onClick={handleRetryTask}
                         className="w-5 h-5 flex items-center justify-center flex-shrink-0 rounded
                                    text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/15 transition-colors"
-                        title="重新传输失败或取消的文件"
+                        title="重新传输任务（会覆盖目标文件）"
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M8.5 5a3.5 3.5 0 1 1-1-2.5" />
