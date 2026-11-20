@@ -344,6 +344,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     transferGetAllTasks: () => ipcRenderer.invoke('transfer:get-all-tasks'),
     transferGetTaskDetail: (payload) => ipcRenderer.invoke('transfer:get-task-detail', payload),
     transferResume: (payload) => ipcRenderer.invoke('transfer:resume', payload),
+    transferRetry: (payload) => ipcRenderer.invoke('transfer:retry', payload),
     transferDiscard: (payload) => ipcRenderer.invoke('transfer:discard', payload),
     transferPause: (payload) => ipcRenderer.invoke('transfer:pause', payload),
     transferHideTasks: (payload) => ipcRenderer.invoke('transfer:hide-tasks', payload),

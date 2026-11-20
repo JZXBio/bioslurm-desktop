@@ -548,6 +548,38 @@ export function registerTransferPlanIpc() {
         }
     });
 
+    // 重试失败或已取消的文件
+    ipcMain.handle('transfer:retry', async (event, payload) => {
+        const { taskId } = payload || {};
+        if (!taskId) return { success: false, error: '缺少 taskId' };
+
+        const task = await getTransferTask(taskId);
+        if (!task) return { success: false, error: '任务不存在' };
+
+        const ctl = ensureTaskControl(taskId);
+        ctl.cancelled = false;
+        ctl.paused = false;
+        ctl.cancelledFiles.clear();
+
+        const files = await getFilesByTask(taskId);
+        let retryCount = 0;
+        for (const f of files) {
+            if (f.status !== 'failed' && f.status !== 'cancelled') continue;
+            await updateTransferFile(f.id, { status: 'pending', error: '' });
+            retryCount++;
+        }
+
+        if (retryCount === 0) {
+            return { success: false, error: '没有可重新传输的文件' };
+        }
+
+        runTask(event, task, ctl).catch((err) => {
+            console.error(`❌ 重新传输任务 ${taskId} 异常:`, err);
+        });
+
+        return { success: true, taskId, retryCount };
+    });
+
     // 暂停任务
     ipcMain.handle('transfer:pause', async (event, payload) => {
         const { taskId } = payload || {};
