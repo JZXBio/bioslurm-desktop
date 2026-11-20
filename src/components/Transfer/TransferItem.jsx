@@ -129,18 +129,22 @@ const TASK_STATUS_TEXT = {
     [TRANSFER_STATUS.PAUSED]: '已暂停',
 };
 
-function TransferSpinner({ size = 12, className = '' }) {
+function TransferSpinner({ size = 12 }) {
+    const delays = [0, -0.4, -1.2, -0.8];
     return (
-        <svg
-            className={`animate-spin ${className}`}
+        <span
+            className="transfer-dots"
             style={{ width: size, height: size }}
-            viewBox="0 0 24 24"
-            fill="none"
             aria-hidden="true"
         >
-            <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
-            <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-        </svg>
+            {delays.map((delay, index) => (
+                <span
+                    key={index}
+                    className="transfer-dot"
+                    style={{ animationDelay: `${delay}s` }}
+                />
+            ))}
+        </span>
     );
 }
 
@@ -389,7 +393,7 @@ const ChildRow = memo(function ChildRow({
                 style={{ fontSize: '11px' }}
             >
                 {child.status === FILE_STATUS.RUNNING
-                    ? <TransferSpinner size={12} className="text-blue-400" />
+                    ? <TransferSpinner size={12} />
                     : (FILE_STATUS_ICON[child.status] || '?')}
             </span>
 
@@ -826,7 +830,7 @@ function TransferItem({ task, onResume, onDiscard }) {
                     title={TASK_STATUS_TEXT[status] || status}
                 >
                     {status === TRANSFER_STATUS.RUNNING
-                        ? <TransferSpinner size={14} className="text-blue-400" />
+                        ? <TransferSpinner size={14} />
                         : (TASK_STATUS_ICON[status] || '❓')}
                 </span>
 

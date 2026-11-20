@@ -77,3 +77,33 @@ select,
 .thin-scrollbar *::-webkit-scrollbar-corner {
     background: transparent;
 }
+
+/* 文件传输中的四格旋转状态：同一时间只有一格变绿 */
+.transfer-dots {
+    display: inline-grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 2px;
+    flex-shrink: 0;
+    vertical-align: middle;
+}
+
+.transfer-dot {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 1px;
+    background: #55555f;
+    animation: transfer-dot-cycle 1.6s linear infinite;
+}
+
+@keyframes transfer-dot-cycle {
+    0%,
+    24% {
+        background: #34c46a;
+        box-shadow: 0 0 3px rgba(52, 196, 106, 0.55);
+    }
+    25%,
+    100% {
+        background: #55555f;
+        box-shadow: none;
+    }
+}
