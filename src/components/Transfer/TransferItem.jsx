@@ -851,8 +851,8 @@ function TransferItem({ task, onResume, onDiscard }) {
                                        text-green-400 hover:text-green-300 bg-green-500/10 hover:bg-green-500/20 transition-colors"
                             title="继续传输"
                         >
-                            <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="currentColor">
-                                <path d="M2.5 1.5l6 3.5-6 3.5v-7z" />
+                            <svg viewBox="0 0 10 10" className="w-4 h-4" fill="currentColor">
+                                <path d="M2 1.2l6.8 3.8-6.8 3.8V1.2z" />
                             </svg>
                         </button>
                         <button
