@@ -22,6 +22,33 @@ const DRAG_THRESHOLD = 5;
 
 const shellQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 
+const normalizeDirPath = (value) => {
+    const path = String(value || '').replace(/[\\/]+$/, '');
+    return path || '/';
+};
+
+const dirnameOfPath = (value) => {
+    const path = String(value || '');
+    const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+    if (index <= 0) return index === 0 ? path.slice(0, 1) : '';
+    return path.slice(0, index);
+};
+
+const joinTargetPath = (base, rel) => {
+    const basePath = String(base || '');
+    const sep = basePath.includes('\\') ? '\\' : '/';
+    const cleanBase = basePath.replace(/[\\/]+$/, '');
+    const cleanRel = String(rel || '').replace(/^[\\/]+/, '').split(/[\\/]/).join(sep);
+    if (!cleanBase) return cleanRel;
+    return cleanBase === '/' ? `/${cleanRel}` : `${cleanBase}${sep}${cleanRel}`;
+};
+
+const isSameDirectory = (left, right, caseInsensitive = false) => {
+    const a = normalizeDirPath(left);
+    const b = normalizeDirPath(right);
+    return caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
+};
+
 function TransferPanel({
     visible,
     server,
@@ -51,6 +78,11 @@ function TransferPanel({
     const [remoteHistoryIndex, setRemoteHistoryIndex] = useState(-1);
     const [remoteEditingNew, setRemoteEditingNew] = useState(false);
     const [renamingRemoteId, setRenamingRemoteId] = useState(null);
+
+    const localPathRef = useRef(localPath);
+    const remotePathRef = useRef(remotePath);
+    useEffect(() => { localPathRef.current = localPath; }, [localPath]);
+    useEffect(() => { remotePathRef.current = remotePath; }, [remotePath]);
 
     // ---------- 面板 ----------
     const [queueOpen, setQueueOpen] = useState(true);
@@ -905,6 +937,44 @@ function TransferPanel({
         }
     }, [visible, openIntent]);
 
+    // 把刚完成的文件增量加入当前正在显示的目标目录，避免整目录重载
+    const appendCompletedFileToList = useCallback((data) => {
+        if (!data || data.status !== 'success') return;
+        const task = useTransferStore.getState().tasks.find((item) => item.id === data.taskId);
+        if (!task) return;
+
+        const relPath = data.relPath || data.fileName;
+        if (!relPath) return;
+        const fullPath = joinTargetPath(task.targetPath, relPath);
+        if (!fullPath) return;
+        const targetDir = dirnameOfPath(fullPath);
+        const isUpload = task.direction === 'upload';
+
+        if (isUpload) {
+            if (!isSameDirectory(targetDir, remotePathRef.current, false)) return;
+        } else if (!isSameDirectory(targetDir, localPathRef.current, true)) {
+            return;
+        }
+
+        const item = {
+            id: fullPath,
+            name: data.fileName || String(relPath).split(/[\\/]/).pop(),
+            path: fullPath,
+            isDirectory: !!data.isDirectory,
+            size: data.size || 0,
+            modifyTime: new Date().toISOString(),
+        };
+        const upsert = (prev) => {
+            const index = prev.findIndex((f) => f.id === item.id || f.path === item.path);
+            if (index < 0) return [...prev, item];
+            const next = [...prev];
+            next[index] = { ...next[index], ...item };
+            return next;
+        };
+        if (isUpload) setRemoteFiles(upsert);
+        else setLocalFiles(upsert);
+    }, []);
+
     // ============================================================
     // 传输 IPC
     // ============================================================
@@ -934,6 +1004,7 @@ function TransferPanel({
 
         const fileStatusHandler = (data) => {
             updateFileStatus(data.taskId, data.fileName, data.status, data.error, data.relPath);
+            appendCompletedFileToList(data);
         };
         window.electronAPI.onTransferFileStatus(fileStatusHandler);
 
@@ -949,7 +1020,7 @@ function TransferPanel({
             window.electronAPI.offTransferFileStatus();
             window.electronAPI.offTransferTaskComplete();
         };
-    }, [updateProgress, updateFileStatus, completeTask]);
+    }, [updateProgress, updateFileStatus, completeTask, appendCompletedFileToList]);
 
     useEffect(() => {
         if (!visible || !sshConnected) return;
@@ -1212,7 +1283,7 @@ function TransferPanel({
 
         const filesToUpload = localFiles.filter((f) => localSelected.includes(f.id));
 
-        const activeStatuses = new Set(['pending', 'running', 'verifying']);
+        const activeStatuses = new Set(['pending', 'running', 'verifying', 'paused']);
         const joinRemotePath = (dir, rel) => {
             const base = String(dir || '').replace(/\/+$/, '');
             const cleanRel = String(rel || '').replace(/^\/+/, '');
@@ -1227,7 +1298,9 @@ function TransferPanel({
                 const entryRel = entry.relPath || entry.name;
                 if (!entry?.name) continue;
                 if (entry.isDirectory) {
-                    inFlightTargets.add(joinRemotePath(task.targetPath, entryRel));
+                    if (activeStatuses.has(entry.status)) {
+                        inFlightTargets.add(joinRemotePath(task.targetPath, entryRel));
+                    }
                     for (const child of entry.children || []) {
                         if (child.isDirectory) continue;
                         if (!activeStatuses.has(child.status)) continue;

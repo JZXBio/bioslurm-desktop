@@ -97,6 +97,7 @@ const FILE_STATUS_ICON = {
     [FILE_STATUS.FAILED]: '❌',
     [FILE_STATUS.CANCELLED]: '⏹️',
     [FILE_STATUS.SKIPPED]: '⏭️',
+    [FILE_STATUS.PAUSED]: '⏸️',
 };
 
 const FILE_STATUS_COLOR = {
@@ -107,6 +108,7 @@ const FILE_STATUS_COLOR = {
     [FILE_STATUS.FAILED]: 'text-red-400',
     [FILE_STATUS.CANCELLED]: 'text-gray-500',
     [FILE_STATUS.SKIPPED]: 'text-yellow-400',
+    [FILE_STATUS.PAUSED]: 'text-yellow-300',
 };
 
 const TASK_STATUS_ICON = {
@@ -281,6 +283,7 @@ const ChildRow = memo(function ChildRow({
     tz,
 }) {
     const cancelFile = useTransferStore((s) => s.cancelFile);
+    const updateFileStatus = useTransferStore((s) => s.updateFileStatus);
 
     const childRel = child.relPath || child.name;
     const childName = child.name;
@@ -300,7 +303,16 @@ const ChildRow = memo(function ChildRow({
     const canCancel =
         !child.isDirectory &&
         (child.status === FILE_STATUS.PENDING ||
+            child.status === FILE_STATUS.RUNNING ||
+            child.status === FILE_STATUS.PAUSED);
+    const canPause =
+        !child.isDirectory &&
+        (child.status === FILE_STATUS.PENDING ||
             child.status === FILE_STATUS.RUNNING);
+    const canResume = !child.isDirectory && child.status === FILE_STATUS.PAUSED;
+    const canRetryChild =
+        !child.isDirectory &&
+        (child.status === FILE_STATUS.FAILED || child.status === FILE_STATUS.CANCELLED);
 
     const childSize = child.size || 0;
     const childTransferred = child.transferredSize || 0;
@@ -313,6 +325,33 @@ const ChildRow = memo(function ChildRow({
     } else if (child.status === FILE_STATUS.SUCCESS) {
         childProgress = 100;
     }
+
+    const handlePauseChild = useCallback(async () => {
+        await window.electronAPI.transferPauseFile({
+            taskId,
+            fileName: childName,
+            relPath: child.relPath,
+        });
+        updateFileStatus(taskId, childName, FILE_STATUS.PAUSED, null, child.relPath);
+    }, [taskId, childName, child.relPath, updateFileStatus]);
+
+    const handleResumeChild = useCallback(async () => {
+        await window.electronAPI.transferResumeFile({
+            taskId,
+            fileName: childName,
+            relPath: child.relPath,
+        });
+        updateFileStatus(taskId, childName, FILE_STATUS.PENDING, null, child.relPath);
+    }, [taskId, childName, child.relPath, updateFileStatus]);
+
+    const handleRetryChild = useCallback(async () => {
+        await window.electronAPI.transferResumeFile({
+            taskId,
+            fileName: childName,
+            relPath: child.relPath,
+        });
+        updateFileStatus(taskId, childName, FILE_STATUS.PENDING, null, child.relPath);
+    }, [taskId, childName, child.relPath, updateFileStatus]);
 
     const handleCancelChild = useCallback(async () => {
         await window.electronAPI.transferCancelFile({
@@ -412,7 +451,42 @@ const ChildRow = memo(function ChildRow({
                     : (FILE_STATUS_ICON[child.status] || '?')}
             </span>
 
-            <span className="self-center" style={{ fontSize: '11px' }}>
+            <span className="self-center flex items-center gap-1" style={{ fontSize: '11px' }}>
+                {canPause && (
+                    <button
+                        onClick={handlePauseChild}
+                        className="text-yellow-300 hover:text-yellow-200"
+                        title="暂停此文件"
+                    >
+                        <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="currentColor">
+                            <rect x="2" y="1.5" width="2.2" height="7" rx="0.6" />
+                            <rect x="5.8" y="1.5" width="2.2" height="7" rx="0.6" />
+                        </svg>
+                    </button>
+                )}
+                {canResume && (
+                    <button
+                        onClick={handleResumeChild}
+                        className="text-green-400 hover:text-green-300"
+                        title="继续此文件"
+                    >
+                        <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
+                            <path d="M2 1.2l6.8 3.8-6.8 3.8V1.2z" />
+                        </svg>
+                    </button>
+                )}
+                {canRetryChild && (
+                    <button
+                        onClick={handleRetryChild}
+                        className="text-emerald-300 hover:text-emerald-200"
+                        title="重新传输此文件"
+                    >
+                        <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="square" strokeLinejoin="miter">
+                            <path d="M8.2 8.2V2H1.8V7.8" />
+                            <path d="M0.7 6.6L1.8 7.8L2.9 6.6" />
+                        </svg>
+                    </button>
+                )}
                 {canCancel && (
                     <button
                         onClick={handleCancelChild}
@@ -447,6 +521,7 @@ const EntryBlock = memo(function EntryBlock({
     tz,
 }) {
     const cancelFile = useTransferStore((s) => s.cancelFile);
+    const updateFileStatus = useTransferStore((s) => s.updateFileStatus);
     const confirm = useConfirm();
 
     const [userExpanded, setUserExpanded] = useState(null);
@@ -464,7 +539,17 @@ const EntryBlock = memo(function EntryBlock({
 
     const canCancelEntry =
         entry.status === FILE_STATUS.PENDING ||
-        entry.status === FILE_STATUS.RUNNING;
+        entry.status === FILE_STATUS.RUNNING ||
+        entry.status === FILE_STATUS.PAUSED;
+    const canPauseEntry = !isDir && (
+        entry.status === FILE_STATUS.PENDING ||
+        entry.status === FILE_STATUS.RUNNING
+    );
+    const canResumeEntry = !isDir && entry.status === FILE_STATUS.PAUSED;
+    const canRetryEntry = !isDir && (
+        entry.status === FILE_STATUS.FAILED ||
+        entry.status === FILE_STATUS.CANCELLED
+    );
 
     const entryProgress = useMemo(() => {
         if (!isDir) {
@@ -515,9 +600,9 @@ const EntryBlock = memo(function EntryBlock({
             await window.electronAPI.transferCancelFile({
                 taskId,
                 fileName: entry.name,
-                relPath: entry.relPath || entry.id || entry.name,
+                relPath: entry.relPath || entry.name,
             });
-            cancelFile(taskId, entry.name, entry.relPath || entry.id || entry.name);
+            cancelFile(taskId, entry.name, entry.relPath || entry.name);
             return;
         }
 
@@ -532,6 +617,35 @@ const EntryBlock = memo(function EntryBlock({
             cancelFile(taskId, c.name, c.relPath);
         }
     }, [entry, isDir, taskId, cancelFile, confirm]);
+
+    const entryRel = entry.relPath || entry.name;
+
+    const handlePauseEntry = useCallback(async () => {
+        await window.electronAPI.transferPauseFile({
+            taskId,
+            fileName: entry.name,
+            relPath: entryRel,
+        });
+        updateFileStatus(taskId, entry.name, FILE_STATUS.PAUSED, null, entryRel);
+    }, [taskId, entry.name, entryRel, updateFileStatus]);
+
+    const handleResumeEntry = useCallback(async () => {
+        await window.electronAPI.transferResumeFile({
+            taskId,
+            fileName: entry.name,
+            relPath: entryRel,
+        });
+        updateFileStatus(taskId, entry.name, FILE_STATUS.PENDING, null, entryRel);
+    }, [taskId, entry.name, entryRel, updateFileStatus]);
+
+    const handleRetryEntry = useCallback(async () => {
+        await window.electronAPI.transferResumeFile({
+            taskId,
+            fileName: entry.name,
+            relPath: entryRel,
+        });
+        updateFileStatus(taskId, entry.name, FILE_STATUS.PENDING, null, entryRel);
+    }, [taskId, entry.name, entryRel, updateFileStatus]);
 
     return (
         <div className="w-full box-border bg-[#26262b] rounded border border-[#3d3d3d]
@@ -594,6 +708,47 @@ const EntryBlock = memo(function EntryBlock({
                         : (FILE_STATUS_ICON[entry.status] || '?')}
                 </span>
 
+                {canPauseEntry && (
+                    <button
+                        onClick={handlePauseEntry}
+                        className="flex-shrink-0 text-yellow-300 hover:text-yellow-200
+                                   w-4 h-4 flex items-center justify-center rounded
+                                   hover:bg-yellow-500/20 transition-colors"
+                        title="暂停此文件"
+                    >
+                        <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="currentColor">
+                            <rect x="2" y="1.5" width="2.2" height="7" rx="0.6" />
+                            <rect x="5.8" y="1.5" width="2.2" height="7" rx="0.6" />
+                        </svg>
+                    </button>
+                )}
+                {canResumeEntry && (
+                    <button
+                        onClick={handleResumeEntry}
+                        className="flex-shrink-0 text-green-400 hover:text-green-300
+                                   w-4 h-4 flex items-center justify-center rounded
+                                   hover:bg-green-500/20 transition-colors"
+                        title="继续此文件"
+                    >
+                        <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
+                            <path d="M2 1.2l6.8 3.8-6.8 3.8V1.2z" />
+                        </svg>
+                    </button>
+                )}
+                {canRetryEntry && (
+                    <button
+                        onClick={handleRetryEntry}
+                        className="flex-shrink-0 text-emerald-300 hover:text-emerald-200
+                                   w-4 h-4 flex items-center justify-center rounded
+                                   hover:bg-emerald-500/20 transition-colors"
+                        title="重新传输此文件"
+                    >
+                        <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="square" strokeLinejoin="miter">
+                            <path d="M8.2 8.2V2H1.8V7.8" />
+                            <path d="M0.7 6.6L1.8 7.8L2.9 6.6" />
+                        </svg>
+                    </button>
+                )}
                 {canCancelEntry && (
                     <button
                         onClick={handleCancelEntry}

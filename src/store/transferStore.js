@@ -19,6 +19,7 @@ export const FILE_STATUS = {
     FAILED: 'failed',
     CANCELLED: 'cancelled',
     SKIPPED: 'skipped',
+    PAUSED: 'paused',
 };
 
 const MAX_TASKS = 200;
@@ -72,9 +73,12 @@ function recalcEntry(entry) {
         const successCount = counts[FILE_STATUS.SUCCESS] || 0;
         const cancelledCount = counts[FILE_STATUS.CANCELLED] || 0;
         const failedCount = counts[FILE_STATUS.FAILED] || 0;
+        const pausedCount = counts[FILE_STATUS.PAUSED] || 0;
 
         if (successCount === total) {
             status = FILE_STATUS.SUCCESS;
+        } else if (pausedCount > 0) {
+            status = FILE_STATUS.PAUSED;
         } else if (cancelledCount === total) {
             status = FILE_STATUS.CANCELLED;
         } else if (failedCount === total) {
@@ -119,7 +123,9 @@ function aggregateTaskFromEntries(entries) {
     const successCount = counts[FILE_STATUS.SUCCESS] || 0;
     const cancelledCount = counts[FILE_STATUS.CANCELLED] || 0;
     const failedCount = counts[FILE_STATUS.FAILED] || 0;
+    const pausedCount = counts[FILE_STATUS.PAUSED] || 0;
 
+    if (pausedCount > 0) return TRANSFER_STATUS.PAUSED;
     if (successCount === total) return TRANSFER_STATUS.SUCCESS;
     if (cancelledCount === total) return TRANSFER_STATUS.CANCELLED;
     if (failedCount === total) return TRANSFER_STATUS.FAILED;
@@ -641,6 +647,7 @@ export function getTaskStats(task) {
         failed: 0,
         cancelled: 0,
         skipped: 0,
+        paused: 0,
     };
     for (const entry of task.entries) {
         if (!entry.isDirectory) {

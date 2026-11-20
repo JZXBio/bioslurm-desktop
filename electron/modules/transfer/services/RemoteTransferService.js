@@ -3,31 +3,9 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import {
-    getSshClient,
-    getConnectedStatus,
-    getSftpClient,
+    ensureSftp,
 } from '../../../services/ssh/SSHConnectionPool.js';
 import { executeCommand } from '../../../services/ssh/SSHCommandExecutor.js';
-
-// ============================================================
-// 确保 SFTP
-// ============================================================
-async function ensureSftp() {
-    const existing = getSftpClient();
-    if (existing) return existing;
-
-    const client = getSshClient();
-    if (!client || !getConnectedStatus()) {
-        throw new Error('未连接到服务器');
-    }
-
-    return new Promise((resolve, reject) => {
-        client.sftp((err, sftp) => {
-            if (err) reject(new Error('SFTP 连接失败: ' + err.message));
-            else resolve(sftp);
-        });
-    });
-}
 
 // ============================================================
 // 读远端文件大小（不存在返回 -1）
@@ -101,7 +79,10 @@ function remoteTouch(sftp, remotePath) {
 // 上传单文件
 // ============================================================
 export async function uploadFile(localPath, remotePath, onProgress, taskCtl, options = {}) {
-    const sftp = await ensureSftp();
+    const sftp = options.sftp || await ensureSftp();
+    if (taskCtl?.cancelled) throw new Error('CANCELLED');
+    if (taskCtl?.filePaused) throw new Error('FILE_PAUSED');
+    if (taskCtl?.paused) throw new Error('PAUSED');
     const { resume = true, verify = true, conflictAction = 'overwrite' } = options;
 
     const partPath = `${remotePath}.part`;
@@ -178,21 +159,26 @@ export async function uploadFile(localPath, remotePath, onProgress, taskCtl, opt
     // 4. 传输
     if (offset < total) {
         await new Promise((resolve, reject) => {
-            const readStream = fs.createReadStream(localPath, { start: offset });
+            const readStream = fs.createReadStream(localPath, {
+                start: offset,
+                highWaterMark: 2 * 1024 * 1024,
+            });
             const writeStream = sftp.createWriteStream(partPath, {
                 flags: offset > 0 ? 'a' : 'w',
+                highWaterMark: 2 * 1024 * 1024,
             });
 
             if (taskCtl) {
                 taskCtl.currentRead = readStream;
                 taskCtl.currentWrite = writeStream;
+                taskCtl.registerStreams?.(readStream, writeStream);
             }
 
             let transferred = offset;
             let aborted = false;
 
             readStream.on('data', (chunk) => {
-                if (taskCtl?.cancelled || taskCtl?.paused) {
+                if (taskCtl?.cancelled || taskCtl?.paused || taskCtl?.filePaused) {
                     readStream.destroy();
                     try { writeStream.destroy(); } catch (e) {}
                     return;
@@ -205,21 +191,27 @@ export async function uploadFile(localPath, remotePath, onProgress, taskCtl, opt
             readStream.on('error', (err) => {
                 if (aborted) return;
                 aborted = true;
+                taskCtl?.clearStreams?.();
                 reject(new Error(`读取失败: ${err.message}`));
             });
 
             writeStream.on('error', (err) => {
                 if (aborted) return;
                 aborted = true;
+                taskCtl?.clearStreams?.();
                 try { readStream.destroy(); } catch (e) {}
                 reject(new Error(`上传失败: ${err.message}`));
             });
 
             writeStream.on('close', () => {
                 if (aborted) return;
+                taskCtl?.clearStreams?.();
                 if (taskCtl?.cancelled) {
                     aborted = true;
                     reject(new Error('CANCELLED'));
+                } else if (taskCtl?.filePaused) {
+                    aborted = true;
+                    reject(new Error('FILE_PAUSED'));
                 } else if (taskCtl?.paused) {
                     aborted = true;
                     reject(new Error('PAUSED'));
@@ -262,7 +254,10 @@ export async function uploadFile(localPath, remotePath, onProgress, taskCtl, opt
 // 下载单文件
 // ============================================================
 export async function downloadFile(remotePath, localPath, onProgress, taskCtl, options = {}) {
-    const sftp = await ensureSftp();
+    const sftp = options.sftp || await ensureSftp();
+    if (taskCtl?.cancelled) throw new Error('CANCELLED');
+    if (taskCtl?.filePaused) throw new Error('FILE_PAUSED');
+    if (taskCtl?.paused) throw new Error('PAUSED');
     const { resume = true, verify = true, conflictAction = 'overwrite' } = options;
 
     const partPath = `${localPath}.part`;
@@ -338,21 +333,26 @@ export async function downloadFile(remotePath, localPath, onProgress, taskCtl, o
 
     if (offset < total) {
         await new Promise((resolve, reject) => {
-            const readStream = sftp.createReadStream(remotePath, { start: offset });
+            const readStream = sftp.createReadStream(remotePath, {
+                start: offset,
+                highWaterMark: 2 * 1024 * 1024,
+            });
             const writeStream = fs.createWriteStream(partPath, {
                 flags: offset > 0 ? 'a' : 'w',
+                highWaterMark: 2 * 1024 * 1024,
             });
 
             if (taskCtl) {
                 taskCtl.currentRead = readStream;
                 taskCtl.currentWrite = writeStream;
+                taskCtl.registerStreams?.(readStream, writeStream);
             }
 
             let transferred = offset;
             let aborted = false;
 
             readStream.on('data', (chunk) => {
-                if (taskCtl?.cancelled || taskCtl?.paused) {
+                if (taskCtl?.cancelled || taskCtl?.paused || taskCtl?.filePaused) {
                     readStream.destroy();
                     try { writeStream.destroy(); } catch (e) {}
                     return;
@@ -365,21 +365,27 @@ export async function downloadFile(remotePath, localPath, onProgress, taskCtl, o
             readStream.on('error', (err) => {
                 if (aborted) return;
                 aborted = true;
+                taskCtl?.clearStreams?.();
                 reject(new Error(`读取远端失败: ${err.message}`));
             });
 
             writeStream.on('error', (err) => {
                 if (aborted) return;
                 aborted = true;
+                taskCtl?.clearStreams?.();
                 try { readStream.destroy(); } catch (e) {}
                 reject(new Error(`写入本地失败: ${err.message}`));
             });
 
             writeStream.on('close', () => {
                 if (aborted) return;
+                taskCtl?.clearStreams?.();
                 if (taskCtl?.cancelled) {
                     aborted = true;
                     reject(new Error('CANCELLED'));
+                } else if (taskCtl?.filePaused) {
+                    aborted = true;
+                    reject(new Error('FILE_PAUSED'));
                 } else if (taskCtl?.paused) {
                     aborted = true;
                     reject(new Error('PAUSED'));
@@ -416,14 +422,14 @@ export async function downloadFile(remotePath, localPath, onProgress, taskCtl, o
 // 远端路径判断 / 删除
 // ============================================================
 export async function remoteExists(remotePath) {
-    const sftp = await ensureSftp();
+    const sftp = options.sftp || await ensureSftp();
     return new Promise((resolve) => {
         sftp.stat(remotePath, (err) => resolve(!err));
     });
 }
 
 export async function remoteIsDirectory(remotePath) {
-    const sftp = await ensureSftp();
+    const sftp = options.sftp || await ensureSftp();
     return new Promise((resolve) => {
         sftp.stat(remotePath, (err, stats) => {
             if (err) resolve(false);

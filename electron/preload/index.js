@@ -347,6 +347,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     transferRetry: (payload) => ipcRenderer.invoke('transfer:retry', payload),
     transferDiscard: (payload) => ipcRenderer.invoke('transfer:discard', payload),
     transferPause: (payload) => ipcRenderer.invoke('transfer:pause', payload),
+    transferPauseFile: (payload) => ipcRenderer.invoke('transfer:pause-file', payload),
+    transferResumeFile: (payload) => ipcRenderer.invoke('transfer:resume-file', payload),
     transferHideTasks: (payload) => ipcRenderer.invoke('transfer:hide-tasks', payload),
     transferCancel: (taskId) => ipcRenderer.invoke('transfer:cancel', taskId),
     transferCancelFile: (payload) => ipcRenderer.invoke('transfer:cancel-file', payload),

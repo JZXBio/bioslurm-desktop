@@ -4,6 +4,7 @@ import fs from 'fs';
 import {
     getTaskControl,
     cleanupTaskControl,
+    destroyActiveStreams,
 } from './transferPlan.js';
 import {
     updateTransferTask,
@@ -22,8 +23,7 @@ export function registerTransferIpc() {
 
         if (ctl) {
             ctl.cancelled = true;
-            try { ctl.currentRead?.destroy(); ctl.currentRead = null; } catch (e) {}
-            try { ctl.currentWrite?.destroy(); ctl.currentWrite = null; } catch (e) {}
+            destroyActiveStreams(ctl);
         }
 
         let task = null;
@@ -119,14 +119,11 @@ export function registerTransferIpc() {
             ctl.cancelledFiles.add(fileName);
             if (relPath) ctl.cancelledFiles.add(relPath);
 
-            // 如果正在传的就是这个文件，destroy 流
-            const isCurrent =
-                ctl.currentFileName === fileName ||
-                ctl.currentFileRelPath === relPath;
-            if (isCurrent) {
-                try { ctl.currentRead?.destroy(); ctl.currentRead = null; } catch (e) {}
-                try { ctl.currentWrite?.destroy(); ctl.currentWrite = null; } catch (e) {}
-            }
+            // 正在传的同一文件需要立即中断，其他并行文件不受影响
+            destroyActiveStreams(
+                ctl,
+                (fileCtl) => fileCtl.fileName === fileName || (relPath && fileCtl.relPath === relPath)
+            );
         }
 
         // 🔥 从 DB 找该文件并标记 cancelled（已成功的不动）

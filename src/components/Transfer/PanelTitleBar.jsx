@@ -40,9 +40,6 @@ function PanelTitleBar({
             <div className="flex items-center gap-2">
                 <TransferIcon className="w-4 h-4" />
                 <span className="text-sm font-semibold text-gray-300">文件传输</span>
-                {isMaximized && (
-                    <span className="text-[10px] text-gray-500">（最大化）</span>
-                )}
             </div>
 
             <div className="flex items-center gap-1">
