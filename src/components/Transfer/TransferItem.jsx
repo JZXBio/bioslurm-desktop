@@ -932,39 +932,40 @@ function TransferItem({ task, onResume, onDiscard }) {
                     </>
                 )}
 
-                {isFinished && canRetry && (
-                    <button
-                        onClick={handleRetryTask}
-                        className={`text-xs flex-shrink-0
-                                   w-5 h-5 flex items-center justify-center rounded
-                                   transition-colors ${
-                                       isDownload
-                                           ? 'text-sky-200/70 hover:text-white hover:bg-sky-500/30'
-                                           : 'text-orange-200/70 hover:text-white hover:bg-orange-500/30'
-                                   }`}
-                        title="重新传输任务（会覆盖目标文件）"
-                    >
-                        <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="square" strokeLinejoin="miter">
-                            <path d="M8.2 8.2V2H1.8V7.8" />
-                            <path d="M0.7 6.6L1.8 7.8L2.9 6.6" />
-                        </svg>
-                    </button>
-                )}
-
                 {isFinished && (
-                    <button
-                        onClick={handleRemove}
-                        className={`text-xs flex-shrink-0
-                                   w-5 h-5 flex items-center justify-center rounded
-                                   transition-colors ${
-                                       isDownload
-                                           ? 'text-sky-200/70 hover:text-white hover:bg-sky-500/30'
-                                           : 'text-orange-200/70 hover:text-white hover:bg-orange-500/30'
-                                   }`}
-                        title="从列表移除"
-                    >
-                        ✕
-                    </button>
+                    <div className="-ml-1 flex items-center gap-1 flex-shrink-0">
+                        {canRetry && (
+                            <button
+                                onClick={handleRetryTask}
+                                className={`text-xs flex-shrink-0
+                                           w-5 h-5 flex items-center justify-center rounded
+                                           transition-colors ${
+                                               isDownload
+                                                   ? 'text-sky-200/70 hover:text-white hover:bg-sky-500/30'
+                                                   : 'text-orange-200/70 hover:text-white hover:bg-orange-500/30'
+                                           }`}
+                                title="重新传输任务（会覆盖目标文件）"
+                            >
+                                <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="square" strokeLinejoin="miter">
+                                    <path d="M8.2 8.2V2H1.8V7.8" />
+                                    <path d="M0.7 6.6L1.8 7.8L2.9 6.6" />
+                                </svg>
+                            </button>
+                        )}
+                        <button
+                            onClick={handleRemove}
+                            className={`text-xs flex-shrink-0
+                                       w-5 h-5 flex items-center justify-center rounded
+                                       transition-colors ${
+                                           isDownload
+                                               ? 'text-sky-200/70 hover:text-white hover:bg-sky-500/30'
+                                               : 'text-orange-200/70 hover:text-white hover:bg-orange-500/30'
+                                       }`}
+                            title="从列表移除"
+                        >
+                            ✕
+                        </button>
+                    </div>
                 )}
             </div>
 
