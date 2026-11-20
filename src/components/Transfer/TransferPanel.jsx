@@ -78,6 +78,7 @@ function TransferPanel({
 
     const pendingIntentRef = useRef(null);
     const pendingLocalIntentRef = useRef(null);
+    const [remoteIntentVersion, setRemoteIntentVersion] = useState(0);
 
     const localInitializedRef = useRef(false);
 
@@ -821,8 +822,14 @@ function TransferPanel({
         if (intent && intent.remoteDir) {
             if (intent.remoteDir !== remotePath) {
                 navigateRemote(intent.remoteDir);
+                if (!Array.isArray(intent.remotePaths)) {
+                    pendingIntentRef.current = null;
+                }
             } else {
                 loadRemote(intent.remoteDir);
+                if (!Array.isArray(intent.remotePaths)) {
+                    pendingIntentRef.current = null;
+                }
             }
             return;
         }
@@ -836,6 +843,7 @@ function TransferPanel({
         remoteHomeDir,
         remotePath,
         openIntent,
+        remoteIntentVersion,
         navigateRemote,
         loadRemote,
     ]);
@@ -861,6 +869,12 @@ function TransferPanel({
                 localDir: openIntent.localDir,
                 localPaths: openIntent.localPaths,
             };
+            if (openIntent.remoteDir) {
+                pendingIntentRef.current = { remoteDir: openIntent.remoteDir };
+                setRemoteIntentVersion((version) => version + 1);
+            } else {
+                pendingIntentRef.current = null;
+            }
             setQueueOpen(true);
             return;
         }

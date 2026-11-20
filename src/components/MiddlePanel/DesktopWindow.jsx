@@ -1083,6 +1083,7 @@ const DesktopWindow = forwardRef(({
         <div
             ref={containerRef}
             data-desktop-window="true"
+            data-maximized={isMaximized ? 'true' : 'false'}
             style={{
                 ...windowStyle,
                 display: isMinimized ? 'none' : windowStyle.display,
