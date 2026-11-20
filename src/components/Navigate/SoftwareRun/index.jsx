@@ -493,7 +493,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
     useEffect(() => {
         if (!commandMenu) return undefined;
         const close = (event) => {
-            if (event?.target?.closest?.('[data-command-menu]')) return;
+            if (event?.target?.closest?.('[data-command-menu]') || event?.target?.closest?.('[data-command-trigger]')) return;
             setCommandMenu(null);
         };
         window.addEventListener('mousedown', close, true);
@@ -1315,6 +1315,10 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                                             activeFlow={activeFlow}
                                             selections={commandSelections}
                                             onOpenMenu={(item, event) => {
+                                                if (commandMenu?.item?.key === item.key) {
+                                                    setCommandMenu(null);
+                                                    return;
+                                                }
                                                 const rect = event.currentTarget.getBoundingClientRect();
                                                 setCommandMenu({
                                                     item,

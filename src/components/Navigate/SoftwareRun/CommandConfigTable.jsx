@@ -26,6 +26,7 @@ export default function CommandConfigTable({ commandItems = [], activeFlow, sele
                             </div>
                             <button
                                 type="button"
+                                data-command-trigger
                                 title={selected ? (selected.check_target || selected.address || '') : ''}
                                 onClick={(event) => onOpenMenu(item, event)}
                                 className="min-w-0 w-full px-1 py-0 rounded border border-[#e4edf5] bg-[#f4f8fc] h-[20px] flex items-center gap-1 text-left overflow-hidden"
