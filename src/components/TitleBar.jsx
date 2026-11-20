@@ -47,6 +47,7 @@ function TitleBar({
     onOpenServerManager,        // 🔥 新增
     navigateActive = false,
     serverManagerActive = false,
+    serverPageVisible = false,
 }) {
     const [isMaximized, setIsMaximized] = useState(false);
     const [showTaskDropdown, setShowTaskDropdown] = useState(false);
@@ -198,7 +199,7 @@ function TitleBar({
             ? `已连接到 ${currentServer.host}（${currentServer.name}）\n右键可断开连接`
             : `当前服务器 ${currentServer.host}（${currentServer.name}）`;
     }
-    if (serverManagerActive && isConnecting && currentServer) {
+    if (serverPageVisible && isConnecting && currentServer) {
         buttonText = '选择服务器';
         buttonTitle = `正在连接 ${currentServer.host}，点击收起服务器选择页`;
     }
@@ -265,7 +266,7 @@ function TitleBar({
                     onMouseEnter={() => setIsHovered(true)}
                     onMouseLeave={() => setIsHovered(false)}
                     title={isHovered && currentServer ? currentServer.name : buttonTitle}
-                    className={`px-3 py-1 text-sm rounded transition-all duration-200 focus:outline-none
+                    className={`px-3 py-1 text-sm rounded focus:outline-none
                                flex items-center gap-1.5
                                ${
                                    serverManagerActive
@@ -485,6 +486,7 @@ export default memo(TitleBar, (prev, next) => {
         prev.isConnecting === next.isConnecting &&
         prev.navigateActive === next.navigateActive &&
         prev.serverManagerActive === next.serverManagerActive &&
+        prev.serverPageVisible === next.serverPageVisible &&
         prev.onToggleServerManager === next.onToggleServerManager &&
         prev.onOpenSettings === next.onOpenSettings &&
         prev.onToggleTransfer === next.onToggleTransfer &&

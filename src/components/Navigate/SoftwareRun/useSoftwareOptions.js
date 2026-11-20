@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import useSoftwareCommandStore from '../../../store/softwareCommandStore';
 import {
     compareSoftwareOptions,
@@ -30,16 +30,22 @@ export default function useSoftwareOptions({
         if (visible && flowPickerOpen) fetchCommands?.();
     }, [visible, flowPickerOpen, fetchCommands]);
 
-    useEffect(() => {
-        if (!visible || !userUuid || !window.electronAPI?.softwareInterfaceList) return undefined;
-        let cancelled = false;
-        window.electronAPI.softwareInterfaceList('', userUuid)
-            .then((res) => {
-                if (!cancelled && res?.success) setSoftwareInterfaces(res.records || []);
-            })
-            .catch(() => {});
-        return () => { cancelled = true; };
+    const loadSoftwareInterfaces = useCallback(async () => {
+        if (!visible || !userUuid || !window.electronAPI?.softwareInterfaceList) return [];
+        try {
+            const res = await window.electronAPI.softwareInterfaceList('', userUuid);
+            if (res?.success) {
+                const records = res.records || [];
+                setSoftwareInterfaces(records);
+                return records;
+            }
+        } catch { /* ignore */ }
+        return [];
     }, [visible, userUuid]);
+
+    useEffect(() => {
+        loadSoftwareInterfaces();
+    }, [loadSoftwareInterfaces]);
 
     const flowOptions = useMemo(
         () => (commandRecords || []).filter((record) => record?.id),
@@ -127,5 +133,6 @@ export default function useSoftwareOptions({
         inputFields,
         placeholderHints,
         preSelectFields,
+        refreshSoftwareInterfaces: loadSoftwareInterfaces,
     };
 }
