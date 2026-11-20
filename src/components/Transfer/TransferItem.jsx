@@ -944,9 +944,9 @@ function TransferItem({ task, onResume, onDiscard }) {
                                    }`}
                         title="重新传输任务（会覆盖目标文件）"
                     >
-                        <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M8.4 5.8A3.4 3.4 0 1 1 7.8 2.5" />
-                            <path d="M7.8 2.5H9.8V4.5" />
+                        <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="square" strokeLinejoin="miter">
+                            <path d="M8.2 8.2V2H1.8V7.8" />
+                            <path d="M0.7 6.6L1.8 7.8L2.9 6.6" />
                         </svg>
                     </button>
                 )}
