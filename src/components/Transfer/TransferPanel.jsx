@@ -769,6 +769,22 @@ function TransferPanel({
         setRemoteSelected([]);
     }, [remoteHistoryIndex, loadRemote]);
 
+    useEffect(() => {
+        const handleNavigatePath = (event) => {
+            const { side, path } = event?.detail || {};
+            if (!path) return;
+            if (side === 'local') {
+                navigateLocal(path);
+                setFocusedPane('local');
+            } else if (side === 'remote') {
+                navigateRemote(path);
+                setFocusedPane('remote');
+            }
+        };
+        window.addEventListener('bioslurm-transfer-navigate-path', handleNavigatePath);
+        return () => window.removeEventListener('bioslurm-transfer-navigate-path', handleNavigatePath);
+    }, [navigateLocal, navigateRemote]);
+
     // ============================================================
     // 合并 effect：本地初始化 + local-drop intent
     // ============================================================

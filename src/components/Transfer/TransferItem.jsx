@@ -834,10 +834,17 @@ function TransferItem({ task, onResume, onDiscard }) {
             ? `（${formatSize(successBytes)} / ${formatSize(effectiveTotal)}）`
             : '';
 
-    // 🔥 头部路径显示：sourcePath → targetPath
-    const headerPathText = sourcePath
-        ? `${sourcePath} → ${targetPath}`
-        : `→ ${targetPath}`;
+    // 上传：源路径在本地；下载：源路径在远程
+    const localDirPath = isDownload ? targetPath : sourcePath;
+    const remoteDirPath = isDownload ? sourcePath : targetPath;
+
+    const openPath = useCallback((side, path) => {
+        if (!path) return;
+        window.dispatchEvent(new CustomEvent('bioslurm-transfer-navigate-path', {
+            detail: { side, path },
+        }));
+    }, []);
+
 
     return (
         <div
@@ -970,11 +977,32 @@ function TransferItem({ task, onResume, onDiscard }) {
             </div>
 
             <div className="px-2 pt-1">
-                <div
-                    className={`select-text text-[10px] break-all whitespace-normal leading-tight ${pathTextClass}`}
-                    title={headerPathText}
-                >
-                    {headerPathText}
+                <div className="select-text text-[10px] leading-tight flex flex-wrap items-center gap-x-1">
+                    {localDirPath ? (
+                        <button
+                            type="button"
+                            onClick={() => openPath('local', localDirPath)}
+                            className={`text-left break-all hover:underline cursor-pointer ${pathTextClass}`}
+                            title={`在本地主机打开：${localDirPath}`}
+                        >
+                            {localDirPath}
+                        </button>
+                    ) : (
+                        <span className={pathTextClass}>—</span>
+                    )}
+                    <span className={pathTextClass}>→</span>
+                    {remoteDirPath ? (
+                        <button
+                            type="button"
+                            onClick={() => openPath('remote', remoteDirPath)}
+                            className={`text-left break-all hover:underline cursor-pointer ${pathTextClass}`}
+                            title={`在远程主机打开：${remoteDirPath}`}
+                        >
+                            {remoteDirPath}
+                        </button>
+                    ) : (
+                        <span className={pathTextClass}>—</span>
+                    )}
                 </div>
             </div>
 
