@@ -1192,6 +1192,27 @@ function TransferPanel({
         if (!sshConnected) { toast.error('未连接到服务器'); return; }
 
         const filesToUpload = localFiles.filter((f) => localSelected.includes(f.id));
+
+        const activeStatuses = new Set(['pending', 'running', 'paused']);
+        const inFlightSources = new Set();
+        const collectSourcePaths = (entries) => {
+            for (const entry of entries || []) {
+                if (entry?.sourcePath) inFlightSources.add(entry.sourcePath);
+                if (entry?.children) collectSourcePaths(entry.children);
+            }
+        };
+        for (const task of transferTasks || []) {
+            if (task.direction !== 'upload') continue;
+            if (!activeStatuses.has(task.status)) continue;
+            if (task.targetPath !== remotePath) continue;
+            collectSourcePaths(task.entries);
+        }
+        const duplicate = filesToUpload.find((file) => inFlightSources.has(file.path));
+        if (duplicate) {
+            toast.warning(`「${duplicate.name}」正在传输中，请等待当前任务完成`);
+            return;
+        }
+
         const conflicts = await checkRemoteConflicts(filesToUpload, remotePath);
 
         let conflictAction = 'overwrite';
@@ -1225,7 +1246,7 @@ function TransferPanel({
         setLocalSelected([]);
     }, [
         localSelected, localPath, sshConnected, localFiles, remotePath,
-        addTaskWithId, toast, checkRemoteConflicts, conflictChoice,
+        transferTasks, addTaskWithId, toast, checkRemoteConflicts, conflictChoice,
     ]);
 
     const handleDownload = useCallback(async () => {
