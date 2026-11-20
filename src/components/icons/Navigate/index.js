@@ -14,3 +14,7 @@ export { default as ArrowRightIcon } from './ArrowRightIcon';
 export { default as ExtractRecordIcon } from './ExtractRecordIcon';
 export { default as EmptyStateIcon } from './EmptyStateIcon';
 export { default as ExtractorIcon } from './ExtractorIcon';
+export { default as BranchMergeIcon } from './BranchMergeIcon';
+export { default as BranchSplitIcon } from './BranchSplitIcon';
+export { default as RouteMergeIcon } from './RouteMergeIcon';
+export { default as RouteSplitIcon } from './RouteSplitIcon';

@@ -172,7 +172,7 @@ export default function FlowEditor({
     const dirtySignature = useMemo(() => JSON.stringify({
         name: formData.name || '',
         category: formData.category || '',
-        nodes: (nodes || []).map(n => [n.id, Math.round(n.pos_x || 0), Math.round(n.pos_y || 0), n.node_type === 'extractor' ? JSON.stringify(n.snapshot?.extractor || null) : null]),
+        nodes: (nodes || []).map(n => [n.id, Math.round(n.pos_x || 0), Math.round(n.pos_y || 0), (n.node_type === 'extractor' || n.snapshot?.kind === 'branch') ? JSON.stringify(n.snapshot?.extractor || null) : null]),
         edges: (edges || []).map(e => [e.from_node_id, e.to_node_id]),
         edge_meta: edgeMeta || {},
         placeholders: JSON.stringify(placeholders || []),
@@ -340,7 +340,23 @@ export default function FlowEditor({
     const addBlankNodeAt = useCallback(async (kind, x, y) => {
         const isFlow = kind === 'flow';
         const isExtractor = kind === 'extractor';
-        const content_json = isExtractor
+        const isBranch = ['route_split', 'route_merge', 'branch_split', 'branch_merge'].includes(kind);
+        const branchMode = kind.includes('merge') ? 'merger' : 'generator';
+        const branchLabel = {
+            route_split: '路线分歧',
+            route_merge: '分歧汇合',
+            branch_split: '分支产生',
+            branch_merge: '分支合并',
+        }[kind];
+        const content_json = isBranch
+            ? {
+                kind: 'branch',
+                name: branchLabel,
+                branchKind: kind,
+                branchMode,
+                rules: [],
+            }
+            : isExtractor
             ? {
                 kind: 'extractor',
                 name: '参数解析器',
@@ -352,7 +368,9 @@ export default function FlowEditor({
                 : { kind: 'command', raw_command: '', tags: [], placeholders: [], inputList: [], outputList: [], scripts: [] });
         await addNode({
             id: null,
-            name: isExtractor ? '参数解析器' : (isFlow ? '空白流程' : '空白命令'),
+            name: isBranch
+                ? branchLabel
+                : (isExtractor ? '参数解析器' : (isFlow ? '空白流程' : '空白命令')),
             category: '',
             content_json,
         }, x, y);
@@ -707,7 +725,7 @@ export default function FlowEditor({
                     const dbNode = dbNodeMap.get(node.id);
                     if (!dbNode) return node;   // 本地新增、库里还没有 → 保留本地
                     // 解析器配置是本层本地编辑，库里没有；不能被旧快照覆盖。
-                    if (node.node_type === 'extractor' || node.snapshot?.kind === 'extractor') {
+                    if (node.node_type === 'extractor' || node.snapshot?.kind === 'extractor' || node.snapshot?.kind === 'branch') {
                         return node;
                     }
                     return {
@@ -764,7 +782,7 @@ export default function FlowEditor({
             const mergedChildNodes = (newNodeData.nodes || []).map((n) => {
                 const db = dbChildMap.get(n.id);
                 if (!db) return n;
-                if (n.node_type === 'extractor' || n.snapshot?.kind === 'extractor') return n;
+                if (n.node_type === 'extractor' || n.snapshot?.kind === 'extractor' || n.snapshot?.kind === 'branch') return n;
                 return {
                     ...n,
                     snapshot: db.snapshot ?? n.snapshot,

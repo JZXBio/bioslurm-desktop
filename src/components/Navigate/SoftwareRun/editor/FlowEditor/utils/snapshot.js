@@ -10,7 +10,7 @@ export function generateEdgeId() {
 }
 
 function inferKind(contentJson) {
-    if (contentJson?.kind === 'flow' || contentJson?.kind === 'command' || contentJson?.kind === 'extractor') {
+    if (contentJson?.kind === 'flow' || contentJson?.kind === 'command' || contentJson?.kind === 'extractor' || contentJson?.kind === 'branch') {
         return contentJson.kind;
     }
     if (Array.isArray(contentJson?.nodes)) return 'flow';
@@ -124,6 +124,14 @@ export async function createNodeSnapshot(source, pos = { x: 0, y: 0 }) {
     if (kind === 'extractor') {
         if (!Array.isArray(snapshot.inputList)) snapshot.inputList = [];
         if (!Array.isArray(snapshot.outputList)) snapshot.outputList = [];
+    }
+
+    if (kind === 'branch') {
+        if (!Array.isArray(snapshot.rules)) snapshot.rules = [];
+        if (typeof snapshot.branchMode !== 'string') snapshot.branchMode = 'generator';
+        if (typeof snapshot.branchKind !== 'string') {
+            snapshot.branchKind = snapshot.branchMode === 'merger' ? 'branch_merge' : 'branch_split';
+        }
     }
 
     const snapshotHash = await hashSnapshot(snapshot);
