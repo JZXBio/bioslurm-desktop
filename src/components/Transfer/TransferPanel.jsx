@@ -1295,9 +1295,9 @@ function TransferPanel({
         : [];
 
     const panelStyle = isMaximized
-        ? {}
+        ? { left: 'var(--bioslurm-rail-width, 0px)' }
         : {
-            left: `${panelPosition.x}px`,
+            left: `max(var(--bioslurm-rail-width, 0px), ${panelPosition.x}px)`,
             top: `${panelPosition.y}px`,
             width: `${panelSize.width}px`,
             height: `${panelSize.height}px`,

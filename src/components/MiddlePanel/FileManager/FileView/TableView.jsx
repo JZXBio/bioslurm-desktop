@@ -611,7 +611,7 @@ const TableView = memo(({
 
     return createPortal(
       <div
-        className="column-menu bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-lg py-1 min-w-[160px]"
+        className="column-menu bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-lg py-0 min-w-[160px]"
         style={{
           position: 'fixed',
           left: contextMenuColumn.x + 10,

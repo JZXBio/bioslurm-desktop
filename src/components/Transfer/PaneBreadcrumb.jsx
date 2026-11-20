@@ -316,7 +316,7 @@ function PaneBreadcrumb({
         <div
             ref={dropdownRef}
             className="fixed z-[999999] bg-[#2a2a2d] border border-[#3d3d3d]
-                       rounded shadow-2xl py-1 min-w-[220px] max-h-[320px] overflow-y-auto"
+                       rounded shadow-2xl py-0 min-w-[220px] max-h-[320px] overflow-y-auto"
             style={{
                 top: `${dropdownPosition.top}px`,
                 left: `${dropdownPosition.left}px`,

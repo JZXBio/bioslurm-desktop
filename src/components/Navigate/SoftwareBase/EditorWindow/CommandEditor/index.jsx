@@ -866,11 +866,11 @@ export default function CommandEditor({
                 `}</style>
 
                 {/* 标题栏 */}
-                <div className="px-4 py-2 border-b border-[#c8c8c8] flex justify-between items-center bg-[#e6e6e6] flex-shrink-0 gap-4">
+                <div className="h-8 px-3 border-b border-[#c8c8c8] flex justify-between items-center bg-[#e6e6e6] flex-shrink-0 gap-4">
                     <div className="flex items-center gap-2 flex-1 min-w-0">
                         <span
                             ref={nameMeasureRef}
-                            className="invisible absolute px-2 py-1 text-lg font-bold whitespace-pre pointer-events-none"
+                            className="invisible absolute px-2 py-0.5 text-sm font-semibold whitespace-pre pointer-events-none"
                             style={{ fontFamily: 'inherit' }}
                         >
                             {formData.name || '新命令脚本（必填）'}
@@ -888,7 +888,7 @@ export default function CommandEditor({
                                     onNameChange?.(val);
                                 }}
                                 style={{ width: `${nameInputWidth}px` }}
-                                className={`bg-transparent rounded px-2 py-1 text-lg font-bold text-[#1a1a1a] focus:outline-none transition-colors
+                                className={`bg-transparent rounded px-2 py-0.5 text-sm font-semibold text-[#1a1a1a] focus:outline-none transition-colors
                                     ${formData.name.trim() === ''
                                         ? 'bg-red-50 border border-red-400'
                                         : 'border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] focus:bg-white'}`}
@@ -901,19 +901,19 @@ export default function CommandEditor({
                                 placeholder="添加分类..."
                                 value={formData.category}
                                 onChange={(e) => setFormDataSafe(prev => ({ ...prev, category: e.target.value }))}
-                                className="w-full bg-transparent hover:bg-white/50 focus:bg-white border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] rounded px-2 py-1 text-sm text-[#666] focus:outline-none transition-colors"
+                                className="w-full bg-transparent hover:bg-white/50 focus:bg-white border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] rounded px-2 py-0.5 text-xs text-[#666] focus:outline-none transition-colors"
                             />
                         </div>
                     </div>
 
                     <div className="flex items-center gap-1 flex-shrink-0">
                         {!inlineMode && onMinimize && (
-                            <button onClick={onMinimize} className="w-7 h-7 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#555555]">
+                            <button onClick={onMinimize} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#555555]">
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg>
                             </button>
                         )}
                         {!inlineMode && onToggleMaximize && (
-                            <button onClick={onToggleMaximize} className="w-7 h-7 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#555555]">
+                            <button onClick={onToggleMaximize} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#555555]">
                                 {maximized ? (
                                     <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg>
                                 ) : (
@@ -921,7 +921,7 @@ export default function CommandEditor({
                                 )}
                             </button>
                         )}
-                        <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#555555]">✕</button>
+                        <button onClick={onClose} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#555555]">✕</button>
                     </div>
                 </div>
 

@@ -9,7 +9,17 @@ const PANEL_HEIGHT = 560;
 const PANEL_WIDTH = 750;
 
 function Settings({ onClose }) {
-    const [activeTab, setActiveTab] = useState('database');
+    const [activeTab, setActiveTab] = useState('layout');
+    const [layoutReset, setLayoutReset] = useState(false);
+    const [railMode, setRailMode] = useState(() => {
+        try { return localStorage.getItem('bioslurm_left_rail_mode') === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
+    });
+
+    const changeRailMode = (mode) => {
+        setRailMode(mode);
+        try { localStorage.setItem('bioslurm_left_rail_mode', mode); } catch { /* ignore */ }
+        window.dispatchEvent(new CustomEvent('bioslurm-layout-changed', { detail: { railMode: mode } }));
+    };
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -27,7 +37,8 @@ function Settings({ onClose }) {
         { id: 'database', label: '数据库' },
         { id: 'timezone', label: '时区' },
         { id: 'terminal', label: '终端' },   // 🔥 新增
-    ];
+        { id: 'layout', label: '布局' },
+    ].sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'));
 
     return (
         <div
@@ -129,6 +140,48 @@ function Settings({ onClose }) {
                                     生效，已打开的终端不受影响。
                                 </p>
                                 <TerminalShellSelect />
+                            </div>
+                        )}
+
+                        {activeTab === 'layout' && (
+                            <div>
+                                <h3 className="text-base font-semibold mb-1" style={{ color: '#d4d4d4' }}>
+                                    布局
+                                </h3>
+                                <p className="text-xs mb-4" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
+                                    重置当前布局。当前布局只控制左侧功能侧栏的显示与隐藏，重置后会恢复显示左侧侧栏。
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        changeRailMode('compact');
+                                        window.dispatchEvent(new CustomEvent('bioslurm-reset-layout'));
+                                        setLayoutReset(true);
+                                    }}
+                                    className="px-4 py-2 rounded text-sm text-white bg-[#4a90d9] hover:bg-[#3a7bc8] transition-colors"
+                                >重置布局</button>
+                                {layoutReset && (
+                                    <span className="ml-3 text-xs" style={{ color: '#7fc98a' }}>布局已重置</span>
+                                )}
+
+                                <div className="mt-6">
+                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏图标大小</h4>
+                                    <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
+                                        紧凑模式只显示图标；大图标模式会加宽左侧栏并显示名称。
+                                    </p>
+                                    <div className="flex gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => changeRailMode('compact')}
+                                            className={`px-3 py-2 rounded text-xs border transition-colors ${railMode === 'compact' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                                        >紧凑（仅图标）</button>
+                                        <button
+                                            type="button"
+                                            onClick={() => changeRailMode('labeled')}
+                                            className={`px-3 py-2 rounded text-xs border transition-colors ${railMode === 'labeled' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                                        >大图标 + 名称</button>
+                                    </div>
+                                </div>
                             </div>
                         )}
                     </div>

@@ -47,7 +47,7 @@ function TabContextMenu({ x, y, tab, onClose, onAction }) {
         <div
             ref={ref}
             data-portal="true"
-            className="fixed bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-1 select-none"
+            className="fixed bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
             style={{
                 left,
                 top,

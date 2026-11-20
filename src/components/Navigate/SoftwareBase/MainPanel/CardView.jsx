@@ -56,7 +56,7 @@ function CardPathTitle({ hierarchy, fullTitle, isActive }) {
     );
 }
 
-const CardItem = memo(function CardItem({ row, isActive, isNew, isQuick, onSelect, onOpen, onContextMenu, onToggleQuick }) {
+const CardItem = memo(function CardItem({ row, isActive, isNew, isQuick, isSelected, isLastSelected, onSelect, onOpen, onContextMenu, onToggleQuick }) {
     const typeBadge = getTypeBadge(row);
     const fullTitle = (row.hierarchy || [row.name]).join(' / ');
 
@@ -70,13 +70,18 @@ const CardItem = memo(function CardItem({ row, isActive, isNew, isQuick, onSelec
 
     return (
         <div
+            data-command-id={row.rowKey || row.id}
             onClick={handleClick}
             onDoubleClick={handleDoubleClick}
             onContextMenu={handleContextMenu}
+            style={(isSelected || isActive) ? { backgroundColor: '#f3f8ff' } : undefined}
             className={`relative rounded border px-2.5 py-2 flex flex-col justify-between select-none w-[180px] h-[82px] cursor-pointer
                 ${row.isInside ? 'bg-[#f9f9f9] border-[#e0e0e0] opacity-80' : 'bg-white border-[#e0e0e0] hover:border-[#4a90d9] hover:shadow-sm'}
-                ${isActive ? 'bg-[#e5f0fa] border-[#4a90d9] shadow-sm' : ''}`}
+                ${isSelected
+                    ? 'bg-[#f3f8ff]'
+                    : (isActive ? 'bg-[#e5f0fa] border-[#4a90d9] shadow-sm' : '')}`}
         >
+            {isLastSelected && <span className="absolute left-1.5 bottom-1.5 w-1.5 h-1.5 rounded-full bg-[#4a90d9]/65" title="最后选择" />}
             {/* 右上角：加入/移出快速使用 */}
             <div className="absolute top-0.5 right-0.5 z-10">
                 <QuickUseButton active={!!isQuick} onClick={() => onToggleQuick?.(row)} size={12} />
@@ -114,7 +119,7 @@ const SECTION_HEADER_H = 26;
 const SECTION_GAP = 20;
 const CONTENT_PAD_Y = 24;
 
-export default function CardView({ rows, activeId, lastSavedId, onSelect, onOpen, onContextMenu }) {
+export default function CardView({ rows, activeId, lastSavedId, selectedIds = [], lastSelectedId = null, onSelect, onOpen, onContextMenu }) {
     const grouped = useMemo(() => groupByCategory(rows || []), [rows]);
 
     const quickItems = useQuickUseStore((s) => s.items);
@@ -222,8 +227,8 @@ export default function CardView({ rows, activeId, lastSavedId, onSelect, onOpen
 
     return (
         <div className="flex-1 flex flex-col min-h-0">
-            <div ref={contentRef} className="flex-1 min-h-0 overflow-hidden px-4 py-3">
-            <div className="flex flex-col gap-5">
+            <div ref={contentRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-auto px-4 py-3">
+            <div className="flex flex-col gap-5 min-w-[196px]">
                 {pageGroups.map((group) => (
                     <section key={group.category}>
                         <div className="flex items-center gap-3 mb-2 select-none">
@@ -240,9 +245,11 @@ export default function CardView({ rows, activeId, lastSavedId, onSelect, onOpen
                                 <CardItem
                                     key={`${row.rootId}::${row.id}`}
                                     row={row}
-                                    isActive={activeId === row.id}
+                                    isActive={activeId === (row.rowKey || row.id)}
                                     isNew={!row.isInside && row.id === lastSavedId}
                                     isQuick={quickSet.has(`${row.rootId}::${row.isInside ? row.id : 'root'}`)}
+                                    isSelected={selectedIds.includes(row.rowKey || row.id)}
+                                    isLastSelected={lastSelectedId === (row.rowKey || row.id)}
                                     onSelect={onSelect}
                                     onOpen={onOpen}
                                     onContextMenu={onContextMenu}

@@ -9,24 +9,7 @@ function LocalAceCodeIcon({ className = 'w-4 h-4', ...props }) {
             height="200"
             {...props}
         >
-            <path d="M486.4 134.4L960 64v422.4H486.4v-352z" fill="#90C300" />
-            <path d="M64 198.4l358.4-51.2v345.6H64V198.4z" fill="#F8672C" />
-            <path d="M486.4 889.6L960 960V550.4H486.4v339.2z" fill="#FFC400" />
-            <path d="M64 825.6l358.4 51.2V550.4H64v275.2z" fill="#00B4F2" />
-
-            <text
-                x="1000"
-                y="1000"
-                textAnchor="end"
-                dominantBaseline="alphabetic"
-                fontSize="600"
-                fontFamily="Consolas, 'Courier New', monospace"
-                fontWeight="1000"
-                fill="#0000ff"
-                style={{ userSelect: 'none' }}
-            >
-                {'</>'}
-            </text>
+            <path d="M462.3 487.1V122.9L64.5 185.5v301.6zM512 536.9v372l447.5 70.5V536.9zM512 487.1h447.5V44.6L512 115zM462.3 536.9H64.5v301.6l397.8 62.6z" fill="#32BCEA" />
         </svg>
     );
 }

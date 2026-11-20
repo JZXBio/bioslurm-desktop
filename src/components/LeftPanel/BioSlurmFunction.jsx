@@ -1,56 +1,212 @@
 // src/components/LeftPanel/BioSlurmFunction.jsx
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+    LocalCodeIcon,
+    LocalAceCodeIcon,
+    SoftwareWorkspaceIcon,
+    SoftwareInterfaceIcon,
+} from '../icons/Navigate';
+
+const WINDOW_ICONS = {
+    'code-editor': LocalCodeIcon,
+    'ace-code-editor': LocalAceCodeIcon,
+    'cmd-script': SoftwareWorkspaceIcon,
+    'analysis-flow': SoftwareWorkspaceIcon,
+    'soft-interface': SoftwareInterfaceIcon,
+};
+
+const WINDOW_LABELS = {
+    'code-editor': '本地代码编辑器 (Monaco)',
+    'ace-code-editor': '本地代码编辑器 (ACE)',
+    'cmd-script': '命令流程',
+    'analysis-flow': '命令流程',
+    'soft-interface': '软件接口',
+};
+
+const WINDOW_ORDER = ['code-editor', 'ace-code-editor', 'cmd-script', 'analysis-flow', 'soft-interface'];
+const WINDOW_SHORT_LABELS = {
+    'code-editor': 'Monaco',
+    'ace-code-editor': 'ACE',
+    'cmd-script': '命令流程',
+    'analysis-flow': '命令流程',
+    'soft-interface': '软件接口',
+};
+const LAYOUT_LS_KEY = 'bioslurm_left_rail_collapsed';
+const RAIL_MODE_LS_KEY = 'bioslurm_left_rail_mode';
+
+function readCollapsed() {
+    try { return localStorage.getItem(LAYOUT_LS_KEY) === '1'; } catch { return false; }
+}
+
+function readRailMode() {
+    try { return localStorage.getItem(RAIL_MODE_LS_KEY) === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
+}
 
 function BioSlurmFunction() {
-    const [isCollapsed, setIsCollapsed] = useState(false);
+    const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
+    const [railMode, setRailMode] = useState(readRailMode);
+    const [openWindows, setOpenWindows] = useState([]);
+    const [activeId, setActiveId] = useState(null);
+    const [pageVisible, setPageVisible] = useState(false);
+    const [railMenu, setRailMenu] = useState(null);
+
+    const applyCollapsed = (value) => {
+        setIsCollapsed(value);
+        try {
+            if (value) localStorage.setItem(LAYOUT_LS_KEY, '1');
+            else localStorage.removeItem(LAYOUT_LS_KEY);
+        } catch { /* ignore */ }
+    };
+
+    const applyRailMode = (value) => {
+        const next = value === 'labeled' ? 'labeled' : 'compact';
+        setRailMode(next);
+        try { localStorage.setItem(RAIL_MODE_LS_KEY, next); } catch { /* ignore */ }
+    };
+
+    useEffect(() => {
+        const reset = () => {
+            applyCollapsed(false);
+            applyRailMode('compact');
+        };
+        const applyMode = (event) => {
+            if (event?.detail?.railMode) applyRailMode(event.detail.railMode);
+        };
+        window.addEventListener('bioslurm-reset-layout', reset);
+        window.addEventListener('bioslurm-layout-changed', applyMode);
+        return () => {
+            window.removeEventListener('bioslurm-reset-layout', reset);
+            window.removeEventListener('bioslurm-layout-changed', applyMode);
+        };
+    }, []);
+
+    useEffect(() => {
+        const onWindows = (event) => {
+            const detail = event?.detail || {};
+            setOpenWindows(Array.isArray(detail.windows) ? detail.windows : []);
+            setActiveId(detail.activeId || null);
+            setPageVisible(!!detail.visible);
+        };
+        window.addEventListener('bioslurm-navigate-windows', onWindows);
+        window.dispatchEvent(new CustomEvent('bioslurm-navigate-request-state'));
+        return () => window.removeEventListener('bioslurm-navigate-windows', onWindows);
+    }, []);
+
+    useEffect(() => {
+        if (!railMenu) return undefined;
+        const close = (event) => {
+            if (event?.target?.closest?.('[data-rail-menu]')) return;
+            setRailMenu(null);
+        };
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') setRailMenu(null);
+        };
+        window.addEventListener('mousedown', close, true);
+        window.addEventListener('keydown', onKeyDown);
+        return () => {
+            window.removeEventListener('mousedown', close, true);
+            window.removeEventListener('keydown', onKeyDown);
+        };
+    }, [railMenu]);
+
+    const visibleWindows = [...openWindows]
+        .filter((win) => WINDOW_ICONS[win.type])
+        .sort((a, b) => WINDOW_ORDER.indexOf(a.type) - WINDOW_ORDER.indexOf(b.type));
+
+    useEffect(() => {
+        const hasContent = openWindows.some((win) => WINDOW_ICONS[win.type]);
+        const width = !hasContent || isCollapsed ? 0 : (railMode === 'labeled' ? 64 : 48);
+        document.documentElement.style.setProperty('--bioslurm-rail-width', `${width}px`);
+    }, [openWindows, isCollapsed, railMode]);
+
+    useEffect(() => () => {
+        document.documentElement.style.setProperty('--bioslurm-rail-width', '0px');
+    }, []);
+
+    if (visibleWindows.length === 0) return null;
 
     if (isCollapsed) {
         return (
-            <div className="bg-[#1a1a1a] border-r border-[#2d2d2d] flex flex-col items-center py-2 flex-shrink-0 w-8">
+            <div className="relative w-0 flex-shrink-0">
                 <button
-                    onClick={() => setIsCollapsed(false)}
-                    className="w-6 h-6 flex items-center justify-center text-gray-500 hover:text-gray-300 hover:bg-[#2d2d2d] rounded transition-colors"
+                    onClick={() => applyCollapsed(false)}
+                    className="absolute left-0 top-1/2 -translate-y-1/2 z-[9999] pointer-events-auto w-4 h-8 flex items-center justify-center rounded-r bg-[#242424] text-gray-500 opacity-20 hover:opacity-100 hover:text-gray-200 hover:bg-[#333333] transition-opacity"
                     title="展开"
                 >
-                    ▶
+                    <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3.5,1.5 7,5 3.5,8.5" /></svg>
                 </button>
             </div>
         );
     }
 
     return (
-        <div className="w-12 bg-[#1a1a1a] border-r border-[#2d2d2d] flex flex-col items-center py-3 gap-4 flex-shrink-0">
+        <div className={`group relative ${railMode === 'labeled' ? 'w-16' : 'w-12'} bg-[#1a1a1a] border-r border-[#2d2d2d] flex flex-col items-center py-0 gap-0 flex-shrink-0`}>
             <button
-                onClick={() => setIsCollapsed(true)}
-                className="w-8 h-8 flex items-center justify-center text-gray-500 hover:text-gray-300 hover:bg-[#2d2d2d] rounded transition-colors"
+                onClick={() => applyCollapsed(true)}
+                className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-4 h-8 flex items-center justify-center rounded-r bg-[#242424] text-gray-500 opacity-0 group-hover:opacity-100 hover:text-gray-200 hover:bg-[#333333] transition-opacity"
                 title="折叠"
             >
-                ◀
+                <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6.5,1.5 3,5 6.5,8.5" /></svg>
             </button>
-            <button
-                className="w-8 h-8 flex items-center justify-center rounded hover:bg-[#2d2d2d] text-gray-400 hover:text-white transition-colors"
-                title="功能1"
-            >
-                📊
-            </button>
-            <button
-                className="w-8 h-8 flex items-center justify-center rounded hover:bg-[#2d2d2d] text-gray-400 hover:text-white transition-colors"
-                title="功能2"
-            >
-                📦
-            </button>
-            <button
-                className="w-8 h-8 flex items-center justify-center rounded hover:bg-[#2d2d2d] text-gray-400 hover:text-white transition-colors"
-                title="功能3"
-            >
-                ⚡
-            </button>
-            <button
-                className="w-8 h-8 flex items-center justify-center rounded hover:bg-[#2d2d2d] text-gray-400 hover:text-white transition-colors"
-                title="功能4"
-            >
-                🔧
-            </button>
+            {visibleWindows.map((win) => {
+                const Icon = WINDOW_ICONS[win.type];
+                const active = pageVisible && win.id === activeId;
+                return (
+                    <button
+                        key={win.id}
+                        type="button"
+                        onClick={() => {
+                            window.dispatchEvent(new CustomEvent('bioslurm-navigate-activate', { detail: { id: win.id } }));
+                            window.dispatchEvent(new CustomEvent('bioslurm-navigate-open-window', { detail: { id: win.id } }));
+                        }}
+                        onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setRailMenu({ x: e.clientX, y: e.clientY, win });
+                        }}
+                        className={`${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${active ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
+                        title={WINDOW_LABELS[win.type] || win.title || '窗口'}
+                    >
+                        <Icon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />
+                        {railMode === 'labeled' && (
+                            <span className="text-[10px] leading-none whitespace-nowrap">{WINDOW_SHORT_LABELS[win.type] || win.title}</span>
+                        )}
+                    </button>
+                );
+            })}
+            {railMenu && createPortal(
+                <div
+                    data-rail-menu
+                    className="fixed z-[2147483603] w-[88px] bg-white border border-[#d0d0d0] rounded shadow-xl py-0 overflow-hidden"
+                    style={{
+                        left: Math.min(railMenu.x, window.innerWidth - 98),
+                        top: Math.min(railMenu.y, window.innerHeight - 72),
+                    }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                >
+                    {!(pageVisible && railMenu.win.id === activeId) && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                window.dispatchEvent(new CustomEvent('bioslurm-navigate-activate', { detail: { id: railMenu.win.id } }));
+                                window.dispatchEvent(new CustomEvent('bioslurm-navigate-open-window', { detail: { id: railMenu.win.id } }));
+                                setRailMenu(null);
+                            }}
+                            className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
+                        >打开</button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => {
+                            window.dispatchEvent(new CustomEvent('bioslurm-navigate-close-window', { detail: { id: railMenu.win.id } }));
+                            setRailMenu(null);
+                        }}
+                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
+                    >关闭</button>
+                </div>,
+                document.body
+            )}
         </div>
     );
 }

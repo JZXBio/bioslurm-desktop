@@ -175,7 +175,7 @@ function CommandHistoryToolbar({
                         <div
                             ref={menuRef}
                             className="absolute right-0 top-full mt-1 z-50 bg-white border border-[#d0d0d0]
-                                       rounded shadow-xl py-1 min-w-[260px]"
+                                       rounded shadow-xl py-0 min-w-[260px]"
                         >
                             {/* 保留型 */}
                             <MenuSection>清理旧记录（保留最近）</MenuSection>
@@ -202,7 +202,7 @@ function CommandHistoryToolbar({
                                 </span>
                             </CleanupItem>
 
-                            <div className="border-t border-[#e0e0e0] my-1" />
+                            <div className="border-t border-[#e0e0e0] my-0" />
 
                             {/* 清空型 */}
                             <MenuSection>⚠️ 清空全部（不可恢复）</MenuSection>

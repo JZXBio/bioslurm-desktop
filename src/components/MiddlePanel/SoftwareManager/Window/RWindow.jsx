@@ -8,8 +8,9 @@ import useServerUserSoftwareStore from '../../../../store/serverUserSoftwareStor
 
 const pkgCache = new Map();
 
-function REnvCard({ root }) {
-    const [packages, setPackages] = useState(pkgCache.get(root.source_root) || []);
+function REnvCard({ root, moduleLoad = '' }) {
+    const cacheKey = `${root.source_root}::${moduleLoad}`;
+    const [packages, setPackages] = useState(pkgCache.get(cacheKey) || []);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [keyword, setKeyword] = useState('');
@@ -24,8 +25,8 @@ function REnvCard({ root }) {
 
     const fetchPackages = useCallback(async () => {
         if (packages.length > 0 || loading || error) return;
-        if (pkgCache.has(root.source_root)) {
-            setPackages(pkgCache.get(root.source_root));
+        if (pkgCache.has(cacheKey)) {
+            setPackages(pkgCache.get(cacheKey));
             return;
         }
 
@@ -33,11 +34,12 @@ function REnvCard({ root }) {
         try {
             const res = await window.electronAPI.scannerGetEnvPackages({ 
                 envPath: root.source_root, 
-                type: 'r' 
+                type: 'r',
+                ...(moduleLoad ? { moduleLoad } : {}),
             });
             if (res && res.success) {
                 setPackages(res.packages || []);
-                pkgCache.set(root.source_root, res.packages || []);
+                pkgCache.set(cacheKey, res.packages || []);
             } else {
                 setError(res?.error || '获取包列表失败');
             }
@@ -46,7 +48,7 @@ function REnvCard({ root }) {
         } finally {
             setLoading(false);
         }
-    }, [root.source_root, packages.length, loading, error]);
+    }, [root.source_root, cacheKey, moduleLoad, packages.length, loading, error]);
 
     useEffect(() => {
         fetchPackages();
@@ -177,6 +179,10 @@ function RWindow({ active = true, ...props }) {
             setSelectedRootId(target.id);
             showAllPaths('r');
             setPathEnabled('r', pathStr, true);
+        } else if (roots.length === 1) {
+            // module load R 这类引擎标签解析后只剩一个实际解释器
+            setSelectedRootId(roots[0].id);
+            showAllPaths('r');
         }
     }, [roots, showAllPaths, setPathEnabled]);
 
@@ -202,12 +208,15 @@ function RWindow({ active = true, ...props }) {
 
         return (
             <div className="absolute inset-0 flex flex-col overflow-hidden p-2 bg-[#fafafa]" onDoubleClick={(e) => e.stopPropagation()}>
-                {currentRoot && <REnvCard root={currentRoot} />}
+                {currentRoot && <REnvCard root={currentRoot} moduleLoad={moduleLoad} />}
             </div>
         );
     };
 
     const dropdownRootItems = roots;
+    const moduleLoad = roots.length === 1
+        ? ((pathConfig?.extra || []).find((p) => /^(?:module\s+load|ml)\s+/.test(p)) || '')
+        : '';
 
     return (
         <SourcePanelShell

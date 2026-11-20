@@ -36,6 +36,7 @@ import {
 } from './SoftwareManager';
 
 import useDesktopConfigStore, { PRESET_WALLPAPERS } from '../../store/desktopConfigStore';
+import useServerUserSoftwareStore from '../../store/serverUserSoftwareStore';
 import DesktopConfigContent from './DesktopConfig/DesktopConfigContent';
 
 // ============================================================
@@ -943,6 +944,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     useEffect(() => {
         if (!sshConnected) {
             isInitializedRef.current = false;
+            useServerUserSoftwareStore.getState().resetScanData();
             window.electronAPI?.sshCloseAllShells?.();
         }
     }, [sshConnected]);

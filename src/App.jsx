@@ -361,6 +361,15 @@ function App() {
     const navigateVisible = activeButton === 'navigate';
     const serverPageVisible = activeButton === 'server' && serverVisible;
 
+    useEffect(() => {
+        const openWindow = (event) => {
+            if (!event?.detail?.id) return;
+            setActiveButton('navigate');
+        };
+        window.addEventListener('bioslurm-navigate-open-window', openWindow);
+        return () => window.removeEventListener('bioslurm-navigate-open-window', openWindow);
+    }, []);
+
     const desktopNode = useMemo(() => {
         if (!connected) return null;
         return (

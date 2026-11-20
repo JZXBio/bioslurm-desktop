@@ -81,7 +81,9 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
     // 外层窗口标题栏里的插槽（NavigatePanel 的 WorkspaceWindow 提供）
     const [titleBarSlot, setTitleBarSlot] = useState(null);
     useEffect(() => {
-        setTitleBarSlot(document.querySelector('[data-sb-titlebar-slot]'));
+        const workspaceRoot = document.querySelector('[data-sb-workspace-root]');
+        const slot = workspaceRoot?.closest('[data-sb-window-root]')?.querySelector('[data-sb-titlebar-slot]');
+        setTitleBarSlot(slot || null);
     }, []);
 
     // 从列表 / 素材库打开编辑器时，若窗口处于最小化则恢复
@@ -152,11 +154,49 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
 
     // ---- 选中行 / 右键 ----
     const [activeRowId, setActiveRowId] = useState(null);
-    const [contextMenu, setContextMenu] = useState({ x: null, y: null, row: null });
+    const [contextMenu, setContextMenu] = useState({ x: null, y: null, row: null, ids: [] });
+    const [selectedRowIds, setSelectedRowIds] = useState([]);
+    const [lastSelectedRowId, setLastSelectedRowId] = useState(null);
+    const multiSelectEnabled = filterTab === 'unit' || filterTab === 'flow';
 
     const handleSelect = useCallback((row) => {
-        setActiveRowId(row.id);
+        setActiveRowId(row.rowKey || row.id);
     }, []);
+
+    const handleSelectionChange = useCallback((ids, lastId = null) => {
+        if (!multiSelectEnabled) return;
+        setSelectedRowIds(Array.isArray(ids) ? ids : []);
+        setLastSelectedRowId(lastId);
+    }, [multiSelectEnabled]);
+
+    const handleClearSelection = useCallback(() => {
+        setActiveRowId(null);
+        setSelectedRowIds([]);
+        setLastSelectedRowId(null);
+    }, []);
+
+    useEffect(() => {
+        if (!pageVisible || !pageActive || !multiSelectEnabled) return undefined;
+        const onKey = (event) => {
+            const tag = String(event.target?.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.target?.isContentEditable) return;
+            if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'a') {
+                event.preventDefault();
+                const ids = (rows || []).map((row) => row.rowKey || row.id);
+                setSelectedRowIds(ids);
+                setLastSelectedRowId(ids[ids.length - 1] || null);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [pageVisible, pageActive, multiSelectEnabled, rows]);
+
+    useEffect(() => {
+        if (!multiSelectEnabled) {
+            setSelectedRowIds([]);
+            setLastSelectedRowId(null);
+        }
+    }, [multiSelectEnabled]);
 
     const handleOpen = useCallback((row) => {
         if (row.isInside) {
@@ -170,11 +210,30 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
         }
     }, [openFlowFromList, openCommandFromList]);
 
+    const pendingOpenRecord = useSoftwareCommandStore((s) => s.pendingOpenRecord);
+    const consumePendingOpen = useSoftwareCommandStore((s) => s.consumePendingOpen);
+    useEffect(() => {
+        if (!pendingOpenRecord?.id) return;
+        if (pendingOpenRecord.kind === 'flow') openFlowFromList(pendingOpenRecord.id, pendingOpenRecord.nodeId || null);
+        else openCommandFromList(pendingOpenRecord.id, null);
+        consumePendingOpen();
+    }, [pendingOpenRecord, openFlowFromList, openCommandFromList, consumePendingOpen]);
+
     const handleContextMenu = useCallback((e, row) => {
         e.preventDefault();
         e.stopPropagation();
-        setContextMenu({ x: e.clientX, y: e.clientY, row });
-    }, []);
+        if (!multiSelectEnabled) {
+            setContextMenu({ x: e.clientX, y: e.clientY, row, ids: [row.rowKey || row.id] });
+            return;
+        }
+        const key = row.rowKey || row.id;
+        const ids = selectedRowIds.includes(key) ? [...selectedRowIds] : [key];
+        if (!selectedRowIds.includes(key)) {
+            setSelectedRowIds([key]);
+            setLastSelectedRowId(key);
+        }
+        setContextMenu({ x: e.clientX, y: e.clientY, row, ids });
+    }, [multiSelectEnabled, selectedRowIds]);
 
     const closeContextMenu = useCallback(() => {
         setContextMenu({ x: null, y: null, row: null });
@@ -322,29 +381,39 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
         return () => window.removeEventListener('bioslurm-record-extracted', onExtracted);
     }, [pushHistory]);
 
-    const handleDelete = useCallback(async (row) => {
-        if (!row) return;
-        if (row.isInside) {
+    const handleDelete = useCallback(async (row, ids = []) => {
+        if (!row && (!ids || ids.length === 0)) return;
+        const targets = (ids && ids.length > 0 ? rows.filter((item) => ids.includes(item.rowKey || item.id)) : [row])
+            .filter(Boolean);
+        const deletable = targets.filter((item) => !item.isInside);
+        if (deletable.length === 0) {
             showToast('内部节点请从父流程编辑器中删除');
             return;
         }
-        const ok = await deleteCommand(row.id);
-        if (ok) {
-            removeHistoryRecord?.(row.id);
-            // 同时从素材库收藏里移除该记录（含它的内部节点）
+        let deleted = 0;
+        for (const target of deletable) {
+            const ok = await deleteCommand(target.id);
+            if (!ok) continue;
+            deleted += 1;
+            removeHistoryRecord?.(target.id);
             try {
                 const quick = useQuickUseStore?.getState?.();
                 const items = quick?.items || [];
                 items
-                    .filter((it) => String(it.key || '').startsWith(`${row.id}::`))
+                    .filter((it) => String(it.key || '').startsWith(`${target.id}::`))
                     .forEach((it) => quick?.remove?.(it.key));
             } catch (_) { /* ignore */ }
-            showToast('已删除', 'success');
-            if (activeRowId === row.id) setActiveRowId(null);
+        }
+        if (deleted > 0) {
+            const deletedKeys = deletable.map((item) => item.rowKey || item.id);
+            setSelectedRowIds((prev) => prev.filter((key) => !deletedKeys.includes(key)));
+            if (deletedKeys.includes(lastSelectedRowId)) setLastSelectedRowId(null);
+            showToast(deleted > 1 ? `已删除 ${deleted} 项` : '已删除', 'success');
+            if (deletedKeys.includes(activeRowId)) setActiveRowId(null);
         } else {
             showToast('删除失败');
         }
-    }, [deleteCommand, showToast, activeRowId]);
+    }, [deleteCommand, showToast, activeRowId, rows, removeHistoryRecord, lastSelectedRowId]);
 
     // 素材库 · 快速使用：点击条目打开对应记录/节点
     const openQuickUse = useCallback((item) => {
@@ -361,7 +430,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
     const rootRef = useRef(null);
 
     // 🔥 最小化后的浮窗：优先放进"命令流程"标题栏正中间，没有插槽时退回本页顶部居中
-    const minimizedPill = hasEditor && editorMinimized ? (
+    const minimizedPill = hasEditor && editorMinimized && pageVisible ? (
         <button
             onClick={() => setEditorMinimized(false)}
             title={`${editorTabs.length} 个正在编辑，点击恢复编辑器`}
@@ -399,6 +468,11 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                 activeId={activeRowId}
                 lastSavedId={useSoftwareCommandStore(s => s.lastSavedCommandId)}
                 onSelect={handleSelect}
+                multiSelectEnabled={multiSelectEnabled}
+                selectedIds={selectedRowIds}
+                lastSelectedId={lastSelectedRowId}
+                onSelectionChange={handleSelectionChange}
+                onClearSelection={handleClearSelection}
                 onOpen={handleOpen}
                 onContextMenu={handleContextMenu}
             />
@@ -476,6 +550,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                 x={contextMenu.x}
                 y={contextMenu.y}
                 row={contextMenu.row}
+                ids={contextMenu.ids}
                 onClose={closeContextMenu}
                 onEdit={handleOpen}
                 onDuplicate={handleDuplicate}

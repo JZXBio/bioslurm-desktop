@@ -221,7 +221,7 @@ function TaskBar({
         return createPortal(
             <div
                 ref={menuRef}
-                className="fixed bg-[#f0f0f0] border border-[#d0d0d0] rounded shadow-lg py-1 min-w-[100px] select-none"
+                className="fixed bg-[#f0f0f0] border border-[#d0d0d0] rounded shadow-lg py-0 min-w-[100px] select-none"
                 style={{
                     left: contextMenu.x,
                     top: contextMenu.y,
@@ -244,7 +244,7 @@ function TaskBar({
                         >
                             最小化所有
                         </div>
-                        <div className="border-t border-[#d0d0d0] my-1" />
+                        <div className="border-t border-[#d0d0d0] my-0" />
                         <div
                             className="px-4 py-1.5 text-sm text-red-600 hover:bg-red-600 hover:text-white cursor-pointer transition-colors select-none"
                             onClick={() => handleMenuAction('closeAll')}

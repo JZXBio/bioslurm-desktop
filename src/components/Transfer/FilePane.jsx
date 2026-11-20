@@ -564,7 +564,7 @@ function FilePane({
             <div
                 data-portal="true"
                 className="file-pane-context-menu fixed z-[999999] bg-[#f5f5f5]
-                           border border-[#d0d0d0] rounded shadow-2xl py-1 select-none"
+                           border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
                 style={{ left, top, minWidth: `${menuWidth}px` }}
                 onMouseDown={(e) => e.stopPropagation()}
                 onContextMenu={(e) => e.preventDefault()}
@@ -583,7 +583,7 @@ function FilePane({
                         >
                             删除
                         </MenuItem>
-                        <div className="border-t border-[#d0d0d0] my-1" />
+                        <div className="border-t border-[#d0d0d0] my-0" />
                     </>
                 )}
 

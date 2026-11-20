@@ -664,7 +664,7 @@ export default function VirtualTextViewer({ filePath, totalSize }) {
             {contextMenu && createPortal(
                 <div
                     data-viwer-contextmenu="true"
-                    className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-1 min-w-[140px] select-none"
+                    className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 min-w-[140px] select-none"
                     style={{
                         left: contextMenu.x,
                         top: contextMenu.y,

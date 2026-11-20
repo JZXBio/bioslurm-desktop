@@ -229,7 +229,7 @@ function LocalAcePathBar({ rootPath, onNavigate }) {
         <div
             ref={dropdownRef}
             className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0]
-                       rounded shadow-2xl py-1 min-w-[240px] max-h-[360px] overflow-y-auto"
+                       rounded shadow-2xl py-0 min-w-[240px] max-h-[360px] overflow-y-auto"
             style={{
                 top: `${dropdownPosition.top}px`,
                 left: `${dropdownPosition.left}px`,

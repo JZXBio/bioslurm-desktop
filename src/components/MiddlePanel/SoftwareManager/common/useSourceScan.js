@@ -16,7 +16,8 @@ export function useSourceScan(source, { active = true } = {}) {
         let cancelled = false;
         (async () => {
             await loadPathConfig(source);
-            if (!cancelled) await scan(source);
+            const scanned = useServerUserSoftwareStore.getState().data?.[source]?.scanned;
+            if (!cancelled && !scanned) await scan(source);
         })();
         return () => { cancelled = true; };
     }, [source, active, loadPathConfig, scan]);
@@ -25,8 +26,16 @@ export function useSourceScan(source, { active = true } = {}) {
         scan(source);
     }, [source, scan]);
 
-    const handleAddPath = useCallback((p) => addPath(source, p), [source, addPath]);
-    const handleRemovePath = useCallback((p) => removePath(source, p), [source, removePath]);
+    const handleAddPath = useCallback(async (p) => {
+        const ok = await addPath(source, p);
+        if (ok) await scan(source);
+        return ok;
+    }, [source, addPath, scan]);
+    const handleRemovePath = useCallback(async (p) => {
+        const ok = await removePath(source, p);
+        if (ok) await scan(source);
+        return ok;
+    }, [source, removePath, scan]);
 
     return {
         data: data || { available: false, items: [], errors: [], loading: false, scanned: false },

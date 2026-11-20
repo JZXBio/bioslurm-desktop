@@ -17,7 +17,17 @@ function formatBytes(bytes) {
 async function findSifsInDir(sshExec, dir) {
     const realDir = await expandHome(sshExec, dir);
     const isDir = await pathIsDir(sshExec, realDir);
-    if (!isDir) return { dir: realDir, files: [], error: '目录不存在' };
+    if (!isDir) {
+        // 用户也可以直接添加单个 .sif 文件
+        if (!/\.sif$/i.test(realDir)) {
+            return { dir: realDir, lines: [], error: '目录不存在' };
+        }
+        const fileRes = await sshExec(`ls -l ${shellQuote(realDir)} 2>/dev/null`);
+        return {
+            dir: realDir,
+            lines: (fileRes.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean),
+        };
+    }
 
     // 用 ls -l 可以一次性拿到大小和时间
     const res = await sshExec(`find ${shellQuote(realDir)} -maxdepth 3 -type f -name "*.sif" -exec ls -l {} \\; 2>/dev/null`);

@@ -4,9 +4,9 @@ import LocalCodeManager from './LocalCodeManager';
 import LocalAceCodeManager from './LocalAceCodeManager';
 import TransferHistory from './TransferHistory';
 import SoftwareBase from './SoftwareBase';
-import SoftwareInterfaceWorkspace from './SoftwareInterface/SoftwareInterfaceWorkspace';
-import SoftwareManualWorkspace from './SoftwareManual/SoftwareManualWorkspace';
+import SoftwareInterfaceWorkspace from './SoftwareInterface';
 import useTransferStore from '../../store/transferStore';
+import useSoftwareCommandStore from '../../store/softwareCommandStore';
 
 // 🔥 恢复你原本的图标引入 + 新增 SoftwareWorkspaceIcon
 import {
@@ -16,7 +16,6 @@ import {
     FileTransferHistoryIcon,
     SoftwareWorkspaceIcon,
     SoftwareInterfaceIcon,
-    SoftwareManualIcon,
 } from '../icons/Navigate';
 
 const NAV_GROUPS = [
@@ -27,7 +26,6 @@ const NAV_GROUPS = [
             // 🔥 合并入口，使用新图标
             { id: 'workspace', type: 'cmd-script', label: '命令流程', icon: SoftwareWorkspaceIcon },
             { id: 'soft-interface', type: 'soft-interface', label: '软件接口', icon: SoftwareInterfaceIcon },
-            { id: 'software-manual', type: 'software-manual', label: '软件帮助', icon: SoftwareManualIcon },
         ],
     },
     {
@@ -56,7 +54,6 @@ const LOCAL_HOST_GROUP = {
 
 const WINDOW_TITLE_MAP = {
     'soft-interface': '软件接口',
-    'software-manual': '软件帮助',
     'cmd-script':     '命令流程', // 🔥 改名
     'analysis-flow':  '命令流程', // 🔥 兜底
     'r-plot-entry':   'R作图',
@@ -91,6 +88,46 @@ function NavigatePanel({
         });
     }, []);
 
+    useEffect(() => {
+        const handler = (event) => {
+            const detail = event?.detail || {};
+            if (!detail.id) return;
+            openWindow({ type: 'cmd-script', label: '命令流程', icon: SoftwareWorkspaceIcon });
+            useSoftwareCommandStore.getState().requestOpenRecord(detail);
+        };
+        window.addEventListener('bioslurm-open-command-record', handler);
+        return () => window.removeEventListener('bioslurm-open-command-record', handler);
+    }, [openWindow]);
+
+    const broadcastNavigateWindows = useCallback(() => {
+        window.dispatchEvent(new CustomEvent('bioslurm-navigate-windows', {
+            detail: {
+                activeId,
+                visible,
+                windows: windows.map(({ id, type, title }) => ({ id, type, title })),
+            },
+        }));
+    }, [windows, activeId, visible]);
+
+    useEffect(() => {
+        broadcastNavigateWindows();
+    }, [broadcastNavigateWindows]);
+
+    useEffect(() => {
+        const activate = (event) => {
+            const id = event?.detail?.id;
+            if (!id) return;
+            setWindowState((prev) => (prev.windows.some((w) => w.id === id) ? { ...prev, activeId: id } : prev));
+        };
+        const request = () => broadcastNavigateWindows();
+        window.addEventListener('bioslurm-navigate-activate', activate);
+        window.addEventListener('bioslurm-navigate-request-state', request);
+        return () => {
+            window.removeEventListener('bioslurm-navigate-activate', activate);
+            window.removeEventListener('bioslurm-navigate-request-state', request);
+        };
+    }, [broadcastNavigateWindows]);
+
     const minimizeActiveWindow = useCallback(() => setWindowState((prev) => ({ ...prev, activeId: null })), []);
     const lastSignalRef = useRef(toggleSignal);
 
@@ -106,6 +143,15 @@ function NavigatePanel({
             activeId: prev.activeId === windowId ? null : prev.activeId,
         }));
     }, []);
+
+    useEffect(() => {
+        const closeFromRail = (event) => {
+            const id = event?.detail?.id;
+            if (id) closeWindow(id);
+        };
+        window.addEventListener('bioslurm-navigate-close-window', closeFromRail);
+        return () => window.removeEventListener('bioslurm-navigate-close-window', closeFromRail);
+    }, [closeWindow]);
 
     const isWindowOpened = useCallback((type) => windows.some((w) => w.type === type), [windows]);
     const isWindowActive = useCallback((type) => {
@@ -159,17 +205,6 @@ function NavigatePanel({
                         <SoftwareInterfaceWorkspace connected={connected} />
                     </WorkspaceWindow>
                 );
-            case 'software-manual':
-                return (
-                    <WorkspaceWindow
-                        title={WINDOW_TITLE_MAP[w.type] || w.title}
-                        icon={SoftwareManualIcon}
-                        onMinimize={minimizeActiveWindow}
-                        onClose={() => closeWindow(w.id)}
-                    >
-                        <SoftwareManualWorkspace />
-                    </WorkspaceWindow>
-                );
             case 'r-plot-entry':
                 return <PlaceholderWindow title={WINDOW_TITLE_MAP[w.type] || w.title} icon={w.icon} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
             default:
@@ -203,7 +238,7 @@ function NavigatePanel({
             ))}
 
             {!activeId && (
-                <div className="navigate-scroll relative z-10 flex-1 overflow-y-auto px-6 py-8">
+                <div className="navigate-scroll relative z-10 flex-1 overflow-y-auto px-16 py-8">
                     <div className="max-w-5xl mx-auto flex flex-col gap-7">
                         <div className="flex items-center gap-3 select-none">
                             <svg viewBox="0 0 24 24" className="w-4 h-4 text-white/85" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4 20-7z" /></svg>

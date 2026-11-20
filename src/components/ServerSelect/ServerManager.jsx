@@ -372,6 +372,7 @@ function ServerManager({
 
     return (
         <div
+            style={{ left: 'var(--bioslurm-rail-width, 0px)' }}
             className={`fixed inset-0 top-10 z-[9999] flex flex-col h-full overflow-hidden bg-[#1e1e1e] ${
                 visible
                     ? 'opacity-100 pointer-events-auto visible'

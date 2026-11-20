@@ -177,6 +177,10 @@ function PythonWindow({ active = true, ...props }) {
             // 同时保证这条路径是显示的（以防之前被隐藏）
             showAllPaths('python');
             setPathEnabled('python', pathStr, true);
+        } else if (roots.length === 1) {
+            // module load python 这类引擎标签解析后只剩一个实际解释器
+            setSelectedRootId(roots[0].id);
+            showAllPaths('python');
         }
     }, [roots, showAllPaths, setPathEnabled]);
 

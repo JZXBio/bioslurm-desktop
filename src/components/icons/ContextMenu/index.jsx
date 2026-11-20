@@ -13,6 +13,7 @@ export { default as DeleteIcon } from './DeleteIcon';
 export { default as PropertiesIcon } from './PropertiesIcon';
 export { default as RefreshIcon } from './RefreshIcon';
 export { default as SelectAllIcon } from './SelectAllIcon';
+export { default as ClearIcon } from './ClearIcon';
 export { default as SetRootIcon } from './SetRootIcon';
 export { default as BlockFoldIcon } from './BlockFoldIcon';
 export { default as BlockUnfoldIcon } from './BlockUnfoldIcon';

@@ -174,6 +174,10 @@ const useServerUserSoftwareStore = create((set, get) => ({
         }));
     },
 
+    resetScanData() {
+        set({ data: buildInitialData() });
+    },
+
     // ============================================================
     // 🔥 路径显隐 action
     // ============================================================

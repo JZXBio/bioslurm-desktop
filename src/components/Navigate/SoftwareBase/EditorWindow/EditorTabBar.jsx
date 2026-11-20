@@ -95,12 +95,12 @@ export default function EditorTabBar({
 
     return (
         <div
-            className={`flex items-center bg-[#e6e6e6] border-b border-[#c8c8c8] flex-shrink-0 h-9 ${onDragStart ? 'cursor-move' : ''}`}
+            className={`flex items-center bg-[#e6e6e6] border-b border-[#c8c8c8] flex-shrink-0 h-8 ${onDragStart ? 'cursor-move' : ''}`}
             onMouseDown={handleBarMouseDown}
             onDoubleClick={handleBarDoubleClick}
         >
             <div className="px-3 flex items-center gap-2 flex-shrink-0 select-none">
-                <span className="text-sm font-semibold text-[#333]">编辑器</span>
+                <span className="text-[12px] font-semibold text-[#333]">编辑器</span>
             </div>
 
             <div className="flex-1 flex items-end overflow-x-auto h-full pl-2 pr-2
@@ -203,7 +203,7 @@ export default function EditorTabBar({
                                 borderBottom: '7px solid #d0d0d0',
                             }}
                         />
-                        <div className="bg-white border border-[#d0d0d0] rounded-md shadow-xl px-1 py-1 flex flex-col min-w-[140px] max-w-[280px]">
+                        <div className="bg-white border border-[#d0d0d0] rounded-md shadow-xl px-1 py-0 flex flex-col min-w-[140px] max-w-[280px]">
                             {hover.ancestors.map((seg, i) => {
                                 const Icon = seg.kind === 'command' ? SoftwareCommandIcon : SoftwareFlowIcon;
                                 return (

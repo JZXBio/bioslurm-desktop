@@ -6,6 +6,9 @@ function SourcePanelShell({
     title,
     pathTitle,
     pathAddLabel,
+    pathAddButtonClass,
+    pathExtraTagClass,
+    pathExtraActiveTagClass,
     pathPlaceholder,
     pathStatusMap,
     headerContent,
@@ -23,6 +26,7 @@ function SourcePanelShell({
     onWindowMaximize,
     disabledPaths = [],
     onTogglePath,
+    onInvalidPath,
     onShowAllPaths,
     onShowOnlyDefaults,
     dropdownItems,
@@ -137,7 +141,10 @@ function SourcePanelShell({
                     <PathManagerBar
                     title={pathTitle || '引擎'}
                     addLabel={pathAddLabel || '添加引擎'}
-                    placeholder={pathPlaceholder || '引擎名、路径或 module load 命令'}
+                    addButtonClass={pathAddButtonClass || 'text-xs text-[#4a90d9] hover:underline'}
+                    extraTagClass={pathExtraTagClass || ''}
+                    extraActiveTagClass={pathExtraActiveTagClass || ''}
+                    placeholder={pathPlaceholder || '引擎名、路径或 module load/ml 命令'}
                     statusMap={pathStatusMap}
                     defaults={pathConfig?.defaults || []}
                     extra={pathConfig?.extra || []}
@@ -147,6 +154,7 @@ function SourcePanelShell({
                     loading={data?.loading}
                     disabledPaths={disabledPaths}
                     onTogglePath={onTogglePath}
+                    onInvalidPath={onInvalidPath}
                     onShowAllPaths={onShowAllPaths}
                     onShowOnlyDefaults={onShowOnlyDefaults}
                     dropdownItems={dropdownItems}

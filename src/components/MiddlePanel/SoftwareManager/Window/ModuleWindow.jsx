@@ -1,17 +1,19 @@
 // src/components/MiddlePanel/SoftwareManager/Window/ModuleWindow.jsx
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import SourcePanelShell from '../common/SourcePanelShell';
 import { ModuleIcon } from '../../../icons/System/software_scanner';
 import useServerUserSoftwareStore from '../../../../store/serverUserSoftwareStore';
 
 const pkgCache = new Map();
 
-export function ModuleContent({ active = true, engineAvailable = true, engineChecking = false }) {
+export function ModuleContent({ active = true, engineAvailable = true, engineChecking = false, modulePaths = [], selectedPath = 'module', pathError = '' }) {
     const [packages, setPackages] = useState(pkgCache.get('module_all') || []);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const [meta, setMeta] = useState({ version: '', home: '', modulePath: '' });
     const [keyword, setKeyword] = useState('');
     const [copiedId, setCopiedId] = useState(null);
+    const requestRef = useRef(0);
 
     const filteredPackages = useMemo(() => {
         const kw = keyword.trim().toLowerCase();
@@ -19,37 +21,55 @@ export function ModuleContent({ active = true, engineAvailable = true, engineChe
         return packages.filter(p => p.name.toLowerCase().includes(kw) || (p.version && p.version.toLowerCase().includes(kw)));
     }, [packages, keyword]);
 
+    const modulePathsKey = (modulePaths || []).join('|');
+
     const fetchPackages = useCallback(async (force = false) => {
         if (!engineAvailable) return;
         if (!force && (packages.length > 0 || loading || error)) return;
+        const requestId = requestRef.current + 1;
+        requestRef.current = requestId;
         if (force) pkgCache.delete('module_all');
         setLoading(true);
         setError('');
         try {
-            const res = await window.electronAPI.scannerGetEnvPackages({ envPath: 'module', type: 'module' });
+            const res = await window.electronAPI.scannerGetEnvPackages({
+                envPath: 'module',
+                type: 'module',
+                modulePaths,
+                ...(selectedPath && selectedPath !== 'module' ? { moduleFilterPath: selectedPath } : {}),
+            });
+            // 路径切换很快时，旧请求可能后返回，必须丢弃
+            if (requestId !== requestRef.current) return;
             if (res && res.success) {
                 // 过滤掉可能出现的 shell 报错拦截
                 const invalidNames = ['command', 'not', 'found', 'bash:', 'zsh:', 'sh:', 'fish:'];
                 const filtered = (res.packages || []).filter(p => !invalidNames.includes(p.name.toLowerCase()));
 
                 setPackages(filtered);
+                setMeta(res.meta || { version: '', home: '', modulePath: '' });
                 pkgCache.set('module_all', filtered);
             } else setError(res?.error || '获取失败');
-        } catch (e) { setError(e.message || '获取异常'); } finally { setLoading(false); }
-    }, [packages.length, loading, error, engineAvailable]);
+        } catch (e) {
+            if (requestId !== requestRef.current) return;
+            setError(e.message || '获取异常');
+        } finally {
+            if (requestId === requestRef.current) setLoading(false);
+        }
+    }, [packages.length, loading, error, engineAvailable, modulePaths, selectedPath]);
 
     useEffect(() => {
         if (!active) return undefined;
+        requestRef.current += 1;
         pkgCache.delete('module_all');
         const timer = setTimeout(() => {
             setPackages([]);
-            setError('');
+            setError(pathError || '');
             setLoading(false);
-            if (engineAvailable) fetchPackages(true);
+            if (!pathError && engineAvailable) fetchPackages(true);
         }, 0);
         return () => clearTimeout(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [active, engineAvailable]);
+    }, [active, engineAvailable, modulePathsKey, selectedPath, pathError]);
 
     const handleCopy = (pkgName, version) => {
         const cmd = `module load ${pkgName}${version && version !== '无版本' ? '/' + version : ''}`;
@@ -67,17 +87,51 @@ export function ModuleContent({ active = true, engineAvailable = true, engineChe
         return <div className="text-[11px] text-[#909399] p-3">暂无引擎</div>;
     }
 
+    const isPathSelected = selectedPath && selectedPath !== 'module';
+    const displayHome = isPathSelected ? selectedPath : meta.home;
+    const displayPath = isPathSelected ? selectedPath : meta.modulePath;
+
     return (
         <div className="flex-1 flex flex-col min-h-0 bg-white border border-[#e4e7ed] rounded-lg shadow-sm">
-            <div className="flex-shrink-0 border-b border-[#e6e6e6] px-3 py-2">
-                <div className="relative max-w-[280px]">
+            <div className="flex-shrink-0 bg-[#f4f7fc] rounded-t-lg border-b border-[#d9e2ef] px-3 pt-2 pb-1.5">
+                <div className="flex items-center gap-2">
+                    <span className="flex-shrink-0 text-sm leading-none"><ModuleIcon className="w-4 h-4" /></span>
+                    <div className="flex-1 min-w-0 flex items-center gap-1.5">
+                        <span className="text-xs font-semibold text-[#303133] font-mono truncate">Environment Modules</span>
+                    </div>
+                    <span className={`flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded-full ${(error || pathError) ? 'bg-[#fef0f0] text-[#f56c6c]' : 'bg-[#e4e7ed] text-[#606266]'}`}>
+                        {(loading && !pathError) ? '加载中...' : (error || pathError) ? '获取失败' : `${packages.length} 个模块`}
+                    </span>
+                </div>
+                <div className="mt-1 pl-7 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                    <div className="flex items-center gap-1">
+                        <span className="text-[#909399]">引擎:</span>
+                        <span className="text-[#303133] font-mono bg-white px-1 rounded border border-[#e4e7ed]">module</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                        <span className="text-[#909399]">版本:</span>
+                        <span className="text-[#606266] font-mono">{meta.version || '未知'}</span>
+                    </div>
+                </div>
+                <div className="mt-1 pl-7 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                    <div className="flex items-center gap-1 min-w-0">
+                        <span className="text-[#909399] shrink-0">模块根目录:</span>
+                        <span className="text-[#606266] font-mono truncate" title={displayHome}>{displayHome || '未知'}</span>
+                    </div>
+                    <div className="flex items-center gap-1 min-w-0 max-w-full">
+                        <span className="text-[#909399] shrink-0">模块路径:</span>
+                        <span className="text-[#606266] font-mono truncate" title={displayPath}>{displayPath || '未知'}</span>
+                    </div>
+                </div>
+                <div className="mt-2 mb-1 relative max-w-[280px]">
                     <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[#a8abb2]"><svg viewBox="0 0 24 24" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span>
                     <input type="text" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索模块名或版本..." className="w-full pl-7 pr-6 py-1 bg-white border border-[#d9e2ef] rounded text-[11px] focus:outline-none focus:border-[#409eff] transition-all" />
                     {keyword && <button onClick={() => setKeyword('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#c0c4cc]">✕</button>}
                 </div>
             </div>
             <div className="flex-1 overflow-auto bg-white rounded-b-lg p-2">
-                {loading ? <div className="text-[11px] text-[#909399] p-2">正在读取模块列表...</div> :
+                {pathError ? <div className="text-[11px] text-red-500 p-2">{pathError}</div> :
+                 loading ? <div className="text-[11px] text-[#909399] p-2">正在读取模块列表...</div> :
                  error ? <div className="text-[11px] text-red-500 p-2">{error}</div> :
                  filteredPackages.length === 0 ? <div className="text-[11px] text-[#909399] p-2">{keyword ? '没有匹配的模块' : '没有找到可用的 Modules'}</div> :
                  <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-4 gap-y-0">
@@ -100,6 +154,8 @@ export function ModuleContent({ active = true, engineAvailable = true, engineChe
 
 export default function ModuleWindow({ active = true, ...props }) {
     const [engineStatus, setEngineStatus] = useState({ checking: true });
+    const [selectedPath, setSelectedPath] = useState('module');
+    const [pathError, setPathError] = useState('');
     const moduleConfig = useServerUserSoftwareStore((s) => s.pathConfig?.module);
     const loadPathConfig = useServerUserSoftwareStore((s) => s.loadPathConfig);
     const addEnginePath = useServerUserSoftwareStore((s) => s.addPath);
@@ -125,27 +181,40 @@ export default function ModuleWindow({ active = true, ...props }) {
         <SourcePanelShell
             title="Module 模块"
             icon={<ModuleIcon className="w-4 h-4" />}
-            data={{ scanned: true, loading: false, items: [] }}
+            data={{ scanned: false, loading: false, items: [] }}
             pathConfig={{
                 defaults: (engineStatus?.checking || engineStatus?.found) ? ['module'] : [],
                 extra: moduleConfig?.extra || [],
             }}
             pathStatusMap={{ module: engineStatus }}
+            pathAddLabel="添加路径"
+            pathAddButtonClass="text-xs text-[#7c3aed] hover:underline"
+            pathExtraTagClass="bg-transparent border-transparent text-[#7c3aed] hover:border-[#c4b5fd]"
+            pathExtraActiveTagClass="bg-[#f3e8ff] border-[#c4b5fd] text-[#6d28d9] font-medium"
+            pathPlaceholder="模块路径，如 ~/modulefiles"
             onRefresh={checkEngine}
             onAddPath={async (p) => {
-                await addEnginePath('module', p);
+                const ok = await addEnginePath('module', p);
+                if (!ok) return false;
                 await loadPathConfig('module');
+                setSelectedPath(p);
+                setPathError('');
+                return true;
             }}
             onRemovePath={async (p) => {
                 await removeEnginePath('module', p);
                 await loadPathConfig('module');
+                setSelectedPath((prev) => (prev === p ? 'module' : prev));
+                setPathError('');
             }}
             disabledPaths={[]}
-            onTogglePath={() => {}}
+            onTogglePath={(p) => { setSelectedPath(p); setPathError(''); }}
+            onInvalidPath={(p) => { setSelectedPath(p); setPathError('模块路径不存在或无法访问'); }}
+            activeItem={{ source_root: selectedPath }}
             {...props}
         >
             <div className="absolute inset-0 flex flex-col overflow-hidden p-2 bg-[#fafafa]" onDoubleClick={(e) => e.stopPropagation()}>
-                <ModuleContent active={active} engineAvailable={engineStatus?.found} engineChecking={engineStatus?.checking} />
+                <ModuleContent active={active} engineAvailable={engineStatus?.found} engineChecking={engineStatus?.checking} modulePaths={selectedPath === 'module' ? (moduleConfig?.extra || []) : [selectedPath]} selectedPath={selectedPath} pathError={pathError} />
             </div>
         </SourcePanelShell>
     );

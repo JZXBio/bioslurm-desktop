@@ -199,6 +199,9 @@ function CondaWindow({ active = true, ...props }) {
             } else {
                 setPathEnabled('conda', pathStr, true);
             }
+        } else if (roots.length === 1) {
+            setSelectedRootId(roots[0].root.id);
+            showAllPaths('conda');
         }
     }, [roots, homeDir, showAllPaths, setPathEnabled]);
 

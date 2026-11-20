@@ -78,11 +78,11 @@ export function collectTreeRows(commands, opts = {}) {
         const rootCategory = tree.category || cmd.category || '';
         const rootContentSize = Number(cmd.content_size) || 0;
 
-        const walk = (node, parentHierarchy) => {
+        const walk = (node, parentHierarchy, pathKey = '') => {
             if (!node) return;
             const depth = parentHierarchy.length;
-            // 🔥 simpletree 里已经是真实节点实例 id（根节点是记录 id）
-            const nodeId = depth === 0 ? rootId : (node.id || `${rootId}::depth${depth}`);
+            // 🔥 simpletree 里已经是真实节点实例 id；缺失时用路径生成唯一 id
+            const nodeId = depth === 0 ? rootId : (node.id || `${rootId}::path${pathKey}`);
             const name = node.name || '未命名';
             const kind = node.kind === 'flow' ? 'flow' : 'command';
             const hierarchy = [...parentHierarchy, name];
@@ -91,6 +91,7 @@ export function collectTreeRows(commands, opts = {}) {
             if (depth === 0 || includeInside) {
                 rows.push({
                     id: nodeId,
+                    rowKey: `${rootId}::${nodeId}`,
                     rootId,
                     name,
                     hierarchy,
@@ -107,7 +108,7 @@ export function collectTreeRows(commands, opts = {}) {
                 });
             }
 
-            for (const child of children) walk(child, hierarchy);
+            children.forEach((child, index) => walk(child, hierarchy, `${pathKey}.${index}`));
         };
 
         walk(tree, []);
