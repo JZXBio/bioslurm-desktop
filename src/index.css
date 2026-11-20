@@ -124,18 +124,27 @@ select,
     height: 3px;
     border-radius: 1px;
     background: #55555f;
-    animation: transfer-pulse-dot 1.2s linear infinite;
+    animation: transfer-pulse-dot 2.4s ease-in-out infinite;
 }
 
 @keyframes transfer-pulse-dot {
     0%,
-    32% {
-        background: #34c46a;
-        box-shadow: 0 0 3px rgba(52, 196, 106, 0.55);
-    }
-    33%,
     100% {
         background: #55555f;
+        opacity: 0.35;
+        transform: scale(0.85);
+        box-shadow: none;
+    }
+    20% {
+        background: #4a90d9;
+        opacity: 1;
+        transform: scale(1);
+        box-shadow: 0 0 3px rgba(74, 144, 217, 0.65);
+    }
+    40% {
+        background: #55555f;
+        opacity: 0.35;
+        transform: scale(0.85);
         box-shadow: none;
     }
 }

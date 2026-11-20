@@ -149,7 +149,7 @@ function TransferSpinner({ size = 12 }) {
 }
 
 function TransferPulseDots() {
-    const delays = [0, -0.4, -0.8];
+    const delays = [0, -0.8, -1.6];
     return (
         <span className="transfer-pulse-dots" aria-hidden="true">
             {delays.map((delay, index) => (
