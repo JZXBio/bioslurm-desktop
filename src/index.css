@@ -124,7 +124,7 @@ select,
     height: 3px;
     border-radius: 1px;
     background: #55555f;
-    animation: transfer-pulse-dot 3s ease-in-out infinite;
+    animation: transfer-pulse-dot 6s ease-in-out infinite;
 }
 
 @keyframes transfer-pulse-dot {
