@@ -67,6 +67,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sshGetSysInfoCached: () => ipcRenderer.invoke('ssh:get-sysinfo-cached'),
     sshGetSysInfo: () => ipcRenderer.invoke('ssh:get-sysinfo'),
     sshGetAgentMode: () => ipcRenderer.invoke('ssh:get-agent-mode'),
+    sshGetAgentSwitchState: () => ipcRenderer.invoke('ssh:get-agent-switch-state'),
+    sshRetryAgent: () => ipcRenderer.invoke('ssh:retry-agent'),
+    sshSwitchToExec: () => ipcRenderer.invoke('ssh:switch-to-exec'),
+    sshCancelAgentSwitch: () => ipcRenderer.invoke('ssh:cancel-agent-switch'),
 
     sshExecBackground: (command) => ipcRenderer.invoke('ssh:exec-background', command),
     sshCheckProcess: (pid) => ipcRenderer.invoke('ssh:check-process', pid),
@@ -87,6 +91,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     onAgentModeChanged: makeOn('agent:mode-changed'),
     offAgentModeChanged: () => ipcRenderer.removeAllListeners('agent:mode-changed'),
+
+    onAgentSwitchStateChanged: makeOn('agent:switch-state-changed'),
+    offAgentSwitchStateChanged: () => ipcRenderer.removeAllListeners('agent:switch-state-changed'),
 
     onNodePrepProgress: makeOn('agent:node-prep-progress'),
     offNodePrepProgress: () => ipcRenderer.removeAllListeners('agent:node-prep-progress'),
@@ -142,7 +149,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // ============================================================
     // 终端
     // ============================================================
-    sshCreateShell: (terminalId, cwd, displayNumber, cols, rows) => ipcRenderer.invoke('ssh:create-shell', terminalId, cwd, displayNumber, cols, rows),
+    sshCreateShell: (terminalId, cwd, displayNumber, cols, rows, options) => ipcRenderer.invoke(
+        'ssh:create-shell', terminalId, cwd, displayNumber, cols, rows, options),
     sshResizeShell: (terminalId, cols, rows) => ipcRenderer.send('ssh:resize-shell', { terminalId, cols, rows }),
     sshSendData: (terminalId, data) => ipcRenderer.send('ssh:shell-write', { terminalId, data }),
     sshCloseShell: (terminalId) => ipcRenderer.invoke('ssh:close-shell', terminalId),

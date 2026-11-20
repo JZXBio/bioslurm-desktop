@@ -2,6 +2,9 @@
 import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import { useTimezone } from '../../hooks/useTimezone';
 import { formatTimeWithTimezoneSync } from '../../services/timezoneService';
+import snailIcon from '../icons/System/snail.svg';
+import GradientArrowIcon from '../icons/System/GradientArrowIcon';
+import lightningIcon from '../icons/System/lightning.svg';
 
 // ============ 全局缓存 ============
 const globalCache = {
@@ -37,6 +40,9 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
 
     // 🔥 Agent 模式
     const [agentMode, setAgentMode] = useState('unknown');
+    const [agentRetrying, setAgentRetrying] = useState(false);
+    const [agentSwitchState, setAgentSwitchState] = useState({ status: 'idle', error: '' });
+    const [switchingExec, setSwitchingExec] = useState(false);
 
     const isUpdating = useRef(false);
     const intervalRef = useRef(null);
@@ -74,6 +80,31 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
         };
         // 🔥 依赖 connectedServer 变化：重连时重新查询一次
         // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [connectedServer?.id, connectedServer?.connectedAt]);
+
+    useEffect(() => {
+        let cancelled = false;
+        const handler = (data) => {
+            if (!data?.status) return;
+            setAgentSwitchState({
+                status: data.status,
+                error: data.error || '',
+            });
+            if (data.status === 'switching') setAgentRetrying(true);
+            else setAgentRetrying(false);
+        };
+        window.electronAPI?.onAgentSwitchStateChanged?.(handler);
+        window.electronAPI?.sshGetAgentSwitchState?.().then((res) => {
+            if (cancelled) return;
+            if (res?.success && res.state?.status) {
+                setAgentSwitchState(res.state);
+                setAgentRetrying(res.state.status === 'switching');
+            }
+        }).catch(() => {});
+        return () => {
+            cancelled = true;
+            window.electronAPI?.offAgentSwitchStateChanged?.();
+        };
     }, [connectedServer?.id, connectedServer?.connectedAt]);
 
     useImperativeHandle(ref, () => ({
@@ -279,7 +310,10 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
 
         try {
             const cmd = `
-                cat /proc/stat | head -1
+                grep '^cpu ' /proc/stat | head -1
+                echo "---STAT2---"
+                sleep 1
+                grep '^cpu ' /proc/stat | head -1
                 echo "---MEM---"
                 free -m
                 echo "---DISK---"
@@ -292,21 +326,25 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
             const result = await window.electronAPI.sshExec(cmd);
             const output = result.stdout;
 
-            const sections = output.split(/---MEM---|---DISK---|---LOAD---|---UPTIME---/);
-            const statLine = sections[0]?.split('\n').find(l => l.trim().startsWith('cpu')) || '';
-            const memSection = sections[1] || '';
-            const diskSection = sections[2] || '';
-            const loadSection = sections[3] || '';
-            const uptimeSection = sections[4] || '';
-
-            const parts = statLine.split(/\s+/);
-            const user = parseInt(parts[1]) || 0;
-            const nice = parseInt(parts[2]) || 0;
-            const system = parseInt(parts[3]) || 0;
-            const idle = parseInt(parts[4]) || 0;
-            const iowait = parseInt(parts[5]) || 0;
-            const total = user + nice + system + idle + iowait;
-            const usage = total > 0 ? Math.round(((total - idle) / total) * 100) : 0;
+            const sections = output.split(/---STAT2---|---MEM---|---DISK---|---LOAD---|---UPTIME---/);
+            const parseCpuStat = (line) => {
+                const parts = String(line || '').trim().split(/\s+/);
+                const values = parts.slice(1).map((v) => parseInt(v, 10) || 0);
+                const idle = (values[3] || 0) + (values[4] || 0);
+                const total = values.reduce((sum, value) => sum + value, 0);
+                return { idle, total };
+            };
+            const stat1 = parseCpuStat(sections[0]);
+            const stat2 = parseCpuStat(sections[1]);
+            const totalDelta = stat2.total - stat1.total;
+            const idleDelta = stat2.idle - stat1.idle;
+            const usage = totalDelta > 0
+                ? Math.round(((totalDelta - idleDelta) / totalDelta) * 100)
+                : (stat1.total > 0 ? Math.round(((stat1.total - stat1.idle) / stat1.total) * 100) : 0);
+            const memSection = sections[2] || '';
+            const diskSection = sections[3] || '';
+            const loadSection = sections[4] || '';
+            const uptimeSection = sections[5] || '';
 
             const memLines = memSection.split('\n');
             const memParts = memLines.find(l => l.trim().startsWith('Mem:'))?.split(/\s+/) || [];
@@ -371,10 +409,57 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
     // 🔥 连接模式显示文本
     const getAgentModeText = () => {
         switch (agentMode) {
-            case 'agent': return '⚡ Agent';
-            case 'exec': return '🐢 Exec';
-            case 'disconnected': return '🔴 已断开';
+            case 'agent': return 'Agent';
+            case 'exec': return 'Exec';
+            case 'disconnected': return '已断开';
             default: return '—';
+        }
+    };
+
+    const handleRetryAgent = async () => {
+        if (agentRetrying || agentSwitchState.status === 'switching' || !connectedServer) return;
+        setAgentRetrying(true);
+        setAgentSwitchState({ status: 'switching', error: '' });
+        try {
+            const res = await window.electronAPI?.sshRetryAgent?.();
+            if (res?.success) {
+                setAgentMode('agent');
+                setAgentSwitchState({ status: 'idle', error: '' });
+            } else {
+                const message = res?.error || '切换失败';
+                setAgentSwitchState({ status: 'failed', error: message });
+            }
+        } catch (e) {
+            const message = e.message || '切换失败';
+            setAgentSwitchState({ status: 'failed', error: message });
+        } finally {
+            setAgentRetrying(false);
+        }
+    };
+
+    const isAgentSwitching = agentRetrying || agentSwitchState.status === 'switching';
+    const agentSwitchFailed = agentSwitchState.status === 'failed';
+
+    const handleSwitchToExec = async () => {
+        if (switchingExec || !connectedServer) return;
+        setSwitchingExec(true);
+        try {
+            const res = await window.electronAPI?.sshSwitchToExec?.();
+            if (res?.success) {
+                setAgentMode('exec');
+                setAgentSwitchState({ status: 'idle', error: '' });
+            }
+        } finally {
+            setSwitchingExec(false);
+        }
+    };
+
+    const handleCancelAgentSwitch = async () => {
+        try {
+            await window.electronAPI?.sshCancelAgentSwitch?.();
+        } finally {
+            setAgentSwitchState({ status: 'idle', error: '' });
+            setAgentRetrying(false);
         }
     };
 
@@ -521,9 +606,134 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                         ))}
                     </div>
 
-                    <div className="flex justify-between text-xs text-gray-500 pt-1 border-t border-[#3d3d3d]">
-                        <span>连接模式: {getAgentModeText()}</span>
-                        <span>运行: {formatUptime(displayStats.uptime)}</span>
+                    <div className="flex justify-between text-xs text-gray-500 pt-1 border-t border-[#3d3d3d] gap-2">
+                        <span className="flex items-center gap-1.5 min-w-0">
+                            <span>连接模式:</span>
+
+                            {agentMode === 'agent' ? (
+                                <span className="group relative inline-flex items-center gap-1 text-yellow-300">
+                                    <span className="flex items-center gap-1">
+                                        <img src={lightningIcon} alt="" className="w-3.5 h-3.5 flex-shrink-0" />
+                                        <span className="flex items-center gap-0.5">
+                                            {switchingExec ? (
+                                                <>
+                                                    <GradientArrowIcon />
+                                                    <span>EXEC</span>
+                                                </>
+                                            ) : (
+                                                <span>Agent</span>
+                                            )}
+                                        </span>
+                                    </span>
+
+                                    <div className="absolute left-0 top-full z-[100] pt-2
+                                                    invisible opacity-0 pointer-events-none
+                                                    group-hover:visible group-hover:opacity-100
+                                                    group-hover:pointer-events-auto transition-opacity">
+                                        <div className="w-[280px] rounded-md border border-[#4a4a4a]
+                                                        bg-[#252526] p-2.5 shadow-xl text-gray-300">
+                                            <div className="mb-1 text-[11px] font-medium text-yellow-300">
+                                                Agent 模式
+                                            </div>
+                                            <div className="text-[10px] leading-4 text-gray-400">
+                                                通过远端常驻 Agent 执行命令，支持完整交互终端，命令延迟更低。
+                                            </div>
+                                            <div className="my-2 border-t border-[#3d3d3d]" />
+                                            <div className="mb-1.5 text-[10px] leading-4 text-gray-400">
+                                                EXEC 模式：每条命令通过 SSH 单独执行，兼容性更好，但终端能力受限。
+                                            </div>
+                                            {switchingExec ? (
+                                                <div className="flex items-center gap-1 text-[11px] whitespace-nowrap">
+                                                    <span>正在从</span>
+                                                    <img src={lightningIcon} alt="" className="w-3 h-3" />
+                                                    <span>Agent 模式切换到</span>
+                                                    <img src={snailIcon} alt="" className="w-3.5 h-3.5" />
+                                                    <span>EXEC 模式</span>
+                                                </div>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleSwitchToExec}
+                                                    className="w-full text-left px-2 py-1 rounded text-[11px]
+                                                               text-[#e6a8a8] hover:text-white
+                                                               hover:bg-[#9d4a4a]/30 transition-colors"
+                                                >
+                                                    退回到 EXEC 模式
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                </span>
+                            ) : agentMode === 'exec' ? (
+                                <span className="group relative inline-flex items-center gap-1 text-gray-300">
+                                    <span className="flex items-center gap-1">
+                                        <img src={snailIcon} alt="" className="w-4 h-4 flex-shrink-0" />
+                                        <span className="flex items-center gap-0.5">
+                                            {isAgentSwitching ? (
+                                                <>
+                                                    <GradientArrowIcon />
+                                                    <span>Agent</span>
+                                                </>
+                                            ) : (
+                                                <span>EXEC</span>
+                                            )}
+                                        </span>
+                                    </span>
+
+                                    <div className="absolute left-0 top-full z-[100] pt-2
+                                                    invisible opacity-0 pointer-events-none
+                                                    group-hover:visible group-hover:opacity-100
+                                                    group-hover:pointer-events-auto transition-opacity">
+                                        <div className="w-[290px] rounded-md border border-[#4a4a4a]
+                                                        bg-[#252526] p-2.5 shadow-xl text-gray-300">
+                                            <div className="mb-1 text-[11px] font-medium text-gray-200">
+                                                EXEC 模式
+                                            </div>
+                                            <div className="text-[10px] leading-4 text-gray-400">
+                                                每条命令通过 SSH exec 独立执行，不依赖远端 Agent，兼容性更好。
+                                            </div>
+                                            <div className="my-2 border-t border-[#3d3d3d]" />
+                                            <div className="mb-1.5 text-[10px] leading-4 text-gray-400">
+                                                Agent 模式：远端常驻 Agent，支持完整交互终端和更低的命令延迟。
+                                            </div>
+                                            {isAgentSwitching ? (
+                                                <div className="space-y-1.5">
+                                                    <div className="flex items-center gap-1 text-[11px] whitespace-nowrap">
+                                                        <span>正在从</span>
+                                                        <img src={snailIcon} alt="" className="w-3.5 h-3.5" />
+                                                        <span>EXEC 模式切换到</span>
+                                                        <img src={lightningIcon} alt="" className="w-3 h-3" />
+                                                        <span>Agent 模式</span>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleCancelAgentSwitch}
+                                                        className="w-full text-left px-2 py-1 rounded text-[11px]
+                                                                   text-[#e6a8a8] hover:text-white
+                                                                   hover:bg-[#9d4a4a]/30 transition-colors"
+                                                    >
+                                                        终止切换
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleRetryAgent}
+                                                    className="w-full text-left px-2 py-1 rounded text-[11px]
+                                                               text-[#7db8ef] hover:text-white
+                                                               hover:bg-[#4a90d9]/20 transition-colors"
+                                                >
+                                                    {agentSwitchFailed ? '重试切换到 Agent' : '切换到 Agent 模式'}
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                </span>
+                            ) : (
+                                <span>{getAgentModeText()}</span>
+                            )}
+                        </span>
+                        <span className="flex-shrink-0">运行: {formatUptime(displayStats.uptime)}</span>
                     </div>
                 </>
             </div>

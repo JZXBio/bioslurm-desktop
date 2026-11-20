@@ -152,6 +152,11 @@ const TerminalContent = forwardRef(({
     // 当前 shell 类型 / 来源
     const [shellType, setShellType] = useState('bash');
     const [shellSource, setShellSource] = useState('');
+    const [agentMode, setAgentMode] = useState('unknown');
+    const [shellRetryKey, setShellRetryKey] = useState(0);
+    const [shellTimeoutMs, setShellTimeoutMs] = useState(120000);
+    const [forceExecShell, setForceExecShell] = useState(false);
+    const [agentSlowPrompt, setAgentSlowPrompt] = useState(false);
 
     const isDraggingWindowRef = useRef(false);
     const mouseDownPosRef = useRef({ x: 0, y: 0 });
@@ -178,6 +183,7 @@ const TerminalContent = forwardRef(({
     // 设置面板开关
     // ============================================================
     const [settingsOpen, setSettingsOpen] = useState(false);
+    const [showExecConfirm, setShowExecConfirm] = useState(false);
     const settingsBtnRef = useRef(null);
     const settingsPanelRef = useRef(null);
     const [panelPos, setPanelPos] = useState({ top: 0, left: 0 });
@@ -857,16 +863,69 @@ const TerminalContent = forwardRef(({
         };
     }, [terminalId]);
 
+    // 当前 agent 模式（超时时用于显示“重试 60 秒 / 换至 exec”）
+    useEffect(() => {
+        let cancelled = false;
+        const api = window.electronAPI;
+        const handler = (data) => {
+            if (data?.mode) setAgentMode(data.mode);
+        };
+        const unsubscribe = api?.onAgentModeChanged?.(handler);
+        api?.sshGetAgentMode?.().then((res) => {
+            if (!cancelled && res?.success && res.mode) setAgentMode(res.mode);
+        }).catch(() => {});
+        return () => {
+            cancelled = true;
+            if (typeof unsubscribe === 'function') unsubscribe();
+        };
+    }, [terminalId]);
+
+    const retryShell = (timeoutMs, toExec) => {
+        try { window.electronAPI?.sshCloseShell?.(terminalId); } catch (_) {}
+        setShellError(null);
+        setShellReady(false);
+        setAgentSlowPrompt(false);
+        shellCreatedRef.current = false;
+        setShellTimeoutMs(timeoutMs);
+        setForceExecShell(!!toExec);
+        setShellRetryKey((k) => k + 1);
+    };
+
+    const confirmExecFallback = () => {
+        setShowExecConfirm(false);
+        setSettingsOpen(false);
+        // 仅当前终端窗口降级，不改变全局 Agent/EXEC 模式
+        retryShell(120000, true);
+    };
+
     // 🔥 坑 4：超时不再"强制显示空白"，而是显示错误
     useEffect(() => {
         if (shellReady) return;
         const timer = setTimeout(() => {
             console.warn(`⚠️ [终端 ${terminalId}] shell ready 超时`);
-            setShellError((prev) => prev || 'Shell 初始化超时（20 秒）');
+            setShellError((prev) => prev || `Shell 初始化超时（${Math.round(shellTimeoutMs / 1000)} 秒）`);
             setShellReady(true);
-        }, 20000);
+        }, shellTimeoutMs);
         return () => clearTimeout(timer);
-    }, [shellReady, terminalId]);
+    }, [shellReady, terminalId, shellTimeoutMs]);
+
+    // Agent 启动超过 20 秒时，允许用户主动放弃并切到 EXEC
+    useEffect(() => {
+        if (shellReady || shellError || agentMode !== 'agent') {
+            setAgentSlowPrompt(false);
+            return;
+        }
+        const timer = setTimeout(() => setAgentSlowPrompt(true), 20000);
+        return () => clearTimeout(timer);
+    }, [shellReady, shellError, agentMode, terminalId, shellRetryKey]);
+
+    useEffect(() => {
+        if (!shellReady) return;
+        const timer = setTimeout(() => {
+            try { term.current?.focus(); } catch (_) {}
+        }, 50);
+        return () => clearTimeout(timer);
+    }, [shellReady]);
 
     useEffect(() => {
         if (!contextMenu) return;
@@ -1281,7 +1340,8 @@ const TerminalContent = forwardRef(({
                         lastSentSizeRef.current = { cols, rows };
 
                         window.electronAPI?.sshCreateShell?.(
-                            terminalId, initialCwd, displayNumber, cols, rows
+                            terminalId, initialCwd, displayNumber, cols, rows,
+                            { forceExec: forceExecShell }
                         ).then((result) => {
                             if (!result?.success) {
                                 const errMsg = result?.error || '未知错误';
@@ -1296,6 +1356,7 @@ const TerminalContent = forwardRef(({
 
                             if (result.shellType) setShellType(result.shellType);
                             if (result.shellSource) setShellSource(result.shellSource);
+                            if (result.mode === 'ssh') setShellReady(true);
 
                             const forceSync = (delay) => {
                                 setTimeout(() => {
@@ -1413,7 +1474,7 @@ const TerminalContent = forwardRef(({
 
             setIsTerminalReady(false);
         };
-    }, [terminalId]);
+    }, [terminalId, shellRetryKey]);
 
     // ============================================================
     // 主题变化：实时切换 + 强制重绘
@@ -1545,7 +1606,7 @@ const TerminalContent = forwardRef(({
         return () => {
             try { onData.dispose(); } catch (e) {}
         };
-    }, [sshConnected, terminalId, isTerminalReady, enqueuePaste, cancelPasteQueue]);
+    }, [sshConnected, terminalId, isTerminalReady, shellRetryKey, enqueuePaste, cancelPasteQueue]);
 
     const handleTerminalClick = () => {
         term.current?.focus();
@@ -1605,6 +1666,10 @@ const TerminalContent = forwardRef(({
     };
 
     const showLoading = sshConnected && !shellReady;
+    const isAgentShellTimeout =
+        agentMode === 'agent' &&
+        typeof shellError === 'string' &&
+        shellError.startsWith('Shell 初始化超时');
 
     // ============================================================
     // 外壳配色
@@ -1667,6 +1732,7 @@ const TerminalContent = forwardRef(({
                             {shellSource === 'forced' && ' (强制)'}
                             {shellSource === 'forced-fallback' && ' (回退)'}
                             {shellSource === 'bashrc-exec' && ' (来自 .bashrc)'}
+                            {shellSource === 'ssh-fallback' && ' (SSH 降级)'}
                         </span>
                         {inAltBuffer && (
                             <span
@@ -1693,7 +1759,9 @@ const TerminalContent = forwardRef(({
                     {/* 🔥 全屏程序（vim/less/man/tmux）中，命令跳转按钮 + 分隔线整体隐藏 */}
                     {!inAltBuffer && (
                         <>
-                            {['上一条', '下一条', '最新'].map((label) => (
+                            {['上一条', '下一条', '最新']
+                                .filter((label) => !(shellSource === 'ssh-fallback' && label !== '最新'))
+                                .map((label) => (
                                 <button
                                     key={label}
                                     onClick={(e) => {
@@ -1875,6 +1943,23 @@ const TerminalContent = forwardRef(({
                     </div>
                 )}
 
+                {showLoading && agentSlowPrompt && !shellError && (
+                    <div className="absolute inset-x-3 top-3 z-20 flex justify-center">
+                        <div className="flex items-center gap-3 px-3 py-2 rounded-lg
+                                        bg-[#2d2d30]/95 border border-[#4a4a4a]
+                                        shadow-lg text-xs text-gray-300">
+                            <span>Agent 终端启动较慢，可继续等待，或退回到 EXEC</span>
+                            <button
+                                onClick={() => retryShell(120000, true)}
+                                className="px-2 py-1 rounded bg-[#3d6b4a] hover:bg-[#4d8058]
+                                           text-white transition-colors"
+                            >
+                                退回到 EXEC
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 {/* 🔥 坑 4：shell 错误提示（覆盖在终端上方，带重试） */}
                 {shellError && (
                     <div
@@ -1886,30 +1971,37 @@ const TerminalContent = forwardRef(({
                                 ❌ {shellError}
                             </div>
                             <div className="flex items-center justify-center gap-2">
+                                {isAgentShellTimeout ? (
+                                    <>
+                                        <button
+                                            onClick={() => retryShell(120000, false)}
+                                            className="px-3 py-1 text-xs bg-[#4a90d9] hover:bg-[#3a7bc8]
+                                                       text-white rounded transition-colors"
+                                        >
+                                            重试（120秒）
+                                        </button>
+                                        <button
+                                            onClick={() => retryShell(120000, true)}
+                                            className="px-3 py-1 text-xs bg-[#3d6b4a] hover:bg-[#4d8058]
+                                                       text-white rounded transition-colors"
+                                        >
+                                            换至 exec 模式
+                                        </button>
+                                    </>
+                                ) : (
+                                    <button
+                                        onClick={() => retryShell(120000, false)}
+                                        className="px-3 py-1 text-xs bg-[#4a90d9] hover:bg-[#3a7bc8]
+                                                   text-white rounded transition-colors"
+                                    >
+                                        重试
+                                    </button>
+                                )}
                                 <button
                                     onClick={() => {
                                         setShellError(null);
-                                        setShellReady(false);
-                                        shellCreatedRef.current = false;
-                                        // 触发 effect 重新跑（改 key 太暴力，这里用简单重试）
-                                        try {
-                                            const t2 = term.current;
-                                            if (t2) {
-                                                t2.writeln('\r\n\x1b[33m🔄 重试中...\x1b[0m\r\n');
-                                            }
-                                        } catch (_) {}
-                                        // 通过 window 事件触发外部重建（可选）
-                                        window.dispatchEvent(new CustomEvent('bioslurm-terminal-retry', {
-                                            detail: { terminalId },
-                                        }));
+                                        term.current?.focus();
                                     }}
-                                    className="px-3 py-1 text-xs bg-[#4a90d9] hover:bg-[#3a7bc8]
-                                               text-white rounded transition-colors"
-                                >
-                                    重试
-                                </button>
-                                <button
-                                    onClick={() => setShellError(null)}
                                     className="px-3 py-1 text-xs bg-[#3d3d3d] hover:bg-[#4d4d4d]
                                                text-gray-300 rounded transition-colors"
                                 >
@@ -2019,6 +2111,52 @@ const TerminalContent = forwardRef(({
                         >
                             回到默认
                         </button>
+                    </div>
+
+                    {agentMode === 'agent' && (
+                        <>
+                            <div className="border-t border-[#d0d0d0]" />
+                            <div className="px-3 py-2">
+                                <button
+                                    onClick={() => setShowExecConfirm(true)}
+                                    onMouseDown={(e) => e.stopPropagation()}
+                                    className="w-full px-2 py-1.5 text-xs text-[#9d4a4a]
+                                               bg-[#f5e8e8] hover:bg-[#ebd4d4] rounded transition-colors"
+                                >
+                                    SSH 降级到 exec 模式
+                                </button>
+                            </div>
+                        </>
+                    )}
+                </div>,
+                document.body
+            )}
+
+            {showExecConfirm && createPortal(
+                <div className="fixed inset-0 z-[10000000] bg-black/60 flex items-center justify-center">
+                    <div className="w-[380px] rounded-lg bg-[#2d2d30] p-5 shadow-2xl">
+                        <h3 className="text-sm font-semibold text-gray-200 mb-2">
+                            切换到 exec 模式
+                        </h3>
+                        <p className="text-xs text-gray-400 leading-relaxed mb-5">
+                            将舍弃当前终端窗口中的 Agent 连接，并切换为 SSH exec 模式。是否继续？
+                        </p>
+                        <div className="flex justify-end gap-2">
+                            <button
+                                onClick={() => setShowExecConfirm(false)}
+                                className="px-3 py-1.5 text-xs rounded bg-[#3d3d3d]
+                                           hover:bg-[#4d4d4d] text-gray-300 transition-colors"
+                            >
+                                取消
+                            </button>
+                            <button
+                                onClick={confirmExecFallback}
+                                className="px-3 py-1.5 text-xs rounded bg-[#9d4a4a]
+                                           hover:bg-[#b85555] text-white transition-colors"
+                            >
+                                确认切换
+                            </button>
+                        </div>
                     </div>
                 </div>,
                 document.body

@@ -25,12 +25,18 @@ let currentBootId = null;
 
 let agentHeartbeatTimer = null;
 let agentReadyUnsubscribe = null;
+let agentStartPromise = null;
+let agentStartGeneration = 0;
 
 // 当前 agent 的实际端口（由 startAgent 从端口文件读取后设置）
 let currentAgentPort = null;
 
 // 当前 agent 模式：'agent' | 'exec' | 'disconnected' | 'unknown'
 let currentAgentMode = 'unknown';
+let agentSwitchState = { status: 'idle', error: '' };
+let autoAgentSwitchTimer = null;
+let autoAgentSwitchAttempted = false;
+let agentSwitchCancelled = false;
 
 // ============================================================
 // 连接状态推送（窗口标题用）
@@ -101,6 +107,32 @@ function notifyAgentMode(mode) {
             }
         }
     } catch (e) {}
+}
+
+function notifyAgentSwitchState(status, error = '') {
+    agentSwitchState = { status, error };
+    try {
+        const windows = BrowserWindow.getAllWindows();
+        for (const w of windows) {
+            if (w && w.webContents && !w.webContents.isDestroyed()) {
+                w.webContents.send('agent:switch-state-changed', agentSwitchState);
+            }
+        }
+    } catch (e) {}
+}
+
+export function getAgentSwitchState() {
+    return { ...agentSwitchState };
+}
+
+function resetAgentSwitchState() {
+    if (autoAgentSwitchTimer) {
+        clearTimeout(autoAgentSwitchTimer);
+        autoAgentSwitchTimer = null;
+    }
+    autoAgentSwitchAttempted = false;
+    agentSwitchCancelled = false;
+    agentSwitchState = { status: 'idle', error: '' };
 }
 
 // ============================================================
@@ -854,13 +886,13 @@ function parseAgentPortFile(content) {
     };
 }
 
-async function readAgentPortFile(portFileAbs) {
-    const out = await execScript(`cat "${portFileAbs}" 2>/dev/null || echo ""`, 5000);
+async function readAgentPortFile(portFileAbs, timeoutMs = 5000) {
+    const out = await execScript(`cat "${portFileAbs}" 2>/dev/null || echo ""`, timeoutMs);
     return parseAgentPortFile(out);
 }
 
 // pid 必须活着，且 cmdline 里确实是本实例的 agent —— 防 pid 复用误杀
-async function isOurAgent(pid, clientId) {
+async function isOurAgent(pid, clientId, timeoutMs = 5000) {
     if (!pid) return false;
 
     const out = await execScript(`
@@ -870,16 +902,16 @@ if tr '\\0' ' ' < /proc/${pid}/cmdline 2>/dev/null | grep -F -- '--instance' | g
 else
     echo OTHER
 fi
-`, 5000);
+`, timeoutMs);
 
     return out.includes('ALIVE');
 }
 
-async function stopOwnAgent(portFileAbs, clientId) {
-    const info = await readAgentPortFile(portFileAbs);
+async function stopOwnAgent(portFileAbs, clientId, timeoutMs = 5000) {
+    const info = await readAgentPortFile(portFileAbs, timeoutMs);
 
     if (info) {
-        if (await isOurAgent(info.pid, clientId)) {
+        if (await isOurAgent(info.pid, clientId, timeoutMs)) {
             console.log(`🧹 [Agent] 停止本实例旧 agent pid=${info.pid}`);
             await execScript(`
 pkill -TERM -P ${info.pid} 2>/dev/null || true
@@ -893,7 +925,7 @@ pkill -KILL -P ${info.pid} 2>/dev/null || true
         }
     }
 
-    await execScript(`rm -f "${portFileAbs}" 2>/dev/null || true`, 5000);
+    await execScript(`rm -f "${portFileAbs}" 2>/dev/null || true`, Math.max(5000, timeoutMs));
 }
 
 async function uploadAgentScript(instDir, agentScriptAbs) {
@@ -920,6 +952,12 @@ mv -f "${tmp}" "${agentScriptAbs}" && chmod 600 "${agentScriptAbs}" && echo MOVE
     }
 
     console.log('📦 [Agent] agent.js 已就位:', agentScriptAbs);
+}
+
+function assertAgentStartCurrent() {
+    if (!isConnected || agentStartGeneration !== connectionGeneration) {
+        throw new Error('连接已变化，取消 agent 启动');
+    }
 }
 
 function wireAgentClient() {
@@ -955,7 +993,7 @@ function wireAgentClient() {
     console.log('💓 [Agent] 心跳已启动（30s）');
 }
 
-async function connectToAgent(port, token, clientId) {
+async function connectToAgent(port, token, clientId, timeoutMs = 10000) {
     currentAgentPort = port;
 
     const stream = await openAgentForward();
@@ -966,7 +1004,7 @@ async function connectToAgent(port, token, clientId) {
             token,
             clientId,
             version: getLocalAgentVersion(),
-            timeoutMs: 10000,
+            timeoutMs,
         });
         console.log(
             `🤖 [Agent] 握手成功: agent v${info?.version || '?'} instance=${info?.instance || '?'}`
@@ -977,10 +1015,14 @@ async function connectToAgent(port, token, clientId) {
     }
 }
 
-async function startAgent() {
+async function startAgentInternal({ relaxed = false } = {}) {
     if (!sshClient || !isConnected) {
         throw new Error('SSH 未连接');
     }
+
+    const timeouts = relaxed
+        ? { readPort: 30000, checkAgent: 30000, start: 120000, waitPort: 80000, attach: 60000, ping: 30000 }
+        : { readPort: 5000, checkAgent: 5000, start: 30000, waitPort: 10000, attach: 10000, ping: 5000 };
 
     console.log('🤖 [Agent] 开始远端 agent 准备...');
 
@@ -1004,22 +1046,23 @@ async function startAgent() {
     console.log(`🤖 [Agent] 实例: ${clientId} (agent v${agentVersion})`);
 
     // ---------- 1. 复用本实例已存活的 agent（重连快） ----------
-    const existing = await readAgentPortFile(portFileAbs);
+    const existing = await readAgentPortFile(portFileAbs, timeouts.readPort);
     if (
         existing &&
         existing.token &&
         existing.version === agentVersion &&
-        await isOurAgent(existing.pid, clientId)
+        await isOurAgent(existing.pid, clientId, timeouts.checkAgent)
     ) {
         console.log(`♻️ [Agent] 复用已存活的 agent pid=${existing.pid} port=${existing.port}`);
         try {
-            await connectToAgent(existing.port, existing.token, clientId);
+            assertAgentStartCurrent();
+            await connectToAgent(existing.port, existing.token, clientId, timeouts.attach);
             wireAgentClient();
 
             // 上次客户端大概率是异常退出，清掉遗留 pty，保持“每次连接都是干净终端”
             getAgentClient().request('pty.closeAll', {}, 5000).catch(() => {});
 
-            const pong = await getAgentClient().ping();
+            const pong = await getAgentClient().request('ping', {}, timeouts.ping);
             console.log('🤖 [Agent] 复用成功:', pong);
             return pong;
         } catch (e) {
@@ -1029,13 +1072,16 @@ async function startAgent() {
     }
 
     // ---------- 2. 只停自己的旧实例 ----------
-    await stopOwnAgent(portFileAbs, clientId);
+    assertAgentStartCurrent();
+    await stopOwnAgent(portFileAbs, clientId, timeouts.checkAgent);
 
     // ---------- 3. 准备共享运行时（node / node-pty） ----------
     const { nodeBin, ptyDir } = await ensureRemoteRuntime(homeDir);
+    assertAgentStartCurrent();
 
     // ---------- 4. 上传 agent.cjs ----------
     await uploadAgentScript(instDir, agentScriptAbs);
+    assertAgentStartCurrent();
 
     // ---------- 5. 启动新 agent（端口由 OS 分配） ----------
     console.log('🤖 [Agent] 启动新 agent（端口由 OS 分配）...');
@@ -1044,8 +1090,9 @@ export BIOSLURM_NODE_PTY_PATH='${ptyDir}/node_modules/node-pty'
 nohup '${nodeBin}' '${agentScriptAbs}' --instance '${clientId}' >> '${logFileAbs}' 2>&1 &
 echo "STARTED:$!"
 `;
-    const out = await execScript(startScript, 30000);
+    const out = await execScript(startScript, timeouts.start);
     console.log('🤖 [Agent] 启动脚本输出:', out.trim());
+    assertAgentStartCurrent();
 
     if (!out.includes('STARTED')) {
         const log = await execScript(
@@ -1059,16 +1106,17 @@ echo "STARTED:$!"
     let info = null;
     let waited = 0;
     const POLL_INTERVAL = 300;
-    const MAX_WAIT = 20000;
+    const MAX_WAIT = timeouts.waitPort;
 
     while (waited < MAX_WAIT) {
+        assertAgentStartCurrent();
         await sleep(POLL_INTERVAL);
         waited += POLL_INTERVAL;
 
-        const cur = await readAgentPortFile(portFileAbs);
+        const cur = await readAgentPortFile(portFileAbs, timeouts.readPort);
         if (!cur) continue;
         if (!cur.token || cur.version !== agentVersion) continue;
-        if (!(await isOurAgent(cur.pid, clientId))) continue;
+        if (!(await isOurAgent(cur.pid, clientId, timeouts.checkAgent))) continue;
 
         info = cur;
         console.log(`✅ [Agent] 拿到端口: ${info.port} (pid=${info.pid})`);
@@ -1084,13 +1132,134 @@ echo "STARTED:$!"
 
     // ---------- 7. 隧道 + hello 认证 ----------
     console.log('🤖 [Agent] 建立隧道...');
-    await connectToAgent(info.port, info.token, clientId);
+    assertAgentStartCurrent();
+    await connectToAgent(info.port, info.token, clientId, timeouts.attach);
+    assertAgentStartCurrent();
     wireAgentClient();
 
-    const pong = await getAgentClient().ping();
+    const pong = await getAgentClient().request('ping', {}, timeouts.ping);
     console.log('🤖 [Agent] ping 成功:', pong);
 
     return pong;
+}
+
+// 单飞：同一时刻只允许一个 agent 启动流程，避免多个窗口/重试互相 kill
+async function startAgent({ relaxed = false, force = false } = {}) {
+    if (agentStartPromise) {
+        if (!force) return agentStartPromise;
+        // 手动切换必须等正在进行的普通启动结束，再按放宽超时重新启动
+        try { await agentStartPromise; } catch (_) {}
+        if (getAgentClient().isReady()) return { alreadyReady: true };
+    }
+    if (getAgentClient().isReady()) return { alreadyReady: true };
+
+    agentStartGeneration = connectionGeneration;
+    agentStartPromise = startAgentInternal({ relaxed })
+        .finally(() => { agentStartPromise = null; });
+    return agentStartPromise;
+}
+
+// 切换 Agent：自动尝试和手动按钮共用，状态由主进程维护
+async function switchToAgent({ automatic = false } = {}) {
+    if (!sshClient || !isConnected) {
+        notifyAgentSwitchState('failed', 'SSH 未连接');
+        return { success: false, error: 'SSH 未连接' };
+    }
+    if (agentSwitchState.status === 'switching') {
+        return { success: false, error: 'Agent 正在切换中' };
+    }
+    if (getAgentClient().isReady()) {
+        notifyAgentMode('agent');
+        notifyAgentSwitchState('idle');
+        return { success: true };
+    }
+
+    agentSwitchCancelled = false;
+    notifyAgentSwitchState('switching');
+    try {
+        await startAgent({ relaxed: true, force: true });
+        if (agentSwitchCancelled) {
+            notifyAgentMode(isConnected ? 'exec' : 'disconnected');
+            notifyAgentSwitchState('idle');
+            return { success: false, cancelled: true };
+        }
+        if (!isConnected) throw new Error('切换过程中连接已断开');
+        notifyAgentMode('agent');
+        notifyAgentSwitchState('idle');
+        console.log(`✅ [Agent] ${automatic ? '自动' : '手动'}切换成功`);
+        return { success: true };
+    } catch (e) {
+        if (agentSwitchCancelled) {
+            notifyAgentMode(isConnected ? 'exec' : 'disconnected');
+            notifyAgentSwitchState('idle');
+            return { success: false, cancelled: true };
+        }
+        console.error(`❌ [Agent] ${automatic ? '自动' : '手动'}切换失败:`, e.message);
+        notifyAgentSwitchState('failed', e.message);
+        return { success: false, error: e.message };
+    }
+}
+
+export function cancelAgentSwitch() {
+    if (agentSwitchState.status !== 'switching') {
+        return { success: false, error: '当前没有进行中的切换' };
+    }
+    agentSwitchCancelled = true;
+    agentStartGeneration = -1;
+    if (autoAgentSwitchTimer) {
+        clearTimeout(autoAgentSwitchTimer);
+        autoAgentSwitchTimer = null;
+    }
+    try { resetAgentClient(); } catch (_) {}
+    notifyAgentMode(isConnected ? 'exec' : 'disconnected');
+    notifyAgentSwitchState('idle');
+    console.log('⏹️ [Agent] 已终止切换');
+    return { success: true };
+}
+
+export async function retryAgentConnection() {
+    return switchToAgent({ automatic: false });
+}
+
+// 主动全局退回 exec：关闭本地 agent 客户端，后续命令走 sshClient.exec
+export function switchToExecMode() {
+    if (!isConnected) {
+        return { success: false, error: 'SSH 未连接' };
+    }
+    try {
+        if (agentHeartbeatTimer) {
+            clearInterval(agentHeartbeatTimer);
+            agentHeartbeatTimer = null;
+        }
+        if (agentReadyUnsubscribe) {
+            try { agentReadyUnsubscribe(); } catch (_) {}
+            agentReadyUnsubscribe = null;
+        }
+        if (autoAgentSwitchTimer) {
+            clearTimeout(autoAgentSwitchTimer);
+            autoAgentSwitchTimer = null;
+        }
+        autoAgentSwitchAttempted = true;
+        resetAgentClient();
+        notifyAgentMode('exec');
+        notifyAgentSwitchState('idle');
+        console.log('🔌 [Agent] 已主动退回 EXEC 模式');
+        return { success: true };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+}
+
+function scheduleAutoAgentSwitch(gen) {
+    if (autoAgentSwitchAttempted) return;
+    autoAgentSwitchAttempted = true;
+    if (autoAgentSwitchTimer) clearTimeout(autoAgentSwitchTimer);
+    autoAgentSwitchTimer = setTimeout(() => {
+        autoAgentSwitchTimer = null;
+        if (gen !== connectionGeneration || !isConnected) return;
+        if (currentAgentMode === 'agent') return;
+        switchToAgent({ automatic: true });
+    }, 1500);
 }
 
 // ============================================================
@@ -1337,6 +1506,7 @@ export function getSysInfoStatus() { return sysInfoStatus; }
 export function disconnectSsh() {
     // 让还在进行中的连接回调失效，并立刻把标题切回“未连接”
     connectionGeneration++;
+    resetAgentSwitchState();
     currentServerName = null;
     emitConnectionState('disconnected', null);
 
@@ -1403,6 +1573,7 @@ export function disconnectSsh() {
 // ============================================================
 export function connectSsh(config) {
     const myGen = ++connectionGeneration;
+    resetAgentSwitchState();
     currentServerName = config.name || config.host || '';
     emitConnectionState('connecting', currentServerName, myGen);
 
@@ -1516,6 +1687,7 @@ export function connectSsh(config) {
                     .catch((err) => {
                         console.error('❌ [Agent] 启动失败:', err.message);
                         notifyAgentMode('exec');
+                        scheduleAutoAgentSwitch(myGen);
                     });
 
                 await Promise.allSettled([sftpP, agentP]);

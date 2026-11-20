@@ -5,6 +5,7 @@ import {
     getSshClient,
     getConnectedStatus,
     getUserInfo,
+    getCurrentAgentMode,
 } from '../services/ssh/SSHConnectionPool.js';
 import {
     parseShellIntegration,
@@ -31,7 +32,102 @@ function sendShellData(terminalId, data) {
     }
 }
 
+function sendShellReady(terminalId, shellType) {
+    if (!mainWindowRef || mainWindowRef.isDestroyed()) return;
+    mainWindowRef.webContents.send('ssh:shell-ready-with-type', {
+        terminalId,
+        shell: shellType,
+    });
+    mainWindowRef.webContents.send('ssh:shell-ready', { terminalId });
+}
+
 const shellQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+
+// ============================================================
+// Agent 不可用时的 SSH shell 降级终端
+// ============================================================
+async function createSshFallbackShell({
+    sshClient,
+    terminalId,
+    cwd,
+    displayNum,
+    cols,
+    rows,
+    shellPath,
+    shellType,
+    shellSource,
+}) {
+    const stream = await new Promise((resolve, reject) => {
+        sshClient.shell(
+            {
+                term: 'xterm-256color',
+                cols,
+                rows,
+            },
+            (err, shellStream) => {
+                if (err) reject(new Error(`SSH 终端创建失败: ${err.message}`));
+                else resolve(shellStream);
+            }
+        );
+    });
+
+    const onData = (chunk) => {
+        const data = chunk.toString('utf8');
+        try {
+            parseShellIntegration(data, terminalId, displayNum);
+        } catch (e) {
+            console.warn('⚠️ OSC 解析失败:', e.message);
+        }
+        sendShellData(terminalId, data);
+    };
+
+    stream.on('data', onData);
+    if (stream.stderr) stream.stderr.on('data', onData);
+
+    stream.on('close', () => {
+        console.log(`📟 终端 ${terminalId} SSH 降级 shell 关闭`);
+        terminalShells.delete(terminalId);
+        cleanupTerminalPending(terminalId);
+    });
+
+    stream.on('error', (err) => {
+        console.warn(`⚠️ 终端 ${terminalId} SSH 降级 shell 错误:`, err.message);
+        sendShellData(terminalId, `\r\n\x1b[31mSSH 终端错误: ${err.message}\x1b[0m\r\n`);
+        terminalShells.delete(terminalId);
+        cleanupTerminalPending(terminalId);
+    });
+
+    terminalShells.set(terminalId, {
+        mode: 'ssh',
+        stream,
+        displayNumber: displayNum,
+        shellType,
+        shellSource: 'ssh-fallback',
+        unsubscribeOutput: null,
+        unsubscribeExit: null,
+        rcDoneListener: null,
+    });
+
+    // 写入初始 cwd；不强制替换用户默认 shell，避免依赖 shell 类型
+    if (cwd && typeof cwd === 'string' && cwd.trim().startsWith('/')) {
+        stream.write(`cd -- ${shellQuote(cwd.trim())}\r`);
+    }
+
+    // 降级终端没有 OSC shell integration，直接通知前端已就绪
+    sendShellReady(terminalId, shellType);
+
+    return {
+        success: true,
+        terminalId,
+        ptyId: null,
+        mode: 'ssh',
+        cols,
+        rows,
+        shellPath,
+        shellType,
+        shellSource: 'ssh-fallback',
+    };
+}
 
 // ============================================================
 // 决定 shell 路径 / 参数 / 类型
@@ -116,7 +212,7 @@ export function registerTerminalIpc() {
     // ============================================================
     // 创建终端
     // ============================================================
-    ipcMain.handle('ssh:create-shell', async (event, terminalId, cwd, displayNumber, cols, rows) => {
+    ipcMain.handle('ssh:create-shell', async (event, terminalId, cwd, displayNumber, cols, rows, options = {}) => {
         console.log(`📟 [create-shell] terminalId=${terminalId} cols=${cols} rows=${rows}`);
 
         const sshClient = getSshClient();
@@ -126,8 +222,21 @@ export function registerTerminalIpc() {
         if (!sshClient || !isConnected) {
             return { success: false, error: '未连接到服务器' };
         }
-        if (!agent.isReady()) {
-            return { success: false, error: 'AgentClient 未就绪' };
+
+        // 同一 terminalId 重建前，先清掉旧 shell，避免旧 stream 占用或串输出
+        const previous = terminalShells.get(terminalId);
+        if (previous) {
+            try {
+                if (previous.mode === 'ssh') {
+                    previous.stream.end();
+                    previous.stream.destroy?.();
+                } else {
+                    const oldAgent = getAgentClient();
+                    if (oldAgent.isReady()) oldAgent.ptyClose(previous.ptyId);
+                }
+            } catch (_) {}
+            terminalShells.delete(terminalId);
+            cleanupTerminalPending(terminalId);
         }
 
         const userInfo = getUserInfo();
@@ -161,16 +270,59 @@ export function registerTerminalIpc() {
             `📟 [create-shell] shell=${shellPath} args=${shellArgs.join(' ')} source=${shellSource}`
         );
 
+        if (!agent.isReady() || options.forceExec || getCurrentAgentMode() === 'exec') {
+            console.warn(
+                `[create-shell] ${options.forceExec ? '手动选择 SSH 降级' : getCurrentAgentMode() === 'exec' ? '全局 EXEC 模式' : 'Agent 未就绪'}，终端 ${terminalId} 使用 SSH 模式`
+            );
+            try {
+                return await createSshFallbackShell({
+                    sshClient,
+                    terminalId,
+                    cwd,
+                    displayNum,
+                    cols: safeCols,
+                    rows: safeRows,
+                    shellPath,
+                    shellType,
+                    shellSource,
+                });
+            } catch (err) {
+                console.error(`❌ [create-shell] SSH 降级终端创建失败:`, err);
+                return {
+                    success: false,
+                    error: options.forceExec
+                        ? `SSH 降级终端失败: ${err.message}`
+                        : `Agent 未就绪，且 SSH 降级终端失败: ${err.message}`,
+                };
+            }
+        }
+
         try {
-            const { ptyId } = await agent.ptyOpen({
-                cols: safeCols,
-                rows: safeRows,
-                cwd: (cwd && typeof cwd === 'string' && cwd.trim().startsWith('/'))
-                    ? cwd.trim()
-                    : undefined,
-                shell: shellPath,
-                args: shellArgs,
-            });
+            let ptyId;
+            try {
+                ({ ptyId } = await agent.ptyOpen({
+                    cols: safeCols,
+                    rows: safeRows,
+                    cwd: (cwd && typeof cwd === 'string' && cwd.trim().startsWith('/'))
+                        ? cwd.trim()
+                        : undefined,
+                    shell: shellPath,
+                    args: shellArgs,
+                }));
+            } catch (ptyErr) {
+                console.warn(`[create-shell] Agent PTY 创建失败，终端 ${terminalId} 使用 SSH 降级模式:`, ptyErr.message);
+                return await createSshFallbackShell({
+                    sshClient,
+                    terminalId,
+                    cwd,
+                    displayNum,
+                    cols: safeCols,
+                    rows: safeRows,
+                    shellPath,
+                    shellType,
+                    shellSource,
+                });
+            }
 
             // ---------- 订阅输出 ----------
             const unsubscribeOutput = agent.onPtyOutput((params) => {
@@ -298,6 +450,16 @@ export function registerTerminalIpc() {
     ipcMain.on('ssh:shell-write', async (event, { terminalId, data }) => {
         const entry = terminalShells.get(terminalId);
         if (!entry) return;
+
+        if (entry.mode === 'ssh') {
+            try {
+                entry.stream.write(data);
+            } catch (e) {
+                console.warn(`⚠️ 终端 ${terminalId} 写入失败:`, e.message);
+            }
+            return;
+        }
+
         const agent = getAgentClient();
         if (!agent.isReady()) return;
         try {
@@ -313,10 +475,18 @@ export function registerTerminalIpc() {
     ipcMain.on('ssh:resize-shell', async (event, { terminalId, cols, rows }) => {
         const entry = terminalShells.get(terminalId);
         if (!entry) return;
-        const agent = getAgentClient();
-        if (!agent.isReady()) return;
         const safeCols = (typeof cols === 'number' && cols > 0) ? cols : 120;
         const safeRows = (typeof rows === 'number' && rows > 0) ? rows : 30;
+
+        if (entry.mode === 'ssh') {
+            try {
+                entry.stream.setWindow(safeRows, safeCols, 0, 0);
+            } catch (e) {}
+            return;
+        }
+
+        const agent = getAgentClient();
+        if (!agent.isReady()) return;
         try {
             await agent.ptyResize(entry.ptyId, safeCols, safeRows);
         } catch (e) {}
@@ -328,7 +498,6 @@ export function registerTerminalIpc() {
     ipcMain.handle('ssh:close-shell', async (event, terminalId) => {
         const entry = terminalShells.get(terminalId);
         if (!entry) return { success: false, error: '终端不存在' };
-        const agent = getAgentClient();
 
         // 清理 rc-done 监听
         if (entry.rcDoneListener && mainWindowRef && !mainWindowRef.isDestroyed()) {
@@ -342,7 +511,13 @@ export function registerTerminalIpc() {
             if (entry.unsubscribeExit) entry.unsubscribeExit();
         } catch (_) {}
         try {
-            if (agent.isReady()) await agent.ptyClose(entry.ptyId);
+            if (entry.mode === 'ssh') {
+                entry.stream.end();
+                entry.stream.destroy?.();
+            } else {
+                const agent = getAgentClient();
+                if (agent.isReady()) await agent.ptyClose(entry.ptyId);
+            }
         } catch (_) {}
         terminalShells.delete(terminalId);
         cleanupTerminalPending(terminalId);
@@ -350,7 +525,6 @@ export function registerTerminalIpc() {
     });
 
     ipcMain.handle('ssh:close-all-shells', async () => {
-        const agent = getAgentClient();
         const ids = Array.from(terminalShells.keys());
         for (const id of ids) {
             const entry = terminalShells.get(id);
@@ -366,7 +540,13 @@ export function registerTerminalIpc() {
                 if (entry.unsubscribeExit) entry.unsubscribeExit();
             } catch (_) {}
             try {
-                if (agent.isReady()) await agent.ptyClose(entry.ptyId);
+                if (entry.mode === 'ssh') {
+                    entry.stream.end();
+                    entry.stream.destroy?.();
+                } else {
+                    const agent = getAgentClient();
+                    if (agent.isReady()) await agent.ptyClose(entry.ptyId);
+                }
             } catch (_) {}
             cleanupTerminalPending(id);
         }
@@ -376,7 +556,6 @@ export function registerTerminalIpc() {
 }
 
 export function cleanupTerminals() {
-    const agent = getAgentClient();
     for (const [id, entry] of terminalShells) {
         if (entry.rcDoneListener && mainWindowRef && !mainWindowRef.isDestroyed()) {
             try {
@@ -389,7 +568,13 @@ export function cleanupTerminals() {
             if (entry.unsubscribeExit) entry.unsubscribeExit();
         } catch (_) {}
         try {
-            if (agent.isReady()) agent.ptyClose(entry.ptyId);
+            if (entry.mode === 'ssh') {
+                entry.stream.end();
+                entry.stream.destroy?.();
+            } else {
+                const agent = getAgentClient();
+                if (agent.isReady()) agent.ptyClose(entry.ptyId);
+            }
         } catch (_) {}
         cleanupTerminalPending(id);
     }

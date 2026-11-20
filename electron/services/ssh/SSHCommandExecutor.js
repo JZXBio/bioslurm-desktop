@@ -1,6 +1,6 @@
 // electron/services/ssh/SSHCommandExecutor.js
 import { getAgentClient } from './AgentClient.js';
-import { getSshClient, getConnectedStatus } from './SSHConnectionPool.js';
+import { getSshClient, getConnectedStatus, getCurrentAgentMode } from './SSHConnectionPool.js';
 
 // 存储正在运行的进程信息
 const runningProcesses = new Map();
@@ -93,8 +93,9 @@ export async function executeCommand(command, options = {}) {
     }
 
     const agent = getAgentClient();
+    const forceExec = getCurrentAgentMode() === 'exec';
 
-    if (agent.isReady()) {
+    if (!forceExec && agent.isReady()) {
         // ------- 走 agent -------
         try {
             if (background) {
@@ -151,7 +152,9 @@ export async function executeCommand(command, options = {}) {
     }
 
     // ------- fallback：老的 sshClient.exec -------
-    console.warn(`⚠️ [${execId}] agent 未就绪，回退到 sshClient.exec`);
+    if (!forceExec) {
+        console.warn(`⚠️ [${execId}] agent 未就绪，回退到 sshClient.exec`);
+    }
     return executeCommandFallback(command, options, execId);
 }
 

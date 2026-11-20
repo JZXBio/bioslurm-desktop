@@ -6,6 +6,7 @@ import useTransferStore from '../store/transferStore';
 import TaskStatusDropdown from './TaskStatusDropdown';
 import ClipboardStatus from './ClipboardStatus';
 import { RemoteHostIcon, RemoteHostConnectedIcon } from './icons/Navigate';
+import snailIcon from './icons/System/snail.svg';
 
 // ============================================================
 // 🔥 连接中 spinner（样式模仿文件树的 SpinnerIcon，用固定颜色）
@@ -54,6 +55,23 @@ function TitleBar({
     const platform = window.electronAPI?.platform || 'win32';
     const isMac = platform === 'darwin';
     const [isHovered, setIsHovered] = useState(false);
+    const [agentMode, setAgentMode] = useState('unknown');
+
+    useEffect(() => {
+        let cancelled = false;
+        const api = window.electronAPI;
+        const handler = (data) => {
+            if (data?.mode) setAgentMode(data.mode);
+        };
+        const unsubscribe = api?.onAgentModeChanged?.(handler);
+        api?.sshGetAgentMode?.().then((res) => {
+            if (!cancelled && res?.success && res.mode) setAgentMode(res.mode);
+        }).catch(() => {});
+        return () => {
+            cancelled = true;
+            if (typeof unsubscribe === 'function') unsubscribe();
+        };
+    }, [isConnected]);
 
     // ============================================================
     // 🔥 服务器按钮右键菜单
@@ -287,6 +305,14 @@ function TitleBar({
                     </span>
 
                     <span className="whitespace-nowrap">{buttonText}</span>
+                    {isConnected && agentMode === 'exec' && (
+                        <img
+                            src={snailIcon}
+                            alt=""
+                            title="当前为 Exec 模式"
+                            className="w-4 h-4 flex-shrink-0"
+                        />
+                    )}
                 </button>
             </div>
 

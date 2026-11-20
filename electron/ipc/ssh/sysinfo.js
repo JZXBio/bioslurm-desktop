@@ -5,6 +5,10 @@ import {
     getSysInfo,
     getSysInfoStatus,
     getCurrentAgentMode,   // 🔥 新增
+    retryAgentConnection,
+    getAgentSwitchState,
+    switchToExecMode,
+    cancelAgentSwitch,
 } from '../../services/ssh/SSHConnectionPool.js';
 
 export function registerSshSysInfoIpc() {
@@ -36,6 +40,22 @@ export function registerSshSysInfoIpc() {
     // 🔥 新增：查询当前 agent 模式
     ipcMain.handle('ssh:get-agent-mode', () => {
         return { success: true, mode: getCurrentAgentMode() };
+    });
+
+    ipcMain.handle('ssh:retry-agent', async () => {
+        return retryAgentConnection();
+    });
+
+    ipcMain.handle('ssh:get-agent-switch-state', () => {
+        return { success: true, state: getAgentSwitchState() };
+    });
+
+    ipcMain.handle('ssh:switch-to-exec', async () => {
+        return switchToExecMode();
+    });
+
+    ipcMain.handle('ssh:cancel-agent-switch', async () => {
+        return cancelAgentSwitch();
     });
     
     console.log('✅ 系统信息 IPC 注册完成');

@@ -305,12 +305,6 @@ function App() {
                 message: `🔌 ${reasonText}，请重新选择服务器`,
                 at: Date.now(),
             });
-
-            setTimeout(() => {
-                setDisconnectBanner((cur) =>
-                    cur && cur.at === data?.at ? null : cur
-                );
-            }, 8000);
         };
 
         window.electronAPI?.onSshDisconnected?.(handleSshDisconnected);
@@ -416,10 +410,13 @@ function App() {
     ), [handleOpenServerManagerFromBase]);
 
     return (
-        <div className="flex flex-col h-screen bg-[#fafafa] relative">
+        <div
+            className="flex flex-col h-screen bg-[#fafafa] relative"
+            style={{ '--app-banner-offset': disconnectBanner ? '36px' : '0px' }}
+        >
             {disconnectBanner && (
-                <div className="flex-shrink-0 bg-[#3a1e1e] border-b border-[#9d4a4a]
-                                text-[#e6a8a8] text-sm px-4 py-2
+                <div className="flex-shrink-0 h-9 bg-[#3a1e1e] border-b border-[#9d4a4a]
+                                text-[#e6a8a8] text-sm px-4
                                 flex items-center justify-center gap-3 z-[99999]">
                     <span>⚠️</span>
                     <span>{disconnectBanner.message}</span>
