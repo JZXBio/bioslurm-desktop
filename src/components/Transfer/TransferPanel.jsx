@@ -1208,7 +1208,7 @@ function TransferPanel({
             }
         }
         const skippedFiles = filesToUpload.filter((file) => inFlightNames.has(String(file.name).toLowerCase()));
-        const uploadFiles = filesToUpload.filter((file) => !inFlightNames.has(String(file.name).toLowerCase()));
+        let uploadFiles = filesToUpload.filter((file) => !inFlightNames.has(String(file.name).toLowerCase()));
         if (skippedFiles.length > 0) {
             const first = skippedFiles[0].name;
             const suffix = skippedFiles.length > 1 ? ` 等 ${skippedFiles.length} 个文件` : '';
@@ -1223,6 +1223,15 @@ function TransferPanel({
             const choice = await conflictChoice({ conflicts, action: 'upload' });
             if (choice === null) return;
             conflictAction = choice;
+        }
+
+        if (conflictAction === 'skip' && conflicts.length > 0) {
+            const conflictNames = new Set(conflicts);
+            uploadFiles = uploadFiles.filter((file) => !conflictNames.has(file.name));
+            if (uploadFiles.length === 0) {
+                toast.info('已跳过全部同名文件，未创建传输任务');
+                return;
+            }
         }
 
         const taskId = `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
