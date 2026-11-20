@@ -3,7 +3,7 @@ import { useCallback } from 'react';
 import {
     computeDiff, updateTagRange, validateSingleField, validateArgGroup,
     recomputeVarNames, recomputePlaceholderNames,
-    normalizeDefaultValue,
+    normalizeDefaultValue, updatePlaceholderRanges, updateResourceRanges,
 } from '../utils';
 
 function applyNaming({ text, tags, placeholders, inputList, outputList }) {
@@ -60,7 +60,7 @@ export function useTagOperations({
     setEditingArgGroupId,
     showToast,
 }) {
-    const handleTextChange = useCallback((newValue) => {
+    const handleTextChange = useCallback((newValue, rangePatch = null, resourcePatch = null, patches = null) => {
         const snapshotBefore = formDataRef.current;
         if (!snapshotBefore) return;
 
@@ -94,6 +94,40 @@ export function useTagOperations({
                 outputList: prev.outputList || [],
             });
 
+            let nextPlaceholders = updatePlaceholderRanges(named.placeholders, diff, named.text);
+            if (rangePatch) {
+                nextPlaceholders = nextPlaceholders.map((p) => {
+                    const hit = rangePatch.id ? p.id === rangePatch.id : p.name === rangePatch.name;
+                    if (!hit) return p;
+                    const ranges = Array.isArray(p.ranges) ? p.ranges : [];
+                    return { ...p, ranges: [...ranges, { start: rangePatch.start, end: rangePatch.end }] };
+                });
+            }
+
+            let nextResourceRanges = updateResourceRanges(prev.resourceRanges, diff, named.text);
+            if (resourcePatch) {
+                nextResourceRanges = [
+                    ...(Array.isArray(nextResourceRanges) ? nextResourceRanges : []),
+                    { name: resourcePatch.name, start: resourcePatch.start, end: resourcePatch.end },
+                ];
+            }
+
+            if (patches) {
+                if (Array.isArray(patches.placeholders) && patches.placeholders.length > 0) {
+                    nextPlaceholders = nextPlaceholders.map((p) => {
+                        const add = patches.placeholders.filter((r) => r.name === p.name);
+                        if (add.length === 0) return p;
+                        return { ...p, ranges: [...(Array.isArray(p.ranges) ? p.ranges : []), ...add.map((r) => ({ start: r.start, end: r.end }))] };
+                    });
+                }
+                if (Array.isArray(patches.resources) && patches.resources.length > 0) {
+                    nextResourceRanges = [
+                        ...(Array.isArray(nextResourceRanges) ? nextResourceRanges : []),
+                        ...patches.resources.map((r) => ({ name: r.name, start: r.start, end: r.end })),
+                    ];
+                }
+            }
+
             const liveVarNames = new Set(
                 named.tags
                     .filter(t => t.type === 'param_var' && t.var_name)
@@ -107,7 +141,8 @@ export function useTagOperations({
                 ...prev,
                 [textKey]: named.text,
                 tags: named.tags,
-                placeholders: named.placeholders,
+                placeholders: nextPlaceholders,
+                resourceRanges: nextResourceRanges,
                 inputList: nextInput,
                 outputList: nextOutput,
             };

@@ -1,0 +1,28 @@
+// electron/modules/run/RunRecovery.js
+import { getActiveRunSessions } from '../../services/runDatabase/index.js';
+import { refreshRun } from './RunMonitor.js';
+import { restartRunController } from './RunService.js';
+
+export async function recoverRunsOnStartup() {
+    try {
+        const sessions = await getActiveRunSessions();
+        let refreshed = 0;
+        let restarted = 0;
+        for (const session of sessions) {
+            try {
+                const current = await refreshRun(session.id);
+                refreshed += 1;
+                if (current?.status === 'unknown' && current.remote_root && current.plan_json) {
+                    await restartRunController(session.id);
+                    restarted += 1;
+                }
+            } catch (error) {
+                console.error(`[run] 恢复运行 ${session.id} 失败:`, error.message);
+            }
+        }
+        return { success: true, refreshed, restarted };
+    } catch (error) {
+        console.error('[run] 启动恢复失败:', error.message);
+        return { success: false, error: error.message };
+    }
+}

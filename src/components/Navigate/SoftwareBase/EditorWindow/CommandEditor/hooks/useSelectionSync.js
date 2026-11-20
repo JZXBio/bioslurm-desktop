@@ -27,6 +27,15 @@ export function useSelectionSync({ textareaRef, text, tags }) {
         setSelectionInfo({ start, end, validSingle, validArgGroup });
     }, [text, tags, lines, textareaRef]);
 
+    const applySelectionOffsets = useCallback((start, end) => {
+        const safeStart = Math.max(0, Math.min(Number(start) || 0, (text || '').length));
+        const safeEnd = Math.max(safeStart, Math.min(Number(end) || safeStart, (text || '').length));
+        setSelectionState({ start: safeStart, end: safeEnd, active: true });
+        const validSingle = validateSingleField({ text: text || '', start: safeStart, end: safeEnd, lines });
+        const validArgGroup = validateArgGroup({ text: text || '', start: safeStart, end: safeEnd, lines, tags });
+        setSelectionInfo({ start: safeStart, end: safeEnd, validSingle, validArgGroup });
+    }, [text, tags, lines]);
+
     const scheduleSelectionSync = useCallback(() => {
         if (selectionRafRef.current) return;
         selectionRafRef.current = requestAnimationFrame(() => {
@@ -65,28 +74,10 @@ export function useSelectionSync({ textareaRef, text, tags }) {
     }, []);
 
     const handleMouseDown = useCallback((e) => {
-        if (e.detail === 2) {
-            e.preventDefault();
-            const ta = textareaRef.current;
-            if (!ta) return;
-            const pos = ta.selectionStart;
-            const t = ta.value;
-            let pivot = pos;
-            if (pivot >= t.length) pivot = t.length - 1;
-            if (pivot >= 0 && /\s/.test(t[pivot])) {
-                while (pivot >= 0 && /\s/.test(t[pivot])) pivot--;
-            }
-            if (pivot < 0) { ta.setSelectionRange(pos, pos); scheduleSelectionSync(); return; }
-            let start = pivot;
-            while (start > 0 && !/\s/.test(t[start - 1])) start--;
-            let end = pivot + 1;
-            while (end < t.length && !/\s/.test(t[end])) end++;
-            ta.setSelectionRange(start, end);
-            scheduleSelectionSync();
-            return;
-        }
+        // 双击选词由 TokenEditor 统一处理，避免这里先改隐藏选区导致工具栏状态不同步。
+        if (e.detail === 2) return;
         startDragSelectionTracking();
-    }, [scheduleSelectionSync, startDragSelectionTracking]);
+    }, [startDragSelectionTracking]);
 
     const handleSelect = useCallback(() => { scheduleSelectionSync(); }, [scheduleSelectionSync]);
     const handleFocus = useCallback(() => { setIsFocused(true); scheduleSelectionSync(); }, [scheduleSelectionSync]);
@@ -105,5 +96,6 @@ export function useSelectionSync({ textareaRef, text, tags }) {
         handleSelect,
         handleFocus,
         handleBlur,
+        applySelectionOffsets,
     };
 }

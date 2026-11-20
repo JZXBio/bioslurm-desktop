@@ -187,7 +187,10 @@ export default function ListView({ rows, activeId, lastSavedId, selectedIds = []
                             >
                                 <div
                                     data-command-id={row.rowKey || row.id}
-                                    style={(selectedIds.includes(row.rowKey || row.id) || isActive) ? { backgroundColor: '#f3f8ff' } : undefined}
+                                    style={{
+                                        ...((selectedIds.includes(row.rowKey || row.id) || isActive) ? { backgroundColor: '#f3f8ff' } : {}),
+                                        ...(lastSelectedId === (row.rowKey || row.id) ? { boxShadow: 'inset 0 0 0 1px #4a90d9' } : {}),
+                                    }}
                                     onClick={() => onSelect?.(row)}
                                     onDoubleClick={() => onOpen?.(row)}
                                     onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onContextMenu?.(e, row); }}
@@ -197,9 +200,6 @@ export default function ListView({ rows, activeId, lastSavedId, selectedIds = []
                                             ? 'bg-[#f3f8ff]'
                                             : (isActive ? 'bg-[#e5f0fa]' : 'bg-white')}`}
                                 >
-                                    {lastSelectedId === (row.rowKey || row.id) && (
-                                        <span className="absolute left-1 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#4a90d9]/65" title="最后选择" />
-                                    )}
                                     <div className="flex-shrink-0 flex items-center px-3 gap-1" style={{ width: colWidths.kind }}>
                                         {isNew && (
                                             <span className="px-1 py-[1px] rounded-sm border text-[10px] font-medium bg-[#eff6ff] text-[#3b82f6] border-[#bfdbfe] whitespace-nowrap">新</span>

@@ -79,6 +79,13 @@ if (!currentProfile.isDefault && !getDbPathFromConfig()) {
 // 连接状态 → 窗口标题（标题里的编号来自窗口池）
 onConnectionStateChange(({ state, serverName }) => {
     setWindowStatus(state, serverName);
+    if (state === 'connected') {
+        setTimeout(() => {
+            import('./modules/run/index.js')
+                .then((mod) => mod.recoverRunsOnStartup?.())
+                .catch(() => {});
+        }, 1500);
+    }
 });
 
 // ============================================================

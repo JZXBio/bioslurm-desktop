@@ -19,11 +19,7 @@ const INPUT_NODE_W = 64;
 const EXTRACTOR_NODE_W = 64;
 const EXTRACTOR_PORT_GAP = 18;
 
-const nodeOutputCount = (n) => (
-    n?.node_type === 'extractor' && Array.isArray(n.snapshot?.outputList)
-        ? n.snapshot.outputList.length
-        : 1
-);
+const nodeOutputCount = () => 1;
 
 const nodeWidth = (n) => {
     if (n?.node_type === 'input') return INPUT_NODE_W;
@@ -1712,25 +1708,22 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                     setMenu({ type: 'port', nodeId: node.id, port: 'in', x: e.clientX, y: e.clientY });
                                                 }}
                                             />
-                                            {(node.snapshot?.outputList || []).map((p, i) => (
-                                                <span
-                                                    key={p.slotId || p.name || i}
-                                                    className={`absolute w-3 h-3 rounded-full border cursor-crosshair
-                                                        ${((dragConn && dragConn.nodeId === node.id && (dragConn.fromIndex || 0) === i) || (armedFrom === node.id && armedFromIndex === i))
-                                                            ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
-                                                            : 'bg-blue-300 border-blue-500'}`}
-                                                    style={{ right: 6 + i * EXTRACTOR_PORT_GAP, top: '50%', marginTop: -6 }}
-                                                    title={`${p.name || '输出参数'}（按住拖出连线）`}
-                                                    onMouseDown={(e) => handleOutputMouseDown(e, node, i)}
-                                                    onClick={(e) => e.stopPropagation()}
-                                                    onDoubleClick={(e) => e.stopPropagation()}
-                                                    onContextMenu={(e) => {
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                        setMenu({ type: 'port', nodeId: node.id, port: 'out', x: e.clientX, y: e.clientY });
-                                                    }}
-                                                />
-                                            ))}
+                                            <span
+                                                className={`absolute w-3 h-3 rounded-full border cursor-crosshair
+                                                    ${((dragConn && dragConn.nodeId === node.id && (dragConn.fromIndex || 0) === 0) || (armedFrom === node.id && armedFromIndex === 0))
+                                                        ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
+                                                        : 'bg-blue-300 border-blue-500'}`}
+                                                style={{ right: 6, top: '50%', marginTop: -6 }}
+                                                title="输出（按住拖出连线）"
+                                                onMouseDown={(e) => handleOutputMouseDown(e, node, 0)}
+                                                onClick={(e) => e.stopPropagation()}
+                                                onDoubleClick={(e) => e.stopPropagation()}
+                                                onContextMenu={(e) => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                    setMenu({ type: 'port', nodeId: node.id, port: 'out', x: e.clientX, y: e.clientY });
+                                                }}
+                                            />
                                         </div>
                                     </div>
                                 );
@@ -1884,7 +1877,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 ...n,
                                 snapshot: {
                                     ...n.snapshot,
-                                    outputList: [...list, { slotId, name, value: value || '<根据参数解析器>', type: 'literal', shape: 'scalar' }],
+                                    outputList: [...list, { slotId, name, value: value || '', type: 'literal', shape: 'scalar' }],
                                 },
                             };
                         });

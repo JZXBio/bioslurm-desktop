@@ -62,6 +62,7 @@ export default function EditorContent({
                             <CommandEditor
                                 key={`cmd_${tab.id}_${tab.rootFlowId || 'new'}`}
                                 tabId={tab.id}
+                                tabActive={isActive}
                                 initialData={tab.editData}
                                 rootFlowId={tab.rootFlowId}
                                 nodeId={tab.nodeId}

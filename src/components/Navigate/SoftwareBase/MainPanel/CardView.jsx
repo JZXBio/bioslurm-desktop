@@ -74,14 +74,16 @@ const CardItem = memo(function CardItem({ row, isActive, isNew, isQuick, isSelec
             onClick={handleClick}
             onDoubleClick={handleDoubleClick}
             onContextMenu={handleContextMenu}
-            style={(isSelected || isActive) ? { backgroundColor: '#f3f8ff' } : undefined}
+            style={{
+                ...((isSelected || isActive) ? { backgroundColor: '#f3f8ff' } : {}),
+                ...(isLastSelected ? { borderColor: '#4a90d9' } : {}),
+            }}
             className={`relative rounded border px-2.5 py-2 flex flex-col justify-between select-none w-[180px] h-[82px] cursor-pointer
                 ${row.isInside ? 'bg-[#f9f9f9] border-[#e0e0e0] opacity-80' : 'bg-white border-[#e0e0e0] hover:border-[#4a90d9] hover:shadow-sm'}
                 ${isSelected
                     ? 'bg-[#f3f8ff]'
                     : (isActive ? 'bg-[#e5f0fa] border-[#4a90d9] shadow-sm' : '')}`}
         >
-            {isLastSelected && <span className="absolute left-1.5 bottom-1.5 w-1.5 h-1.5 rounded-full bg-[#4a90d9]/65" title="最后选择" />}
             {/* 右上角：加入/移出快速使用 */}
             <div className="absolute top-0.5 right-0.5 z-10">
                 <QuickUseButton active={!!isQuick} onClick={() => onToggleQuick?.(row)} size={12} />

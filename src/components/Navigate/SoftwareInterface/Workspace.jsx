@@ -56,6 +56,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const [selectedSoftware, setSelectedSoftware] = useState([]);
     const [lastSelectedSoftware, setLastSelectedSoftware] = useState(null);
     const [softwareSelectionBox, setSoftwareSelectionBox] = useState(null);
+    const [blankContextMenu, setBlankContextMenu] = useState(null);
     const [keyword, setKeyword] = useState('');
     const [software, setSoftware] = useState([]);
     const [windows, setWindows] = useState([]);
@@ -64,7 +65,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const [flowPickerMode, setFlowPickerMode] = useState('pending');
     const [deepFlow, setDeepFlow] = useState(null);
     const [deepCommands, setDeepCommands] = useState([]);
-    const [deepCheckHelp, setDeepCheckHelp] = useState(false);
+    const [deepCheckHelp, setDeepCheckHelp] = useState(true);
     const [helpOnlySelected, setHelpOnlySelected] = useState({});
     const [helpOnlyDetect, setHelpOnlyDetect] = useState({ loading: false, stopping: false, error: '', note: '', logs: [], progress: null });
     const helpOnlyCancelRef = useRef(false);
@@ -200,7 +201,6 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             }
             if (!drag.dragged && !drag.startedOnItem) {
                 setSelectedSoftware([]);
-                setLastSelectedSoftware(null);
             }
             softwareDragRef.current = { ...drag, down: false };
             setSoftwareSelectionBox(null);
@@ -343,13 +343,13 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         setLoading(true);
         try {
             const s = connected
-                ? await window.electronAPI.softwareInterfaceList(keyword, userUuid)
+                ? await window.electronAPI.softwareInterfaceList('', userUuid)
                 : { success: true, records: [] };
             if (s?.success) setSoftware(s.records || []);
         } finally {
             setLoading(false);
         }
-    }, [keyword, userUuid, connected]);
+    }, [userUuid, connected]);
 
     useEffect(() => {
         // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -452,7 +452,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             deepSessionRef.current += 1;
             setDeepFlow(null);
             setDeepCommands([]);
-            setDeepCheckHelp(false);
+            setDeepCheckHelp(true);
             setDeepChecked({});
             setDeepSubSelected({});
             setDeepEnvPopup(null);
@@ -692,7 +692,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         setRegisterSection('engine');
         setDeepFlow(null);
         setDeepCommands([]);
-        setDeepCheckHelp(false);
+        setDeepCheckHelp(true);
         setDeepChecked({});
         setDeepSubSelected({});
         setDeepEnvPopup(null);
@@ -1224,8 +1224,14 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         [software]
     );
 
+    const filteredSoftware = useMemo(() => {
+        const kw = String(keyword || '').trim().toLowerCase();
+        if (!kw) return software;
+        return software.filter((record) => String(record.name || '').toLowerCase().includes(kw));
+    }, [software, keyword]);
+
     const sortedSoftware = useMemo(() => {
-        const rows = [...software];
+        const rows = [...filteredSoftware];
         const { key, direction } = listSort;
         rows.sort((a, b) => {
             let va;
@@ -1253,7 +1259,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             return direction === 'asc' ? cmp : -cmp;
         });
         return rows;
-    }, [software, listSort]);
+    }, [filteredSoftware, listSort]);
 
     useEffect(() => {
         const onKey = (event) => {
@@ -1291,6 +1297,20 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         }
         setCtxMenu({ x: e.clientX, y: e.clientY, record, ids });
     };
+
+    const openBlankContextMenu = (e) => {
+        if (e.target.closest?.('[data-software-id]')) return;
+        e.preventDefault();
+        setCtxMenu(null);
+        setBlankContextMenu({ x: e.clientX, y: e.clientY });
+    };
+
+    useEffect(() => {
+        if (!blankContextMenu) return undefined;
+        const close = () => setBlankContextMenu(null);
+        window.addEventListener('mousedown', close);
+        return () => window.removeEventListener('mousedown', close);
+    }, [blankContextMenu]);
 
     const selectSoftware = (event, record) => {
         if (softwareDragRef.current.dragged) {
@@ -1503,10 +1523,14 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         let start = { x: editorShell.x, y: editorShell.y };
         if (editorMaximized) {
             const bounds = rootRef.current?.getBoundingClientRect();
-            const w = Math.min(720, Math.max(560, (bounds?.width || 900) - 80));
-            const h = Math.min(640, Math.max(400, (bounds?.height || 700) - 80));
-            const x = Math.max(0, e.clientX - (bounds?.left || 0) - 120);
-            const y = Math.max(0, e.clientY - (bounds?.top || 0) - 16);
+            const boundsW = Math.max(1, bounds?.width || 900);
+            const boundsH = Math.max(1, bounds?.height || 700);
+            const w = Math.min(720, Math.max(560, boundsW - 80));
+            const h = Math.min(640, Math.max(400, boundsH - 80));
+            const px = Math.max(0, e.clientX - (bounds?.left || 0));
+            const py = Math.max(0, e.clientY - (bounds?.top || 0));
+            const x = Math.max(0, Math.min(boundsW - w, px - (px / boundsW) * w));
+            const y = Math.max(0, Math.min(boundsH - h, py - (py / boundsH) * h));
             setEditorMaximized(false);
             setEditorShell({ x, y, w, h });
             start = { x, y };
@@ -1744,8 +1768,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
 
     const showSoftware = connected && (tab === 'all' || tab === 'software');
     const softwareUnavailable = !connected;
-    const totalCount = connected ? software.length : 0;
-    const filteredSoftware = useMemo(() => software, [software]);
+    const totalCount = connected ? filteredSoftware.length : 0;
 
     const probeDirectEnv = async (win) => {
         const command = String(win.draft.activation_config?.env_command || '').trim();
@@ -2202,13 +2225,23 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 </div>
 
                 <div className="px-2 pb-2 flex-shrink-0">
-                    <input
-                        value={keyword}
-                        onChange={(e) => setKeyword(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') load(); }}
-                        placeholder="搜索软件..."
-                        className="w-full bg-white border border-[#d0d0d0] rounded px-2 py-1 text-sm focus:outline-none focus:border-[#4a90d9]"
-                    />
+                    <div className="relative">
+                        <input
+                            value={keyword}
+                            onChange={(e) => setKeyword(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') load(); }}
+                            placeholder="搜索软件..."
+                            className="w-full bg-white border border-[#d0d0d0] rounded px-2 pr-7 py-1 text-sm focus:outline-none focus:border-[#4a90d9]"
+                        />
+                        {keyword && (
+                            <button
+                                type="button"
+                                onClick={() => setKeyword('')}
+                                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center rounded-full text-[#999] hover:text-[#333] hover:bg-[#eee] text-[14px] leading-none"
+                                title="清空搜索"
+                            >×</button>
+                        )}
+                    </div>
                 </div>
 
                 <div ref={sidebarSplitRef} className="flex-1 min-h-0 flex flex-col">
@@ -2378,7 +2411,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     </div>
                 </div>
 
-                <div ref={softwareViewRef} className={viewMode === 'list' ? 'flex-1 min-h-0 flex flex-col' : 'flex-1 overflow-y-auto thin-scrollbar p-3'}>
+                <div ref={softwareViewRef} onContextMenu={openBlankContextMenu} className={viewMode === 'list' ? 'flex-1 min-h-0 flex flex-col' : 'flex-1 overflow-y-auto thin-scrollbar p-3'}>
                     {loading && <div className="text-[12px] text-[#999]">加载中...</div>}
                     {softwareUnavailable ? (
                         <div className="h-full min-h-[180px] flex items-center justify-center">
@@ -2467,6 +2500,23 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     }}
                 />,
                 document.body
+            )}
+
+            {blankContextMenu && (
+                <div
+                    className="fixed z-[999999] w-[120px] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
+                    style={{
+                        left: Math.min(blankContextMenu.x, window.innerWidth - 130),
+                        top: Math.min(blankContextMenu.y, window.innerHeight - 40),
+                    }}
+                    onMouseDown={(event) => event.stopPropagation()}
+                >
+                    <button
+                        type="button"
+                        onClick={() => { setBlankContextMenu(null); setLastSelectedSoftware(null); load(); }}
+                        className="w-full text-left px-3 py-1 text-[13px] leading-5 hover:bg-[#4a90d9] hover:text-white"
+                    >刷新</button>
+                </div>
             )}
 
             <SoftwareContextMenu

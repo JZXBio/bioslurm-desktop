@@ -5,6 +5,7 @@ import LocalAceCodeManager from './LocalAceCodeManager';
 import TransferHistory from './TransferHistory';
 import SoftwareBase from './SoftwareBase';
 import SoftwareInterfaceWorkspace from './SoftwareInterface';
+import SoftwareRunWorkspace from './SoftwareRun';
 import useTransferStore from '../../store/transferStore';
 import useSoftwareCommandStore from '../../store/softwareCommandStore';
 
@@ -16,6 +17,7 @@ import {
     FileTransferHistoryIcon,
     SoftwareWorkspaceIcon,
     SoftwareInterfaceIcon,
+    RunIcon,
 } from '../icons/Navigate';
 
 const NAV_GROUPS = [
@@ -24,8 +26,9 @@ const NAV_GROUPS = [
         title: '生物信息学流程',
         items: [
             // 🔥 合并入口，使用新图标
-            { id: 'workspace', type: 'cmd-script', label: '命令流程', icon: SoftwareWorkspaceIcon },
-            { id: 'soft-interface', type: 'soft-interface', label: '软件接口', icon: SoftwareInterfaceIcon },
+            { id: 'workspace', type: 'cmd-script', label: '命令流程', description: '单个命令或工作流程知识库', icon: SoftwareWorkspaceIcon },
+            { id: 'soft-interface', type: 'soft-interface', label: '软件接口', description: '命令在远程主机的打开方式', icon: SoftwareInterfaceIcon },
+            { id: 'run', type: 'run', label: '运行', description: '任务生成和调度管理', icon: RunIcon },
         ],
     },
     {
@@ -54,6 +57,7 @@ const LOCAL_HOST_GROUP = {
 
 const WINDOW_TITLE_MAP = {
     'soft-interface': '软件接口',
+    'run': '运行',
     'cmd-script':     '命令流程', // 🔥 改名
     'analysis-flow':  '命令流程', // 🔥 兜底
     'r-plot-entry':   'R作图',
@@ -203,6 +207,17 @@ function NavigatePanel({
                         onClose={() => closeWindow(w.id)}
                     >
                         <SoftwareInterfaceWorkspace connected={connected} />
+                    </WorkspaceWindow>
+                );
+            case 'run':
+                return (
+                    <WorkspaceWindow
+                        title={WINDOW_TITLE_MAP[w.type] || w.title}
+                        icon={RunIcon}
+                        onMinimize={minimizeActiveWindow}
+                        onClose={() => closeWindow(w.id)}
+                    >
+                        <SoftwareRunWorkspace visible={visible} />
                     </WorkspaceWindow>
                 );
             case 'r-plot-entry':
@@ -395,7 +410,7 @@ function NavGroup({ group, onItemClick, onItemClose, isWindowOpened, isWindowMin
 }
 
 function NavItem({ item, highlight, showClose, onClick, onClose }) {
-    const baseCls = 'group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2';
+    const baseCls = 'group relative rounded-xl px-3 py-3 border transition-all duration-200 flex flex-col items-center justify-center gap-1.5';
     const stateCls = highlight ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset]';
     const hoverCls = highlight ? '' : 'hover:-translate-y-0.5';
     const isReactIcon = typeof item.icon === 'function' || (item.icon && typeof item.icon === 'object');
@@ -413,6 +428,9 @@ function NavItem({ item, highlight, showClose, onClick, onClose }) {
                 {IconComponent ? <IconComponent className="w-7 h-7" /> : <span className="text-2xl">{item.icon || '▫️'}</span>}
             </span>
             <span className="text-sm font-medium tracking-wide text-center">{item.label}</span>
+            {item.description && (
+                <span className="text-[10px] leading-4 text-white/65 text-center font-normal max-w-[168px]">{item.description}</span>
+            )}
         </button>
     );
 }

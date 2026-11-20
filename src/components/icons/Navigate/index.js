@@ -7,6 +7,7 @@ export { default as SoftwareCommandIcon } from './SoftwareCommandIcon';
 export { default as SoftwareFlowIcon } from './SoftwareFlowIcon';
 export { default as SoftwareWorkspaceIcon } from './SoftwareWorkspaceIcon';
 export { default as SoftwareInterfaceIcon } from './SoftwareInterfaceIcon';
+export { default as RunIcon } from './RunIcon';
 export { default as SoftwareManualIcon } from './SoftwareManualIcon';
 export { default as EditPageIcon } from './EditPageIcon';
 export { default as ArrowRightIcon } from './ArrowRightIcon';

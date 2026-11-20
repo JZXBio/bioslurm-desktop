@@ -20,6 +20,8 @@ import { registerDbManagerIpc } from './dbManager/index.js';
 import { registerScannerModule } from '../modules/scanner/index.js';
 import { registerSoftwareCommandIpc } from './softwareCommand/index.js';
 import { registerSoftwareInterfaceIpc } from './softwareInterface/index.js';
+import { registerSoftwareRunIpc } from './softwareRun/index.js';
+import { registerRunControlIpc } from './runControl/index.js';
 
 export function registerAllIpc() {
     registerWindowIpc();
@@ -43,4 +45,6 @@ export function registerAllIpc() {
     registerDbManagerIpc();
     registerSoftwareCommandIpc();
     registerSoftwareInterfaceIpc();
+    registerSoftwareRunIpc();
+    registerRunControlIpc();
 }

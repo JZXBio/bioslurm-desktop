@@ -139,6 +139,34 @@ function stripPlaceholderFromListItem(item, phName) {
     };
 }
 
+function shiftRangesAfterDeletions(ranges, deletions) {
+    const sorted = [...deletions].sort((a, b) => a.start - b.start);
+    return (ranges || []).map((range) => {
+        let start = range.start;
+        let end = range.end;
+        for (const del of sorted) {
+            const len = del.end - del.start;
+            if (end <= del.start) break;
+            if (start >= del.end) {
+                start -= len;
+                end -= len;
+                continue;
+            }
+            if (start <= del.start && end >= del.end) {
+                end -= len;
+                continue;
+            }
+            if (start >= del.start && end <= del.end) {
+                start = del.start;
+                end = del.start;
+                continue;
+            }
+            end -= Math.min(end, del.end) - del.start;
+        }
+        return { ...range, start, end };
+    }).filter((range) => range.end > range.start);
+}
+
 export function useCommandMutations({
     formData,
     setFormData,
@@ -291,6 +319,10 @@ export function useCommandMutations({
                         ...p,
                         name: newName || p.name,
                         mode: nextMode,
+                        // 自由字符串默认显示下划线占位；手动选择/自动匹配仍走未选择
+                        display: nextMode === PLACEHOLDER_MODE.FREE && !String(p.display || '').trim()
+                            ? '_____'
+                            : p.display,
                         // 自由字符串清空；手动选择/自动匹配默认未选择
                         choices: [],
                     };
@@ -416,13 +448,16 @@ export function useCommandMutations({
             });
 
             const tokenText = `[${phName}]`;
+            const rawPatches = [];
             let tokenPos = oldRaw.indexOf(tokenText);
             while (tokenPos !== -1) {
-                patchedPvs.push({
+                const patch = {
                     oldStart: tokenPos,
                     oldEnd: tokenPos + tokenText.length,
                     newText: '',
-                });
+                };
+                patchedPvs.push(patch);
+                rawPatches.push({ start: patch.oldStart, end: patch.oldEnd });
                 tokenPos = oldRaw.indexOf(tokenText, tokenPos + tokenText.length);
             }
 
@@ -502,9 +537,12 @@ export function useCommandMutations({
                 tags: shiftedTags,
                 inputList: cleanList(prev.inputList),
                 outputList: cleanList(prev.outputList),
-                placeholders: (prev.placeholders || []).filter(
-                    p => p.id !== phId
-                ),
+                placeholders: (prev.placeholders || [])
+                    .filter(p => p.id !== phId)
+                    .map(p => ({
+                        ...p,
+                        ranges: shiftRangesAfterDeletions(p.ranges, rawPatches),
+                    })),
             };
         });
     }, [formData, setFormData, pushHistory, removePlaceholder]);
@@ -579,6 +617,10 @@ export function useCommandMutations({
 
         const contentJson = {
             raw_command: formData.raw_command,
+            resources: formData.resources || { cpu: 1, memoryGb: 0, gpu: 0 },
+            resourceRanges: Array.isArray(formData.resourceRanges)
+                ? formData.resourceRanges.map(r => ({ name: r.name, start: r.start, end: r.end }))
+                : [],
             tags: formData.tags.map(t => {
                 if (t.type !== 'param_var') return t;
                 const { referenceValues, referenceValue, notes, ...cleanTag } = t;
@@ -637,6 +679,9 @@ export function useCommandMutations({
                     color: safeColor,
                     mode: normalizePlaceholderMode(p.mode),
                     choices: Array.isArray(p.choices) ? [...p.choices] : [],
+                    ranges: Array.isArray(p.ranges)
+                        ? p.ranges.map((r) => ({ start: r.start, end: r.end }))
+                        : [],
                 };
             }),
         };

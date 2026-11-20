@@ -6,6 +6,7 @@ import {
     LocalAceCodeIcon,
     SoftwareWorkspaceIcon,
     SoftwareInterfaceIcon,
+    RunIcon,
 } from '../icons/Navigate';
 
 const WINDOW_ICONS = {
@@ -14,6 +15,7 @@ const WINDOW_ICONS = {
     'cmd-script': SoftwareWorkspaceIcon,
     'analysis-flow': SoftwareWorkspaceIcon,
     'soft-interface': SoftwareInterfaceIcon,
+    'run': RunIcon,
 };
 
 const WINDOW_LABELS = {
@@ -22,15 +24,17 @@ const WINDOW_LABELS = {
     'cmd-script': '命令流程',
     'analysis-flow': '命令流程',
     'soft-interface': '软件接口',
+    'run': '运行',
 };
 
-const WINDOW_ORDER = ['code-editor', 'ace-code-editor', 'cmd-script', 'analysis-flow', 'soft-interface'];
+const WINDOW_ORDER = ['code-editor', 'ace-code-editor', 'cmd-script', 'analysis-flow', 'soft-interface', 'run'];
 const WINDOW_SHORT_LABELS = {
     'code-editor': 'Monaco',
     'ace-code-editor': 'ACE',
     'cmd-script': '命令流程',
     'analysis-flow': '命令流程',
     'soft-interface': '软件接口',
+    'run': '运行',
 };
 const LAYOUT_LS_KEY = 'bioslurm_left_rail_collapsed';
 const RAIL_MODE_LS_KEY = 'bioslurm_left_rail_mode';

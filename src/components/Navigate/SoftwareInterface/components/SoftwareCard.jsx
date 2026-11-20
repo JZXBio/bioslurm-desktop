@@ -27,12 +27,12 @@ export default function SoftwareCard({
                 `检测：${badge.label}${record.check_message ? ` · ${record.check_message}` : ''}`,
                 `备注：${record.note || '无'}`,
             ].join('\n')}
-            style={selected ? { backgroundColor: '#f3f8ff' } : undefined}
+            style={{
+                ...(selected ? { backgroundColor: '#f3f8ff' } : {}),
+                ...(lastSelected ? { borderColor: '#4a90d9' } : {}),
+            }}
             className={`relative w-[260px] min-h-[116px] text-left border rounded-lg p-2.5 hover:border-[#4a90d9] hover:shadow-sm flex flex-col overflow-hidden ${selected ? 'border-[#4a90d9]' : 'bg-white border-[#d8d8d8]'}`}
         >
-            {lastSelected && (
-                <span className="absolute top-1.5 left-1.5 w-1.5 h-1.5 rounded-full bg-[#4a90d9]/65" title="最后选择" />
-            )}
             <div className="flex items-center justify-between gap-2 w-full min-w-0">
                 <span className="text-[12px] font-semibold text-[#333] truncate flex-1 min-w-0">{record.name}</span>
                 {getHelpCommands(record).length > 0 && (

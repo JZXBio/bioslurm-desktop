@@ -117,7 +117,7 @@ function ParamPicker({ params, value, onChange, onCreate, onDelete }) {
                 type="button"
                 onClick={toggleMenu}
                 className="h-[22px] max-w-[170px] min-w-[120px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white text-left truncate inline-flex items-center gap-1"
-                title={selected ? `${selected.name}${selected.value ? ` = ${selected.value}` : ''}` : '选择已有输出参数'}
+                title={selected ? `${selected.name}${selected.value && selected.value !== '<根据参数解析器>' ? ` = ${selected.value}` : ''}` : '选择已有输出参数'}
             >
                 <span className="flex-1 truncate">{selected ? selected.name : '未选择'}</span>
                 <span className="text-[9px] text-[#999]">▾</span>
@@ -140,7 +140,7 @@ function ParamPicker({ params, value, onChange, onCreate, onDelete }) {
                                     className={`flex-1 min-w-0 text-left px-1.5 py-1 rounded text-[11px] hover:bg-[#eef5fd] ${(p.slotId || p.name) === value ? 'bg-[#eef5ff] text-[#4a90d9]' : 'text-[#333]'}`}
                                 >
                                     <div className="truncate">{p.name}</div>
-                                    {p.value ? <div className="text-[9px] text-[#999] truncate">{p.value}</div> : null}
+                                    {p.value && p.value !== '<根据参数解析器>' ? <div className="text-[9px] text-[#999] truncate">{p.value}</div> : null}
                                 </button>
                                 <button
                                     type="button"

@@ -1,0 +1,54 @@
+// electron/modules/run/RunSsh.js
+import { executeCommand } from '../../services/ssh/SSHCommandExecutor.js';
+
+export function shQuote(value) {
+    return `'${String(value ?? '').replace(/'/g, `'\\''`)}'`;
+}
+
+export async function runRemote(command, options = {}) {
+    const result = await executeCommand(command, { background: false, timeout: 60000, ...options });
+    if (result?.success === false || (result?.code != null && result.code !== 0)) {
+        throw new Error(result?.error || result?.stderr || `远程命令失败: ${command}`);
+    }
+    return result;
+}
+
+export async function ensureRemoteDir(dir) {
+    const result = await runRemote(`mkdir -p ${shQuote(dir)} && cd ${shQuote(dir)} && pwd`);
+    return String(result?.stdout || '').trim() || dir;
+}
+
+export async function uploadRemoteFile(filePath, content, mode = null) {
+    const base64 = Buffer.from(String(content), 'utf8').toString('base64');
+    const chmod = mode ? ` && chmod ${mode} ${shQuote(filePath)}` : '';
+    await runRemote(`mkdir -p "$(dirname ${shQuote(filePath)})" && base64 -d > ${shQuote(filePath)}${chmod}`, { stdin: base64 });
+}
+
+export async function readRemoteJson(filePath, fallback = null) {
+    try {
+        const result = await runRemote(`cat ${shQuote(filePath)} 2>/dev/null || true`);
+        const text = String(result?.stdout || '').trim();
+        return text ? JSON.parse(text) : fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+export async function writeRemoteJson(filePath, value) {
+    await uploadRemoteFile(filePath, JSON.stringify(value, null, 2));
+}
+
+export async function remoteFileExists(filePath) {
+    const result = await executeCommand(`test -f ${shQuote(filePath)} && echo yes || true`);
+    return String(result?.stdout || '').trim() === 'yes';
+}
+
+export async function tailRemoteFile(filePath, lines = 300) {
+    const count = Math.max(1, Math.min(5000, Number(lines) || 300));
+    try {
+        const result = await runRemote(`tail -n ${count} ${shQuote(filePath)} 2>/dev/null || true`);
+        return String(result?.stdout || '');
+    } catch {
+        return '';
+    }
+}
