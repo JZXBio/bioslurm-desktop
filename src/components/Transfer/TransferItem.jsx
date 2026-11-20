@@ -847,19 +847,23 @@ function TransferItem({ task, onResume, onDiscard }) {
                     <>
                         <button
                             onClick={handleResume}
-                            className="text-xs text-green-400 hover:text-green-300 flex-shrink-0
-                                       px-1.5 py-0.5 rounded bg-green-500/10 hover:bg-green-500/20 transition-colors"
+                            className="w-5 h-5 flex items-center justify-center flex-shrink-0 rounded
+                                       text-green-400 hover:text-green-300 bg-green-500/10 hover:bg-green-500/20 transition-colors"
                             title="继续传输"
                         >
-                            继续
+                            <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="currentColor">
+                                <path d="M2.5 1.5l6 3.5-6 3.5v-7z" />
+                            </svg>
                         </button>
                         <button
                             onClick={handleDiscard}
-                            className="text-xs text-red-400 hover:text-red-300 flex-shrink-0
-                                       px-1.5 py-0.5 rounded bg-red-500/10 hover:bg-red-500/20 transition-colors"
+                            className="w-5 h-5 flex items-center justify-center flex-shrink-0 rounded
+                                       text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 transition-colors"
                             title="放弃任务"
                         >
-                            放弃
+                            <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                                <path d="M2 2l6 6M8 2L2 8" />
+                            </svg>
                         </button>
                     </>
                 )}
