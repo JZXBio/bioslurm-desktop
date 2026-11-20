@@ -129,6 +129,40 @@ const TASK_STATUS_TEXT = {
     [TRANSFER_STATUS.PAUSED]: '已暂停',
 };
 
+function TransferSpinner({ size = 12 }) {
+    const delays = [0, -1.2, -0.4, -0.8];
+    return (
+        <span
+            className="transfer-dots"
+            style={{ width: size, height: size }}
+            aria-hidden="true"
+        >
+            {delays.map((delay, index) => (
+                <span
+                    key={index}
+                    className="transfer-dot"
+                    style={{ animationDelay: `${delay}s` }}
+                />
+            ))}
+        </span>
+    );
+}
+
+function TransferPulseDots() {
+    const delays = [0, -4, -2];
+    return (
+        <span className="transfer-pulse-dots" aria-hidden="true">
+            {delays.map((delay, index) => (
+                <span
+                    key={index}
+                    className="transfer-pulse-dot"
+                    style={{ animationDelay: `${delay}s` }}
+                />
+            ))}
+        </span>
+    );
+}
+
 function isFinalStatus(status) {
     return (
         status === FILE_STATUS.SUCCESS ||
@@ -368,12 +402,14 @@ const ChildRow = memo(function ChildRow({
             {renderTimeOrProgress()}
 
             <span
-                className={`self-center ${
+                className={`self-center flex items-center justify-center ${
                     FILE_STATUS_COLOR[child.status] || 'text-gray-500'
                 }`}
                 style={{ fontSize: '11px' }}
             >
-                {FILE_STATUS_ICON[child.status] || '?'}
+                {child.status === FILE_STATUS.RUNNING
+                    ? <TransferSpinner size={12} />
+                    : (FILE_STATUS_ICON[child.status] || '?')}
             </span>
 
             <span className="self-center" style={{ fontSize: '11px' }}>
@@ -553,7 +589,9 @@ const EntryBlock = memo(function EntryBlock({
                         FILE_STATUS_COLOR[entry.status] || 'text-gray-500'
                     }`}
                 >
-                    {FILE_STATUS_ICON[entry.status] || '?'}
+                    {entry.status === FILE_STATUS.RUNNING
+                        ? <TransferPulseDots />
+                        : (FILE_STATUS_ICON[entry.status] || '?')}
                 </span>
 
                 {canCancelEntry && (
@@ -632,6 +670,7 @@ const EntryBlock = memo(function EntryBlock({
 function TransferItem({ task, onResume, onDiscard }) {
     const cancelTask = useTransferStore((s) => s.cancelTask);
     const pauseTask = useTransferStore((s) => s.pauseTask);
+    const retryTask = useTransferStore((s) => s.retryTask);
     const removeTask = useTransferStore((s) => s.removeTask);
     const confirm = useConfirm();
     const toast = useToast();
@@ -705,6 +744,7 @@ function TransferItem({ task, onResume, onDiscard }) {
     const isRunning = status === TRANSFER_STATUS.RUNNING || status === TRANSFER_STATUS.PENDING;
     const isPaused = status === TRANSFER_STATUS.PAUSED;
     const isFinished = !isRunning && !isPaused;
+    const canRetry = isFinished;
 
     const handleCancelTask = useCallback(async () => {
         const ok = await confirm({
@@ -732,6 +772,28 @@ function TransferItem({ task, onResume, onDiscard }) {
             toast.error(`暂停异常: ${e.message}`);
         }
     }, [id, pauseTask, toast]);
+
+    const handleRetryTask = useCallback(async () => {
+        const ok = await confirm({
+            title: '重新传输',
+            message: '将重新传输该任务的全部文件，并用源文件覆盖目标目录中的同名文件。\n\n确定继续吗？',
+            confirmText: '覆盖并重新传输',
+            cancelText: '取消',
+            danger: true,
+        });
+        if (!ok) return;
+
+        try {
+            const res = await window.electronAPI.transferRetry({ taskId: id });
+            if (!res?.success) {
+                toast.error(`重新传输失败: ${res?.error || '未知错误'}`);
+                return;
+            }
+            retryTask(id);
+        } catch (e) {
+            toast.error(`重新传输异常: ${e.message}`);
+        }
+    }, [id, retryTask, toast, confirm]);
 
     const handleRemove = useCallback(async () => {
         try {
@@ -772,16 +834,23 @@ function TransferItem({ task, onResume, onDiscard }) {
             ? `（${formatSize(successBytes)} / ${formatSize(effectiveTotal)}）`
             : '';
 
-    // 🔥 头部路径显示：sourcePath → targetPath
-    const headerPathText = sourcePath
-        ? `${sourcePath} → ${targetPath}`
-        : `→ ${targetPath}`;
+    // 上传：源路径在本地；下载：源路径在远程
+    const localDirPath = isDownload ? targetPath : sourcePath;
+    const remoteDirPath = isDownload ? sourcePath : targetPath;
+
+    const openPath = useCallback((side, path) => {
+        if (!path) return;
+        window.dispatchEvent(new CustomEvent('bioslurm-transfer-navigate-path', {
+            detail: { side, path },
+        }));
+    }, []);
+
 
     return (
         <div
             ref={rootRef}
-            className="w-full box-border border border-[#3d3d3d] rounded
-                       bg-[#1a1a1e] mx-1 my-1.5 overflow-hidden"
+            className={`w-full box-border border border-[#3d3d3d] rounded
+                       bg-[#1a1a1e] mx-1 my-1.5 overflow-hidden ${isPaused ? 'transfer-paused' : ''}`}
         >
             <div className={`flex items-center gap-2 px-2 py-1.5
                             w-full min-w-0 ${headerBgClass}`}>
@@ -803,10 +872,12 @@ function TransferItem({ task, onResume, onDiscard }) {
                 </span>
 
                 <span
-                    className="text-base flex-shrink-0"
+                    className="text-base flex-shrink-0 flex items-center justify-center"
                     title={TASK_STATUS_TEXT[status] || status}
                 >
-                    {TASK_STATUS_ICON[status] || '❓'}
+                    {status === TRANSFER_STATUS.RUNNING
+                        ? <TransferSpinner size={14} />
+                        : (TASK_STATUS_ICON[status] || '❓')}
                 </span>
 
                 {isRunning && (
@@ -847,46 +918,91 @@ function TransferItem({ task, onResume, onDiscard }) {
                     <>
                         <button
                             onClick={handleResume}
-                            className="text-xs text-green-400 hover:text-green-300 flex-shrink-0
-                                       px-1.5 py-0.5 rounded bg-green-500/10 hover:bg-green-500/20 transition-colors"
+                            className="w-5 h-5 flex items-center justify-center flex-shrink-0 rounded
+                                       text-green-400 hover:text-green-300 bg-green-500/10 hover:bg-green-500/20 transition-colors"
                             title="继续传输"
                         >
-                            继续
+                            <svg viewBox="0 0 10 10" className="w-4 h-4" fill="currentColor">
+                                <path d="M2 1.2l6.8 3.8-6.8 3.8V1.2z" />
+                            </svg>
                         </button>
                         <button
                             onClick={handleDiscard}
-                            className="text-xs text-red-400 hover:text-red-300 flex-shrink-0
-                                       px-1.5 py-0.5 rounded bg-red-500/10 hover:bg-red-500/20 transition-colors"
+                            className="w-5 h-5 flex items-center justify-center flex-shrink-0 rounded
+                                       text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 transition-colors"
                             title="放弃任务"
                         >
-                            放弃
+                            <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                                <path d="M2 2l6 6M8 2L2 8" />
+                            </svg>
                         </button>
                     </>
                 )}
 
                 {isFinished && (
-                    <button
-                        onClick={handleRemove}
-                        className={`text-xs flex-shrink-0
-                                   w-5 h-5 flex items-center justify-center rounded
-                                   transition-colors ${
-                                       isDownload
-                                           ? 'text-sky-200/70 hover:text-white hover:bg-sky-500/30'
-                                           : 'text-orange-200/70 hover:text-white hover:bg-orange-500/30'
-                                   }`}
-                        title="从列表移除"
-                    >
-                        ✕
-                    </button>
+                    <div className="-ml-1 flex items-center gap-1 flex-shrink-0">
+                        {canRetry && (
+                            <button
+                                onClick={handleRetryTask}
+                                className={`text-xs flex-shrink-0
+                                           w-5 h-5 flex items-center justify-center rounded
+                                           transition-colors ${
+                                               isDownload
+                                                   ? 'text-sky-200/70 hover:text-white hover:bg-sky-500/30'
+                                                   : 'text-orange-200/70 hover:text-white hover:bg-orange-500/30'
+                                           }`}
+                                title="重新传输任务（会覆盖目标文件）"
+                            >
+                                <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="square" strokeLinejoin="miter">
+                                    <path d="M8.2 8.2V2H1.8V7.8" />
+                                    <path d="M0.7 6.6L1.8 7.8L2.9 6.6" />
+                                </svg>
+                            </button>
+                        )}
+                        <button
+                            onClick={handleRemove}
+                            className={`text-xs flex-shrink-0
+                                       w-5 h-5 flex items-center justify-center rounded
+                                       transition-colors ${
+                                           isDownload
+                                               ? 'text-sky-200/70 hover:text-white hover:bg-sky-500/30'
+                                               : 'text-orange-200/70 hover:text-white hover:bg-orange-500/30'
+                                       }`}
+                            title="从列表移除"
+                        >
+                            ✕
+                        </button>
+                    </div>
                 )}
             </div>
 
             <div className="px-2 pt-1">
-                <div
-                    className={`select-text text-[10px] break-all whitespace-normal leading-tight ${pathTextClass}`}
-                    title={headerPathText}
-                >
-                    {headerPathText}
+                <div className="select-text text-[10px] leading-tight flex flex-wrap items-center gap-x-1">
+                    {localDirPath ? (
+                        <button
+                            type="button"
+                            onClick={() => openPath('local', localDirPath)}
+                            className={`text-left break-all hover:underline cursor-pointer ${pathTextClass}`}
+                            title={`在本地主机打开：${localDirPath}`}
+                        >
+                            {localDirPath}
+                        </button>
+                    ) : (
+                        <span className={pathTextClass}>—</span>
+                    )}
+                    <span className={pathTextClass}>→</span>
+                    {remoteDirPath ? (
+                        <button
+                            type="button"
+                            onClick={() => openPath('remote', remoteDirPath)}
+                            className={`text-left break-all hover:underline cursor-pointer ${pathTextClass}`}
+                            title={`在远程主机打开：${remoteDirPath}`}
+                        >
+                            {remoteDirPath}
+                        </button>
+                    ) : (
+                        <span className={pathTextClass}>—</span>
+                    )}
                 </div>
             </div>
 
