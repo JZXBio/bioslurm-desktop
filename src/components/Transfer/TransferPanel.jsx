@@ -256,6 +256,7 @@ function TransferPanel({
             if (!(target instanceof Element)) return;
 
             if (target.closest('[data-file-item="true"]')) return;
+            if (target.closest('[data-transfer-list="true"]')) return;
             if (target.closest('button')) return;
             if (target.closest('input')) return;
             if (target.closest('textarea')) return;
