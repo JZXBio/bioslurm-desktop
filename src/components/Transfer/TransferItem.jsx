@@ -935,8 +935,13 @@ function TransferItem({ task, onResume, onDiscard }) {
                 {isFinished && canRetry && (
                     <button
                         onClick={handleRetryTask}
-                        className="w-5 h-5 flex items-center justify-center flex-shrink-0 rounded
-                                   text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/15 transition-colors"
+                        className={`text-xs flex-shrink-0
+                                   w-5 h-5 flex items-center justify-center rounded
+                                   transition-colors ${
+                                       isDownload
+                                           ? 'text-sky-200/70 hover:text-white hover:bg-sky-500/30'
+                                           : 'text-orange-200/70 hover:text-white hover:bg-orange-500/30'
+                                   }`}
                         title="重新传输任务（会覆盖目标文件）"
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
