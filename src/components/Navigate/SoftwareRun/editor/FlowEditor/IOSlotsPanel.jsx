@@ -6,6 +6,7 @@ import { normalizeColor, colorToCss } from '../CommandEditor/utils/naming';
 import { setDragging } from '../../shared/dragState';
 import { ArrowRightIcon } from '../../../../icons/Navigate';
 import ExtractorPanel from './ExtractorPanel';
+import RouteSplitPanel from './RouteSplitPanel';
 
 const ROW_H = 30;
 const COL_W = 200;
@@ -192,12 +193,14 @@ export default function IOSlotsPanel({
     edge,
     fromNode,
     toNode,
+    viaNode,
     anchor,
     getBounds,
     meta = {},
     blockedB,
     blockedBInputs,
     usedInputs,
+    mergeChecks,
     outputCounts,
     inputTotalCounts,
     inputCurrentCounts,
@@ -207,6 +210,7 @@ export default function IOSlotsPanel({
     portalTarget,
     onPlaceholderOverride,
     extractorSourceNode,
+    branchSelect,
     onExtractorChange,
     onCreateExtractorOutput,
     onDeleteExtractorOutput,
@@ -297,6 +301,12 @@ export default function IOSlotsPanel({
     const [localMapping, setLocalMapping] = useState(() => (Array.isArray(meta.mapping) ? meta.mapping : []));
     const localMappingRef = useRef(localMapping);
     localMappingRef.current = localMapping;
+    const mappingEdgeIdRef = useRef(edge?.id);
+    useEffect(() => {
+        if (mappingEdgeIdRef.current === edge?.id) return;
+        mappingEdgeIdRef.current = edge?.id;
+        setLocalMapping(Array.isArray(meta.mapping) ? meta.mapping : []);
+    }, [edge?.id, meta]);
 
     // 打开/恢复时校验：索引超范围的对应关系直接丢弃
     const mapping = useMemo(() => {
@@ -671,6 +681,12 @@ export default function IOSlotsPanel({
         <>
             <span className="truncate min-w-0">{aIsInputNode ? '输入(整个流程)' : (fromNode?.snapshot?.name || 'A')}</span>
             <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
+            {viaNode && (
+                <>
+                    <span className="truncate min-w-0">{viaNode?.snapshot?.name || '分歧'}</span>
+                    <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
+                </>
+            )}
             <span className="truncate min-w-0">{bIsOutputNode ? '输出(整个流程)' : (toNode?.snapshot?.name || 'B')}</span>
         </>
     ) : isInputSource ? (
@@ -681,7 +697,7 @@ export default function IOSlotsPanel({
         <span className="truncate min-w-0">{node?.snapshot?.name || '节点'}</span>
     );
 
-    const bodyH = isExtractor ? 540 : (isExtractorEdge ? 64 : Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12);
+    const bodyH = isExtractor ? 540 : (isExtractorEdge ? 110 : Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12);
 
     const renderRows = (list, order, col) => (
         <div className="absolute" style={{ left: col === 'A' ? LEFT_X : rightXEff, top: listTop, width: COL_W }}>
@@ -791,6 +807,14 @@ export default function IOSlotsPanel({
                                 title="这个输入已经被连线指定"
                             >
                                 ✓
+                            </span>
+                        )}
+                        {mode === 'node' && col === 'A' && (mergeChecks?.get?.(idx) || 0) > 0 && (
+                            <span
+                                className={`absolute left-full ${usedInputs?.has?.(idx) ? 'ml-6' : 'ml-1.5'} top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#34c46a] pointer-events-none`}
+                                title="所有分歧汇合入线都连接到这个条目"
+                            >
+                                {'✓'.repeat(Math.min(4, mergeChecks.get(idx)))}
                             </span>
                         )}
                         {isOutputSource && col === 'A' && usedAnywhere?.has?.(idx) && (
@@ -928,23 +952,47 @@ export default function IOSlotsPanel({
                 </span>
             </div>
 
+            {branchSelect && (
+                <div className="flex items-center gap-2 px-3 h-9 border-b border-[#e0e0e0] bg-[#fafafa]">
+                    <span className="text-[11px] text-[#666] shrink-0">选择已有分歧</span>
+                    <select
+                        value={branchSelect.value || ''}
+                        onChange={(e) => branchSelect.onChange?.(e.target.value)}
+                        className={`h-[24px] min-w-0 flex-1 rounded border bg-white px-1 text-[11px] ${branchSelect.invalid ? 'border-[#d9534f] text-[#b03030]' : 'border-[#d0d0d0]'}`}
+                    >
+                        <option value="">未选择</option>
+                        {(branchSelect.options || []).map((option) => (
+                            <option key={option.value} value={option.value}>{option.label}</option>
+                        ))}
+                    </select>
+                </div>
+            )}
+
             <div
                 ref={bodyRef}
                 className="relative"
-                style={{ height: isExtractor ? 540 : (isExtractorEdge ? 64 : Math.min(bodyH, 420)), overflowY: isExtractor ? 'hidden' : (bodyH > 420 ? 'auto' : 'visible') }}
+                style={{ height: isExtractor ? 540 : (isExtractorEdge ? 110 : Math.min(bodyH, 420)), overflowY: isExtractor ? 'hidden' : (bodyH > 420 ? 'auto' : 'visible') }}
                 onMouseDown={(e) => {
                     if (e.target === e.currentTarget) setConnect(null);
                 }}
             >
                 {isExtractor && (
                     <div className="absolute inset-0 z-20 bg-[#f7f7f7] p-2">
-                        <ExtractorPanel
-                            node={node}
-                            sourceNode={extractorSourceNode}
-                            onChange={onExtractorChange}
-                            onCreateOutputParam={onCreateExtractorOutput}
-                            onDeleteOutputParam={onDeleteExtractorOutput}
-                        />
+                        {node?.snapshot?.branchKind === 'route_split' ? (
+                            <RouteSplitPanel
+                                node={node}
+                                sourceNode={extractorSourceNode}
+                                onChange={onExtractorChange}
+                            />
+                        ) : (
+                            <ExtractorPanel
+                                node={node}
+                                sourceNode={extractorSourceNode}
+                                onChange={onExtractorChange}
+                                onCreateOutputParam={onCreateExtractorOutput}
+                                onDeleteOutputParam={onDeleteExtractorOutput}
+                            />
+                        )}
                     </div>
                 )}
                 {isExtractorEdge && (
@@ -1009,6 +1057,7 @@ export default function IOSlotsPanel({
                                         y2={y2}
                                         stroke="#4a90d9"
                                         strokeWidth="2"
+                                        strokeDasharray={viaNode ? '5,4' : undefined}
                                     />
                                     <line
                                         x1={x1}
