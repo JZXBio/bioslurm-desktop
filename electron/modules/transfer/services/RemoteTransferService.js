@@ -159,9 +159,13 @@ export async function uploadFile(localPath, remotePath, onProgress, taskCtl, opt
     // 4. 传输
     if (offset < total) {
         await new Promise((resolve, reject) => {
-            const readStream = fs.createReadStream(localPath, { start: offset });
+            const readStream = fs.createReadStream(localPath, {
+                start: offset,
+                highWaterMark: 1024 * 1024,
+            });
             const writeStream = sftp.createWriteStream(partPath, {
                 flags: offset > 0 ? 'a' : 'w',
+                highWaterMark: 1024 * 1024,
             });
 
             if (taskCtl) {
@@ -329,9 +333,13 @@ export async function downloadFile(remotePath, localPath, onProgress, taskCtl, o
 
     if (offset < total) {
         await new Promise((resolve, reject) => {
-            const readStream = sftp.createReadStream(remotePath, { start: offset });
+            const readStream = sftp.createReadStream(remotePath, {
+                start: offset,
+                highWaterMark: 1024 * 1024,
+            });
             const writeStream = fs.createWriteStream(partPath, {
                 flags: offset > 0 ? 'a' : 'w',
+                highWaterMark: 1024 * 1024,
             });
 
             if (taskCtl) {
