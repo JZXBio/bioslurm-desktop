@@ -110,6 +110,11 @@ select,
     }
 }
 
+.transfer-paused .transfer-dot,
+.transfer-paused .transfer-pulse-dot {
+    animation-play-state: paused;
+}
+
 .transfer-pulse-dots {
     display: inline-flex;
     align-items: center;

@@ -849,8 +849,8 @@ function TransferItem({ task, onResume, onDiscard }) {
     return (
         <div
             ref={rootRef}
-            className="w-full box-border border border-[#3d3d3d] rounded
-                       bg-[#1a1a1e] mx-1 my-1.5 overflow-hidden"
+            className={`w-full box-border border border-[#3d3d3d] rounded
+                       bg-[#1a1a1e] mx-1 my-1.5 overflow-hidden ${isPaused ? 'transfer-paused' : ''}`}
         >
             <div className={`flex items-center gap-2 px-2 py-1.5
                             w-full min-w-0 ${headerBgClass}`}>
