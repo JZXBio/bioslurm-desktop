@@ -1193,25 +1193,30 @@ function TransferPanel({
 
         const filesToUpload = localFiles.filter((f) => localSelected.includes(f.id));
 
-        const activeStatuses = new Set(['pending', 'running', 'paused']);
+        const activeStatuses = new Set(['pending', 'running', 'verifying']);
         const normalizeDir = (value) => String(value || '').replace(/[\\/]+$/, '');
         const inFlightNames = new Set();
         for (const task of transferTasks || []) {
             if (task.direction !== 'upload') continue;
-            if (!activeStatuses.has(task.status)) continue;
+            if (!['pending', 'running', 'paused'].includes(task.status)) continue;
             if (normalizeDir(task.sourcePath) !== normalizeDir(localPath)) continue;
             if (normalizeDir(task.targetPath) !== normalizeDir(remotePath)) continue;
             for (const entry of task.entries || []) {
-                if (entry?.name) inFlightNames.add(String(entry.name).toLowerCase());
+                if (!entry?.name) continue;
+                if (!activeStatuses.has(entry.status)) continue;
+                inFlightNames.add(String(entry.name).toLowerCase());
             }
         }
-        const duplicate = filesToUpload.find((file) => inFlightNames.has(String(file.name).toLowerCase()));
-        if (duplicate) {
-            toast.warning(`「${duplicate.name}」正在传输中，请等待当前任务完成`);
-            return;
+        const skippedFiles = filesToUpload.filter((file) => inFlightNames.has(String(file.name).toLowerCase()));
+        const uploadFiles = filesToUpload.filter((file) => !inFlightNames.has(String(file.name).toLowerCase()));
+        if (skippedFiles.length > 0) {
+            const first = skippedFiles[0].name;
+            const suffix = skippedFiles.length > 1 ? ` 等 ${skippedFiles.length} 个文件` : '';
+            toast.warning(`「${first}」${suffix}正在传输中，已跳过`);
         }
+        if (uploadFiles.length === 0) return;
 
-        const conflicts = await checkRemoteConflicts(filesToUpload, remotePath);
+        const conflicts = await checkRemoteConflicts(uploadFiles, remotePath);
 
         let conflictAction = 'overwrite';
         if (conflicts.length > 0) {
@@ -1223,7 +1228,7 @@ function TransferPanel({
         const taskId = `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const plan = await window.electronAPI.transferPlanUpload({
             taskId,
-            localPaths: filesToUpload.map((f) => f.path),
+            localPaths: uploadFiles.map((f) => f.path),
             remoteDir: remotePath,
             conflictAction,
             verify: true,
