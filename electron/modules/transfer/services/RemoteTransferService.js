@@ -79,7 +79,7 @@ function remoteTouch(sftp, remotePath) {
 // 上传单文件
 // ============================================================
 export async function uploadFile(localPath, remotePath, onProgress, taskCtl, options = {}) {
-    const sftp = await ensureSftp();
+    const sftp = options.sftp || await ensureSftp();
     if (taskCtl?.cancelled) throw new Error('CANCELLED');
     if (taskCtl?.filePaused) throw new Error('FILE_PAUSED');
     if (taskCtl?.paused) throw new Error('PAUSED');
@@ -250,7 +250,7 @@ export async function uploadFile(localPath, remotePath, onProgress, taskCtl, opt
 // 下载单文件
 // ============================================================
 export async function downloadFile(remotePath, localPath, onProgress, taskCtl, options = {}) {
-    const sftp = await ensureSftp();
+    const sftp = options.sftp || await ensureSftp();
     if (taskCtl?.cancelled) throw new Error('CANCELLED');
     if (taskCtl?.filePaused) throw new Error('FILE_PAUSED');
     if (taskCtl?.paused) throw new Error('PAUSED');
@@ -414,14 +414,14 @@ export async function downloadFile(remotePath, localPath, onProgress, taskCtl, o
 // 远端路径判断 / 删除
 // ============================================================
 export async function remoteExists(remotePath) {
-    const sftp = await ensureSftp();
+    const sftp = options.sftp || await ensureSftp();
     return new Promise((resolve) => {
         sftp.stat(remotePath, (err) => resolve(!err));
     });
 }
 
 export async function remoteIsDirectory(remotePath) {
-    const sftp = await ensureSftp();
+    const sftp = options.sftp || await ensureSftp();
     return new Promise((resolve) => {
         sftp.stat(remotePath, (err, stats) => {
             if (err) resolve(false);

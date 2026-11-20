@@ -1277,6 +1277,20 @@ function executeCommandInternal(command, options = {}) {
 export function getSshClient() { return sshClient; }
 export function getSftpClient() { return sftpClient; }
 
+// 为单个文件传输打开独立 SFTP 通道，避免并行流之间互相影响窗口
+export function openSftpChannel() {
+    return new Promise((resolve, reject) => {
+        if (!sshClient || !isConnected) {
+            reject(new Error('未连接到服务器'));
+            return;
+        }
+        sshClient.sftp((err, sftp) => {
+            if (err) reject(new Error('SFTP 连接失败: ' + err.message));
+            else resolve(sftp);
+        });
+    });
+}
+
 export function ensureSftp() {
     if (sftpClient) return Promise.resolve(sftpClient);
     if (sftpPromise) return sftpPromise;

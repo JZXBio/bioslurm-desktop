@@ -30,6 +30,7 @@ import {
 import {
     getServerConnectId,
     getUserUuid,
+    openSftpChannel,
 } from '../../../services/ssh/SSHConnectionPool.js';
 
 // ============================================================
@@ -919,6 +920,13 @@ async function runTask(event, task, ctl) {
 
             await sendFileStatus(f, 'running');
 
+            let fileSftp = null;
+            try {
+                fileSftp = await openSftpChannel();
+            } catch (e) {
+                console.warn(`⚠️ 打开独立 SFTP 通道失败，回退共享通道: ${e.message}`);
+            }
+
             let lastDbWrite = 0;
             const onProgress = (transferred, fileTotal) => {
                 progressByFile.set(f.id, transferred);
@@ -949,6 +957,7 @@ async function runTask(event, task, ctl) {
                 conflictAction: task.conflict_action || 'overwrite',
                 taskId,
                 fileRecordId: f.id,
+                ...(fileSftp ? { sftp: fileSftp } : {}),
             };
 
             let result = null;
@@ -996,6 +1005,9 @@ async function runTask(event, task, ctl) {
                     await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
                 }
             }
+
+            try { fileSftp?.end(); } catch (e) {}
+            fileSftp = null;
 
             if (ctl.cancelled || isFileCancelled(ctl, f)) {
                 clearFileMarker(ctl, ctl.cancelledFiles, f);
