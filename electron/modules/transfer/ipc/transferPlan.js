@@ -825,6 +825,8 @@ async function runTask(event, task, ctl) {
             if (f.status === 'success') {
                 completedBytes += f.size || 0;
                 doneFiles++;
+            } else if ((f.transferred_size || 0) > 0) {
+                progressByFile.set(f.id, f.transferred_size);
             }
         }
 
@@ -1003,13 +1005,13 @@ async function runTask(event, task, ctl) {
             }
 
             if (filePauseHit || isFilePaused(ctl, f)) {
-                progressByFile.delete(f.id);
+                await updateTransferTask(taskId, { transferred_size: getOverallBytes() });
                 await sendFileStatus(f, 'paused');
                 return;
             }
 
             if (taskPauseHit || ctl.paused) {
-                progressByFile.delete(f.id);
+                await updateTransferTask(taskId, { transferred_size: getOverallBytes() });
                 await sendFileStatus(f, 'pending');
                 return;
             }
