@@ -1194,20 +1194,18 @@ function TransferPanel({
         const filesToUpload = localFiles.filter((f) => localSelected.includes(f.id));
 
         const activeStatuses = new Set(['pending', 'running', 'paused']);
-        const inFlightSources = new Set();
-        const collectSourcePaths = (entries) => {
-            for (const entry of entries || []) {
-                if (entry?.sourcePath) inFlightSources.add(entry.sourcePath);
-                if (entry?.children) collectSourcePaths(entry.children);
-            }
-        };
+        const normalizeDir = (value) => String(value || '').replace(/[\\/]+$/, '');
+        const inFlightNames = new Set();
         for (const task of transferTasks || []) {
             if (task.direction !== 'upload') continue;
             if (!activeStatuses.has(task.status)) continue;
-            if (task.targetPath !== remotePath) continue;
-            collectSourcePaths(task.entries);
+            if (normalizeDir(task.sourcePath) !== normalizeDir(localPath)) continue;
+            if (normalizeDir(task.targetPath) !== normalizeDir(remotePath)) continue;
+            for (const entry of task.entries || []) {
+                if (entry?.name) inFlightNames.add(String(entry.name).toLowerCase());
+            }
         }
-        const duplicate = filesToUpload.find((file) => inFlightSources.has(file.path));
+        const duplicate = filesToUpload.find((file) => inFlightNames.has(String(file.name).toLowerCase()));
         if (duplicate) {
             toast.warning(`「${duplicate.name}」正在传输中，请等待当前任务完成`);
             return;
