@@ -776,6 +776,8 @@ async function runTask(event, task, ctl) {
             relPath: f.rel_path,
             entryId: f.entry_id,
             status,
+            isDirectory: !!f.is_directory,
+            size: f.size || 0,
             ...(extra.error ? { error: extra.error } : {}),
         });
     };
