@@ -14,6 +14,7 @@ import RunProgressModal from './run/RunProgressModal';
 import ConfirmDialog from '../SoftwareBase/shared/ConfirmDialog';
 import useSoftwareOptions from './useSoftwareOptions';
 import useRunList from './useRunList';
+import { getCurrentUserUuid, onUserChange } from '../../../services/userService';
 import {
     RUN_TABS, RUN_STEPS, ensureRunDirOnce, makeDefaultDraft, splitRunPath,
     normalizeInputMode, matrixParseError, shellSingleQuote, parseMatrix, joinRunPath,
@@ -41,7 +42,20 @@ export default function SoftwareRunWorkspace({ visible = true }) {
     const runListRef = useRef(null);
     const runDragRef = useRef(null);
     const suppressRunClickRef = useRef(false);
-    const userUuid = useMemo(getUserId, []);
+    const [userUuid, setUserUuid] = useState(() => getUserId() || getCurrentUserUuid());
+
+    useEffect(() => {
+        const unsubscribe = onUserChange(({ uuid }) => {
+            if (uuid) setUserUuid(uuid);
+        });
+        return unsubscribe;
+    }, []);
+
+    useEffect(() => {
+        if (!visible) return;
+        const currentUuid = getUserId() || getCurrentUserUuid();
+        if (currentUuid) setUserUuid(currentUuid);
+    }, [visible]);
     const {
         loading,
         error,
