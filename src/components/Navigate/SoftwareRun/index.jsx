@@ -623,17 +623,39 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         loadPickerPath(absolute, false);
     };
 
+    const rememberInputPickerDir = (filePath) => {
+        const [dir] = splitRunPath(filePath || '');
+        if (!dir) return;
+        try {
+            localStorage.setItem(`bioslurm_input_picker_dir_${userUuid || 'default'}`, dir);
+        } catch { /* ignore */ }
+    };
+
     const openInputPicker = async (key) => {
         if (!homeDir) await ensureRunDir();
         const current = inputValues[key] || '';
-        const [dir] = current ? splitRunPath(current) : [homeDir || '~'];
-        const absolute = toAbsolutePath(dir);
+        const [currentDir] = current ? splitRunPath(current) : [homeDir || '~'];
+        const fallbackDir = currentDir || homeDir || '~';
+        const storageKey = `bioslurm_input_picker_dir_${userUuid || 'default'}`;
+        let savedDir = '';
+        try {
+            savedDir = localStorage.getItem(storageKey) || '';
+        } catch { /* ignore */ }
+        const startDir = savedDir || fallbackDir;
+        const absolute = toAbsolutePath(startDir);
         const mode = inputMetaOf(key).mode === 'multi_files' ? 'files' : 'file';
         setPickerFilter('');
         setPickerShowFolders(true);
         setPickerShowFiles(true);
         setPathPicker({ open: true, mode, target: key, path: absolute, input: absolute, entries: [], loading: false, error: '', history: [] });
-        loadPickerPath(absolute, false);
+        const loaded = await loadPickerPath(absolute, false);
+        if (!loaded && savedDir) {
+            const fallbackAbsolute = toAbsolutePath(fallbackDir);
+            if (fallbackAbsolute !== absolute) {
+                setPathPicker((prev) => ({ ...prev, path: fallbackAbsolute, input: fallbackAbsolute }));
+                loadPickerPath(fallbackAbsolute, false);
+            }
+        }
     };
 
     const openMatrixPicker = async (key) => {
@@ -879,6 +901,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
     const selectAllPickerFiles = () => {
         const files = filteredPickerEntries.filter((entry) => !entry.isDirectory).map((entry) => entry.path);
         if (files.length === 0) return;
+        rememberInputPickerDir(pathPicker.path);
         setInputMeta((prev) => {
             const current = prev[pathPicker.target]?.files || [];
             const merged = [...current, ...files.filter((file) => !current.includes(file))];
@@ -907,6 +930,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
 
     const selectInputFile = async (entry) => {
         if (!entry || entry.isDirectory) return;
+        rememberInputPickerDir(entry.path);
         const key = pathPicker.target;
         if (pathPicker.mode === 'matrix') {
             setPathPicker((prev) => ({ ...prev, open: false }));
