@@ -5,6 +5,7 @@ import ServerList from './ServerList';
 import ServerEditor from './ServerEditor';
 import ConnectionModal from '../ConnectionModal';
 import ConfirmDialog from '../ConfirmDialog';
+import ConnectionIcon from '../icons/System/ConnectionIcon';
 
 function ServerManager({
     visible,
@@ -385,7 +386,10 @@ function ServerManager({
         >
             <div className="px-6 py-3 bg-[#252526] border-b border-[#2d2d2d] flex-shrink-0 flex items-center justify-between">
                 <div>
-                    <h2 className="text-lg font-semibold text-gray-300">🔌 选择服务器</h2>
+                    <h2 className="text-lg font-semibold text-gray-300 flex items-center gap-2">
+                        <ConnectionIcon className="w-5 h-3" />
+                        选择服务器
+                    </h2>
                     <p className="text-sm text-gray-500">配置并连接到远程 SSH 服务器</p>
                 </div>
                 <button

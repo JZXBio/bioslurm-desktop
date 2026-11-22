@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileManager/dialogs/DialogProperties.jsx
 import { useState, useEffect, useRef } from 'react';
 import { DialogPortal } from './DialogPortal';
+import SoftwarePanelIcon from '../../../icons/System/software_scanner/SoftwarePanelIcon';
 
 // 辅助：将符号权限转换为数字权限
 function symbolicToNumeric(symbolic) {
@@ -298,8 +299,13 @@ function DialogProperties({
                     }}
                 >
                     <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[440px] p-6 dialog-content select-none">
-                        <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none">
-                            {isSearch ? '🔍 属性' : '📊 属性'}
+                        <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none flex items-center gap-1.5">
+                            {isSearch ? '🔍 属性' : (
+                                <>
+                                    <SoftwarePanelIcon className="w-4 h-4" />
+                                    属性
+                                </>
+                            )}
                         </h3>
                         <div className="space-y-3">
                             <div className="flex items-center">
@@ -459,7 +465,10 @@ function DialogProperties({
                     }}
                 >
                     <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[440px] p-6 dialog-content select-none">
-                        <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none">📊 属性</h3>
+                        <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none flex items-center gap-1.5">
+                            <SoftwarePanelIcon className="w-4 h-4" />
+                            属性
+                        </h3>
                         <div className="space-y-3">
                             <div className="flex items-center">
                                 <span className="text-sm text-[#666666] w-24 flex-shrink-0">类型</span>
@@ -717,7 +726,10 @@ function DialogProperties({
                     }}
                 >
                     <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[440px] p-6 dialog-content select-none">
-                        <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none">📊 目录属性</h3>
+                        <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none flex items-center gap-1.5">
+                            <SoftwarePanelIcon className="w-4 h-4" />
+                            目录属性
+                        </h3>
                         <div className="space-y-3">
                             <div className="flex items-center">
                                 <span className="text-sm text-[#666666] w-28 flex-shrink-0">位置</span>

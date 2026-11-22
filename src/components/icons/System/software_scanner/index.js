@@ -6,3 +6,7 @@ export { default as ModuleIcon } from './ModuleIcon';
 export { default as PythonIcon } from './PythonIcon';
 export { default as RIcon } from './RIcon';
 export { default as SoftwareDiscoveryIcon } from './SoftwareDiscoveryIcon';
+export { default as NoEngineIcon } from './NoEngineIcon';
+export { default as SoftwarePanelIcon } from './SoftwarePanelIcon';
+export { default as PackageIcon } from './PackageIcon';
+export { default as CrownIcon } from './CrownIcon';

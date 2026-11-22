@@ -1,24 +1,39 @@
 // src/components/icons/System/CodeManagerIcon.jsx
-function CodeManagerIcon({ className = "w-4 h-4", ...props }) {
+function CodeManagerIcon({ className = 'w-4 h-4', ...props }) {
     return (
         <svg
-            viewBox="0 0 1024 1024"
+            viewBox="0 0 64 64"
             className={className}
             xmlns="http://www.w3.org/2000/svg"
+            shapeRendering="geometricPrecision"
             {...props}
         >
+            <rect x="2" y="2" width="60" height="60" rx="11" fill="#368EE0" />
             <path
-                d="M922.340394 0H101.68713A100.324696 100.324696 0 0 0 1.665197 100.021933V923.978067a100.324696 100.324696 0 0 0 100.021933 99.911837H922.340394a100.297172 100.297172 0 0 0 99.994409-100.021933V100.049457A100.297172 100.297172 0 0 0 922.340394 0zM427.955704 402.041931l-177.309107 103.049565 177.309107 97.104397v81.250618l-248.320826-148.62918v-57.469949l248.238254-160.519514z m70.956671 364.664445h-53.974411l78.745941-509.302656h53.946887z m345.397699-231.833997l-248.265778 148.62918v-81.305666l177.309107-97.104397-177.309107-103.077089v-85.324159l248.265778 160.547038z"
-                fill="#368EE0"
+                d="M23.5 24l-11 8 11 8"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
             />
             <path
-                d="M427.955704 402.041931l-177.309107 103.049565 177.309107 97.104397v81.250618l-248.320826-148.62918v-57.469949l248.238254-160.519514z M498.912375 766.706376h-53.974411l78.745941-509.302656h53.946887z M868.310074 534.872379l-248.265778 148.62918v-81.305666l177.309107-97.104397-177.309107-103.077089v-85.324159l248.265778 160.547038z"
-                fill="#ffffff"
+                d="M40.5 24l11 8-11 8"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            />
+            <path
+                d="M35 18L29 46"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="3.2"
+                strokeLinecap="round"
             />
         </svg>
     );
 }
 
 export default CodeManagerIcon;
-
-

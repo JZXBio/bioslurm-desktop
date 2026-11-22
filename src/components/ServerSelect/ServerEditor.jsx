@@ -287,14 +287,14 @@ function ServerEditor({
                                         : 'bg-blue-600 hover:bg-blue-700 text-white'
                                 }`}
                             >
-                                {isConnecting ? '⏳ 连接中...' : '🔌 连接'}
+                                {isConnecting ? '连接中...' : '连接'}
                             </button>
                             {isConnected && onDisconnect && (
                                 <button
                                     onClick={onDisconnect}
                                     className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
                                 >
-                                    🔌 断开连接
+                                    断开连接
                                 </button>
                             )}
                         </div>

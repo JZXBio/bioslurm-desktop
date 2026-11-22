@@ -3,7 +3,7 @@ import { useState, useMemo, useCallback, useEffect } from 'react';
 import SourcePanelShell from '../common/SourcePanelShell';
 import EmptyState from '../common/EmptyState';
 import { useSourceScan } from '../common/useSourceScan';
-import { SifIcon } from '../../../icons/System/software_scanner';
+import { SifIcon, NoEngineIcon, SoftwarePanelIcon, PackageIcon } from '../../../icons/System/software_scanner';
 import useServerUserSoftwareStore from '../../../../store/serverUserSoftwareStore';
 import PathManagerBar from '../common/PathManagerBar';
 
@@ -194,16 +194,16 @@ export default function SifWindow({ active = true, ...props }) {
 
     const renderContent = () => {
         if (data.loading && !data.scanned) return <EmptyState icon="⏳" title="扫描中..." />;
-        if (engineChecking) return <EmptyState icon="⏳" title="正在检测启动引擎..." />;
-        if (!engineAvailable) return <EmptyState icon="🚫" title="暂无引擎" desc="请安装 Apptainer / Singularity，或在「引擎」行添加可执行文件路径。" />;
-        if (roots.length === 0) return <EmptyState icon="📦" title="没有可用的 SIF 文件" desc={`引擎 ${engine.split('/').pop()} 已就绪，请在「SIF 镜像路径」行添加镜像目录。`} />;
+        if (engineChecking) return <EmptyState icon="⏳" title="正在检测启动引擎..." loading />;
+        if (!engineAvailable) return <EmptyState icon={<NoEngineIcon className="w-10 h-10" />} title="暂无引擎" desc="请安装 Apptainer / Singularity，或在「引擎」行添加可执行文件路径。" />;
+        if (roots.length === 0) return <EmptyState icon={<PackageIcon className="w-10 h-10" />} title="没有可用的 SIF 文件" desc={`引擎 ${engine.split('/').pop()} 已就绪，请在「SIF 镜像路径」行添加镜像目录。`} />;
 
         return (
             <div className="absolute inset-0 flex flex-col overflow-hidden p-2 bg-[#fafafa]" onDoubleClick={(e) => e.stopPropagation()}>
                 <div className="flex-1 flex flex-col min-h-0 bg-white border border-[#e4e7ed] rounded-lg shadow-sm">
                     <div className="flex-shrink-0 bg-[#f4f7fc] rounded-t-lg border-b border-[#d9e2ef] px-3 pt-2 pb-1.5">
                         <div className="flex items-center gap-2">
-                            <span className="text-sm leading-none">📦</span>
+                            <span className="flex-shrink-0 flex items-center justify-center"><SoftwarePanelIcon className="w-4 h-4" /></span>
                             <div className="flex-1 min-w-0">
                                 <span className="text-xs font-semibold text-[#303133] font-mono truncate">Apptainer SIF 镜像</span>
                             </div>
@@ -251,7 +251,7 @@ export default function SifWindow({ active = true, ...props }) {
                                                 </div>
                                                 
                                                 <div className="flex items-center gap-1.5 min-w-0">
-                                                    <span className="text-sm leading-none flex-shrink-0">📦</span>
+                                                    <span className="flex-shrink-0 flex items-center justify-center"><PackageIcon className="w-3.5 h-3.5" /></span>
                                                     <span className="text-xs truncate font-medium text-[#333333]" title={sif.name}>
                                                         {sif.name}
                                                     </span>

@@ -1,7 +1,8 @@
 // src/components/MiddlePanel/SoftwareManager/Window/ModuleWindow.jsx
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import SourcePanelShell from '../common/SourcePanelShell';
-import { ModuleIcon } from '../../../icons/System/software_scanner';
+import EmptyState from '../common/EmptyState';
+import { ModuleIcon, NoEngineIcon, SoftwarePanelIcon } from '../../../icons/System/software_scanner';
 import useServerUserSoftwareStore from '../../../../store/serverUserSoftwareStore';
 
 const pkgCache = new Map();
@@ -81,10 +82,16 @@ export function ModuleContent({ active = true, engineAvailable = true, engineChe
     };
 
     if (engineChecking) {
-        return <div className="text-[11px] text-[#909399] p-3">正在检测引擎...</div>;
+        return <EmptyState title="正在检测引擎..." loading />;
     }
     if (!engineAvailable) {
-        return <div className="text-[11px] text-[#909399] p-3">暂无引擎</div>;
+        return (
+            <EmptyState
+                icon={<NoEngineIcon className="w-10 h-10" />}
+                title="暂无引擎"
+                desc="未找到 Environment Modules，请在「引擎」行添加 module 路径或加载命令。"
+            />
+        );
     }
 
     const isPathSelected = selectedPath && selectedPath !== 'module';
@@ -95,7 +102,7 @@ export function ModuleContent({ active = true, engineAvailable = true, engineChe
         <div className="flex-1 flex flex-col min-h-0 bg-white border border-[#e4e7ed] rounded-lg shadow-sm">
             <div className="flex-shrink-0 bg-[#f4f7fc] rounded-t-lg border-b border-[#d9e2ef] px-3 pt-2 pb-1.5">
                 <div className="flex items-center gap-2">
-                    <span className="flex-shrink-0 text-sm leading-none"><ModuleIcon className="w-4 h-4" /></span>
+                    <span className="flex-shrink-0 flex items-center justify-center"><SoftwarePanelIcon className="w-4 h-4" /></span>
                     <div className="flex-1 min-w-0 flex items-center gap-1.5">
                         <span className="text-xs font-semibold text-[#303133] font-mono truncate">Environment Modules</span>
                     </div>

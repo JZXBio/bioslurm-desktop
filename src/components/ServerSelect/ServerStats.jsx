@@ -5,6 +5,7 @@ import { formatTimeWithTimezoneSync } from '../../services/timezoneService';
 import snailIcon from '../icons/System/snail.svg';
 import GradientArrowIcon from '../icons/System/GradientArrowIcon';
 import lightningIcon from '../icons/System/lightning.svg';
+import SoftwarePanelIcon from '../icons/System/software_scanner/SoftwarePanelIcon';
 
 // ============ 全局缓存 ============
 const globalCache = {
@@ -467,7 +468,10 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
         return (
             <div className="w-full">
                 <div className="flex items-center justify-between mb-3">
-                    <h4 className="text-sm font-semibold text-gray-400">📊 服务器资源</h4>
+                    <h4 className="text-sm font-semibold text-gray-400 flex items-center gap-1.5">
+                        <SoftwarePanelIcon className="w-4 h-4" />
+                        服务器资源
+                    </h4>
                 </div>
                 <div className="bg-[#252526] rounded-lg p-4 text-center text-gray-500 text-sm">
                     <div className="flex items-center justify-center gap-2">

@@ -5,6 +5,7 @@ import ServerManager from './components/ServerSelect/ServerManager';
 import Settings from './components/SystemSetting/Settings';
 import MainPanels from './components/MainPanels';
 import DesktopManager from './components/MiddlePanel/DesktopManager';
+import HomePage from './components/HomePage';
 import TransferPanel from './components/Transfer';
 import { NavigatePanel } from './components/Navigate';
 import useServerStore from './store/serverStore';
@@ -12,6 +13,8 @@ import useClipboardStore from './store/clipboardStore';
 import useDesktopConfigStore from './store/desktopConfigStore';
 import { setCurrentUser, initUserService, getCurrentUserUuid, onUserChange } from './services/userService';
 import { useShellIntegration } from './components/MiddlePanel/TerminalManager/hooks';
+import ConnectionIcon from './components/icons/System/ConnectionIcon';
+import ConnectionModal from './components/ConnectionModal';
 import './index.css';
 
 function App() {
@@ -28,9 +31,12 @@ function App() {
     const [isDragOver, setIsDragOver] = useState(false);
     const [userUuid, setUserUuid] = useState(null);
     const [disconnectBanner, setDisconnectBanner] = useState(null);
+    const [quickConnection, setQuickConnection] = useState({ status: 'idle', error: '' });
 
     const isConnectingRef = useRef(false);
     const isConnectedRef = useRef(false);
+    const quickConnectionRef = useRef({ server: null, result: null, token: 0 });
+    const quickConnectionTokenRef = useRef(0);
     const initDesktopConfig = useDesktopConfigStore((s) => s.initConfig);
     const connectedRef = useRef(connected);
 
@@ -38,7 +44,7 @@ function App() {
         connectedRef.current = connected;
     }, [connected]);
 
-    const { loadServers } = useServerStore();
+    const { loadServers, setLastConnected } = useServerStore();
     useShellIntegration();
 
     useEffect(() => {
@@ -254,6 +260,7 @@ function App() {
         setConnected(true);
         isConnectedRef.current = true;
         setCurrentServer(server);
+        setLastConnected(server.id);
 
         setDisconnectBanner(null);
         setServerVisible(false);
@@ -283,13 +290,74 @@ function App() {
         setTimeout(() => {
             isConnectingRef.current = false;
         }, 500);
-    }, [clearClipboard]);
+    }, [clearClipboard, setLastConnected]);
 
     const handleDisconnect = useCallback(() => {
         window.electronAPI?.sshDisconnect();
         cleanupConnectionState();
         setDisconnectBanner(null);
     }, [cleanupConnectionState]);
+
+    const handleQuickStart = useCallback(async (server) => {
+        if (!server) return;
+        const token = quickConnectionTokenRef.current + 1;
+        quickConnectionTokenRef.current = token;
+        quickConnectionRef.current = { server, result: null, token };
+        setQuickConnection({ status: 'connecting', error: '' });
+        setIsConnecting(true);
+        try {
+            const result = await window.electronAPI.sshConnect({
+                id: server.id,
+                host: server.host,
+                port: server.port || 22,
+                username: server.username,
+                password: server.password,
+                privateKeyPath: server.privateKeyPath,
+            });
+
+            if (token !== quickConnectionTokenRef.current) {
+                if (result?.success) {
+                    window.electronAPI?.sshDisconnect();
+                }
+                return;
+            }
+
+            if (result?.success) {
+                quickConnectionRef.current.result = result;
+                setQuickConnection({ status: 'success', error: '' });
+            } else {
+                setIsConnecting(false);
+                setQuickConnection({
+                    status: 'error',
+                    error: result?.error || '连接失败',
+                });
+            }
+        } catch (error) {
+            if (token !== quickConnectionTokenRef.current) return;
+            console.error('快速启动连接失败:', error);
+            setIsConnecting(false);
+            setQuickConnection({
+                status: 'error',
+                error: error?.message || '连接失败',
+            });
+        }
+    }, []);
+
+    const handleQuickConnectionDone = useCallback(() => {
+        const { server, result, token } = quickConnectionRef.current;
+        if (token !== quickConnectionTokenRef.current) return;
+        setQuickConnection({ status: 'idle', error: '' });
+        setIsConnecting(false);
+        if (server) handleConnected(server, result);
+    }, [handleConnected]);
+
+    const handleQuickConnectionCancel = useCallback(() => {
+        quickConnectionTokenRef.current += 1;
+        quickConnectionRef.current = { server: null, result: null, token: quickConnectionTokenRef.current };
+        setQuickConnection({ status: 'idle', error: '' });
+        setIsConnecting(false);
+        window.electronAPI?.sshDisconnect();
+    }, []);
 
     useEffect(() => {
         const handleSshDisconnected = (data) => {
@@ -302,7 +370,7 @@ function App() {
                 data?.reason === 'ssh-close' ? '连接已断开' : '连接异常';
 
             setDisconnectBanner({
-                message: `🔌 ${reasonText}，请重新选择服务器`,
+                message: `${reasonText}，请重新选择服务器`,
                 at: Date.now(),
             });
         };
@@ -392,22 +460,11 @@ function App() {
     }, [connected, currentServer, userUuid, handleDisconnect]);
 
     const emptyDesktopNode = useMemo(() => (
-        <div className="flex-1 flex items-center justify-center bg-[#fafafa]">
-            <div className="text-center">
-                <div className="text-6xl mb-4 text-[#d0d0d0]">🖥️</div>
-                <p className="text-xl text-[#555555]">BioSlurm 虚拟桌面</p>
-                <p className="text-sm text-[#888888] mt-2">点击「选择服务器」开始</p>
-                <div className="mt-6">
-                    <button
-                        onClick={handleOpenServerManagerFromBase}
-                        className="px-6 py-3 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded-lg transition-colors text-sm font-medium"
-                    >
-                        🔌 选择服务器
-                    </button>
-                </div>
-            </div>
-        </div>
-    ), [handleOpenServerManagerFromBase]);
+        <HomePage
+            onOpenServerManager={handleOpenServerManagerFromBase}
+            onQuickStart={handleQuickStart}
+        />
+    ), [handleOpenServerManagerFromBase, handleQuickStart]);
 
     return (
         <div
@@ -419,6 +476,7 @@ function App() {
                                 text-[#e6a8a8] text-sm px-4
                                 flex items-center justify-center gap-3 z-[99999]">
                     <span>⚠️</span>
+                    <ConnectionIcon className="w-5 h-3 flex-shrink-0" />
                     <span>{disconnectBanner.message}</span>
                     <button
                         onClick={handleOpenServerManagerFromBanner}
@@ -494,6 +552,13 @@ function App() {
                 onClose={handleCloseServerManager}
             />
 
+            <ConnectionModal
+                status={quickConnection.status}
+                error={quickConnection.error}
+                onCancel={handleQuickConnectionCancel}
+                onDone={handleQuickConnectionDone}
+            />
+
             {isDragOver && (
                 <div
                     className="fixed inset-0 z-[999999] pointer-events-none
@@ -521,7 +586,7 @@ function App() {
                                         border-2 border-dashed border-[#c47a2a]
                                         bg-[#2d2d30]/90
                                         shadow-2xl">
-                            <div className="text-6xl">🔌</div>
+                            <ConnectionIcon className="w-14 h-8" />
                             <div className="text-xl font-semibold text-orange-200">
                                 需要先连接远程服务器
                             </div>

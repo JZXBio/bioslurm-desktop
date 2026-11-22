@@ -21,6 +21,7 @@ import {
     RemoteHostIcon,
     RemoteHostConnectedIcon,
 } from '../icons/Navigate';
+import SoftwarePanelIcon from '../icons/System/software_scanner/SoftwarePanelIcon';
 
 const NAV_GROUPS = [
     {
@@ -164,7 +165,7 @@ function NavigatePanel({
 
     const handleOpenTransfer = useCallback(() => window.dispatchEvent(new CustomEvent('bioslurm-toggle-transfer')), []);
     const handleOpenTransferHistory = useCallback(() => {
-        openWindow({ type: 'transfer-history', label: '传输历史', icon: '📊' });
+        openWindow({ type: 'transfer-history', label: '传输历史', icon: SoftwarePanelIcon });
     }, [openWindow]);
 
     const renderWindowContent = useCallback((w) => {
@@ -222,19 +223,95 @@ function NavigatePanel({
             className={`absolute inset-0 z-[9998] flex flex-col ${
                 visible ? 'opacity-100 pointer-events-auto visible' : 'opacity-0 pointer-events-none invisible'
             }`}
-            style={{ background: 'linear-gradient(135deg, #00b3b3 0%, #009999 45%, #007a80 100%)' }}
+            style={{ background: 'radial-gradient(circle at 74% 36%, rgba(132, 255, 239, .20), transparent 34%), radial-gradient(circle at 18% 78%, rgba(66, 168, 194, .22), transparent 40%), linear-gradient(135deg, #0a3b49 0%, #0e5564 48%, #13707c 100%)' }}
         >
             <style>{`
-                .navigate-scroll { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.3) transparent; }
+                .navigate-scroll { scrollbar-width: thin; scrollbar-color: rgba(126, 240, 220, 0.32) transparent; }
                 .navigate-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
                 .navigate-scroll::-webkit-scrollbar-track { background: transparent; }
-                .navigate-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.3); border-radius: 4px; }
-                .navigate-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.5); }
+                .navigate-scroll::-webkit-scrollbar-thumb { background: rgba(126, 240, 220, 0.28); border-radius: 4px; }
+                .navigate-scroll::-webkit-scrollbar-thumb:hover { background: rgba(126, 240, 220, 0.48); }
                 .navigate-scroll::-webkit-scrollbar-corner { background: transparent; }
+
+                .navigate-decor { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+                .navigate-aurora { position: absolute; border-radius: 50%; filter: blur(80px); }
+                .navigate-aurora-a {
+                    width: 44vw; height: 44vw; left: -12%; top: -18%;
+                    background: radial-gradient(circle, rgba(126, 240, 220, .20), transparent 66%);
+                    animation: navigateDrift 24s ease-in-out infinite alternate;
+                }
+                .navigate-aurora-b {
+                    width: 50vw; height: 50vw; right: -14%; bottom: -26%;
+                    background: radial-gradient(circle, rgba(79, 180, 220, .16), transparent 68%);
+                    animation: navigateDrift 30s ease-in-out -8s infinite alternate-reverse;
+                }
+                .navigate-aurora-c {
+                    width: 28vw; height: 28vw; right: -18%; top: 36%; left: auto;
+                    background: radial-gradient(circle, rgba(151, 255, 236, .10), transparent 66%);
+                    animation: navigateDrift 36s ease-in-out -14s infinite alternate;
+                }
+                .navigate-shape {
+                    position: absolute;
+                    pointer-events: none;
+                    opacity: .08;
+                    filter: blur(.4px);
+                }
+                .navigate-shape-a {
+                    width: 36vw; height: 34vw; right: -10%; top: -14%;
+                    background: linear-gradient(135deg, rgba(126, 240, 220, .75), rgba(23, 105, 122, .08));
+                    clip-path: polygon(22% 0, 100% 16%, 84% 100%, 0 68%);
+                    animation: navigateShapeDrift 32s ease-in-out infinite alternate;
+                }
+                .navigate-shape-b {
+                    width: 32vw; height: 30vw; left: -10%; bottom: -12%;
+                    background: linear-gradient(135deg, rgba(64, 166, 198, .65), rgba(8, 55, 69, .05));
+                    clip-path: polygon(0 20%, 82% 0, 100% 72%, 18% 100%);
+                    animation: navigateShapeDrift 38s ease-in-out -12s infinite alternate-reverse;
+                }
+                .navigate-shape-hex {
+                    position: absolute; left: -10%; bottom: -8%; top: auto;
+                    width: 26vw; height: 26vw;
+                    opacity: .05;
+                    transform: rotate(12deg);
+                    animation: navigateShapeDrift 42s ease-in-out -18s infinite alternate;
+                }
+                .navigate-bokeh {
+                    position: absolute; display: block; border-radius: 50%;
+                    background: rgba(195, 255, 247, .92);
+                    box-shadow: 0 0 10px rgba(150, 255, 240, .65);
+                    opacity: .32;
+                    animation: navigateBokeh 12s ease-in-out infinite;
+                }
+                @keyframes navigateDrift {
+                    from { transform: translate3d(-1%, 0, 0) scale(1); }
+                    to { transform: translate3d(3%, 2%, 0) scale(1.06); }
+                }
+                @keyframes navigateShapeDrift {
+                    from { transform: translate3d(-1%, 0, 0) scale(1); }
+                    to { transform: translate3d(2%, 1.5%, 0) scale(1.04); }
+                }
+                @keyframes navigateBokeh {
+                    0%, 100% { opacity: .18; transform: translateY(0) scale(.85); }
+                    50% { opacity: .52; transform: translateY(-8px) scale(1.1); }
+                }
             `}</style>
 
-            <div className="absolute inset-0 pointer-events-none" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px)', backgroundSize: '28px 28px', maskImage: 'radial-gradient(circle at 50% 40%, rgba(0,0,0,0.9), transparent 85%)', WebkitMaskImage: 'radial-gradient(circle at 50% 40%, rgba(0,0,0,0.9), transparent 85%)' }} />
-            <div className="absolute inset-x-0 top-0 h-40 pointer-events-none" style={{ background: 'radial-gradient(ellipse at 50% 0%, rgba(255,255,255,0.18), transparent 70%)' }} />
+            <div className="absolute inset-x-0 top-0 h-40 pointer-events-none" style={{ background: 'radial-gradient(ellipse at 50% 0%, rgba(126,240,220,0.14), transparent 70%)' }} />
+
+            <div className="navigate-decor" aria-hidden="true">
+                <span className="navigate-aurora navigate-aurora-a" />
+                <span className="navigate-aurora navigate-aurora-b" />
+                <span className="navigate-aurora navigate-aurora-c" />
+                <span className="navigate-shape navigate-shape-a" />
+                <span className="navigate-shape navigate-shape-b" />
+                <svg className="navigate-shape-hex" viewBox="0 0 600 600" fill="none">
+                    <polygon points="300,40 525,170 525,430 300,560 75,430 75,170" fill="rgba(126,240,220,.55)" />
+                </svg>
+                <span className="navigate-bokeh" style={{ left: '5%', top: '30%', width: 4, height: 4, animationDelay: '-2s' }} />
+                <span className="navigate-bokeh" style={{ left: '12%', top: '76%', width: 3, height: 3, animationDelay: '-5s' }} />
+                <span className="navigate-bokeh" style={{ left: '90%', top: '24%', width: 4, height: 4, animationDelay: '-7s' }} />
+                <span className="navigate-bokeh" style={{ left: '94%', top: '68%', width: 3, height: 3, animationDelay: '-3s' }} />
+            </div>
 
             {windows.map((w) => (
                 <div key={w.id} className="absolute inset-0 z-20 flex-col" style={{ display: w.id === activeId ? 'flex' : 'none' }}>
@@ -248,7 +325,6 @@ function NavigatePanel({
                         <div className="flex items-center gap-3 select-none">
                             <svg viewBox="0 0 24 24" className="w-4 h-4 text-white/85" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4 20-7z" /></svg>
                             <span className="text-base font-semibold tracking-[0.2em] text-white/90">导航</span>
-                            <span className="flex-1 h-px bg-white/20" />
                         </div>
                         <NavGroup group={LOCAL_HOST_GROUP} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
                         <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} runningTaskCount={runningTaskCount} onOpenTransfer={handleOpenTransfer} onOpenTransferHistory={handleOpenTransferHistory} />
@@ -327,7 +403,6 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
             <div className="flex items-center gap-3 pl-1 select-none">
                 <span className="inline-block w-1 h-3.5 rounded-full bg-white/60" />
                 <span className="text-[13px] font-medium tracking-[0.18em] text-white/70 uppercase">远程主机</span>
-                <span className="flex-1 h-px bg-white/15" />
             </div>
             <div className="flex flex-wrap gap-3">
                 <button type="button" onClick={onClick} title={isConnecting ? '正在连接...' : connected ? `已连接：${statusText}` : '未连接'} className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${hostBtnClass} ${hostHoverCls}`}>
@@ -384,7 +459,6 @@ function NavGroup({ group, onItemClick, onItemClose, isWindowOpened, isWindowMin
             <div className="flex items-center gap-3 pl-1 select-none">
                 <span className="inline-block w-1 h-3.5 rounded-full bg-white/60" />
                 <span className="text-[13px] font-medium tracking-[0.18em] text-white/70 uppercase">{group.title}</span>
-                <span className="flex-1 h-px bg-white/15" />
             </div>
             {hasItems && (
                 <div className="flex flex-wrap gap-3">

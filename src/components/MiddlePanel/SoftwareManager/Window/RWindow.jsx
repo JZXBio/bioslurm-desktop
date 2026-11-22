@@ -3,7 +3,7 @@ import { useState, useMemo, useCallback, useEffect } from 'react';
 import SourcePanelShell from '../common/SourcePanelShell';
 import EmptyState from '../common/EmptyState';
 import { useSourceScan } from '../common/useSourceScan';
-import { RIcon } from '../../../icons/System/software_scanner';
+import { RIcon, NoEngineIcon, SoftwarePanelIcon } from '../../../icons/System/software_scanner';
 import useServerUserSoftwareStore from '../../../../store/serverUserSoftwareStore';
 
 const pkgCache = new Map();
@@ -76,7 +76,7 @@ function REnvCard({ root, moduleLoad = '' }) {
             {/* 固定头部 */}
             <div className="flex-shrink-0 bg-[#f4f7fc] rounded-t-lg border-b border-[#d9e2ef] px-3 pt-2 pb-1.5">
                 <div className="flex items-center gap-2">
-                    <span className="text-sm leading-none">📊</span>
+                    <span className="flex-shrink-0 flex items-center justify-center"><SoftwarePanelIcon className="w-4 h-4" /></span>
                     <div className="flex-1 min-w-0 flex items-center gap-1.5 group">
                         <span className="text-xs font-semibold text-[#303133] font-mono truncate">{root.source_root}</span>
                         <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#a8abb2] flex-shrink-0 cursor-pointer hover:text-[#4a90d9] transition-colors ml-1" fill="none" stroke="currentColor" strokeWidth="2" onClick={handleOpenFolder} title={`在文件管理器中打开所在目录`}>
@@ -194,7 +194,7 @@ function RWindow({ active = true, ...props }) {
 
     const renderContent = () => {
         if (data.loading && !data.scanned) return <EmptyState icon="⏳" title="扫描中..." />;
-        if (!data.available) return <EmptyState icon="📊" title="暂无引擎" desc="未找到 Rscript，请在「引擎」行添加解释器路径或 module load 命令。" />;
+        if (!data.available) return <EmptyState icon={<NoEngineIcon className="w-10 h-10" />} title="暂无引擎" desc="未找到 Rscript，请在「引擎」行添加解释器路径或 module load 命令。" />;
         
         if (roots.length === 0) {
             return (

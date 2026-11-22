@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileManager/dialogs/DialogDelete.jsx
 import { useState, useEffect } from 'react';
 import { DialogPortal } from './DialogPortal';
+import SoftwarePanelIcon from '../../../icons/System/software_scanner/SoftwarePanelIcon';
 
 function DialogDelete({ isOpen, files, onConfirm, onCancel }) {
     const [isDeleting, setIsDeleting] = useState(false);
@@ -102,7 +103,10 @@ function DialogDelete({ isOpen, files, onConfirm, onCancel }) {
                                 <span>📁 {folderCount} 个文件夹</span>
                             )}
                             {sizeStr && (
-                                <span>📊 大小: {sizeStr}</span>
+                                <span className="flex items-center gap-1">
+                                    <SoftwarePanelIcon className="w-3.5 h-3.5" />
+                                    大小: {sizeStr}
+                                </span>
                             )}
                         </div>
 

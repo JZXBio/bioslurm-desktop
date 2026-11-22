@@ -11,6 +11,7 @@ import {
     parseShellIntegration,
     cleanupTerminalPending,
     setRemoteIdentity,
+    onRcDone,
 } from '../services/ssh/ShellIntegrationParser.js';
 import { getShellIntegrationWrite } from '../services/ssh/ShellIntegrationInjector.js';
 import { detectUserShell, guessShellType } from '../services/ssh/UserShellDetector.js';
@@ -341,10 +342,8 @@ export function registerTerminalIpc() {
                 console.log(`📟 终端 ${terminalId} pty 退出 code=${params.exitCode}`);
                 // 清理 rc-done 监听
                 const entry = terminalShells.get(terminalId);
-                if (entry?.rcDoneListener && mainWindowRef && !mainWindowRef.isDestroyed()) {
-                    try {
-                        mainWindowRef.webContents.removeListener('ssh:rc-done', entry.rcDoneListener);
-                    } catch (_) {}
+                if (entry?.rcDoneListener) {
+                    try { entry.rcDoneListener(); } catch (_) {}
                 }
                 terminalShells.delete(terminalId);
                 cleanupTerminalPending(terminalId);
@@ -380,6 +379,25 @@ export function registerTerminalIpc() {
                 // 解析到后广播 ssh:rc-done，这里收到再注入。
                 // 这样 .bashrc 慢也不会把 integration 插到 source 中间。
                 // ============================================================
+                let injected = false;
+                let rcDoneTimer = null;
+                const doInject = () => {
+                    if (injected) return;
+                    injected = true;
+                    if (rcDoneTimer) {
+                        clearTimeout(rcDoneTimer);
+                        rcDoneTimer = null;
+                    }
+                    try {
+                        agent.ptyWrite(ptyId, getShellIntegrationWrite('bash')).catch(() => {});
+                    } catch (e) {}
+                };
+
+                rcDoneListener = onRcDone((id) => {
+                    if (id !== terminalId) return;
+                    doInject();
+                });
+
                 try {
                     agent.ptyWrite(
                         ptyId,
@@ -390,26 +408,8 @@ export function registerTerminalIpc() {
                     ).catch(() => {});
                 } catch (e) {}
 
-                let injected = false;
-                const doInject = () => {
-                    if (injected) return;
-                    injected = true;
-                    try {
-                        agent.ptyWrite(ptyId, getShellIntegrationWrite('bash')).catch(() => {});
-                    } catch (e) {}
-                };
-
-                rcDoneListener = (data) => {
-                    if (data?.terminalId !== terminalId) return;
-                    doInject();
-                };
-
-                if (mainWindowRef && !mainWindowRef.isDestroyed()) {
-                    mainWindowRef.webContents.on('ssh:rc-done', rcDoneListener);
-                }
-
                 // 兜底：10 秒还没等到就强注（防 sentinel 丢失）
-                setTimeout(() => {
+                rcDoneTimer = setTimeout(() => {
                     if (injected) return;
                     console.warn(
                         `[create-shell] 终端 ${terminalId} rc-done 超时，强制注入`
@@ -500,10 +500,8 @@ export function registerTerminalIpc() {
         if (!entry) return { success: false, error: '终端不存在' };
 
         // 清理 rc-done 监听
-        if (entry.rcDoneListener && mainWindowRef && !mainWindowRef.isDestroyed()) {
-            try {
-                mainWindowRef.webContents.removeListener('ssh:rc-done', entry.rcDoneListener);
-            } catch (_) {}
+        if (entry.rcDoneListener) {
+            try { entry.rcDoneListener(); } catch (_) {}
         }
 
         try {
@@ -529,10 +527,8 @@ export function registerTerminalIpc() {
         for (const id of ids) {
             const entry = terminalShells.get(id);
 
-            if (entry.rcDoneListener && mainWindowRef && !mainWindowRef.isDestroyed()) {
-                try {
-                    mainWindowRef.webContents.removeListener('ssh:rc-done', entry.rcDoneListener);
-                } catch (_) {}
+            if (entry.rcDoneListener) {
+                try { entry.rcDoneListener(); } catch (_) {}
             }
 
             try {
@@ -557,10 +553,8 @@ export function registerTerminalIpc() {
 
 export function cleanupTerminals() {
     for (const [id, entry] of terminalShells) {
-        if (entry.rcDoneListener && mainWindowRef && !mainWindowRef.isDestroyed()) {
-            try {
-                mainWindowRef.webContents.removeListener('ssh:rc-done', entry.rcDoneListener);
-            } catch (_) {}
+        if (entry.rcDoneListener) {
+            try { entry.rcDoneListener(); } catch (_) {}
         }
 
         try {

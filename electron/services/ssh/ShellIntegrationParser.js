@@ -10,6 +10,12 @@ import {
 
 const pending = new Map();
 const oscBuffer = new Map();
+const rcDoneListeners = new Set();
+
+export function onRcDone(listener) {
+    rcDoneListeners.add(listener);
+    return () => rcDoneListeners.delete(listener);
+}
 
 let cachedHostname = '';
 let cachedUsername = '';
@@ -66,6 +72,9 @@ export function parseShellIntegration(data, terminalId, displayNumber) {
         // ============================================================
         if (proto === '633' && payload === 'P;RcDone=1') {
             broadcast('ssh:rc-done', { terminalId });
+            for (const listener of rcDoneListeners) {
+                try { listener(terminalId); } catch (_) {}
+            }
             continue;
         }
 

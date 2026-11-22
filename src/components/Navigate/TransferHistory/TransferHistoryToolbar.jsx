@@ -1,4 +1,6 @@
 // src/components/Navigate/TransferHistory/TransferHistoryToolbar.jsx
+import SoftwarePanelIcon from '../../icons/System/software_scanner/SoftwarePanelIcon';
+
 function TransferHistoryToolbar({
     stats,
     loading,
@@ -20,8 +22,9 @@ function TransferHistoryToolbar({
                         bg-[#f0f0f0] border-b border-[#d0d0d0] flex-shrink-0 select-none">
             {/* 左：标题 + 统计 */}
             <div className="flex items-center gap-2 min-w-0">
-                <span className="text-sm font-semibold text-[#333333] flex-shrink-0">
-                    📊 传输历史
+                <span className="text-sm font-semibold text-[#333333] flex-shrink-0 flex items-center gap-1.5">
+                    <SoftwarePanelIcon className="w-4 h-4" />
+                    传输历史
                 </span>
                 <span
                     className="text-[11px] text-[#888888] truncate max-w-[160px]"

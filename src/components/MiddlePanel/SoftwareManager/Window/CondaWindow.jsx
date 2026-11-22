@@ -3,7 +3,7 @@ import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import SourcePanelShell from '../common/SourcePanelShell';
 import EmptyState from '../common/EmptyState';
 import { useSourceScan } from '../common/useSourceScan';
-import { CondaIcon } from '../../../icons/System/software_scanner';
+import { CondaIcon, NoEngineIcon, SoftwarePanelIcon, PackageIcon, CrownIcon } from '../../../icons/System/software_scanner';
 import useServerUserSoftwareStore from '../../../../store/serverUserSoftwareStore';
 
 const pkgCache = new Map();
@@ -76,7 +76,7 @@ function EnvRow({ env }) {
                     </svg>
                 </div>
                 <div className="flex items-center gap-1.5 min-w-0">
-                    {env.is_base ? <span className="text-[#e6a23c] flex-shrink-0" title="Base 环境">👑</span> : <span className="text-[#909399] flex-shrink-0" title="子环境">📦</span>}
+                    {env.is_base ? <span className="flex-shrink-0 flex items-center justify-center" title="Base 环境"><CrownIcon className="w-3.5 h-3.5" /></span> : <span className="flex-shrink-0 flex items-center justify-center" title="子环境"><PackageIcon className="w-3.5 h-3.5" /></span>}
                     <span className={`text-xs truncate font-medium ${env.is_base ? 'text-[#e6a23c]' : 'text-[#333333]'}`} title={env.name}>
                         {env.name}
                     </span>
@@ -214,7 +214,7 @@ function CondaWindow({ active = true, ...props }) {
 
     const renderContent = () => {
         if (data.loading && !data.scanned) return <EmptyState icon="⏳" title="扫描中..." />;
-        if (!data.available) return <EmptyState icon="🐍" title="暂无引擎" desc="未找到 Conda 根目录，请在「引擎」行添加安装路径或 module load 命令。" />;
+        if (!data.available) return <EmptyState icon={<NoEngineIcon className="w-10 h-10" />} title="暂无引擎" desc="未找到 Conda 根目录，请在「引擎」行添加安装路径或 module load 命令。" />;
         if (roots.length === 0) return <EmptyState icon="🚫" title="没有可用环境" desc="请检查路径设置或添加新路径。" />;
 
         if (!currentRootData) return null;
@@ -226,7 +226,7 @@ function CondaWindow({ active = true, ...props }) {
                     
                     <div className="flex-shrink-0 bg-[#f4f7fc] rounded-t-lg border-b border-[#d9e2ef] px-3 pt-2 pb-1.5">
                         <div className="flex items-center gap-2">
-                            <span className="text-sm leading-none">🐍</span>
+                            <span className="flex-shrink-0 flex items-center justify-center"><SoftwarePanelIcon className="w-4 h-4" /></span>
                             <div className="flex-1 min-w-0 flex items-center gap-1.5 group">
                                 <span className="text-xs font-semibold text-[#303133] font-mono truncate">{currentRootData.root.source_root}</span>
                                 <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#a8abb2] flex-shrink-0 cursor-pointer hover:text-[#4a90d9] transition-colors ml-1" fill="none" stroke="currentColor" strokeWidth="2" onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd: currentRootData.root.source_root } })); }} title={`在文件管理器中打开: ${currentRootData.root.source_root}`}>

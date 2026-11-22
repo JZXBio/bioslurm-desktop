@@ -10,3 +10,5 @@ export { default as DesktopWindowConfigIcon } from './DesktopWindowConfig';
 export { default as WarningIcon } from './WarningIcon';   // 🔥 新增
 export { default as KeyboardIcon } from './KeyboardIcon';
 export { default as PencilIcon } from './PencilIcon';
+export { default as ConnectionIcon } from './ConnectionIcon';
+export { default as PointerIcon } from './PointerIcon';

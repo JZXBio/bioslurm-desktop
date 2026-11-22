@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { monaco, initMonaco, extToLanguage } from '../../../../services/monacoService';
 import { formatTimeWithTimezoneSync } from '../../../../services/timezoneService';
 import { useTimezone } from '../../../../hooks/useTimezone';
+import SoftwarePanelIcon from '../../../icons/System/software_scanner/SoftwarePanelIcon';
 
 const TOOLBAR_HEIGHT = 36;
 
@@ -127,7 +128,7 @@ function LocalCodeDiffDialog({
             {/* 标题栏 */}
             <div className="flex items-center gap-3 px-4 py-2.5
                             bg-[#f0f0f0] border-b border-[#d0d0d0] flex-shrink-0">
-                <span className="text-base">📊</span>
+                <SoftwarePanelIcon className="w-4 h-4" />
                 <div className="flex-1 min-w-0 flex items-center gap-3">
                     <span className="text-sm font-semibold text-[#333333] flex-shrink-0">
                         版本对比

@@ -2,7 +2,7 @@
 
 function EmptyState({ icon = '📭', title = '暂无数据', desc = '', action = null, loading = false }) {
     // 🔥 智能判断：如果显式传了 loading=true，或者标题里带有“扫描/加载/获取”，就显示转圈动画
-    const isLoading = loading || /扫描|加载|获取/.test(title);
+    const isLoading = loading || /扫描|加载|获取|检测/.test(title);
 
     return (
         <div className="flex-1 flex items-center justify-center p-6 select-none">
