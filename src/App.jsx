@@ -37,6 +37,7 @@ function App() {
     const isConnectedRef = useRef(false);
     const quickConnectionRef = useRef({ server: null, result: null, token: 0 });
     const quickConnectionTokenRef = useRef(0);
+    const quickConnectionDoneRef = useRef(0);
     const initDesktopConfig = useDesktopConfigStore((s) => s.initConfig);
     const connectedRef = useRef(connected);
 
@@ -302,6 +303,7 @@ function App() {
         if (!server) return;
         const token = quickConnectionTokenRef.current + 1;
         quickConnectionTokenRef.current = token;
+        quickConnectionDoneRef.current = 0;
         quickConnectionRef.current = { server, result: null, token };
         setQuickConnection({ status: 'connecting', error: '' });
         setIsConnecting(true);
@@ -346,10 +348,18 @@ function App() {
     const handleQuickConnectionDone = useCallback(() => {
         const { server, result, token } = quickConnectionRef.current;
         if (token !== quickConnectionTokenRef.current) return;
+        if (quickConnectionDoneRef.current === token) return;
+        quickConnectionDoneRef.current = token;
         setQuickConnection({ status: 'idle', error: '' });
         setIsConnecting(false);
         if (server) handleConnected(server, result);
     }, [handleConnected]);
+
+    useEffect(() => {
+        if (quickConnection.status !== 'success') return undefined;
+        const timer = window.setTimeout(handleQuickConnectionDone, 1600);
+        return () => window.clearTimeout(timer);
+    }, [quickConnection.status, handleQuickConnectionDone]);
 
     const handleQuickConnectionCancel = useCallback(() => {
         quickConnectionTokenRef.current += 1;
@@ -557,6 +567,7 @@ function App() {
                 error={quickConnection.error}
                 onCancel={handleQuickConnectionCancel}
                 onDone={handleQuickConnectionDone}
+                layerClassName="z-[9997]"
             />
 
             {isDragOver && (

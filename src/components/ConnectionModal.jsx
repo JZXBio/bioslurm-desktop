@@ -33,7 +33,7 @@ function getFriendlyError(error) {
     return '❌ ' + error;
 }
 
-function ConnectionModal({ status, error, onCancel, onDone }) {
+function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-[10000]' }) {
     const [currentStep, setCurrentStep] = useState(0);
     const [elapsed, setElapsed] = useState(0);
     const [showError, setShowError] = useState(false);
@@ -245,7 +245,7 @@ function ConnectionModal({ status, error, onCancel, onDone }) {
 
     return (
         <div
-            className="fixed right-0 bottom-0 bg-black/70 flex items-center justify-center z-[10000]"
+            className={`fixed right-0 bottom-0 bg-black/70 flex items-center justify-center ${layerClassName}`}
             style={{
                 left: 'var(--bioslurm-rail-width, 0px)',
                 top: 'calc(2.5rem + var(--app-banner-offset, 0px))',
