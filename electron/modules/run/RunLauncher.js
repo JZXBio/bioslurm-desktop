@@ -28,11 +28,17 @@ async function remoteHome() {
 
 async function resolveRemoteNode() {
     const result = await runRemote(
-        `bash -lc 'command -v node 2>/dev/null || command -v nodejs 2>/dev/null || true'`
+        `bash -lc 'command -v node 2>/dev/null || command -v nodejs 2>/dev/null || ls -1 "$HOME/.bioslurm/runtime"/node-*/node 2>/dev/null | head -n 1 || true'`
     );
-    const nodeBin = String(result?.stdout || '').trim().split(/\r?\n/).pop();
+    let nodeBin = String(result?.stdout || '').trim().split(/\r?\n/).pop();
     if (!nodeBin) {
-        throw new Error('远端未找到 node，请先加载 node 模块或安装 Node.js');
+        const legacy = await runRemote(
+            `bash -lc 'test -x "$HOME/.bioslurm/node" && printf %s "$HOME/.bioslurm/node" || true'`
+        );
+        nodeBin = String(legacy?.stdout || '').trim().split(/\r?\n/).pop();
+    }
+    if (!nodeBin) {
+        throw new Error('远端未找到 node；Agent 运行时目录中也没有可用的 node');
     }
     return nodeBin;
 }
