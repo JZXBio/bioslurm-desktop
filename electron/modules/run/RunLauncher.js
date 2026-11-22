@@ -26,6 +26,17 @@ async function remoteHome() {
     return String(result?.stdout || '').trim();
 }
 
+async function resolveRemoteNode() {
+    const result = await runRemote(
+        `bash -lc 'command -v node 2>/dev/null || command -v nodejs 2>/dev/null || true'`
+    );
+    const nodeBin = String(result?.stdout || '').trim().split(/\r?\n/).pop();
+    if (!nodeBin) {
+        throw new Error('远端未找到 node，请先加载 node 模块或安装 Node.js');
+    }
+    return nodeBin;
+}
+
 export async function deployController() {
     const source = controllerSourceRoot();
     if (!fs.existsSync(source)) throw new Error(`Controller 源目录不存在: ${source}`);
@@ -56,9 +67,10 @@ export async function launchRunController({ runRoot, plan, runMeta, controllerDi
         planVersion: plan.version || 1,
     });
     await writeRemoteJson(`${root}/control.json`, { action: '', revision: 0 });
+    const nodeBin = await resolveRemoteNode();
     const command = [
         `cd ${shQuote(root)}`,
-        `nohup node ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)}`,
+        `nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)}`,
         `> ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null &`,
         'echo $!',
     ].join(' ');
