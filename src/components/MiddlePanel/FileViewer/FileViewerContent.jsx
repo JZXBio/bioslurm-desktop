@@ -182,18 +182,27 @@ function FileViewerContent({
     // ============================================================
     const selectAllText = useCallback(() => {
         const container = contentRef.current;
-        if (!container) return;
+        if (!container) return null;
         const selection = window.getSelection();
-        if (!selection) return;
+        if (!selection) return null;
+        const textContainer = container.querySelector('[data-text-container="true"]');
+        if (!textContainer) return null;
+        try {
+            textContainer.focus({ preventScroll: true });
+        } catch { /* ignore */ }
         selection.removeAllRanges();
         const range = document.createRange();
-        const textContainer = container.querySelector('[data-text-container="true"]');
-        if (textContainer) {
-            range.selectNodeContents(textContainer);
+        const cells = textContainer.querySelectorAll('[data-text-content="true"]');
+        if (cells.length > 0) {
+            const first = cells[0];
+            const last = cells[cells.length - 1];
+            range.setStart(first, 0);
+            range.setEnd(last, last.childNodes.length);
         } else {
-            range.selectNodeContents(container);
+            range.selectNodeContents(textContainer);
         }
         selection.addRange(range);
+        return range;
     }, []);
 
     const isTextContainerVisible = useCallback(() => {
@@ -347,11 +356,10 @@ function FileViewerContent({
             if (!isTextContainerVisible()) return;
             e.preventDefault();
             e.stopPropagation();
-            selectAllText();
+            handleActivateWindow();
+            const range = selectAllText();
+            if (!range) return;
             requestAnimationFrame(() => {
-                const sel = window.getSelection();
-                if (!sel || sel.rangeCount === 0) return;
-                const range = sel.getRangeAt(0);
                 const extracted = extractSelectedText(range);
                 if (extracted) {
                     const lines = extracted.split('\n').length;
@@ -367,7 +375,7 @@ function FileViewerContent({
         };
         document.addEventListener('keydown', handler, true);
         return () => document.removeEventListener('keydown', handler, true);
-    }, [selectAllText, extractSelectedText, isTextContainerVisible, startLineNo]);
+    }, [selectAllText, extractSelectedText, isTextContainerVisible, startLineNo, handleActivateWindow]);
 
     // ============================================================
     // 🔥 选区统计
