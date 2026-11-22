@@ -3,39 +3,150 @@ import { buildSampleInputs } from './RunInputMatrix.js';
 import { resolveCommand } from './RunCommandResolver.js';
 import { sampleDirName, taskDirName } from './RunPaths.js';
 
-function collectCommandNodes(content, parents = [], out = []) {
+function collectCommandNodes(content, parents = [], out = [], nodeMeta = null) {
     if (!content || typeof content !== 'object') return out;
     const name = String(content.name || '').trim();
     const path = name ? [...parents, name] : parents;
     if (typeof content.raw_command === 'string' && content.raw_command.trim()) {
-        out.push({ snapshot: content, logicalPath: path.join(' / ') });
+        out.push({
+            snapshot: content,
+            nodeId: nodeMeta?.id || content.id || `${path.join('/')}#${out.length}`,
+            logicalPath: path.join(' / '),
+        });
     }
     if (Array.isArray(content.nodes)) {
         for (const node of content.nodes) {
-            collectCommandNodes(node?.snapshot, path, out);
+            collectCommandNodes(node?.snapshot, path, out, node);
         }
     }
     if (Array.isArray(content.children)) {
         for (const child of content.children) {
-            collectCommandNodes(child?.snapshot || child, path, out);
+            collectCommandNodes(child?.snapshot || child, path, out, child);
         }
     }
     return out;
 }
 
-function makeTask(runId, sampleIndex, seq, entry, config, sampleValues) {
-    const nodeId = String(entry.snapshot?.id || entry.snapshot?.node_id || `node_${seq + 1}`);
-    const { command, unresolved } = resolveCommand(
-        entry.snapshot,
-        {
-            ...config,
-            sampleInputs: sampleValues,
-            flowPlaceholders: entry.flowPlaceholders || [],
-            flowInputList: entry.flowInputList || [],
-        },
-        sampleValues,
-        entry.snapshot?.resources || config.resources
+function buildEdgeMap(flow) {
+    const map = new Map();
+    for (const [key, meta] of Object.entries(flow?.edge_meta || {})) {
+        const [fromNodeId, toNodeId] = String(key).split('|');
+        for (const item of meta?.mapping || []) {
+            if (!map.has(toNodeId)) map.set(toNodeId, []);
+            map.get(toNodeId).push({
+                fromNodeId,
+                fromSlotId: item.fromSlotId,
+                toSlotId: item.toSlotId,
+            });
+        }
+    }
+    return map;
+}
+
+function escapeRegExp(value) {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractPlaceholderValues(template, value) {
+    const text = String(template || '');
+    const rawValue = String(value ?? '');
+    const tokens = [...text.matchAll(/\[([A-Za-z0-9_]+)\]/g)];
+    if (tokens.length === 0) return {};
+
+    let pattern = '^';
+    let last = 0;
+    let first = true;
+    for (const token of tokens) {
+        pattern += escapeRegExp(text.slice(last, token.index));
+        pattern += first ? '(.*)' : '(.*?)';
+        first = false;
+        last = token.index + token[0].length;
+    }
+    pattern += escapeRegExp(text.slice(last)) + '$';
+
+    const match = rawValue.match(new RegExp(pattern));
+    if (!match) return {};
+    const values = {};
+    tokens.forEach((token, index) => {
+        values[token[1]] = match[index + 1] ?? '';
+    });
+    return values;
+}
+
+function renderTemplate(template, values) {
+    return String(template || '').replace(
+        /\[([A-Za-z0-9_]+)\]/g,
+        (full, name) => (values[name] === undefined ? full : String(values[name]))
     );
+}
+
+function makeNodeResolver(flow, nodeById, edgeMap, globalInputs) {
+    const cache = new Map();
+
+    function resolveNode(nodeId, stack = []) {
+        if (cache.has(nodeId)) return cache.get(nodeId);
+        if (stack.includes(nodeId)) return { values: {}, outputs: {} };
+        const node = nodeById.get(nodeId);
+        if (!node) return { values: {}, outputs: {} };
+
+        const snapshot = node.snapshot || {};
+        const values = {};
+        const incoming = edgeMap.get(nodeId) || [];
+
+        for (const input of snapshot.inputList || []) {
+            const mapping = incoming.find((item) => item.toSlotId === input.slotId);
+            if (!mapping) continue;
+
+            let sourceValue;
+            if (globalInputs.has(mapping.fromSlotId)) {
+                sourceValue = globalInputs.get(mapping.fromSlotId);
+            } else {
+                const upstream = resolveNode(mapping.fromNodeId, [...stack, nodeId]);
+                sourceValue = upstream.outputs[mapping.fromSlotId];
+            }
+            if (sourceValue === undefined || sourceValue === null || sourceValue === '') continue;
+
+            Object.assign(
+                values,
+                extractPlaceholderValues(input.value?.text || '', sourceValue)
+            );
+        }
+
+        const placeholders = (snapshot.placeholders || []).map((placeholder) => ({
+            ...placeholder,
+            value: values[placeholder.name] !== undefined
+                ? values[placeholder.name]
+                : (placeholder.value || ''),
+        }));
+
+        const resolved = resolveCommand(
+            { ...snapshot, placeholders },
+            { flowPlaceholders: [], flowInputList: [] },
+            {},
+            snapshot.resources || flow.resources
+        );
+
+        const outputs = {};
+        for (const output of snapshot.outputList || []) {
+            if (!output.slotId) continue;
+            outputs[output.slotId] = renderTemplate(output.value?.text || '', values);
+        }
+
+        const result = {
+            values,
+            outputs,
+            command: resolved.command,
+            unresolved: resolved.unresolved,
+        };
+        cache.set(nodeId, result);
+        return result;
+    }
+
+    return resolveNode;
+}
+
+function makeTask(runId, sampleIndex, seq, entry, resolved) {
+    const nodeId = String(entry.nodeId);
     return {
         id: `task_${runId}_${sampleIndex}_${seq}`,
         taskKey: `${sampleIndex}:${nodeId}:${seq}`,
@@ -43,27 +154,66 @@ function makeTask(runId, sampleIndex, seq, entry, config, sampleValues) {
         nodeId,
         logicalPath: entry.logicalPath,
         dirName: taskDirName(seq, nodeId),
-        command,
-        unresolved,
+        command: resolved.command,
+        unresolved: resolved.unresolved,
         status: 'pending',
     };
 }
 
+function orderCommandEntries(entries, flow) {
+    const nodes = (flow?.nodes || []).map((node) => node.id).filter(Boolean);
+    if (nodes.length === 0) return entries;
+    const index = new Map(nodes.map((id, position) => [id, position]));
+    const outgoing = new Map(nodes.map((id) => [id, []]));
+    const indegree = new Map(nodes.map((id) => [id, 0]));
+    for (const edge of flow?.edges || []) {
+        const from = edge?.from_node_id;
+        const to = edge?.to_node_id;
+        if (!index.has(from) || !index.has(to)) continue;
+        outgoing.get(from).push(to);
+        indegree.set(to, indegree.get(to) + 1);
+    }
+    const ready = nodes
+        .filter((id) => indegree.get(id) === 0)
+        .sort((a, b) => index.get(a) - index.get(b));
+    const ordered = [];
+    while (ready.length > 0) {
+        const id = ready.shift();
+        ordered.push(id);
+        for (const next of outgoing.get(id) || []) {
+            indegree.set(next, indegree.get(next) - 1);
+            if (indegree.get(next) === 0) {
+                ready.push(next);
+                ready.sort((a, b) => index.get(a) - index.get(b));
+            }
+        }
+    }
+    if (ordered.length !== nodes.length) return entries;
+    const position = new Map(ordered.map((id, order) => [id, order]));
+    return [...entries].sort(
+        (a, b) => (position.get(a.nodeId) ?? Number.MAX_SAFE_INTEGER)
+            - (position.get(b.nodeId) ?? Number.MAX_SAFE_INTEGER)
+    );
+}
+
 export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const flow = snapshot.flow || config.flow_snapshot || {};
-    const entries = collectCommandNodes(flow);
-    const flowPlaceholders = Array.isArray(flow?.placeholders) ? flow.placeholders : [];
-    const flowInputList = Array.isArray(flow?.inputList) ? flow.inputList : [];
+    const entries = orderCommandEntries(collectCommandNodes(flow), flow);
+    const nodeById = new Map((flow?.nodes || []).map((node) => [node.id, node]));
+    const edgeMap = buildEdgeMap(flow);
     const sampleInputs = buildSampleInputs(config);
+
     const samples = sampleInputs.map((sample, sampleIndex) => {
-        const tasks = entries.map((entry, seq) => makeTask(
-            runId,
-            sampleIndex,
-            seq,
-            { ...entry, flowPlaceholders, flowInputList },
-            config,
-            sample.values
-        ));
+        const globalInputs = new Map();
+        for (const [key, value] of Object.entries(sample.values || {})) {
+            const parts = String(key).split(':');
+            if (parts[0] === 'input' && parts[1]) globalInputs.set(parts[1], value);
+        }
+        const resolveNode = makeNodeResolver(flow, nodeById, edgeMap, globalInputs);
+        const tasks = entries.map((entry, seq) => {
+            const resolved = resolveNode(entry.nodeId);
+            return makeTask(runId, sampleIndex, seq, entry, resolved);
+        });
         return {
             sampleIndex,
             sampleKey: sample.sampleKey,
@@ -72,6 +222,7 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
             tasks,
         };
     });
+
     return {
         version: 1,
         runId,
