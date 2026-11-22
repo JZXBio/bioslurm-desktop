@@ -191,7 +191,7 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
                                         target="_blank"
                                         rel="noreferrer"
                                     >
-                                        https://github.com/JZXBio?tab=repositories
+                                        https://github.com/JZXBio
                                     </a>
                                 </p>
                                 <p className="home-project-line">
