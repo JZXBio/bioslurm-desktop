@@ -74,12 +74,7 @@ export async function launchRunController({ runRoot, plan, runMeta, controllerDi
     });
     await writeRemoteJson(`${root}/control.json`, { action: '', revision: 0 });
     const nodeBin = await resolveRemoteNode();
-    const command = [
-        `cd ${shQuote(root)}`,
-        `nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)}`,
-        `> ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null &`,
-        'echo $!',
-    ].join(' ');
+    const command = `cd ${shQuote(root)} && nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)} > ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null & echo $!`;
     const result = await runRemote(command);
     const pid = Number(String(result?.stdout || '').trim().split(/\s+/).pop()) || null;
     return { root, pid };
