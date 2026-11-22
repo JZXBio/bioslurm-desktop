@@ -143,12 +143,11 @@ function BioSlurmOrbitLogo({ active = 0, onSelect }) {
                     strokeLinejoin="round"
                 />
                 <path
-                    transform="matrix(1,0,0,-1,128.1185,253.328)"
-                    d="M0 0V1.651 51.64"
+                    d="M128.1185 210V253.328"
                     fill="none"
                     stroke="#006580"
                     strokeWidth="4"
-                    strokeLinecap="round"
+                    strokeLinecap="butt"
                     strokeLinejoin="round"
                 />
             </g>
