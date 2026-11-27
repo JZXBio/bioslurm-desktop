@@ -639,6 +639,8 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                 terminalId: id,
                 displayNumber,
                 initialCwd: customProps.initialCwd || '',
+                initialCommand: customProps.initialCommand || '',
+                initialExecute: !!customProps.initialExecute,
             };
             setWindows(prev => [...prev, newWindow]);
             setWindowOrder(prev => [...prev, id]);
@@ -810,6 +812,8 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                             displayNumber={window.displayNumber}
                             sshConnected={sshConnected}
                             initialCwd={window.initialCwd || ''}
+                            initialCommand={window.initialCommand || ''}
+                            initialExecute={!!window.initialExecute}
                         />
                     );
                     break;
@@ -951,10 +955,14 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
 
     useEffect(() => {
         const handleOpenTerminal = (e) => {
-            const { cwd } = e.detail || {};
-            if (!cwd) return;
+            const { cwd, command, execute } = e.detail || {};
+            if (!cwd && !command) return;
             console.log('📟 [DesktopManager] 收到打开终端事件, cwd =', cwd);
-            openWindow('terminal', { initialCwd: cwd });
+            openWindow('terminal', {
+                initialCwd: cwd || '',
+                initialCommand: command || '',
+                initialExecute: !!execute,
+            });
         };
 
         window.addEventListener('bioslurm-open-terminal', handleOpenTerminal);

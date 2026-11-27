@@ -14,6 +14,47 @@ import { useTimezone } from '../../../hooks/useTimezone';
 
 const CMD_SEPARATOR = '@2j0z2x6fqq;';
 
+function dispatchEvent(name, detail) {
+    window.dispatchEvent(new CustomEvent(name, { detail }));
+}
+
+async function copyText(text) {
+    const value = String(text || '');
+    if (!value) return;
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(value);
+            return;
+        }
+    } catch { /* fallback below */ }
+    try {
+        const area = document.createElement('textarea');
+        area.value = value;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        document.body.removeChild(area);
+    } catch { /* ignore */ }
+}
+
+function HistoryAction({ label, disabled = false, onClick }) {
+    return (
+        <button
+            type="button"
+            disabled={disabled}
+            onClick={(event) => {
+                event.stopPropagation();
+                onClick?.();
+            }}
+            className="text-xs text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline disabled:text-[#b8b8b8] disabled:no-underline disabled:cursor-default"
+        >
+            {label}
+        </button>
+    );
+}
+
 function CommandHistoryItem({ record }) {
     const [expanded, setExpanded] = useState(false);
     // 🔥 订阅时区
@@ -153,9 +194,17 @@ function H2Head({ record }) {
                 </div>
                 <div className="flex items-center gap-3 text-xs text-[#888888] mt-0.5 flex-wrap">
                     {record.cwd && (
-                        <span className="truncate max-w-[280px]" title={record.cwd}>
+                        <button
+                            type="button"
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                dispatchEvent('bioslurm-open-new-filemanager', { cwd: record.cwd });
+                            }}
+                            className="truncate max-w-[280px] text-left hover:text-[#1a2a4a] hover:underline"
+                            title={`在文件管理器中打开: ${record.cwd}`}
+                        >
                             📂 {record.cwd}
-                        </span>
+                        </button>
                     )}
                     <span className={`flex-shrink-0 ${exitColor}`}>
                         exit {exitText}
@@ -240,8 +289,9 @@ function DetailPanel({ record, isH1, tz }) {
         }
     } else {
         // ============================================================
-        // 🔥 h2（终端命令）：耗时 / 开始 / 结束 / 命令
+        // 🔥 h2（终端命令）：操作 / 耗时 / 开始 / 结束 / 命令
         // ============================================================
+        rows.push({ label: '操作', isActions: true });
         if (record.duration_ms) {
             rows.push({ label: '耗时', value: formatDuration(record.duration_ms) });
         }
@@ -296,6 +346,37 @@ function DetailPanel({ record, isH1, tz }) {
                                     {cmd}
                                 </div>
                             ))}
+                        </div>
+                    ) : r.isActions ? (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+                            <HistoryAction
+                                label="复制命令"
+                                disabled={!record.command}
+                                onClick={() => copyText(record.command)}
+                            />
+                            <HistoryAction
+                                label="打开目录"
+                                disabled={!record.cwd}
+                                onClick={() => dispatchEvent('bioslurm-open-new-filemanager', { cwd: record.cwd })}
+                            />
+                            <HistoryAction
+                                label="重新执行"
+                                disabled={!record.command}
+                                onClick={() => dispatchEvent('bioslurm-open-terminal', {
+                                    cwd: record.cwd,
+                                    command: record.command,
+                                    execute: true,
+                                })}
+                            />
+                            <HistoryAction
+                                label="复制到终端"
+                                disabled={!record.command}
+                                onClick={() => dispatchEvent('bioslurm-open-terminal', {
+                                    cwd: record.cwd,
+                                    command: record.command,
+                                    execute: false,
+                                })}
+                            />
                         </div>
                     ) : (
                         <span
