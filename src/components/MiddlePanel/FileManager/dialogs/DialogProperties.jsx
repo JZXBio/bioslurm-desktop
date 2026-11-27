@@ -476,7 +476,6 @@ function DialogProperties({
                                 </span>
                                 <button
                                     onClick={() => {
-                                        onClose();
                                         if (onOpenPermissions) {
                                             onOpenPermissions([file], currentPath);
                                         }
@@ -611,7 +610,6 @@ function DialogProperties({
                                 </span>
                                 <button
                                     onClick={() => {
-                                        onClose();
                                         if (onOpenPermissions) {
                                             onOpenPermissions(selectedFiles, currentPath);
                                         }
@@ -717,7 +715,6 @@ function DialogProperties({
                                 </span>
                                 <button
                                     onClick={() => {
-                                        onClose();
                                         if (onOpenPermissions) {
                                             onOpenPermissions(selectedFiles, currentPath);
                                         }
