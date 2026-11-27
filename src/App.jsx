@@ -188,18 +188,29 @@ function App() {
                 ? firstPath.substring(0, sepIndex)
                 : '';
 
-            const dropManager = e.target instanceof Element
-                ? e.target.closest('[data-filemanager-path]')
-                : null;
             const visibleManagers = Array.from(
                 document.querySelectorAll('[data-filemanager-path]')
-            ).filter((el) => el.getClientRects().length > 0);
-            const maximizedManager = visibleManagers.find(
-                (el) => el.closest('[data-maximized="true"]')
-            );
-            const remoteDir = dropManager?.getAttribute('data-filemanager-path')
-                || maximizedManager?.getAttribute('data-filemanager-path')
-                || visibleManagers[0]?.getAttribute('data-filemanager-path')
+            )
+                .filter((el) => el.getClientRects().length > 0)
+                .map((el) => {
+                    const windowEl = el.closest('[data-desktop-window="true"]');
+                    return {
+                        path: el.getAttribute('data-filemanager-path') || '',
+                        maximized: windowEl?.getAttribute('data-maximized') === 'true',
+                        zIndex: windowEl
+                            ? Number(window.getComputedStyle(windowEl).zIndex) || 0
+                            : 0,
+                    };
+                })
+                .filter((item) => item.path);
+            const maximizedManager = visibleManagers
+                .filter((item) => item.maximized)
+                .sort((a, b) => b.zIndex - a.zIndex)[0];
+            const activeManager = visibleManagers
+                .slice()
+                .sort((a, b) => b.zIndex - a.zIndex)[0];
+            const remoteDir = maximizedManager?.path
+                || activeManager?.path
                 || '';
 
             setTransferOpenIntent({
