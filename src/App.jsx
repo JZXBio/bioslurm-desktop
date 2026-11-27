@@ -188,10 +188,19 @@ function App() {
                 ? firstPath.substring(0, sepIndex)
                 : '';
 
-            const maximizedManager = Array.from(
-                document.querySelectorAll('[data-desktop-window="true"][data-maximized="true"] [data-filemanager-path]')
-            ).find((el) => el.getClientRects().length > 0);
-            const remoteDir = maximizedManager?.getAttribute('data-filemanager-path') || '';
+            const dropManager = e.target instanceof Element
+                ? e.target.closest('[data-filemanager-path]')
+                : null;
+            const visibleManagers = Array.from(
+                document.querySelectorAll('[data-filemanager-path]')
+            ).filter((el) => el.getClientRects().length > 0);
+            const maximizedManager = visibleManagers.find(
+                (el) => el.closest('[data-maximized="true"]')
+            );
+            const remoteDir = dropManager?.getAttribute('data-filemanager-path')
+                || maximizedManager?.getAttribute('data-filemanager-path')
+                || visibleManagers[0]?.getAttribute('data-filemanager-path')
+                || '';
 
             setTransferOpenIntent({
                 mode: 'local-drop',
