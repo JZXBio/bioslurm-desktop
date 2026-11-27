@@ -2,7 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import { app } from 'electron';
-import { ensureRemoteDir, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
+import { ensureRemoteDir, readRemoteJson, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
 
 export const CONTROLLER_VERSION = '1.1.0';
 
@@ -74,8 +74,16 @@ export async function launchRunController({ runRoot, plan, runMeta, controllerDi
     });
     await writeRemoteJson(`${root}/control.json`, { action: '', revision: 0 });
     const nodeBin = await resolveRemoteNode();
-    const command = `cd ${shQuote(root)} && nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)} > ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null & echo $!`;
-    const result = await runRemote(command);
-    const pid = Number(String(result?.stdout || '').trim().split(/\s+/).pop()) || null;
-    return { root, pid };
+    const command = `cd ${shQuote(root)} && setsid nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)} > ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null & echo $!`;
+    try {
+        const result = await runRemote(command);
+        const pid = Number(String(result?.stdout || '').trim().split(/\s+/).pop()) || null;
+        return { root, pid };
+    } catch (error) {
+        // Agent 可能会等到后台进程的 stdio 关闭才返回。只要目标 run 的状态文件
+        // 已经由新 Controller 写出，就说明启动成功，不能把这次超时当成失败。
+        const state = await readRemoteJson(path.posix.join(root, 'state.json'), null).catch(() => null);
+        if (state?.runId === runMeta.runId) return { root, pid: null };
+        throw error;
+    }
 }

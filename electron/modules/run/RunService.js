@@ -120,7 +120,7 @@ export async function startRun(recordOrId) {
             runMeta: { runId: id, name: record.name || '', mode: 'direct', totalSamples: plan.samples.length },
             controllerDir: deployedControllerDir,
         });
-        await waitForController(launched.root);
+        await waitForController(launched.root, 12000, id);
         const updated = await updateRunSession(id, {
             status: 'running',
             remote_root: launched.root,
@@ -180,7 +180,7 @@ export async function restartRunController(id) {
         },
         controllerDir: deployedControllerDir,
     });
-    await waitForController(launched.root);
+    await waitForController(launched.root, 12000, session.id);
     return updateRunSession(id, {
         status: 'running',
         remote_root: launched.root,
