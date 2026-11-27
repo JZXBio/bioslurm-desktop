@@ -7,6 +7,7 @@ import FileManager from './FileManager/FileManager';
 import CommandHistory from './CommandHistory';
 import FileViewerContent from './FileViewer';
 import { getFileIcon } from '../icons/FileTypes';
+import { RefreshIcon } from '../icons/ContextMenu';
 import { TerminalContent } from './TerminalManager';
 import {
     FileManagerIcon,
@@ -1398,10 +1399,11 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     onClick={(e) => e.stopPropagation()}
                 >
                     <div
-                        className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none"
+                        className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none flex items-center gap-2"
                         onClick={handleRefreshAllFileManagers}
                     >
-                        🔄 刷新
+                        <RefreshIcon className="w-4 h-4 flex-shrink-0" />
+                        <span>刷新</span>
                     </div>
                 </div>,
                 document.body
