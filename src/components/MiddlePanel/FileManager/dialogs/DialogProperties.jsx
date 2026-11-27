@@ -2,7 +2,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { DialogPortal } from './DialogPortal';
 import SoftwarePanelIcon from '../../../icons/System/software_scanner/SoftwarePanelIcon';
-import RefreshIcon from '../../../icons/ContextMenu/RefreshIcon';
 
 // 辅助：将符号权限转换为数字权限
 function symbolicToNumeric(symbolic) {
@@ -293,6 +292,11 @@ function DialogProperties({
         }
     };
 
+    const handleRefreshMultiTotal = () => {
+        handleRefreshFileTotal();
+        handleRefreshFolderTotal();
+    };
+
     const handleCalcMultipleFolders = async () => {
         if (isCalculating || !multipleFolderPaths || multipleFolderPaths.length === 0) return;
         setIsCalculating(true);
@@ -423,17 +427,15 @@ function DialogProperties({
                                         <span className="text-sm text-[#333333]">计算中...</span>
                                     ) : singleDirCalculated ? (
                                         <>
-                                            <span className="text-sm text-[#333333]">{formatSize(size)}</span>
-                                            <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
                                             <button
                                                 type="button"
                                                 onClick={handleRefreshSingleSize}
-                                                disabled={refreshingSingle}
-                                                className="ml-1.5 w-5 h-5 flex items-center justify-center rounded text-[#82C9E2] hover:bg-[#e8f4f9] disabled:opacity-60"
-                                                title="刷新大小和子项数量"
+                                                className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
+                                                title="点击重新计算大小和子项数量"
                                             >
-                                                <RefreshIcon className={`w-3.5 h-3.5 ${refreshingSingle ? 'animate-spin' : ''}`} />
+                                                {formatSize(size)}{refreshingSingle ? '...' : ''}
                                             </button>
+                                            <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
                                         </>
                                     ) : (
                                         <button
@@ -445,18 +447,14 @@ function DialogProperties({
                                         </button>
                                     )
                                 ) : (
-                                    <>
-                                        <span className="text-sm text-[#333333]">{formatSize(size)}</span>
-                                        <button
-                                            type="button"
-                                            onClick={handleRefreshSingleSize}
-                                            disabled={refreshingSingle}
-                                            className="ml-1.5 w-5 h-5 flex items-center justify-center rounded text-[#82C9E2] hover:bg-[#e8f4f9] disabled:opacity-60"
-                                            title="刷新文件大小"
-                                        >
-                                            <RefreshIcon className={`w-3.5 h-3.5 ${refreshingSingle ? 'animate-spin' : ''}`} />
-                                        </button>
-                                    </>
+                                    <button
+                                        type="button"
+                                        onClick={handleRefreshSingleSize}
+                                        className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
+                                        title="点击重新计算文件大小"
+                                    >
+                                        {formatSize(size)}{refreshingSingle ? '...' : ''}
+                                    </button>
                                 )}
                             </div>
                             {isDir && singleDirCalculated && (
@@ -557,17 +555,15 @@ function DialogProperties({
                             </div>
                             <div className="flex items-center">
                                 <span className="text-sm text-[#666666] w-24 flex-shrink-0">文件总大小</span>
-                                <span className="text-sm text-[#333333]">{formatSize(size)}</span>
-                                <span className="text-xs text-[#888888] ml-2">（直接累加）</span>
                                 <button
                                     type="button"
                                     onClick={handleRefreshFileTotal}
-                                    disabled={refreshingFileTotal}
-                                    className="ml-1.5 w-5 h-5 flex items-center justify-center rounded text-[#82C9E2] hover:bg-[#e8f4f9] disabled:opacity-60"
-                                    title="刷新文件总大小"
+                                    className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
+                                    title="点击重新计算文件总大小"
                                 >
-                                    <RefreshIcon className={`w-3.5 h-3.5 ${refreshingFileTotal ? 'animate-spin' : ''}`} />
+                                    {formatSize(size)}{refreshingFileTotal ? '...' : ''}
                                 </button>
+                                <span className="text-xs text-[#888888] ml-2">（直接累加）</span>
                             </div>
                             {hasFolder && (
                                 <div className="flex items-center">
@@ -576,17 +572,15 @@ function DialogProperties({
                                         <span className="text-sm text-[#333333]">计算中...</span>
                                     ) : multipleFolderCalculated ? (
                                         <>
-                                            <span className="text-sm text-[#333333]">{formatSize(subSize)}</span>
-                                            <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
                                             <button
                                                 type="button"
                                                 onClick={handleRefreshFolderTotal}
-                                                disabled={refreshingFolderTotal}
-                                                className="ml-1.5 w-5 h-5 flex items-center justify-center rounded text-[#82C9E2] hover:bg-[#e8f4f9] disabled:opacity-60"
-                                                title="刷新文件夹递归总大小"
+                                                className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
+                                                title="点击重新计算文件夹递归总大小"
                                             >
-                                                <RefreshIcon className={`w-3.5 h-3.5 ${refreshingFolderTotal ? 'animate-spin' : ''}`} />
+                                                {formatSize(subSize)}{refreshingFolderTotal ? '...' : ''}
                                             </button>
+                                            <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
                                         </>
                                     ) : (
                                         <button
@@ -630,9 +624,19 @@ function DialogProperties({
                             </div>
                             <div className="flex items-center border-t border-[#e0e0e0] pt-2">
                                 <span className="text-sm text-[#666666] w-24 flex-shrink-0 font-medium">合计</span>
-                                <span className="text-sm font-medium text-[#333333]">
-                                    {isCalculating ? '计算中...' : formatSize(size + subSize)}
-                                </span>
+                                {isCalculating ? (
+                                    <span className="text-sm font-medium text-[#333333]">计算中...</span>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={handleRefreshMultiTotal}
+                                        className="text-sm font-medium text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
+                                        title="点击重新计算文件总大小和文件夹递归总大小"
+                                    >
+                                        {formatSize(size + subSize)}
+                                        {(refreshingFileTotal || refreshingFolderTotal) ? '...' : ''}
+                                    </button>
+                                )}
                             </div>
                         </div>
                         <div className="flex gap-3 justify-end mt-5">
