@@ -55,6 +55,7 @@ export function useDialogs() {
     return {
         newItemDialog,
         propertiesDialog,
+        setPropertiesDialog,
         deleteDialog,
         setDeleteDialog,
         compressDialog,

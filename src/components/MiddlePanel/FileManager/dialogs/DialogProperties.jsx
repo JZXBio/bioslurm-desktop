@@ -145,6 +145,11 @@ function DialogProperties({
         };
     }, [isOpen, file?.id, file?.isLink, file?.path, file?.name, currentPath]);
 
+    const singleFileKey = `${file?.path || ''}\u0000${file?.name || ''}\u0000${file?.isDirectory ? 1 : 0}`;
+    const selectedFilesKey = (selectedFiles || [])
+        .map((item) => `${item?.path || ''}\u0000${item?.name || ''}\u0000${item?.isDirectory ? 1 : 0}`)
+        .join('|');
+
     useEffect(() => {
         if (!isOpen || (mode !== 'single' && mode !== 'searchSingle') || !file) return;
 
@@ -163,7 +168,7 @@ function DialogProperties({
         setSize(0);
         setItemCount(0);
         setSingleDirCalculated(false);
-    }, [isOpen, mode, file, currentPath]);
+    }, [isOpen, mode, singleFileKey, currentPath]);
 
     useEffect(() => {
         if (!isOpen || mode !== 'multiple' || !selectedFiles || selectedFiles.length === 0) return;
@@ -186,7 +191,7 @@ function DialogProperties({
             setSubSize(0);
             setMultipleFolderCalculated(false);
         }
-    }, [isOpen, mode, selectedFiles, currentPath]);
+    }, [isOpen, mode, selectedFilesKey, currentPath]);
 
     useEffect(() => {
         if (!isOpen || mode !== 'searchMultiple' || !selectedFiles || selectedFiles.length === 0) return;
