@@ -388,9 +388,17 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                 setLastRunId(res.record.id);
             }
             if (startAfter) {
-                const started = await window.electronAPI.runStart(res.record.id);
-                if (!started?.success) throw new Error(started?.error || '启动运行失败');
-                setProgressRunId(started.session?.id || '');
+                const runId = res.record.id;
+                setProgressRunId(runId);
+                let started;
+                try {
+                    started = await window.electronAPI.runStart(runId);
+                    if (!started?.success) throw new Error(started?.error || '启动运行失败');
+                    setProgressRunId(started.session?.id || runId);
+                } catch (startError) {
+                    setProgressRunId('');
+                    throw startError;
+                }
                 await load();
             }
             if (closeAfter) {
