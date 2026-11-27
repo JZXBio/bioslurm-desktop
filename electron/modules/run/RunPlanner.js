@@ -1,4 +1,5 @@
 // electron/modules/run/RunPlanner.js
+import path from 'path';
 import { buildSampleInputs } from './RunInputMatrix.js';
 import { resolveCommand } from './RunCommandResolver.js';
 import { sampleDirName, taskDirName } from './RunPaths.js';
@@ -80,17 +81,38 @@ function renderTemplate(template, values) {
     );
 }
 
-function makeNodeResolver(flow, nodeById, edgeMap, globalInputs) {
+function basenameOf(value) {
+    const text = String(value ?? '').replace(/\\/g, '/');
+    return path.posix.basename(text.replace(/\/+$/, ''));
+}
+
+function normalizeRunRootPaths(text, runRoot) {
+    const root = String(runRoot || '').trim().replace(/\/+$/, '');
+    if (!root) return String(text || '');
+    return String(text || '')
+        .split(`${root}/`).join('')
+        .split(root).join('.');
+}
+
+function normalizeLocalOutputDirs(text) {
+    return String(text || '').replace(
+        /--outdir\s+(?:"[^"]*"|'[^']*'|\S+)/g,
+        '--outdir .'
+    );
+}
+
+function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot) {
     const cache = new Map();
 
     function resolveNode(nodeId, stack = []) {
         if (cache.has(nodeId)) return cache.get(nodeId);
-        if (stack.includes(nodeId)) return { values: {}, outputs: {} };
+        if (stack.includes(nodeId)) return { values: {}, outputs: {}, links: [] };
         const node = nodeById.get(nodeId);
-        if (!node) return { values: {}, outputs: {} };
+        if (!node) return { values: {}, outputs: {}, links: [] };
 
         const snapshot = node.snapshot || {};
         const values = {};
+        const links = new Map();
         const incoming = edgeMap.get(nodeId) || [];
 
         for (const input of snapshot.inputList || []) {
@@ -98,18 +120,27 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs) {
             if (!mapping) continue;
 
             let sourceValue;
+            let sourceNodeId = '';
             if (globalInputs.has(mapping.fromSlotId)) {
                 sourceValue = globalInputs.get(mapping.fromSlotId);
             } else {
                 const upstream = resolveNode(mapping.fromNodeId, [...stack, nodeId]);
                 sourceValue = upstream.outputs[mapping.fromSlotId];
+                sourceNodeId = mapping.fromNodeId;
             }
             if (sourceValue === undefined || sourceValue === null || sourceValue === '') continue;
 
-            Object.assign(
-                values,
-                extractPlaceholderValues(input.value?.text || '', sourceValue)
-            );
+            const sourceBase = basenameOf(sourceValue);
+            if (!sourceBase || /\[[A-Za-z0-9_]+\]/.test(sourceBase)) continue;
+            const localValues = extractPlaceholderValues(input.value?.text || '', sourceBase);
+            Object.assign(values, localValues);
+
+            const linkName = sourceBase;
+            const link = sourceNodeId
+                ? { name: linkName, sourceNodeId, sourceName: String(sourceValue) }
+                : { name: linkName, target: String(sourceValue) };
+            const existing = links.get(linkName);
+            if (!existing) links.set(linkName, link);
         }
 
         const placeholders = (snapshot.placeholders || []).map((placeholder) => ({
@@ -120,7 +151,13 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs) {
         }));
 
         const resolved = resolveCommand(
-            { ...snapshot, placeholders },
+            {
+                ...snapshot,
+                raw_command: normalizeLocalOutputDirs(
+                    normalizeRunRootPaths(snapshot.raw_command, runRoot)
+                ),
+                placeholders,
+            },
             { flowPlaceholders: [], flowInputList: [] },
             {},
             snapshot.resources || flow.resources
@@ -129,12 +166,18 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs) {
         const outputs = {};
         for (const output of snapshot.outputList || []) {
             if (!output.slotId) continue;
-            outputs[output.slotId] = renderTemplate(output.value?.text || '', values);
+            const outputValue = normalizeRunRootPaths(
+                renderTemplate(output.value?.text || '', values),
+                runRoot
+            );
+            if (/\[[A-Za-z0-9_]+\]/.test(outputValue)) continue;
+            outputs[output.slotId] = outputValue;
         }
 
         const result = {
             values,
             outputs,
+            links: [...links.values()],
             command: resolved.command,
             unresolved: resolved.unresolved,
         };
@@ -156,6 +199,8 @@ function makeTask(runId, sampleIndex, seq, entry, resolved) {
         dirName: taskDirName(seq, nodeId),
         command: resolved.command,
         unresolved: resolved.unresolved,
+        links: resolved.links || [],
+        placeholders: resolved.values || {},
         status: 'pending',
     };
 }
@@ -209,7 +254,13 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
             const parts = String(key).split(':');
             if (parts[0] === 'input' && parts[1]) globalInputs.set(parts[1], value);
         }
-        const resolveNode = makeNodeResolver(flow, nodeById, edgeMap, globalInputs);
+        const resolveNode = makeNodeResolver(
+            flow,
+            nodeById,
+            edgeMap,
+            globalInputs,
+            config.intermediate_dir || ''
+        );
         const tasks = entries.map((entry, seq) => {
             const resolved = resolveNode(entry.nodeId);
             return makeTask(runId, sampleIndex, seq, entry, resolved);

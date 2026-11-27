@@ -74,6 +74,10 @@ export function resolveCommand(snapshot, config, sampleInputs = {}, resources = 
         cursor = range.end;
     }
     command += raw.slice(cursor);
+    command = command.replace(
+        /\[([A-Za-z0-9_]+)\]/g,
+        (full, name) => (values[name] === undefined ? full : String(values[name]))
+    );
     command = command
         .replace(/\{\{CPU\}\}/g, String(resourceValues.cpu))
         .replace(/\{\{RAM\}\}/g, String(resourceValues.memoryGb))

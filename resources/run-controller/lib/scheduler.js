@@ -18,10 +18,68 @@ function taskPaths(runRoot, sample, task) {
         stdout: path.join(dir, 'stdout.log'),
         stderr: path.join(dir, 'stderr.log'),
         status: path.join(dir, 'status.json'),
+        placeholders: path.join(dir, 'placeholders.json'),
     };
 }
 
-async function runSample(ctx, sample) {
+function pathExists(target) {
+    try {
+        fs.lstatSync(target);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function ensureSymlink(linkPath, target) {
+    if (pathExists(linkPath)) return;
+    fs.symlinkSync(target, linkPath);
+}
+
+function linkSourcePath(ctx, sample, task, taskByNodeId, link) {
+    if (link.target) return link.target;
+    const sourceTask = taskByNodeId.get(link.sourceNodeId);
+    if (!sourceTask) return '';
+    return path.join(
+        ctx.runRoot,
+        'samples',
+        sample.dirName,
+        'tasks',
+        sourceTask.dirName,
+        link.sourceName || link.name
+    );
+}
+
+function prepareTaskFiles(ctx, sample, task, taskByNodeId) {
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    for (const link of task.links || []) {
+        const target = linkSourcePath(ctx, sample, task, taskByNodeId, link);
+        if (!target) {
+            throw new Error(`任务 ${task.taskKey} 的输入链接 ${link.name} 找不到来源`);
+        }
+        if (pathExists(target)) {
+            ensureSymlink(path.join(paths.dir, link.name), target);
+            continue;
+        }
+        // hisat2 索引这类“前缀”输出会生成多个 .ht2 文件
+        const targetDir = path.dirname(target);
+        const prefix = path.basename(target);
+        if (fs.existsSync(targetDir)) {
+            const matches = fs.readdirSync(targetDir)
+                .filter((name) => name === prefix || name.startsWith(`${prefix}.`));
+            for (const name of matches) {
+                ensureSymlink(path.join(paths.dir, name), path.join(targetDir, name));
+            }
+            if (matches.length > 0) continue;
+        }
+        throw new Error(`任务 ${task.taskKey} 的输入链接目标不存在: ${target}`);
+    }
+    writeJsonAtomic(paths.placeholders, task.placeholders || {});
+    return paths;
+}
+
+async function runSample(ctx, sample, taskByNodeId) {
     const sampleState = ctx.state.samples[sample.sampleKey];
     sampleState.status = 'running';
     sampleState.startedAt = Date.now();
@@ -43,8 +101,9 @@ async function runSample(ctx, sample) {
         }
         const taskState = sampleState.tasks[task.taskKey];
         if (taskState.status === 'completed') continue;
-        const paths = taskPaths(ctx.runRoot, sample, task);
+        const paths = prepareTaskFiles(ctx, sample, task, taskByNodeId);
         writeTaskScript(paths.dir, task.command);
+        appendLine(path.join(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);
         taskState.status = 'running';
         taskState.startedAt = Date.now();
         taskState.exitCode = null;
@@ -123,7 +182,8 @@ async function runScheduler(ctx) {
                 if (!sample) break;
                 ctx.state.samples[key].status = 'starting';
                 saveState(ctx.stateFile, ctx.state);
-                const promise = runSample(ctx, sample)
+                const taskByNodeId = new Map((sample.tasks || []).map((task) => [task.nodeId, task]));
+                const promise = runSample(ctx, sample, taskByNodeId)
                     .catch((error) => {
                         const state = ctx.state.samples[key];
                         state.status = 'failed';
