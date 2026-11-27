@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { DialogPortal } from './DialogPortal';
 import SoftwarePanelIcon from '../../../icons/System/software_scanner/SoftwarePanelIcon';
+import RefreshIcon from '../../../icons/ContextMenu/RefreshIcon';
 
 // 辅助：将符号权限转换为数字权限
 function symbolicToNumeric(symbolic) {
@@ -59,6 +60,9 @@ function DialogProperties({
     const [itemCount, setItemCount] = useState(0);
     const [isCalculating, setIsCalculating] = useState(false);
     const [isCalculatingSub, setIsCalculatingSub] = useState(false);
+    const [refreshingSingle, setRefreshingSingle] = useState(false);
+    const [refreshingFileTotal, setRefreshingFileTotal] = useState(false);
+    const [refreshingFolderTotal, setRefreshingFolderTotal] = useState(false);
 
     const [singleDirCalculated, setSingleDirCalculated] = useState(false);
     const [multipleFolderCalculated, setMultipleFolderCalculated] = useState(false);
@@ -236,6 +240,59 @@ function DialogProperties({
         }
     };
 
+    const handleRefreshSingleSize = async () => {
+        if (!file || refreshingSingle || isCalculating) return;
+        const isDir = file.isDirectory === true;
+        const fullPath = file.path
+            || (currentPath === '/' ? `/${file.name}` : `${currentPath}/${file.name}`);
+        setRefreshingSingle(true);
+        try {
+            const result = await onCalculateSize?.(fullPath, isDir, isDir);
+            if (calcCancelledRef.current) return;
+            if (result) {
+                setSize(result.size || 0);
+                if (isDir) setItemCount(result.count || 0);
+            }
+        } finally {
+            if (!calcCancelledRef.current) setRefreshingSingle(false);
+        }
+    };
+
+    const selectedFullPath = (item) =>
+        item?.path || (currentPath === '/' ? `/${item?.name || ''}` : `${currentPath}/${item?.name || ''}`);
+
+    const handleRefreshFileTotal = async () => {
+        if (refreshingFileTotal || isCalculating) return;
+        const paths = (selectedFiles || [])
+            .filter((item) => !item.isDirectory)
+            .map(selectedFullPath)
+            .filter(Boolean);
+        if (paths.length === 0) {
+            setSize(0);
+            return;
+        }
+        setRefreshingFileTotal(true);
+        try {
+            const result = await onCalculateSize?.(paths, false, false);
+            if (!calcCancelledRef.current && result) setSize(result.size || 0);
+        } finally {
+            if (!calcCancelledRef.current) setRefreshingFileTotal(false);
+        }
+    };
+
+    const handleRefreshFolderTotal = async () => {
+        if (refreshingFolderTotal || isCalculating || multipleFolderPaths.length === 0) return;
+        setRefreshingFolderTotal(true);
+        try {
+            const result = await onCalculateSize?.(multipleFolderPaths, true, false);
+            if (calcCancelledRef.current) return;
+            if (result) setSubSize(result.size || 0);
+            setMultipleFolderCalculated(true);
+        } finally {
+            if (!calcCancelledRef.current) setRefreshingFolderTotal(false);
+        }
+    };
+
     const handleCalcMultipleFolders = async () => {
         if (isCalculating || !multipleFolderPaths || multipleFolderPaths.length === 0) return;
         setIsCalculating(true);
@@ -368,6 +425,15 @@ function DialogProperties({
                                         <>
                                             <span className="text-sm text-[#333333]">{formatSize(size)}</span>
                                             <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
+                                            <button
+                                                type="button"
+                                                onClick={handleRefreshSingleSize}
+                                                disabled={refreshingSingle}
+                                                className="ml-1.5 w-5 h-5 flex items-center justify-center rounded text-[#82C9E2] hover:bg-[#e8f4f9] disabled:opacity-60"
+                                                title="刷新大小和子项数量"
+                                            >
+                                                <RefreshIcon className={`w-3.5 h-3.5 ${refreshingSingle ? 'animate-spin' : ''}`} />
+                                            </button>
                                         </>
                                     ) : (
                                         <button
@@ -379,7 +445,18 @@ function DialogProperties({
                                         </button>
                                     )
                                 ) : (
-                                    <span className="text-sm text-[#333333]">{formatSize(size)}</span>
+                                    <>
+                                        <span className="text-sm text-[#333333]">{formatSize(size)}</span>
+                                        <button
+                                            type="button"
+                                            onClick={handleRefreshSingleSize}
+                                            disabled={refreshingSingle}
+                                            className="ml-1.5 w-5 h-5 flex items-center justify-center rounded text-[#82C9E2] hover:bg-[#e8f4f9] disabled:opacity-60"
+                                            title="刷新文件大小"
+                                        >
+                                            <RefreshIcon className={`w-3.5 h-3.5 ${refreshingSingle ? 'animate-spin' : ''}`} />
+                                        </button>
+                                    </>
                                 )}
                             </div>
                             {isDir && singleDirCalculated && (
@@ -482,6 +559,15 @@ function DialogProperties({
                                 <span className="text-sm text-[#666666] w-24 flex-shrink-0">文件总大小</span>
                                 <span className="text-sm text-[#333333]">{formatSize(size)}</span>
                                 <span className="text-xs text-[#888888] ml-2">（直接累加）</span>
+                                <button
+                                    type="button"
+                                    onClick={handleRefreshFileTotal}
+                                    disabled={refreshingFileTotal}
+                                    className="ml-1.5 w-5 h-5 flex items-center justify-center rounded text-[#82C9E2] hover:bg-[#e8f4f9] disabled:opacity-60"
+                                    title="刷新文件总大小"
+                                >
+                                    <RefreshIcon className={`w-3.5 h-3.5 ${refreshingFileTotal ? 'animate-spin' : ''}`} />
+                                </button>
                             </div>
                             {hasFolder && (
                                 <div className="flex items-center">
@@ -492,6 +578,15 @@ function DialogProperties({
                                         <>
                                             <span className="text-sm text-[#333333]">{formatSize(subSize)}</span>
                                             <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
+                                            <button
+                                                type="button"
+                                                onClick={handleRefreshFolderTotal}
+                                                disabled={refreshingFolderTotal}
+                                                className="ml-1.5 w-5 h-5 flex items-center justify-center rounded text-[#82C9E2] hover:bg-[#e8f4f9] disabled:opacity-60"
+                                                title="刷新文件夹递归总大小"
+                                            >
+                                                <RefreshIcon className={`w-3.5 h-3.5 ${refreshingFolderTotal ? 'animate-spin' : ''}`} />
+                                            </button>
                                         </>
                                     ) : (
                                         <button
