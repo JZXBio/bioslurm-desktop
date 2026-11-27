@@ -289,6 +289,9 @@ function CommandHistory({
                         loading={treeLoading || listLoading}
                         userUuid={userUuid}
                         onClose={onClose || onWindowClose}
+                        onMinimize={onWindowMinimize}
+                        onMaximize={onWindowMaximize}
+                        isMaximized={isWindowMaximized}
                     />
                 </div>
 
