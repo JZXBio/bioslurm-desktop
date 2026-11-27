@@ -21,7 +21,6 @@ function CommandHistoryToolbar({
     onClose,
     onMinimize,
     onMaximize,
-    isMaximized = false,
 }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const [cleaning, setCleaning] = useState(false);
@@ -238,8 +237,7 @@ function CommandHistoryToolbar({
                 <button
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={onMinimize}
-                    className="w-7 h-7 flex items-center justify-center rounded
-                               hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
+                    className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
                     title="最小化"
                 >
                     <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
@@ -250,20 +248,12 @@ function CommandHistoryToolbar({
                 <button
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={onMaximize}
-                    className="w-7 h-7 flex items-center justify-center rounded
-                               hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
-                    title={isMaximized ? '还原' : '最大化'}
+                    className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
+                    title="最大化/还原"
                 >
-                    {isMaximized ? (
-                        <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
-                            <rect x="1" y="1" width="8" height="8" />
-                            <rect x="0.5" y="0.5" width="6" height="6" />
-                        </svg>
-                    ) : (
-                        <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
-                            <rect x="0.5" y="0.5" width="9" height="9" />
-                        </svg>
-                    )}
+                    <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
+                        <rect x="0.5" y="0.5" width="9" height="9" />
+                    </svg>
                 </button>
 
                 <button

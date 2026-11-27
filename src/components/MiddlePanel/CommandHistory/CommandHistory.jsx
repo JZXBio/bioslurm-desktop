@@ -291,7 +291,6 @@ function CommandHistory({
                         onClose={onClose || onWindowClose}
                         onMinimize={onWindowMinimize}
                         onMaximize={onWindowMaximize}
-                        isMaximized={isWindowMaximized}
                     />
                 </div>
 
