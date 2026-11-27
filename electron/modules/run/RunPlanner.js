@@ -132,7 +132,22 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot) {
 
             const sourceBase = basenameOf(sourceValue);
             if (!sourceBase || /\[[A-Za-z0-9_]+\]/.test(sourceBase)) continue;
+            const needsLocalPath = !!sourceNodeId
+                || /[\\/]/.test(String(sourceValue))
+                || String(sourceValue).startsWith('.');
             const localValues = extractPlaceholderValues(input.value?.text || '', sourceBase);
+            if (needsLocalPath) {
+                for (const [name, value] of Object.entries(localValues)) {
+                    if (
+                        value
+                        && !String(value).startsWith('/')
+                        && !String(value).startsWith('.')
+                        && !String(value).startsWith('~')
+                    ) {
+                        localValues[name] = `./${value}`;
+                    }
+                }
+            }
             Object.assign(values, localValues);
 
             const linkName = sourceBase;
