@@ -11,6 +11,7 @@
         "build": "vite build",
         "lint": "eslint .",
         "test:planner": "node scripts/test-run-planner.cjs",
+        "test:slurm-smoke": "electron scripts/slurm-smoke.cjs",
         "preview": "vite preview",
         "electron": "electron .",
         "start": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
