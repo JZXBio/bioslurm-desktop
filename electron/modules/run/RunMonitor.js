@@ -25,7 +25,7 @@ async function refreshSlurmRun(session) {
     const concurrency = Math.max(1, Number(session.max_parallel_samples) || 1);
     let activeJobs = jobs.filter((job) => ['submitted', 'running'].includes(job.status)).length;
     const queuedJobs = jobs.filter((job) => job.status === 'queued');
-    if (queuedJobs.length > 0 && activeJobs < concurrency && session.controller_instance) {
+    if (queuedJobs.length > 0 && activeJobs < concurrency && session.controller_instance && ['running', 'preparing'].includes(session.status)) {
         const nodeBin = await resolveRemoteNode().catch(() => '');
         if (nodeBin) {
             for (const job of queuedJobs) {
