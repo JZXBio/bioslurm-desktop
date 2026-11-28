@@ -85,6 +85,13 @@ export async function querySlurmJob(jobId) {
         const running = await runRemote(`squeue -h -j ${id} -o '%T' 2>/dev/null || true`);
         const state = String(running?.stdout || '').trim().split(/\r?\n/).filter(Boolean)[0] || '';
         if (state) return normalizeSlurmState(state);
+    } catch { /* scontrol fallback */ }
+    try {
+        const control = await runRemote(`scontrol show job ${id} 2>/dev/null || true`);
+        const text = String(control?.stdout || '');
+        const state = text.match(/JobState=([A-Z_+]+)/i)?.[1] || '';
+        const exitCode = text.match(/ExitCode=([0-9]+:[0-9]+)/i)?.[1] || '';
+        if (state) return { ...normalizeSlurmState(state), exitCode };
     } catch { /* sacct fallback */ }
     try {
         const accounting = await runRemote(
