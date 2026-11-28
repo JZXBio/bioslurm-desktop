@@ -25,6 +25,27 @@ function cancelChildren(ctx) {
     }
 }
 
+function cancelSampleTasks(ctx, sampleKey) {
+    const sample = (ctx.plan.samples || []).find((item) => item.sampleKey === sampleKey);
+    const sampleState = ctx.state.samples?.[sampleKey];
+    if (!sample || !sampleState || sampleState.status === 'completed') return;
+    ctx.cancelledSamples.add(sampleKey);
+    for (const task of sample.tasks || []) {
+        const child = ctx.children.get(task.taskKey);
+        if (child) killTaskGroup(child);
+        const taskState = sampleState.tasks?.[task.taskKey];
+        if (taskState && taskState.status !== 'completed') {
+            taskState.status = 'canceled';
+            taskState.finishedAt = Date.now();
+            taskState.error = '已取消';
+        }
+    }
+    sampleState.status = 'canceled';
+    sampleState.finishedAt = Date.now();
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(path.join(ctx.runRoot, 'controller.log'), `cancel sample ${sampleKey}`);
+}
+
 function taskPaths(runRoot, sample, task) {
     const dir = path.join(runRoot, 'samples', sample.dirName, 'tasks', task.dirName);
     return {
@@ -108,6 +129,12 @@ async function runSample(ctx, sample, taskByNodeId) {
     });
     saveState(ctx.stateFile, ctx.state);
     for (const task of sample.tasks) {
+        if (ctx.cancelledSamples?.has(sample.sampleKey)) {
+            sampleState.status = 'canceled';
+            sampleState.finishedAt = Date.now();
+            saveState(ctx.stateFile, ctx.state);
+            return;
+        }
         if (ctx.cancelled) {
             sampleState.status = 'canceled';
             sampleState.finishedAt = Date.now();
@@ -145,7 +172,7 @@ async function runSample(ctx, sample, taskByNodeId) {
             },
         });
         ctx.children.delete(task.taskKey);
-        if (ctx.cancelled) {
+        if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) {
             taskState.status = 'canceled';
             taskState.finishedAt = Date.now();
             taskState.error = '已取消';
@@ -187,13 +214,22 @@ async function runScheduler(ctx) {
     const cancelWatcher = setInterval(() => {
         try {
             const control = readControl(ctx.controlFile);
-            if (control.action !== 'cancel' || ctx.cancelled) return;
-            ctx.cancelled = true;
-            cancelChildren(ctx);
-            ctx.state.status = 'canceled';
-            ctx.state.finishedAt = Date.now();
-            saveState(ctx.stateFile, ctx.state);
-            appendLine(path.join(ctx.runRoot, 'controller.log'), 'cancel requested while task running');
+            if (control.action === 'cancel') {
+                if (ctx.cancelled) return;
+                ctx.cancelled = true;
+                cancelChildren(ctx);
+                ctx.state.status = 'canceled';
+                ctx.state.finishedAt = Date.now();
+                saveState(ctx.stateFile, ctx.state);
+                appendLine(path.join(ctx.runRoot, 'controller.log'), 'cancel requested while task running');
+                return;
+            }
+            if (control.action === 'cancel-sample' && control.sampleKey) {
+                const revision = Number(control.revision) || 0;
+                if (revision && revision <= (ctx.lastSampleCancelRevision || 0)) return;
+                ctx.lastSampleCancelRevision = revision;
+                cancelSampleTasks(ctx, control.sampleKey);
+            }
         } catch { /* ignore */ }
     }, 300);
 

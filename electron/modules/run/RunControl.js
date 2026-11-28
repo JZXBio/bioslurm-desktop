@@ -30,9 +30,20 @@ export async function resumeRun(id) {
 
 export async function cancelRun(id) {
     const session = await requireRun(id);
-    await sendControllerAction(session.remote_root, 'cancel');
+    await sendControllerAction(session.remote_root, 'cancel', { revision: Date.now() });
     await updateRunSession(id, { status: 'canceling' });
     await addRunEvent({ runId: id, type: 'run_cancel_requested' });
+    return getRunSession(id);
+}
+
+export async function cancelSampleRun(id, sampleKey) {
+    const session = await requireRun(id);
+    if (!sampleKey) throw new Error('缺少样本标识');
+    await sendControllerAction(session.remote_root, 'cancel-sample', {
+        sampleKey,
+        revision: Date.now(),
+    });
+    await addRunEvent({ runId: id, type: 'sample_cancel_requested', payload: { sampleKey } });
     return getRunSession(id);
 }
 

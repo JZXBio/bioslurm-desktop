@@ -8,6 +8,7 @@ import {
     pauseRun,
     resumeRun,
     cancelRun,
+    cancelSampleRun,
     getTaskLogs,
 } from '../../modules/run/index.js';
 
@@ -37,6 +38,9 @@ export function registerRunControlIpc() {
     });
     ipcMain.handle('run:cancel', async (_event, id) => {
         try { return ok({ session: await cancelRun(id) }); } catch (error) { return fail(error); }
+    });
+    ipcMain.handle('run:cancel-sample', async (_event, id, sampleKey) => {
+        try { return ok({ session: await cancelSampleRun(id, sampleKey) }); } catch (error) { return fail(error); }
     });
     ipcMain.handle('run:refresh', async (_event, id) => {
         try { return ok({ session: await refreshRun(id) }); } catch (error) { return fail(error); }

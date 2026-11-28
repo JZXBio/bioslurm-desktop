@@ -111,6 +111,35 @@ export default function RunProgressModal({ runId, onClose }) {
         }
     };
 
+    const cancelSample = async (sampleKey) => {
+        const targetId = detail?.session?.id || runId;
+        if (!targetId || !sampleKey) return;
+        setBusy(`sample:${sampleKey}`);
+        try {
+            const res = await window.electronAPI.runCancelSample(targetId, sampleKey);
+            if (!res?.success) throw new Error(res?.error || '终止样本失败');
+            await load();
+        } catch (e) {
+            setError(e.message || '终止样本失败');
+        } finally {
+            setBusy('');
+        }
+    };
+
+    const openSampleDir = (sample) => {
+        const root = String(detail?.session?.remote_root || '').replace(/\/+$/, '');
+        if (!root) return;
+        const relative = String(sample?.workdir || '').replace(/^\/+/, '');
+        const cwd = relative ? `${root}/${relative}` : root;
+        window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd } }));
+    };
+
+    const openRunDir = () => {
+        const root = String(detail?.session?.remote_root || '').replace(/\/+$/, '');
+        if (!root) return;
+        window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd: root } }));
+    };
+
     if (!runId) return null;
 
     return (
@@ -158,7 +187,8 @@ export default function RunProgressModal({ runId, onClose }) {
                             <div className="flex items-center gap-1.5">
                                 {session.status === 'running' && <button type="button" disabled={!!busy} onClick={() => control('runPause')} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">暂停</button>}
                                 {session.status === 'paused' && <button type="button" disabled={!!busy} onClick={() => control('runResume')} className="px-2 h-[24px] text-[11px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-50">继续</button>}
-                                {active && <button type="button" disabled={!!busy} onClick={() => control('runCancel')} className="px-2 h-[24px] text-[11px] rounded border border-[#e0b0b0] bg-white text-[#b03030] disabled:opacity-50">取消</button>}
+                                {active && <button type="button" disabled={!!busy} onClick={() => control('runCancel')} className="px-2 h-[24px] text-[11px] rounded border border-[#e0b0b0] bg-white text-[#b03030] disabled:opacity-50">全部终止</button>}
+                                <button type="button" disabled={!!busy} onClick={openRunDir} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">运行目录</button>
                                 <button type="button" disabled={!!busy} onClick={load} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">刷新</button>
                             </div>
 
@@ -189,16 +219,29 @@ export default function RunProgressModal({ runId, onClose }) {
                                                 </button>
                                                 {isOpen && (
                                                     <div className="bg-[#fcfcfc] border-t border-[#f0f0f0] px-3 py-1.5 flex flex-col gap-0.5">
+                                                        <div className="flex items-center gap-2 pb-1">
+                                                            <button
+                                                                type="button"
+                                                                disabled={!!busy || ['completed', 'canceled', 'failed'].includes(sample.status)}
+                                                                onClick={() => cancelSample(sample.sample_key)}
+                                                                className="px-2 h-[22px] text-[10px] rounded border border-[#e0b0b0] bg-white text-[#b03030] disabled:opacity-40"
+                                                            >终止样本</button>
+                                                            <button
+                                                                type="button"
+                                                                disabled={!detail?.session?.remote_root}
+                                                                onClick={() => openSampleDir(sample)}
+                                                                className="px-2 h-[22px] text-[10px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-40"
+                                                            >打开目录</button>
+                                                        </div>
                                                         {sampleTasks.length === 0 ? <span className="text-[10px] text-[#aaa]">无任务</span> : sampleTasks.map((task) => (
                                                             <button
                                                                 key={task.id}
                                                                 type="button"
                                                                 onClick={() => openLogs(task)}
-                                                                className="grid grid-cols-[minmax(0,1fr)_80px_46px] gap-2 items-center text-[10px] py-0.5 text-left rounded hover:bg-[#eef5ff] px-1"
+                                                                className="grid grid-cols-[minmax(0,1fr)_80px] gap-2 items-center text-[10px] py-0.5 text-left rounded hover:bg-[#eef5ff] px-1"
                                                             >
                                                                 <span className="truncate text-[#555]" title={task.logical_path}>{task.logical_path || task.node_id}</span>
                                                                 <Badge status={task.status} />
-                                                                <span className="text-right font-mono text-[#999]">{task.exit_code == null ? '-' : task.exit_code}</span>
                                                             </button>
                                                         ))}
                                                     </div>

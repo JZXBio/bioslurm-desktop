@@ -7,7 +7,7 @@ const { readJson, writeJsonAtomic, appendLine } = require('./lib/fsx');
 const { loadState, saveState } = require('./lib/state');
 const { runScheduler } = require('./lib/scheduler');
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 function arg(name) {
     const index = process.argv.indexOf(`--${name}`);
@@ -108,6 +108,8 @@ const ctx = {
     controlFile,
     children: new Map(),
     cancelled: false,
+    cancelledSamples: new Set(),
+    lastSampleCancelRevision: 0,
 };
 
 const heartbeat = setInterval(() => {
