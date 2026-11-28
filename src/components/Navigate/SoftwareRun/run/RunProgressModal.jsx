@@ -64,9 +64,17 @@ export default function RunProgressModal({ runId, onClose }) {
     }, [runId]);
 
     useEffect(() => {
-        load();
-        const timer = setInterval(load, 2000);
-        return () => clearInterval(timer);
+        let disposed = false;
+        const tick = async () => {
+            if (disposed) return;
+            await load();
+        };
+        queueMicrotask(() => { void tick(); });
+        const timer = setInterval(() => { void tick(); }, 2000);
+        return () => {
+            disposed = true;
+            clearInterval(timer);
+        };
     }, [load]);
 
     const openLogs = useCallback(async (task) => {
@@ -84,9 +92,9 @@ export default function RunProgressModal({ runId, onClose }) {
     }, [detail, runId]);
 
     const session = detail?.session;
-    const samples = detail?.samples || [];
-    const tasks = detail?.tasks || [];
-    const slurmJobs = detail?.slurmJobs || [];
+    const samples = useMemo(() => detail?.samples || [], [detail]);
+    const tasks = useMemo(() => detail?.tasks || [], [detail]);
+    const slurmJobs = useMemo(() => detail?.slurmJobs || [], [detail]);
     const slurmCounts = slurmJobs.reduce((acc, job) => {
         const key = ['queued', 'submitted', 'running', 'completed', 'failed', 'canceled'].includes(job.status) ? job.status : 'submitted';
         acc[key] = (acc[key] || 0) + 1;
