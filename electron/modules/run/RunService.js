@@ -19,6 +19,7 @@ import {
     getRunTask,
     upsertRunSlurmJob,
     listRunSlurmJobs,
+    listRunEvents,
 } from '../../services/runDatabase/index.js';
 import { buildRunSnapshot } from './RunSnapshot.js';
 import { buildRunPlan } from './RunPlanner.js';
@@ -374,12 +375,13 @@ export async function getRunDetail(id) {
     if (!session) return null;
     await refreshRun(session.id).catch(() => {});
     session = await getRunSession(session.id);
-    const [samples, tasks, slurmJobs] = await Promise.all([
+    const [samples, tasks, slurmJobs, events] = await Promise.all([
         listRunSamples(session.id),
         listRunTasks(session.id),
         listRunSlurmJobs(session.id),
+        listRunEvents(session.id),
     ]);
-    return { session, samples, tasks, slurmJobs };
+    return { session, samples, tasks, slurmJobs, events };
 }
 
 export async function restartRunController(id) {

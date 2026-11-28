@@ -101,6 +101,12 @@ async function refreshSlurmRun(session) {
                     exit_code: live.exitCode || job.exit_code,
                     raw_json: { ...(job.raw_json || {}), slurmState: live.raw },
                 }).catch(() => {});
+                await addRunEvent({
+                    runId: session.id,
+                    sampleId: job.sample_id,
+                    type: `slurm_${liveStatus}`,
+                    payload: { slurmJobId: job.slurm_job_id, state: live.raw },
+                }).catch(() => {});
             }
             if (['completed', 'failed', 'canceled'].includes(liveStatus)) {
                 if (liveStatus === 'failed') anyFailed = true;
@@ -175,6 +181,14 @@ async function refreshSlurmRun(session) {
                 exit_code: remoteSample?.error ? 1 : job.exit_code,
                 raw_json: state || job.raw_json,
             }).catch(() => {});
+            if (jobStatus !== job.status) {
+                await addRunEvent({
+                    runId: session.id,
+                    sampleId: job.sample_id,
+                    type: `slurm_${jobStatus}`,
+                    payload: { slurmJobId: job.slurm_job_id, sampleStatus: remoteSample?.status || '' },
+                }).catch(() => {});
+            }
         }
     }
 
