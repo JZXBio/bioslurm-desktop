@@ -30,6 +30,8 @@ export async function submitSampleJob({ session, sample, sampleId, plan, config,
         slurm.time ? `#SBATCH --time=${slurm.time}` : '',
         '',
         `cd ${shQuote(runRoot)}`,
+        'export BIOSLURM_SAMPLE_CPUS="${SLURM_CPUS_PER_TASK:-1}"',
+        'export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"',
         `${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(runRoot)} --plan ${shQuote(planPath)} --state ${shQuote(statePath)} --sample ${shQuote(sampleKey)}`,
         '',
     ].filter(Boolean).join('\n');
