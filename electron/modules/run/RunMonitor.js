@@ -4,6 +4,7 @@ import { saveSoftwareRun } from '../../services/database/repositories/SoftwareRu
 import { getControllerStatus } from './RunControllerClient.js';
 import { readRemoteJson } from './RunSsh.js';
 import { querySlurmJob, submitSampleJob } from './RunSlurm.js';
+import { cancelSlurmJob } from './RunSlurm.js';
 import { resolveRemoteNode } from './RunLauncher.js';
 
 const TERMINAL = new Set(['completed', 'failed', 'canceled']);
@@ -79,6 +80,34 @@ async function refreshSlurmRun(session) {
             : null;
         const remoteSample = state?.samples?.[job.sample_key] || null;
         const sample = samples.find((item) => item.id === job.sample_id || item.sample_key === job.sample_key);
+        if (!['completed', 'failed', 'canceled'].includes(job.status) && job.heartbeat_file) {
+            const heartbeat = await readRemoteJson(job.heartbeat_file, null).catch(() => null);
+            if (heartbeat?.updatedAt && now - Number(heartbeat.updatedAt) > 90000) {
+                await cancelSlurmJob(job.slurm_job_id).catch(() => {});
+                await upsertRunSlurmJob({
+                    ...job,
+                    status: 'failed',
+                    finished_at: now,
+                    error: 'Controller 心跳超时',
+                }).catch(() => {});
+                if (sample) {
+                    await updateRunSample(sample.id, {
+                        status: 'failed',
+                        finished_at: now,
+                        error: 'Controller 心跳超时',
+                    }).catch(() => {});
+                    sample.status = 'failed';
+                }
+                anyFailed = true;
+                await addRunEvent({
+                    runId: session.id,
+                    sampleId: job.sample_id,
+                    type: 'slurm_heartbeat_timeout',
+                    payload: { slurmJobId: job.slurm_job_id },
+                }).catch(() => {});
+                continue;
+            }
+        }
         if (job.status === 'canceled') {
             anyCanceled = true;
             if (sample && sample.status !== 'completed' && sample.status !== 'canceled') {

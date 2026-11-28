@@ -44,6 +44,7 @@ export async function submitSampleJob({ session, sample, sampleId, plan, config,
     return {
         slurm_job_id: jobId,
         state_file: statePath,
+        heartbeat_file: `${runRoot}/heartbeat.${sampleKey}.json`,
         plan_file: planPath,
         script_file: scriptPath,
         partition: slurm.partition || '',

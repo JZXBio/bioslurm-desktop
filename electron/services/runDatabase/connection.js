@@ -42,6 +42,12 @@ export function initRunDatabase() {
         if (!columns.some((column) => column.name === 'signature')) {
             await executeOn(instance, 'ALTER TABLE run_session ADD COLUMN signature TEXT');
         }
+        const slurmColumns = await new Promise((resolve, reject) => {
+            instance.all('PRAGMA table_info(run_slurm_job)', (err, rows) => (err ? reject(err) : resolve(rows || [])));
+        });
+        if (!slurmColumns.some((column) => column.name === 'heartbeat_file')) {
+            await executeOn(instance, 'ALTER TABLE run_slurm_job ADD COLUMN heartbeat_file TEXT');
+        }
         await executeOn(instance, 'INSERT OR REPLACE INTO run_schema(key, value) VALUES (?, ?)', ['version', String(SCHEMA_VERSION)]);
         db = instance;
         return db;

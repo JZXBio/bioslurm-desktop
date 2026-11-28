@@ -16,13 +16,14 @@ export async function upsertRunSlurmJob(data = {}) {
     await execute(
         `INSERT INTO run_slurm_job (
             id, run_id, sample_id, sample_key, slurm_job_id,
-            state_file, plan_file, script_file, partition, cpus, memory, time_limit,
+            state_file, heartbeat_file, plan_file, script_file, partition, cpus, memory, time_limit,
             status, submitted_at, started_at, finished_at, exit_code, error,
             raw_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(run_id, sample_id) DO UPDATE SET
             slurm_job_id = excluded.slurm_job_id,
             state_file = excluded.state_file,
+            heartbeat_file = excluded.heartbeat_file,
             plan_file = excluded.plan_file,
             script_file = excluded.script_file,
             partition = excluded.partition,
@@ -43,6 +44,7 @@ export async function upsertRunSlurmJob(data = {}) {
             data.sample_key || '',
             data.slurm_job_id || '',
             data.state_file || '',
+            data.heartbeat_file || '',
             data.plan_file || '',
             data.script_file || '',
             data.partition || '',
