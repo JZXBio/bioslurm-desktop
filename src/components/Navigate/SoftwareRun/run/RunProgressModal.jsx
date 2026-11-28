@@ -141,6 +141,17 @@ export default function RunProgressModal({ runId, onClose }) {
         window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd: root } }));
     };
 
+    const slurmJobLabel = (job) => {
+        if (!job) return '';
+        if (job.status === 'queued') return '等待提交';
+        if (job.status === 'submitted') return 'Slurm 排队';
+        if (job.status === 'running') return 'Slurm 运行';
+        if (job.status === 'completed') return 'Slurm 完成';
+        if (job.status === 'failed') return 'Slurm 失败';
+        if (job.status === 'canceled') return 'Slurm 已取消';
+        return job.status || '';
+    };
+
     if (!runId) return null;
 
     return (
@@ -153,7 +164,7 @@ export default function RunProgressModal({ runId, onClose }) {
                             {session && <Badge status={session.status} />}
                         </div>
                         <div className="text-[10px] text-[#999] truncate mt-0.5">
-                            {session?.mode === 'direct' ? '直接运行' : session?.mode || '-'} · {session?.remote_root || '等待启动'}
+                            {session?.mode === 'direct' ? '直接运行' : session?.mode === 'slurm' ? 'Slurm' : session?.mode || '-'} · {session?.remote_root || '等待启动'}
                         </div>
                     </div>
                     <button type="button" onClick={onClose} className="w-6 h-6 rounded hover:bg-[#f0f0f0] text-[#666]">✕</button>
@@ -220,7 +231,11 @@ export default function RunProgressModal({ runId, onClose }) {
                                                             <span className="block text-[9px] text-[#8a6d1d] truncate">#{slurmJob.slurm_job_id}</span>
                                                         )}
                                                     </span>
-                                                    <span className="truncate text-[10px] text-[#777]">{runningTask?.logical_path || runningTask?.node_id || (sample.status === 'completed' ? '完成' : '等待')}</span>
+                                                    <span className="truncate text-[10px] text-[#777]">
+                                                        {runningTask?.logical_path || runningTask?.node_id
+                                                            || (slurmJob && !['completed'].includes(sample.status) ? slurmJobLabel(slurmJob) : '')
+                                                            || (sample.status === 'completed' ? '完成' : '等待')}
+                                                    </span>
                                                     <Badge status={sample.status} />
                                                     <span className="font-mono text-[10px] text-[#888]">{done}/{sampleTasks.length}</span>
                                                 </button>
