@@ -17,6 +17,7 @@ async function requireRun(id) {
 
 export async function pauseRun(id) {
     const session = await requireRun(id);
+    if (session.mode === 'slurm') throw new Error('Slurm 模式暂不支持暂停');
     await sendControllerAction(session.remote_root, 'pause');
     await updateRunSession(id, { status: 'pausing' });
     await addRunEvent({ runId: id, type: 'run_pause_requested' });
@@ -25,6 +26,7 @@ export async function pauseRun(id) {
 
 export async function resumeRun(id) {
     const session = await requireRun(id);
+    if (session.mode === 'slurm') throw new Error('Slurm 模式暂不支持继续');
     await sendControllerAction(session.remote_root, 'resume');
     await updateRunSession(id, { status: 'resuming' });
     await addRunEvent({ runId: id, type: 'run_resume_requested' });
@@ -55,8 +57,8 @@ export async function cancelSampleRun(id, sampleKey) {
     if (session.mode === 'slurm') {
         const jobs = await listRunSlurmJobs(session.id);
         const job = jobs.find((item) => item.sample_key === sampleKey);
-        if (job?.slurm_job_id) {
-            await cancelSlurmJob(job.slurm_job_id);
+        if (job) {
+            if (job.slurm_job_id) await cancelSlurmJob(job.slurm_job_id).catch(() => {});
             await upsertRunSlurmJob({ ...job, status: 'canceled', finished_at: Date.now() }).catch(() => {});
         }
         await addRunEvent({ runId: id, type: 'sample_cancel_requested', payload: { sampleKey } });

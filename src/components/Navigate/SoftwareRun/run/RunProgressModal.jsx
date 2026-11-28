@@ -212,8 +212,8 @@ export default function RunProgressModal({ runId, onClose }) {
                             </div>
 
                             <div className="flex items-center gap-1.5">
-                                {session.status === 'running' && <button type="button" disabled={!!busy} onClick={() => control('runPause')} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">暂停</button>}
-                                {session.status === 'paused' && <button type="button" disabled={!!busy} onClick={() => control('runResume')} className="px-2 h-[24px] text-[11px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-50">继续</button>}
+                                {session.status === 'running' && session.mode !== 'slurm' && <button type="button" disabled={!!busy} onClick={() => control('runPause')} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">暂停</button>}
+                                {session.status === 'paused' && session.mode !== 'slurm' && <button type="button" disabled={!!busy} onClick={() => control('runResume')} className="px-2 h-[24px] text-[11px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-50">继续</button>}
                                 {active && <button type="button" disabled={!!busy} onClick={() => control('runCancel')} className="px-2 h-[24px] text-[11px] rounded border border-[#e0b0b0] bg-white text-[#b03030] disabled:opacity-50">全部终止</button>}
                                 <button type="button" disabled={!!busy} onClick={openRunDir} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">运行目录</button>
                                 <button type="button" disabled={!!busy} onClick={load} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">刷新</button>
