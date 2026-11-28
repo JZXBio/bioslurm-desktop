@@ -58,3 +58,41 @@ export async function cancelSlurmJob(jobId) {
     if (!jobId) return;
     await runRemote(`scancel ${shQuote(String(jobId))}`);
 }
+
+function normalizeSlurmState(raw) {
+    const state = String(raw || '').trim().toUpperCase().split(/\s+/)[0];
+    if (!state) return { status: '', raw: '' };
+    if (['PENDING', 'CONFIGURING', 'REQUEUED', 'RESV_DEL_HOLD', 'SUSPENDED'].includes(state)) {
+        return { status: 'submitted', raw: state };
+    }
+    if (['RUNNING', 'COMPLETING', 'STAGE_OUT'].includes(state)) {
+        return { status: 'running', raw: state };
+    }
+    if (state === 'COMPLETED') return { status: 'completed', raw: state };
+    if (state === 'CANCELLED' || state === 'CANCELLED+') return { status: 'canceled', raw: state };
+    if (['FAILED', 'TIMEOUT', 'OUT_OF_MEMORY', 'NODE_FAIL', 'PREEMPTED', 'BOOT_FAIL', 'DEADLINE'].includes(state)) {
+        return { status: 'failed', raw: state };
+    }
+    return { status: 'submitted', raw: state };
+}
+
+export async function querySlurmJob(jobId) {
+    if (!jobId) return { status: '', raw: '' };
+    const id = shQuote(String(jobId));
+    try {
+        const running = await runRemote(`squeue -h -j ${id} -o '%T' 2>/dev/null || true`);
+        const state = String(running?.stdout || '').trim().split(/\r?\n/).filter(Boolean)[0] || '';
+        if (state) return normalizeSlurmState(state);
+    } catch { /* sacct fallback */ }
+    try {
+        const accounting = await runRemote(
+            `sacct -n -X -P -j ${id} --format=State,ExitCode 2>/dev/null || true`
+        );
+        const line = String(accounting?.stdout || '').trim().split(/\r?\n/).filter(Boolean)[0] || '';
+        if (!line) return { status: '', raw: '' };
+        const [state, exitCode] = line.split('|');
+        return { ...normalizeSlurmState(state), exitCode: exitCode || '' };
+    } catch {
+        return { status: '', raw: '' };
+    }
+}

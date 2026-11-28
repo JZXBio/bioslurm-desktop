@@ -3,6 +3,7 @@ import { getRunSession, updateRunSession, listRunSamples, listRunTasks, updateRu
 import { saveSoftwareRun } from '../../services/database/repositories/SoftwareRunRepository.js';
 import { getControllerStatus } from './RunControllerClient.js';
 import { readRemoteJson } from './RunSsh.js';
+import { querySlurmJob } from './RunSlurm.js';
 
 const TERMINAL = new Set(['completed', 'failed', 'canceled']);
 const ACTIVE = new Set(['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown']);
@@ -28,6 +29,36 @@ async function refreshSlurmRun(session) {
         const state = await readRemoteJson(job.state_file, null).catch(() => null);
         const remoteSample = state?.samples?.[job.sample_key] || null;
         const sample = samples.find((item) => item.id === job.sample_id || item.sample_key === job.sample_key);
+        const terminalJob = ['completed', 'failed', 'canceled'].includes(job.status);
+        const live = !state && !terminalJob
+            ? await querySlurmJob(job.slurm_job_id).catch(() => ({ status: '', raw: '' }))
+            : { status: '', raw: '' };
+        if (!state && live.status) {
+            const liveStatus = live.status;
+            if (liveStatus !== job.status) {
+                await upsertRunSlurmJob({
+                    ...job,
+                    status: liveStatus,
+                    finished_at: ['completed', 'failed', 'canceled'].includes(liveStatus) ? now : null,
+                    exit_code: live.exitCode || job.exit_code,
+                    raw_json: { ...(job.raw_json || {}), slurmState: live.raw },
+                }).catch(() => {});
+            }
+            if (['completed', 'failed', 'canceled'].includes(liveStatus)) {
+                if (liveStatus === 'failed') anyFailed = true;
+                if (liveStatus === 'canceled') anyCanceled = true;
+                if (sample && sample.status !== liveStatus) {
+                    await updateRunSample(sample.id, {
+                        status: liveStatus,
+                        finished_at: now,
+                    }).catch(() => {});
+                    if (liveStatus === 'completed') completed += 1;
+                    if (liveStatus === 'failed') failed += 1;
+                }
+            } else {
+                allTerminal = false;
+            }
+        }
         if (remoteSample && sample) {
             const nextStatus = remoteSample.status || sample.status;
             if (nextStatus !== sample.status || remoteSample.error !== sample.error) {
@@ -57,22 +88,23 @@ async function refreshSlurmRun(session) {
                 }
             }
         } else {
-            if (['completed', 'failed', 'canceled'].includes(job.status)) {
-                if (job.status === 'failed') anyFailed = true;
-                if (job.status === 'canceled') anyCanceled = true;
-                if (sample && sample.status !== job.status) {
+            const effectiveJobStatus = live.status || job.status;
+            if (['completed', 'failed', 'canceled'].includes(effectiveJobStatus)) {
+                if (effectiveJobStatus === 'failed') anyFailed = true;
+                if (effectiveJobStatus === 'canceled') anyCanceled = true;
+                if (sample && sample.status !== effectiveJobStatus) {
                     await updateRunSample(sample.id, {
-                        status: job.status,
+                        status: effectiveJobStatus,
                         finished_at: job.finished_at || now,
                     }).catch(() => {});
-                    if (job.status === 'completed') completed += 1;
-                    if (job.status === 'failed') failed += 1;
+                    if (effectiveJobStatus === 'completed') completed += 1;
+                    if (effectiveJobStatus === 'failed') failed += 1;
                 }
             } else {
                 allTerminal = false;
             }
         }
-        const jobStatus = state?.status || (remoteSample?.status === 'completed' ? 'completed' : job.status);
+        const jobStatus = state?.status || live.status || job.status;
         if (jobStatus !== job.status || state) {
             await upsertRunSlurmJob({
                 ...job,
