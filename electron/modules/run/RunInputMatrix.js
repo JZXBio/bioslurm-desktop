@@ -27,20 +27,28 @@ export function buildSampleInputs(config = {}) {
     const inputs = config.inputs || {};
     const meta = config.input_meta || {};
     const matrixFields = Object.entries(meta).filter(([, value]) => value?.mode === 'multi_matrix');
-    if (matrixFields.length === 0) {
+    const multiFileFields = Object.entries(meta).filter(([, value]) => value?.mode === 'multi_files');
+    if (matrixFields.length === 0 && multiFileFields.length === 0) {
         return [{ sampleKey: 'sample_1', values: { ...inputs }, matrixIndex: 0 }];
     }
-    const counts = matrixFields.map(([, value]) => matrixRows(value).length);
+    const counts = [
+        ...matrixFields.map(([, value]) => matrixRows(value).length),
+        ...multiFileFields.map(([, value]) => (Array.isArray(value.files) ? value.files.length : 0)),
+    ];
     const total = Math.max(...counts, 0);
     if (total === 0) return [];
     if (new Set(counts.filter((count) => count > 1)).size > 1) {
-        throw new Error('多个矩阵输入的样本数量不一致');
+        throw new Error('多个多文件/矩阵输入的样本数量不一致');
     }
     return Array.from({ length: total }, (_, index) => {
         const values = { ...inputs };
         for (const [key, value] of matrixFields) {
             const rows = matrixRows(value);
             values[key] = rows[index] ?? rows[0] ?? '';
+        }
+        for (const [key, value] of multiFileFields) {
+            const files = Array.isArray(value.files) ? value.files : [];
+            values[key] = files[index] ?? files[0] ?? '';
         }
         return { sampleKey: `sample_${index + 1}`, values, matrixIndex: index };
     });

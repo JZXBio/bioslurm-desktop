@@ -303,6 +303,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         const counts = inputFields.map((field) => {
             const meta = inputMeta[field.key] || {};
             if (meta.mode === 'multi_matrix') return Math.max(0, Number(meta.rows) || 0);
+            if (meta.mode === 'multi_files') return Array.isArray(meta.files) ? meta.files.length : 0;
             return 1;
         }).filter((count) => count > 0);
         return Math.max(1, ...counts, 1);
