@@ -66,6 +66,16 @@ export async function getRunSessionBySource(sourceRunId) {
     ));
 }
 
+export async function findReusableRunSession(sourceRunId, signature) {
+    if (!sourceRunId || !signature) return null;
+    return decode(await queryOne(
+        `SELECT * FROM run_session
+         WHERE source_run_id = ? AND signature = ?
+         ORDER BY created_at DESC LIMIT 1`,
+        [sourceRunId, signature]
+    ));
+}
+
 export async function listRunSessions(userUuid = '', limit = 100) {
     const rows = userUuid
         ? await queryAll('SELECT * FROM run_session WHERE user_uuid = ? ORDER BY created_at DESC LIMIT ?', [userUuid, limit])

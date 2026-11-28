@@ -1,7 +1,7 @@
 // electron/services/runDatabase/schema.js
 // 独立的运行库 schema。运行状态写频繁，和主数据分开，便于恢复与清理。
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS run_session (
     config_json TEXT,
     snapshot_json TEXT,
     plan_json TEXT,
+    signature TEXT,
     total_samples INTEGER NOT NULL DEFAULT 0,
     completed_samples INTEGER NOT NULL DEFAULT 0,
     failed_samples INTEGER NOT NULL DEFAULT 0,

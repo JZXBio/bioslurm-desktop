@@ -11,6 +11,7 @@ export {
     updateRunSession,
     getRunSession,
     getRunSessionBySource,
+    findReusableRunSession,
     listRunSessions,
     getActiveRunSessions,
     deleteRunSession,

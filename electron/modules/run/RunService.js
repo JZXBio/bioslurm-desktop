@@ -1,5 +1,6 @@
 // electron/modules/run/RunService.js
 import crypto from 'crypto';
+import path from 'path';
 import { getSoftwareRun, saveSoftwareRun } from '../../services/database/repositories/SoftwareRunRepository.js';
 import { getCommandById } from '../../services/database/repositories/SoftwareCommandRepository.js';
 import { getServerConnectId, getUserUuid } from '../../services/ssh/SSHConnectionPool.js';
@@ -7,11 +8,14 @@ import {
     createRunSession,
     getRunSession,
     getRunSessionBySource,
+    findReusableRunSession,
     updateRunSession,
     createRunSamples,
     createRunTasks,
     listRunSamples,
     listRunTasks,
+    updateRunSample,
+    updateRunTask,
     getRunTask,
 } from '../../services/runDatabase/index.js';
 import { buildRunSnapshot } from './RunSnapshot.js';
@@ -20,7 +24,7 @@ import { validatePlan, validateRunRecord } from './RunValidation.js';
 import { deployController, launchRunController } from './RunLauncher.js';
 import { waitForController } from './RunControllerClient.js';
 import { refreshRun } from './RunMonitor.js';
-import { tailRemoteFile } from './RunSsh.js';
+import { readRemoteJson, runRemote, shQuote, tailRemoteFile, writeRemoteJson } from './RunSsh.js';
 import { addRunEvent } from '../../services/runDatabase/RunEventRepository.js';
 
 let deployedControllerDir = '';
@@ -31,6 +35,107 @@ function makeRunId() {
 
 function makeSampleId(runId, index) {
     return `smp_${runId}_${index}`;
+}
+
+function buildRunSignature(plan = {}, inputFingerprint = '') {
+    const canonical = {
+        mode: plan.mode || 'direct',
+        inputFingerprint,
+        samples: (plan.samples || []).map((sample) => ({
+            sampleKey: sample.sampleKey,
+            inputs: sample.inputs || {},
+            tasks: (sample.tasks || []).map((task) => ({
+                logicalPath: task.logicalPath,
+                command: task.command,
+                links: task.links || [],
+                placeholders: task.placeholders || {},
+            })),
+        })),
+    };
+    return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
+
+async function buildInputFingerprint(plan = {}) {
+    const paths = new Set();
+    for (const sample of plan.samples || []) {
+        for (const value of Object.values(sample.inputs || {})) {
+            const text = String(value || '');
+            if (text.startsWith('/')) paths.add(text);
+        }
+        for (const task of sample.tasks || []) {
+            for (const link of task.links || []) {
+                if (link.target && String(link.target).startsWith('/')) {
+                    paths.add(String(link.target));
+                }
+            }
+        }
+    }
+    const list = [...paths].slice(0, 1000);
+    if (list.length === 0) return '';
+    try {
+        const result = await runRemote(
+            `stat -c '%n|%s|%Y' -- ${list.map(shQuote).join(' ')} 2>/dev/null || true`,
+            { timeout: 30000 }
+        );
+        return String(result?.stdout || '').trim();
+    } catch {
+        return list.join('\n');
+    }
+}
+
+async function resumeRunSession(session) {
+    const root = session.remote_root;
+    if (!root) throw new Error('运行缺少恢复目录');
+    const statePath = path.posix.join(root, 'state.json');
+    const controlPath = path.posix.join(root, 'control.json');
+    const state = await readRemoteJson(statePath, null).catch(() => null);
+    if (state?.samples) {
+        for (const sample of Object.values(state.samples)) {
+            if (sample.status === 'completed') continue;
+            sample.status = 'pending';
+            sample.startedAt = null;
+            sample.finishedAt = null;
+            sample.error = null;
+            for (const task of Object.values(sample.tasks || {})) {
+                if (task.status === 'completed') continue;
+                task.status = 'pending';
+                task.exitCode = null;
+                task.startedAt = null;
+                task.finishedAt = null;
+                task.error = null;
+            }
+        }
+        state.status = 'pending';
+        state.finishedAt = null;
+        state.error = null;
+        await writeRemoteJson(statePath, state);
+    }
+    await writeRemoteJson(controlPath, { action: '', revision: 0 });
+    for (const sample of await listRunSamples(session.id)) {
+        if (sample.status === 'completed') continue;
+        await updateRunSample(sample.id, {
+            status: 'pending',
+            started_at: null,
+            finished_at: null,
+            error: null,
+        });
+    }
+    for (const task of await listRunTasks(session.id)) {
+        if (task.status === 'completed') continue;
+        await updateRunTask(task.id, {
+            status: 'pending',
+            exit_code: null,
+            started_at: null,
+            finished_at: null,
+            error: null,
+        });
+    }
+    await updateRunSession(session.id, {
+        status: 'preparing',
+        error: null,
+        finished_at: null,
+    });
+    return restartRunController(session.id);
 }
 
 export async function startRun(recordOrId) {
@@ -59,6 +164,18 @@ export async function startRun(recordOrId) {
     const plan = buildRunPlan({ runId: id, config, snapshot });
     const planErrors = validatePlan(plan);
     if (planErrors.length > 0) throw new Error(planErrors.join('；'));
+    const signature = buildRunSignature(plan, await buildInputFingerprint(plan));
+
+    const reusable = record.id ? await findReusableRunSession(record.id, signature) : null;
+    if (reusable) {
+        if (reusable.status === 'completed') return reusable;
+        if (['failed', 'canceled'].includes(reusable.status)) {
+            return resumeRunSession(reusable);
+        }
+        if (['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(reusable.status)) {
+            return reusable;
+        }
+    }
 
     const now = Date.now();
     await createRunSession({
@@ -74,6 +191,7 @@ export async function startRun(recordOrId) {
         config_json: config,
         snapshot_json: snapshot,
         plan_json: plan,
+        signature,
         total_samples: plan.samples.length,
         max_parallel_samples: plan.maxParallelSamples,
         output_root: config.intermediate_dir || '',

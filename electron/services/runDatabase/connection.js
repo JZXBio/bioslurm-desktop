@@ -39,6 +39,9 @@ export function initRunDatabase() {
         if (!columns.some((column) => column.name === 'source_run_id')) {
             await executeOn(instance, 'ALTER TABLE run_session ADD COLUMN source_run_id TEXT');
         }
+        if (!columns.some((column) => column.name === 'signature')) {
+            await executeOn(instance, 'ALTER TABLE run_session ADD COLUMN signature TEXT');
+        }
         await executeOn(instance, 'INSERT OR REPLACE INTO run_schema(key, value) VALUES (?, ?)', ['version', String(SCHEMA_VERSION)]);
         db = instance;
         return db;
