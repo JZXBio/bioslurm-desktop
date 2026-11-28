@@ -1,8 +1,10 @@
 // electron/modules/run/RunControl.js
-import { getRunSession, updateRunSession, addRunEvent, listRunSlurmJobs, upsertRunSlurmJob } from '../../services/runDatabase/index.js';
+import { getRunSession, updateRunSession, addRunEvent, listRunSlurmJobs, upsertRunSlurmJob, listRunSamples, listRunTasks, updateRunSample, updateRunTask } from '../../services/runDatabase/index.js';
 import { sendControllerAction } from './RunControllerClient.js';
 import { refreshRun } from './RunMonitor.js';
-import { cancelSlurmJob } from './RunSlurm.js';
+import { cancelSlurmJob, submitSampleJob } from './RunSlurm.js';
+import { readRemoteJson, writeRemoteJson } from './RunSsh.js';
+import { resolveRemoteNode } from './RunLauncher.js';
 
 async function requireRun(id) {
     const session = await getRunSession(id);
@@ -68,10 +70,88 @@ export async function cancelSampleRun(id, sampleKey) {
     return getRunSession(id);
 }
 
-export async function retrySample(id, sampleId) {
-    await requireRun(id);
-    await addRunEvent({ runId: id, sampleId, type: 'sample_retry_requested' });
-    throw new Error('样本重试尚未实现');
+export async function retrySample(id, sampleKey) {
+    const session = await requireRun(id);
+    if (!sampleKey) throw new Error('缺少样本标识');
+    if (session.mode !== 'slurm') {
+        const sourceId = session.source_run_id;
+        if (!sourceId) throw new Error('该运行没有关联作业，无法重试');
+        const { startRun } = await import('./RunService.js');
+        await startRun(sourceId);
+        return getRunSession(id);
+    }
+    const jobs = await listRunSlurmJobs(session.id);
+    const job = jobs.find((item) => item.sample_key === sampleKey || item.sample_id === sampleKey);
+    if (!job) throw new Error('该样本没有 Slurm 作业记录');
+    const plan = session.plan_json || {};
+    const sample = (plan.samples || []).find((item) => item.sampleKey === job.sample_key);
+    if (!sample) throw new Error('运行计划中找不到该样本');
+    if (job.slurm_job_id) await cancelSlurmJob(job.slurm_job_id).catch(() => {});
+
+    const state = await readRemoteJson(job.state_file, null).catch(() => null);
+    if (state) {
+        state.status = 'pending';
+        state.finishedAt = null;
+        state.error = null;
+        const sampleState = state.samples?.[job.sample_key];
+        if (sampleState) {
+            sampleState.status = 'pending';
+            sampleState.finishedAt = null;
+            sampleState.error = null;
+            for (const taskState of Object.values(sampleState.tasks || {})) {
+                if (taskState.status !== 'completed') {
+                    taskState.status = 'pending';
+                    taskState.pid = null;
+                    taskState.exitCode = null;
+                    taskState.startedAt = null;
+                    taskState.finishedAt = null;
+                    taskState.error = null;
+                }
+            }
+        }
+        await writeRemoteJson(job.state_file, state);
+    }
+
+    const samples = await listRunSamples(session.id);
+    const sampleRow = samples.find((item) => item.id === job.sample_id || item.sample_key === job.sample_key);
+    if (sampleRow) {
+        await updateRunSample(sampleRow.id, {
+            status: 'pending',
+            started_at: null,
+            finished_at: null,
+            error: null,
+        });
+        const tasks = await listRunTasks(session.id);
+        for (const task of tasks.filter((item) => item.sample_id === sampleRow.id && item.status !== 'completed')) {
+            await updateRunTask(task.id, {
+                status: 'pending',
+                exit_code: null,
+                started_at: null,
+                finished_at: null,
+                error: null,
+            });
+        }
+    }
+
+    const nodeBin = await resolveRemoteNode();
+    const submitted = await submitSampleJob({
+        session,
+        sample,
+        sampleId: job.sample_id,
+        plan,
+        config: session.config_json || {},
+        runRoot: session.remote_root,
+        controllerDir: session.controller_instance,
+        nodeBin,
+    });
+    await upsertRunSlurmJob({ ...job, ...submitted, status: 'submitted', finished_at: null, error: '' });
+    await updateRunSession(session.id, {
+        status: 'running',
+        finished_at: null,
+        error: null,
+    });
+    await addRunEvent({ runId: session.id, sampleId: job.sample_id, type: 'sample_retry_requested', payload: { sampleKey: job.sample_key } });
+    return getRunSession(session.id);
 }
 
 export async function requestRefresh(id) {

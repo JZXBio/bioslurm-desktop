@@ -317,6 +317,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     runResume: (id) => ipcRenderer.invoke('run:resume', id),
     runCancel: (id) => ipcRenderer.invoke('run:cancel', id),
     runCancelSample: (id, sampleKey) => ipcRenderer.invoke('run:cancel-sample', id, sampleKey),
+    runRetrySample: (id, sampleKey) => ipcRenderer.invoke('run:retry-sample', id, sampleKey),
     runRefresh: (id) => ipcRenderer.invoke('run:refresh', id),
     runLogs: (runId, taskId) => ipcRenderer.invoke('run:logs', runId, taskId),
     softwareInterfaceList: (search, userUuid) => ipcRenderer.invoke('software-interface:list', search, userUuid),

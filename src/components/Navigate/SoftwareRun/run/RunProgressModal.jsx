@@ -127,6 +127,21 @@ export default function RunProgressModal({ runId, onClose }) {
         }
     };
 
+    const retrySample = async (sampleKey) => {
+        const targetId = detail?.session?.id || runId;
+        if (!targetId || !sampleKey) return;
+        setBusy(`retry:${sampleKey}`);
+        try {
+            const res = await window.electronAPI.runRetrySample(targetId, sampleKey);
+            if (!res?.success) throw new Error(res?.error || '重试样本失败');
+            await load();
+        } catch (e) {
+            setError(e.message || '重试样本失败');
+        } finally {
+            setBusy('');
+        }
+    };
+
     const openSampleDir = (sample) => {
         const root = String(detail?.session?.remote_root || '').replace(/\/+$/, '');
         if (!root) return;
@@ -248,6 +263,14 @@ export default function RunProgressModal({ runId, onClose }) {
                                                                 onClick={() => cancelSample(sample.sample_key)}
                                                                 className="px-2 h-[22px] text-[10px] rounded border border-[#e0b0b0] bg-white text-[#b03030] disabled:opacity-40"
                                                             >终止样本</button>
+                                                            {['failed', 'canceled'].includes(sample.status) && (
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={!!busy}
+                                                                    onClick={() => retrySample(sample.sample_key)}
+                                                                    className="px-2 h-[22px] text-[10px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-40"
+                                                                >重试样本</button>
+                                                            )}
                                                             <button
                                                                 type="button"
                                                                 disabled={!detail?.session?.remote_root}
