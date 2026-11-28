@@ -88,10 +88,10 @@ async function refreshSlurmRun(session) {
             continue;
         }
         const terminalJob = ['completed', 'failed', 'canceled'].includes(job.status);
-        const live = !state && !terminalJob
+        const live = !terminalJob
             ? await querySlurmJob(job.slurm_job_id).catch(() => ({ status: '', raw: '' }))
             : { status: '', raw: '' };
-        if (!state && live.status) {
+        if (live.status) {
             const liveStatus = live.status;
             if (liveStatus !== job.status) {
                 await upsertRunSlurmJob({
@@ -117,12 +117,12 @@ async function refreshSlurmRun(session) {
                         finished_at: now,
                     }).catch(() => {});
                     sample.status = liveStatus;
-                    if (liveStatus === 'completed') completed += 1;
-                    if (liveStatus === 'failed') failed += 1;
                 }
-            } else {
-                allTerminal = false;
+                // Slurm 已经是终态时，旧 Controller 的 state.json 可能仍是 running；
+                // 以 Slurm 的终态为准，避免外部 scancel 后 UI 永远停在运行中。
+                continue;
             }
+            allTerminal = false;
         }
         if (remoteSample && sample) {
             const nextStatus = remoteSample.status || sample.status;
