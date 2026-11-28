@@ -189,6 +189,7 @@ async function runSample(ctx, sample, taskByNodeId) {
         1,
         Number(ctx.sampleCpus) || Number(process.env.SLURM_CPUS_PER_TASK) || Number(process.env.BIOSLURM_SAMPLE_CPUS) || os.cpus().length || 1
     );
+    appendLine(path.join(ctx.runRoot, 'controller.log'), `sample ${sample.sampleKey} cpuLimit=${cpuLimit} tasks=${tasks.length}`);
 
     const depsOf = (task) => {
         if (legacy) {
