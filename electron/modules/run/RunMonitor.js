@@ -1,7 +1,8 @@
 // electron/modules/run/RunMonitor.js
-import { getRunSession, updateRunSession, listRunSamples, listRunTasks, updateRunSample, updateRunTask, addRunEvent, upsertRunJobAttempt } from '../../services/runDatabase/index.js';
+import { getRunSession, updateRunSession, listRunSamples, listRunTasks, updateRunSample, updateRunTask, addRunEvent, upsertRunJobAttempt, listRunSlurmJobs, upsertRunSlurmJob } from '../../services/runDatabase/index.js';
 import { saveSoftwareRun } from '../../services/database/repositories/SoftwareRunRepository.js';
 import { getControllerStatus } from './RunControllerClient.js';
+import { readRemoteJson } from './RunSsh.js';
 
 const TERMINAL = new Set(['completed', 'failed', 'canceled']);
 const ACTIVE = new Set(['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown']);
@@ -9,6 +10,86 @@ const ACTIVE = new Set(['preparing', 'running', 'pausing', 'paused', 'resuming',
 function heartbeatAlive(heartbeat) {
     if (!heartbeat?.updatedAt) return false;
     return Date.now() - Number(heartbeat.updatedAt) < 30000;
+}
+
+async function refreshSlurmRun(session) {
+    const jobs = await listRunSlurmJobs(session.id);
+    if (jobs.length === 0) return session;
+    const samples = await listRunSamples(session.id);
+    const tasks = await listRunTasks(session.id);
+    let completed = 0;
+    let failed = 0;
+    let allTerminal = true;
+    let anyFailed = false;
+    const now = Date.now();
+
+    for (const job of jobs) {
+        const state = await readRemoteJson(job.state_file, null).catch(() => null);
+        const remoteSample = state?.samples?.[job.sample_key] || null;
+        const sample = samples.find((item) => item.id === job.sample_id || item.sample_key === job.sample_key);
+        if (remoteSample && sample) {
+            const nextStatus = remoteSample.status || sample.status;
+            if (nextStatus !== sample.status || remoteSample.error !== sample.error) {
+                await updateRunSample(sample.id, {
+                    status: nextStatus,
+                    started_at: remoteSample.startedAt || sample.started_at,
+                    finished_at: remoteSample.finishedAt || sample.finished_at,
+                    error: remoteSample.error || null,
+                });
+            }
+            if (nextStatus === 'completed') completed += 1;
+            if (nextStatus === 'failed') failed += 1;
+            if (nextStatus === 'failed') anyFailed = true;
+            if (!['completed', 'failed', 'canceled'].includes(nextStatus)) allTerminal = false;
+            for (const task of tasks.filter((item) => item.sample_id === sample.id)) {
+                const remoteTask = remoteSample.tasks?.[task.task_key];
+                if (!remoteTask) continue;
+                if (remoteTask.status !== task.status || remoteTask.exit_code !== task.exit_code) {
+                    await updateRunTask(task.id, {
+                        status: remoteTask.status,
+                        exit_code: remoteTask.exitCode ?? null,
+                        started_at: remoteTask.startedAt || task.started_at,
+                        finished_at: remoteTask.finishedAt || task.finished_at,
+                        error: remoteTask.error || null,
+                    });
+                }
+            }
+        } else {
+            allTerminal = false;
+        }
+        const jobStatus = state?.status || (remoteSample?.status === 'completed' ? 'completed' : job.status);
+        if (jobStatus !== job.status || state) {
+            await upsertRunSlurmJob({
+                ...job,
+                status: jobStatus,
+                started_at: remoteSample?.startedAt || job.started_at,
+                finished_at: remoteSample?.finishedAt || job.finished_at,
+                exit_code: remoteSample?.error ? 1 : job.exit_code,
+                raw_json: state || job.raw_json,
+            }).catch(() => {});
+        }
+    }
+
+    const nextStatus = allTerminal ? (anyFailed ? 'failed' : 'completed') : 'running';
+    const updated = await updateRunSession(session.id, {
+        status: nextStatus,
+        completed_samples: completed,
+        failed_samples: failed,
+        last_heartbeat_at: now,
+        finished_at: allTerminal ? (session.finished_at || now) : null,
+    });
+    if (session.status !== updated.status) {
+        await addRunEvent({ runId: session.id, type: `run_${updated.status}` });
+        if (['completed', 'failed', 'canceled'].includes(updated.status) && updated.source_run_id) {
+            await saveSoftwareRun({
+                id: updated.source_run_id,
+                status: updated.status,
+                finished_at: new Date(updated.finished_at || now).toISOString(),
+                error_message: updated.status === 'failed' ? (updated.error || '运行失败') : '',
+            }).catch(() => {});
+        }
+    }
+    return updated;
 }
 
 export async function refreshRun(id) {
@@ -20,6 +101,7 @@ export async function refreshRun(id) {
     }
     if (!session || !session.remote_root) return session;
     if (!ACTIVE.has(session.status)) return session;
+    if (session.mode === 'slurm') return refreshSlurmRun(session);
     let remote;
     try {
         remote = await getControllerStatus(session.remote_root);

@@ -36,4 +36,5 @@ export {
 
 export { addRunEvent, listRunEvents } from './RunEventRepository.js';
 export { upsertRunJobAttempt, listRunJobAttempts } from './RunJobAttemptRepository.js';
+export { upsertRunSlurmJob, listRunSlurmJobs, getRunSlurmJobBySample } from './RunSlurmJobRepository.js';
 export { addRunRevision, getLatestRevision, listRunRevisions } from './RunRevisionRepository.js';

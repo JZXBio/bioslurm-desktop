@@ -17,14 +17,17 @@ import {
     updateRunSample,
     updateRunTask,
     getRunTask,
+    upsertRunSlurmJob,
+    listRunSlurmJobs,
 } from '../../services/runDatabase/index.js';
 import { buildRunSnapshot } from './RunSnapshot.js';
 import { buildRunPlan } from './RunPlanner.js';
 import { validatePlan, validateRunRecord } from './RunValidation.js';
-import { deployController, launchRunController } from './RunLauncher.js';
+import { deployController, launchRunController, resolveRemoteNode } from './RunLauncher.js';
 import { waitForController } from './RunControllerClient.js';
 import { refreshRun } from './RunMonitor.js';
-import { readRemoteJson, runRemote, shQuote, tailRemoteFile, writeRemoteJson } from './RunSsh.js';
+import { readRemoteJson, runRemote, shQuote, tailRemoteFile, writeRemoteJson, ensureRemoteDir } from './RunSsh.js';
+import { submitSampleJob, cancelSlurmJob } from './RunSlurm.js';
 import { addRunEvent } from '../../services/runDatabase/RunEventRepository.js';
 
 let deployedControllerDir = '';
@@ -138,14 +141,78 @@ async function resumeRunSession(session) {
     return restartRunController(session.id);
 }
 
+async function launchSlurmRun({ id, record, config, plan }) {
+    const root = await ensureRemoteDir(config.intermediate_dir);
+    if (!deployedControllerDir) deployedControllerDir = await deployController();
+    const nodeBin = await resolveRemoteNode();
+    const submitted = [];
+    try {
+        for (const sample of plan.samples) {
+            const sampleId = makeSampleId(id, sample.sampleIndex);
+            const job = await submitSampleJob({
+                session: { id, name: record.name || '' },
+                sample,
+                sampleId,
+                plan,
+                config,
+                runRoot: root,
+                controllerDir: deployedControllerDir,
+                nodeBin,
+            });
+            await upsertRunSlurmJob({
+                ...job,
+                run_id: id,
+                sample_id: sampleId,
+                sample_key: sample.sampleKey,
+            });
+            submitted.push(job.slurm_job_id);
+            await addRunEvent({
+                runId: id,
+                sampleId,
+                type: 'slurm_job_submitted',
+                payload: { sampleKey: sample.sampleKey, slurmJobId: job.slurm_job_id },
+            });
+        }
+        const updated = await updateRunSession(id, {
+            status: 'running',
+            mode: 'slurm',
+            remote_root: root,
+            controller_instance: deployedControllerDir,
+            controller_version: '1.5.0',
+            started_at: Date.now(),
+            last_heartbeat_at: Date.now(),
+        });
+        if (record.id) {
+            await saveSoftwareRun({
+                id: record.id,
+                status: 'running',
+                started_at: new Date().toISOString(),
+            }).catch(() => {});
+        }
+        return updated;
+    } catch (error) {
+        await Promise.all(submitted.map((jobId) => cancelSlurmJob(jobId).catch(() => {})));
+        await updateRunSession(id, {
+            status: 'failed',
+            error: error.message,
+            finished_at: Date.now(),
+        });
+        if (record.id) {
+            await saveSoftwareRun({
+                id: record.id,
+                status: 'failed',
+                error_message: error.message,
+            }).catch(() => {});
+        }
+        throw error;
+    }
+}
 export async function startRun(recordOrId) {
     const record = typeof recordOrId === 'string' ? await getSoftwareRun(recordOrId) : recordOrId;
     const errors = validateRunRecord(record);
     if (errors.length > 0) throw new Error(errors.join('；'));
     const config = record.config || {};
-    if ((config.run_mode || 'direct') === 'slurm') {
-        throw new Error('Slurm 运行尚未实现，请先使用直接运行');
-    }
+    const runMode = config.run_mode || 'direct';
     const previous = record.id ? await getRunSessionBySource(record.id) : null;
     if (previous && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(previous.status)) {
         if (previous.status === 'unknown') return restartRunController(previous.id);
@@ -186,7 +253,7 @@ export async function startRun(recordOrId) {
         root_flow_id: record.command_flow_id || '',
         source_run_id: record.id || '',
         name: record.name || '未命名作业',
-        mode: 'direct',
+        mode: runMode,
         status: 'preparing',
         config_json: config,
         snapshot_json: snapshot,
@@ -230,6 +297,10 @@ export async function startRun(recordOrId) {
     }
     await createRunTasks(taskRows);
     await addRunEvent({ runId: id, type: 'run_created', payload: { samples: plan.samples.length } });
+
+    if (runMode === 'slurm') {
+        return launchSlurmRun({ id, record, config, plan });
+    }
 
     try {
         if (!deployedControllerDir) deployedControllerDir = await deployController();

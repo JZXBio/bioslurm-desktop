@@ -70,15 +70,21 @@ function cleanupStaleTasks(rawState, root) {
 
 const runRoot = path.resolve(String(arg('root') || process.env.BIOSLURM_RUN_ROOT || ''));
 if (!runRoot) fail('missing --root');
-const planFile = path.join(runRoot, 'plan.json');
-const stateFile = path.join(runRoot, 'state.json');
-const controlFile = path.join(runRoot, 'control.json');
-const lockFile = path.join(runRoot, 'controller.lock');
-const heartbeatFile = path.join(runRoot, 'heartbeat.json');
-const logFile = path.join(runRoot, 'controller.log');
+const sampleFilter = String(arg('sample') || '').trim();
+const suffix = sampleFilter ? `.${sampleFilter.replace(/[^a-zA-Z0-9._-]+/g, '_')}` : '';
+const planFile = path.resolve(String(arg('plan') || path.join(runRoot, 'plan.json')));
+const stateFile = path.resolve(String(arg('state') || path.join(runRoot, `state${suffix}.json`)));
+const controlFile = path.join(runRoot, `control${suffix}.json`);
+const lockFile = path.join(runRoot, `controller${suffix}.lock`);
+const heartbeatFile = path.join(runRoot, `heartbeat${suffix}.json`);
+const logFile = path.join(runRoot, `controller${suffix}.log`);
 
 const plan = readJson(planFile, null);
 if (!plan || !Array.isArray(plan.samples)) fail('invalid plan.json');
+if (sampleFilter) {
+    plan.samples = plan.samples.filter((item) => item.sampleKey === sampleFilter);
+    if (plan.samples.length === 0) fail(`sample not found: ${sampleFilter}`);
+}
 if (!fs.existsSync(controlFile)) writeJsonAtomic(controlFile, { action: '', revision: 0 });
 
 const previous = readJson(lockFile, null);

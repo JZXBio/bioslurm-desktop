@@ -57,6 +57,11 @@ export function makeDefaultDraft() {
         flowName: '',
         runMode: 'direct',
         maxParallelSamples: 1,
+        slurmPartition: '',
+        slurmCpusPerSample: 8,
+        slurmMemory: '',
+        slurmTime: '',
+        slurmExtra: '',
         note: '',
     };
 }

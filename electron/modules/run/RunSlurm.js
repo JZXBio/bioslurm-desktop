@@ -1,0 +1,60 @@
+// electron/modules/run/RunSlurm.js
+import path from 'path';
+import { ensureRemoteDir, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
+
+function safeName(value) {
+    return String(value || 'sample').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 80) || 'sample';
+}
+
+export async function submitSampleJob({ session, sample, sampleId, plan, config, runRoot, controllerDir, nodeBin }) {
+    const sampleKey = sample.sampleKey;
+    const base = path.posix.join(runRoot, 'slurm', safeName(sampleId));
+    await ensureRemoteDir(base);
+    const planPath = `${base}/plan.json`;
+    const statePath = `${base}/state.json`;
+    const scriptPath = `${base}/job.sh`;
+    const outputPath = `${base}/slurm-%j.out`;
+    const samplePlan = { ...plan, samples: [sample] };
+    await writeRemoteJson(planPath, samplePlan);
+    const slurm = config.slurm || {};
+    const jobName = safeName(`bioslurm-${session.id}-${sampleKey}`);
+    const script = [
+        '#!/usr/bin/env bash',
+        'set -euo pipefail',
+        `#SBATCH --job-name=${jobName}`,
+        `#SBATCH --output=${outputPath}`,
+        `#SBATCH --error=${outputPath}`,
+        `#SBATCH --cpus-per-task=${Number(slurm.cpusPerSample) || 1}`,
+        slurm.partition ? `#SBATCH --partition=${slurm.partition}` : '',
+        slurm.memory ? `#SBATCH --mem=${slurm.memory}` : '',
+        slurm.time ? `#SBATCH --time=${slurm.time}` : '',
+        '',
+        `cd ${shQuote(runRoot)}`,
+        `${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(runRoot)} --plan ${shQuote(planPath)} --state ${shQuote(statePath)} --sample ${shQuote(sampleKey)}`,
+        '',
+    ].filter(Boolean).join('\n');
+    await uploadRemoteFile(scriptPath, script, '755');
+    const extra = slurm.extra ? `${slurm.extra} ` : '';
+    const command = `sbatch --parsable ${extra}${shQuote(scriptPath)}`;
+    const result = await runRemote(command);
+    const jobId = String(result?.stdout || '').trim().split(/\s+/).pop();
+    if (!jobId) throw new Error(`sbatch 未返回作业号: ${result?.stdout || ''}`);
+    return {
+        slurm_job_id: jobId,
+        state_file: statePath,
+        plan_file: planPath,
+        script_file: scriptPath,
+        partition: slurm.partition || '',
+        cpus: Number(slurm.cpusPerSample) || 1,
+        memory: slurm.memory || '',
+        time_limit: slurm.time || '',
+        status: 'submitted',
+        submitted_at: Date.now(),
+        raw_json: { command, stdout: String(result?.stdout || '').trim() },
+    };
+}
+
+export async function cancelSlurmJob(jobId) {
+    if (!jobId) return;
+    await runRemote(`scancel ${shQuote(String(jobId))}`);
+}

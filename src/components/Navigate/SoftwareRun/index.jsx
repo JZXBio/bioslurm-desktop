@@ -379,6 +379,13 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                             .filter(([, value]) => value !== undefined && value !== '')
                     ),
                     max_parallel_samples: Math.max(1, Number(draft.maxParallelSamples) || 1),
+                    slurm: {
+                        partition: draft.slurmPartition || '',
+                        cpusPerSample: Math.max(1, Number(draft.slurmCpusPerSample) || 1),
+                        memory: draft.slurmMemory || '',
+                        time: draft.slurmTime || '',
+                        extra: draft.slurmExtra || '',
+                    },
                     total_samples: totalSamples,
                 },
             });
@@ -459,6 +466,11 @@ export default function SoftwareRunWorkspace({ visible = true }) {
             flowName: run.command_flow_name || '',
             runMode: config.run_mode || 'direct',
             maxParallelSamples: Math.max(1, Number(config.max_parallel_samples) || 1),
+            slurmPartition: config.slurm?.partition || '',
+            slurmCpusPerSample: Math.max(1, Number(config.slurm?.cpusPerSample) || 8),
+            slurmMemory: config.slurm?.memory || '',
+            slurmTime: config.slurm?.time || '',
+            slurmExtra: config.slurm?.extra || '',
             note: config.note || '',
         });
         setInputValues(config.inputs || {});
@@ -1186,7 +1198,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         return true;
     };
     const allComplete = [1, 2, 3, 4, 5].every(stepComplete);
-    const canExecute = allComplete && draft.runMode === 'direct';
+    const canExecute = allComplete;
 
     return (
         <div ref={runRootRef} className="relative h-full w-full flex min-h-0 overflow-hidden bg-[#fafafa]">
@@ -1491,7 +1503,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                             className="px-3 py-1.5 text-[12px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-50"
                         >{saving ? '保存中...' : '保存'}</button>
                         {allComplete && (
-                            <button type="button" onClick={() => saveRun(true, true)} disabled={saving || !canExecute} title={draft.runMode === 'slurm' ? 'Slurm 暂未实现' : ''} className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50">执行</button>
+                            <button type="button" onClick={() => saveRun(true, true)} disabled={saving || !canExecute} className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50">执行</button>
                         )}
                         <button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
                     </div>
