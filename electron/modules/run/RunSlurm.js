@@ -1,6 +1,7 @@
 // electron/modules/run/RunSlurm.js
 import path from 'path';
 import { ensureRemoteDir, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
+import { normalizeSlurmState } from './SlurmState.js';
 
 function safeName(value) {
     return String(value || 'sample').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 80) || 'sample';
@@ -63,23 +64,6 @@ export async function submitSampleJob({ session, sample, sampleId, plan, config,
 export async function cancelSlurmJob(jobId) {
     if (!jobId) return;
     await runRemote(`scancel ${shQuote(String(jobId))}`);
-}
-
-function normalizeSlurmState(raw) {
-    const state = String(raw || '').trim().toUpperCase().split(/\s+/)[0];
-    if (!state) return { status: '', raw: '' };
-    if (['PENDING', 'CONFIGURING', 'REQUEUED', 'RESV_DEL_HOLD', 'SUSPENDED'].includes(state)) {
-        return { status: 'submitted', raw: state };
-    }
-    if (['RUNNING', 'COMPLETING', 'STAGE_OUT'].includes(state)) {
-        return { status: 'running', raw: state };
-    }
-    if (state === 'COMPLETED') return { status: 'completed', raw: state };
-    if (state === 'CANCELLED' || state === 'CANCELLED+') return { status: 'canceled', raw: state };
-    if (['FAILED', 'TIMEOUT', 'OUT_OF_MEMORY', 'NODE_FAIL', 'PREEMPTED', 'BOOT_FAIL', 'DEADLINE'].includes(state)) {
-        return { status: 'failed', raw: state };
-    }
-    return { status: 'submitted', raw: state };
 }
 
 export async function querySlurmJob(jobId) {
