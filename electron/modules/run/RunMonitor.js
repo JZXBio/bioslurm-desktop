@@ -3,7 +3,8 @@ import { getRunSession, updateRunSession, listRunSamples, listRunTasks, updateRu
 import { saveSoftwareRun } from '../../services/database/repositories/SoftwareRunRepository.js';
 import { getControllerStatus } from './RunControllerClient.js';
 import { readRemoteJson } from './RunSsh.js';
-import { querySlurmJob } from './RunSlurm.js';
+import { querySlurmJob, submitSampleJob } from './RunSlurm.js';
+import { resolveRemoteNode } from './RunLauncher.js';
 
 const TERMINAL = new Set(['completed', 'failed', 'canceled']);
 const ACTIVE = new Set(['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown']);
@@ -18,6 +19,53 @@ async function refreshSlurmRun(session) {
     if (jobs.length === 0) return session;
     const samples = await listRunSamples(session.id);
     const tasks = await listRunTasks(session.id);
+    const plan = session.plan_json || {};
+    const config = session.config_json || {};
+    const concurrency = Math.max(1, Number(session.max_parallel_samples) || 1);
+    let activeJobs = jobs.filter((job) => ['submitted', 'running'].includes(job.status)).length;
+    const queuedJobs = jobs.filter((job) => job.status === 'queued');
+    if (queuedJobs.length > 0 && activeJobs < concurrency && session.controller_instance) {
+        const nodeBin = await resolveRemoteNode().catch(() => '');
+        if (nodeBin) {
+            for (const job of queuedJobs) {
+                if (activeJobs >= concurrency) break;
+                const sample = (plan.samples || []).find((item) => item.sampleKey === job.sample_key);
+                if (!sample) continue;
+                try {
+                    const submitted = await submitSampleJob({
+                        session: { id: session.id, name: session.name || '' },
+                        sample,
+                        sampleId: job.sample_id,
+                        plan,
+                        config,
+                        runRoot: session.remote_root,
+                        controllerDir: session.controller_instance,
+                        nodeBin,
+                    });
+                    const updatedJob = await upsertRunSlurmJob({
+                        ...job,
+                        ...submitted,
+                    });
+                    Object.assign(job, updatedJob || submitted);
+                    activeJobs += 1;
+                    await addRunEvent({
+                        runId: session.id,
+                        sampleId: job.sample_id,
+                        type: 'slurm_job_submitted',
+                        payload: { sampleKey: job.sample_key, slurmJobId: submitted.slurm_job_id },
+                    });
+                } catch (error) {
+                    await upsertRunSlurmJob({
+                        ...job,
+                        status: 'failed',
+                        error: error.message,
+                        finished_at: now,
+                    }).catch(() => {});
+                    job.status = 'failed';
+                }
+            }
+        }
+    }
     let completed = 0;
     let failed = 0;
     let allTerminal = true;

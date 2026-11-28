@@ -148,9 +148,27 @@ async function launchSlurmRun({ id, record, config, plan }) {
     if (!deployedControllerDir) deployedControllerDir = await deployController();
     const nodeBin = await resolveRemoteNode();
     const submitted = [];
+    const concurrency = Math.max(1, Number(config.max_parallel_samples) || 1);
+    let started = 0;
     try {
         for (const sample of plan.samples) {
             const sampleId = makeSampleId(id, sample.sampleIndex);
+            if (started >= concurrency) {
+                await upsertRunSlurmJob({
+                    id: `slurm_${id}_${sampleId}`,
+                    run_id: id,
+                    sample_id: sampleId,
+                    sample_key: sample.sampleKey,
+                    slurm_job_id: '',
+                    status: 'queued',
+                    partition: config.slurm?.partition || '',
+                    cpus: Number(config.slurm?.cpusPerSample) || 1,
+                    memory: config.slurm?.memory || '',
+                    time_limit: config.slurm?.time || '',
+                    submitted_at: Date.now(),
+                });
+                continue;
+            }
             const job = await submitSampleJob({
                 session: { id, name: record.name || '' },
                 sample,
@@ -168,6 +186,7 @@ async function launchSlurmRun({ id, record, config, plan }) {
                 sample_key: sample.sampleKey,
             });
             submitted.push(job.slurm_job_id);
+            started += 1;
             await addRunEvent({
                 runId: id,
                 sampleId,
