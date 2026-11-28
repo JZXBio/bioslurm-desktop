@@ -105,6 +105,20 @@ function collectBranchSpecs(flow, entries, seqByNode, edgeMap) {
     });
 }
 
+function collectMergeSpecs(flow, entries, branchSpecs, seqByNode, edgeMap) {
+    const mergeNodes = (flow?.nodes || []).filter((node) => isBranchNode(node) && branchKindOf(node) === 'route_merge');
+    return mergeNodes.map((node, index) => {
+        const incoming = (edgeMap.get(node.id) || []).filter((mapping) => seqByNode.has(mapping.fromNodeId));
+        const mergeKey = incoming.find((mapping) => mapping.branchKey)?.branchKey || '';
+        return {
+            nodeId: node.id,
+            seq: entries.length + branchSpecs.length + index,
+            incoming: incoming.map((mapping) => mapping.fromNodeId),
+            mergeKey,
+        };
+    });
+}
+
 function buildNodeDependencies(flow, commandNodeIds, providedEdgeMap = null) {
     const edgeMap = providedEdgeMap || buildEdgeMap(flow);
     const cache = new Map();
@@ -430,7 +444,7 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const supportedNodeTypes = new Set(['command', 'input', 'output', 'flow', 'branch']);
     const unsupportedNodes = (flow?.nodes || []).filter((node) => {
         if (!node?.node_type) return false;
-        if (node.node_type === 'branch') return branchKindOf(node) !== 'route_split';
+        if (node.node_type === 'branch') return !['route_split', 'route_merge'].includes(branchKindOf(node));
         return !supportedNodeTypes.has(String(node.node_type));
     });
     if (unsupportedNodes.length > 0) {
@@ -445,11 +459,13 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const nodeDependencies = buildNodeDependencies(flow, commandNodeIds, edgeMap);
     const seqByNode = new Map(entries.map((entry, seq) => [entry.nodeId, seq]));
     const branchSpecs = collectBranchSpecs(flow, entries, seqByNode, edgeMap);
+    const mergeSpecs = collectMergeSpecs(flow, entries, branchSpecs, seqByNode, edgeMap);
     const sampleInputs = buildSampleInputs(config);
 
     const samples = sampleInputs.map((sample, sampleIndex) => {
         const branchGates = new Map();
         const branchTaskKeys = new Map();
+        const mergeTaskKeys = new Map();
         for (const spec of branchSpecs) {
             branchTaskKeys.set(spec.nodeId, `${sampleIndex}:${spec.nodeId}:${spec.seq}`);
             for (const target of spec.outgoing) {
@@ -459,6 +475,9 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                     branchNo: target.branchNo,
                 });
             }
+        }
+        for (const spec of mergeSpecs) {
+            mergeTaskKeys.set(spec.nodeId, `${sampleIndex}:${spec.nodeId}:${spec.seq}`);
         }
         const globalInputs = new Map();
         for (const [key, value] of Object.entries(sample.values || {})) {
@@ -493,6 +512,15 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 const branchKey = gates[0].branchTaskKey;
                 if (!task.dependsOn.includes(branchKey)) task.dependsOn.push(branchKey);
             }
+            for (const spec of mergeSpecs) {
+                const fromMerge = (edgeMap.get(entry.nodeId) || []).some((mapping) => mapping.fromNodeId === spec.nodeId);
+                if (fromMerge) {
+                    const mergeKey = mergeTaskKeys.get(spec.nodeId);
+                    const incomingKeys = new Set(spec.incoming.map((nodeId) => `${sampleIndex}:${nodeId}:${seqByNode.get(nodeId)}`));
+                    task.dependsOn = task.dependsOn.filter((key) => !incomingKeys.has(key));
+                    if (!task.dependsOn.includes(mergeKey)) task.dependsOn.push(mergeKey);
+                }
+            }
             return task;
         });
         for (const spec of branchSpecs) {
@@ -516,6 +544,29 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 cpu: 1,
                 branchConfig: spec.config,
                 sourceTaskKey,
+                status: 'pending',
+            });
+        }
+        for (const spec of mergeSpecs) {
+            const mergeTaskKey = mergeTaskKeys.get(spec.nodeId);
+            const dependsOn = spec.incoming
+                .filter((nodeId) => seqByNode.has(nodeId))
+                .map((nodeId) => `${sampleIndex}:${nodeId}:${seqByNode.get(nodeId)}`);
+            tasks.push({
+                id: `task_${runId}_${sampleIndex}_${spec.seq}`,
+                taskKey: mergeTaskKey,
+                seq: spec.seq,
+                nodeId: spec.nodeId,
+                logicalPath: `汇合 / ${nodeById.get(spec.nodeId)?.snapshot?.name || spec.nodeId}`,
+                dirName: taskDirName(spec.seq, spec.nodeId),
+                kind: 'merge',
+                command: '',
+                unresolved: [],
+                links: [],
+                placeholders: {},
+                dependsOn,
+                cpu: 1,
+                mergeKey: spec.mergeKey,
                 status: 'pending',
             });
         }

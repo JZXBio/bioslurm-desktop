@@ -197,7 +197,26 @@ async function executeBranchTask(ctx, sample, task, taskState) {
     return 'completed';
 }
 
+async function executeMergeTask(ctx, sample, task, taskState) {
+    const mergeKey = String(task.mergeKey || '');
+    let active = true;
+    if (mergeKey) {
+        const [splitNodeId, branchNo] = mergeKey.split(':');
+        const branchTask = (sample.tasks || []).find((item) => item.kind === 'branch' && item.nodeId === splitNodeId);
+        const branchState = branchTask ? ctx.state.samples?.[sample.sampleKey]?.tasks?.[branchTask.taskKey] : null;
+        active = !!branchState && Number(branchState.branchNo) === Number(branchNo);
+    }
+    taskState.status = active ? 'completed' : 'skipped';
+    taskState.startedAt = Date.now();
+    taskState.finishedAt = Date.now();
+    taskState.error = active ? null : '分支未选中，汇合跳过';
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `merge ${active ? 'completed' : 'skipped'} ${sample.sampleKey}/${task.taskKey}`);
+    return taskState.status;
+}
+
 async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
+    if (task.kind === 'merge') return executeMergeTask(ctx, sample, task, taskState);
     if (task.kind === 'branch') return executeBranchTask(ctx, sample, task, taskState);
     if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) return 'canceled';
     const paths = prepareTaskFiles(ctx, sample, task, taskByNodeId);
@@ -309,7 +328,7 @@ async function runSample(ctx, sample, taskByNodeId) {
                         continue;
                     }
                 }
-                if (deps.some((key) => skipped.has(key))) {
+                if (task.kind !== 'merge' && deps.some((key) => skipped.has(key))) {
                     taskState.status = 'skipped';
                     taskState.finishedAt = Date.now();
                     taskState.error = '上游分支未选中';

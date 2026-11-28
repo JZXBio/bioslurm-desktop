@@ -65,12 +65,17 @@ const assert = require('assert');
             { id: 'b2', node_type: 'branch', snapshot: { kind: 'branch', name: 'route', branchKind: 'route_split', extractor: { branches: [{ sourceKey: 'stdout', extractions: [{ method: 'all', judgments: [{ mode: 'exists' }] }] }] } } },
             { id: 'b3', node_type: 'command', snapshot: { kind: 'command', name: 'yes', raw_command: 'echo YES', inputList: [], outputList: [], placeholders: [], resources: { cpu: 1 } } },
             { id: 'b4', node_type: 'command', snapshot: { kind: 'command', name: 'no', raw_command: 'echo NO', inputList: [], outputList: [], placeholders: [], resources: { cpu: 1 } } },
+            { id: 'm1', node_type: 'branch', snapshot: { kind: 'branch', name: 'merge', branchKind: 'route_merge', branchMode: 'merger' } },
+            { id: 'b5', node_type: 'command', snapshot: { kind: 'command', name: 'after', raw_command: 'echo AFTER', inputList: [], outputList: [], placeholders: [], resources: { cpu: 1 } } },
         ],
         edges: [],
         edge_meta: {
             'b1|b2': { mapping: [{ from: 0, to: 0, fromSlotId: 'out', toSlotId: 'in' }] },
             'b2|b3': { branchNo: 1, mapping: [{ from: 0, to: 0, fromSlotId: 'out', toSlotId: 'in' }] },
             'b2|b4': { branchNo: 2, mapping: [{ from: 0, to: 0, fromSlotId: 'out', toSlotId: 'in' }] },
+            'b3|m1': { branchKey: 'b2:1', mapping: [{ from: 0, to: 0, fromSlotId: 'out', toSlotId: 'in' }] },
+            'b4|m1': { branchKey: 'b2:2', mapping: [{ from: 0, to: 0, fromSlotId: 'out', toSlotId: 'in' }] },
+            'm1|b5': { mapping: [{ from: 0, to: 0, fromSlotId: 'out', toSlotId: 'in' }] },
         },
     };
     const branchPlan = buildRunPlan({
@@ -80,11 +85,16 @@ const assert = require('assert');
     });
     const branchTasks = branchPlan.samples[0].tasks;
     assert.strictEqual(branchTasks.filter((task) => task.kind === 'branch').length, 1);
+    assert.strictEqual(branchTasks.filter((task) => task.kind === 'merge').length, 1);
     const yesTask = branchTasks.find((task) => task.nodeId === 'b3');
     const noTask = branchTasks.find((task) => task.nodeId === 'b4');
+    const mergeTask = branchTasks.find((task) => task.kind === 'merge');
+    const afterTask = branchTasks.find((task) => task.nodeId === 'b5');
     assert.strictEqual(yesTask.gate.branchNo, 1);
     assert.strictEqual(noTask.gate.branchNo, 2);
     assert.ok(yesTask.dependsOn.includes(yesTask.gate.branchTaskKey));
+    assert.strictEqual(mergeTask.mergeKey, 'b2:1');
+    assert.ok(afterTask.dependsOn.includes(mergeTask.taskKey));
 
     console.log('planner tests passed');
 })().catch((error) => {
