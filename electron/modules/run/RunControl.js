@@ -38,6 +38,7 @@ export async function cancelRun(id) {
     if (session.mode === 'slurm') {
         const jobs = await listRunSlurmJobs(session.id);
         await Promise.all(jobs.map(async (job) => {
+            if (['completed', 'failed', 'canceled'].includes(job.status)) return;
             await cancelSlurmJob(job.slurm_job_id).catch(() => {});
             await upsertRunSlurmJob({ ...job, status: 'canceled', finished_at: Date.now() }).catch(() => {});
         }));
@@ -58,6 +59,7 @@ export async function cancelSampleRun(id, sampleKey) {
         const jobs = await listRunSlurmJobs(session.id);
         const job = jobs.find((item) => item.sample_key === sampleKey);
         if (job) {
+            if (['completed', 'failed', 'canceled'].includes(job.status)) return getRunSession(id);
             if (job.slurm_job_id) await cancelSlurmJob(job.slurm_job_id).catch(() => {});
             await upsertRunSlurmJob({ ...job, status: 'canceled', finished_at: Date.now() }).catch(() => {});
         }
