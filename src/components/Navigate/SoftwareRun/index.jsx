@@ -260,6 +260,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
     const [pathPicker, setPathPicker] = useState({ open: false, mode: 'dir', target: null, path: '', input: '', entries: [], loading: false, error: '', history: [] });
     const [pickerMenu, setPickerMenu] = useState(null);
     const [pickerNewFolder, setPickerNewFolder] = useState(null);
+    const [pickerDelete, setPickerDelete] = useState(null);
     const [pickerFilter, setPickerFilter] = useState('');
     const [pickerShowFolders, setPickerShowFolders] = useState(true);
     const [pickerShowFiles, setPickerShowFiles] = useState(true);
@@ -1020,6 +1021,42 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         const path = joinRunPath(pathPicker.path, value);
         await window.electronAPI.sshExec(`mkdir -p -- ${shellQuotePath(path)}`);
         setPickerNewFolder(null);
+        loadPickerPath(pathPicker.path, false);
+    };
+
+    const deletePickerEntry = async () => {
+        const entry = pickerDelete;
+        if (!entry || !window.electronAPI?.sshExec) return;
+        const res = await window.electronAPI.sshExec(`rm -rf -- ${shellQuotePath(entry.path)}`);
+        if (!res?.success) {
+            setPathPicker((prev) => ({ ...prev, error: res?.stderr || '删除失败' }));
+            setPickerDelete(null);
+            return;
+        }
+        const target = pathPicker.target;
+        const normalized = String(entry.path || '').replace(/\/+$/, '');
+        setInputMeta((prev) => {
+            const current = prev[target]?.files;
+            if (!Array.isArray(current)) return prev;
+            return {
+                ...prev,
+                [target]: {
+                    ...(prev[target] || {}),
+                    files: current.filter((file) => {
+                        const value = String(file || '').replace(/\/+$/, '');
+                        return value !== normalized && !value.startsWith(`${normalized}/`);
+                    }),
+                },
+            };
+        });
+        setInputValues((prev) => {
+            if (!Object.prototype.hasOwnProperty.call(prev, target)) return prev;
+            const value = String(prev[target] || '').replace(/\/+$/, '');
+            if (value !== normalized && !value.startsWith(`${normalized}/`)) return prev;
+            return { ...prev, [target]: '' };
+        });
+        setPickerDelete(null);
+        setPickerMenu(null);
         loadPickerPath(pathPicker.path, false);
     };
 
@@ -1946,6 +1983,19 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                                     className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
                                 >导入右侧</button>
                             )}
+                            {pickerMenu.entry && (
+                                <>
+                                    <div className="h-px bg-[#eee]" />
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setPickerDelete(pickerMenu.entry);
+                                            setPickerMenu(null);
+                                        }}
+                                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#b03030] hover:bg-[#fdecec]"
+                                    >删除{pickerMenu.entry.isDirectory ? '文件夹' : '文件'}</button>
+                                </>
+                            )}
                         </div>
                     )}
 
@@ -1964,6 +2014,26 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                                 <div className="mt-3 flex justify-end gap-2">
                                     <button type="button" onClick={() => setPickerNewFolder(null)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
                                     <button type="button" onClick={createPickerFolder} disabled={!pickerNewFolder.name.trim()} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white disabled:opacity-50">创建</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {pickerDelete && (
+                        <div className="fixed inset-0 z-[170] bg-black/20 flex items-center justify-center" onMouseDown={(event) => { event.stopPropagation(); setPickerDelete(null); }}>
+                            <div className="w-[360px] bg-white rounded-lg shadow-2xl p-3" onMouseDown={(event) => event.stopPropagation()}>
+                                <div className="text-[12px] font-semibold text-[#b03030]">
+                                    删除{pickerDelete.isDirectory ? '文件夹' : '文件'}
+                                </div>
+                                <div className="mt-2 text-[11px] text-[#555] break-all">
+                                    {pickerDelete.path}
+                                </div>
+                                <div className="mt-2 text-[11px] text-[#999]">
+                                    此操作不可恢复。
+                                </div>
+                                <div className="mt-3 flex justify-end gap-2">
+                                    <button type="button" onClick={() => setPickerDelete(null)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
+                                    <button type="button" onClick={deletePickerEntry} className="px-3 py-1.5 text-[12px] rounded bg-[#c0392b] text-white">删除</button>
                                 </div>
                             </div>
                         </div>
