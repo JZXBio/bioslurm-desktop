@@ -87,6 +87,11 @@ export default function RunProgressModal({ runId, onClose }) {
     const samples = detail?.samples || [];
     const tasks = detail?.tasks || [];
     const slurmJobs = detail?.slurmJobs || [];
+    const slurmCounts = slurmJobs.reduce((acc, job) => {
+        const key = ['queued', 'submitted', 'running', 'completed', 'failed', 'canceled'].includes(job.status) ? job.status : 'submitted';
+        acc[key] = (acc[key] || 0) + 1;
+        return acc;
+    }, {});
     const active = session?.status && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown'].includes(session.status);
     const completed = samples.filter((sample) => sample.status === 'completed').length;
     const failed = samples.filter((sample) => sample.status === 'failed').length;
@@ -210,6 +215,26 @@ export default function RunProgressModal({ runId, onClose }) {
                                     </div>
                                 )}
                             </div>
+
+                            {session.mode === 'slurm' && slurmJobs.length > 0 && (
+                                <div className="rounded-lg border border-[#e5e5e5] bg-[#fafafa] px-2.5 py-2">
+                                    <div className="flex items-center justify-between text-[10px] text-[#666]">
+                                        <span>Slurm 作业</span>
+                                        <span className="font-mono">{slurmJobs.length}</span>
+                                    </div>
+                                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[#888]">
+                                        <span>排队 {slurmCounts.queued || 0}</span>
+                                        <span>已提交 {slurmCounts.submitted || 0}</span>
+                                        <span>运行 {slurmCounts.running || 0}</span>
+                                        <span>完成 {slurmCounts.completed || 0}</span>
+                                        <span>失败 {slurmCounts.failed || 0}</span>
+                                        <span>取消 {slurmCounts.canceled || 0}</span>
+                                    </div>
+                                    <div className="mt-1 text-[10px] text-[#999]">
+                                        分区 {slurmJobs[0].partition || '-'} · 每样本 CPU {slurmJobs[0].cpus || '-'} · 并行上限 {session.max_parallel_samples || 1}
+                                    </div>
+                                </div>
+                            )}
 
                             <div className="flex items-center gap-1.5">
                                 {session.status === 'running' && session.mode !== 'slurm' && <button type="button" disabled={!!busy} onClick={() => control('runPause')} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">暂停</button>}
