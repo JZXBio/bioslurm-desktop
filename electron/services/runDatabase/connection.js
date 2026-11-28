@@ -48,6 +48,15 @@ export function initRunDatabase() {
         if (!slurmColumns.some((column) => column.name === 'heartbeat_file')) {
             await executeOn(instance, 'ALTER TABLE run_slurm_job ADD COLUMN heartbeat_file TEXT');
         }
+        const taskColumns = await new Promise((resolve, reject) => {
+            instance.all('PRAGMA table_info(run_task)', (err, rows) => (err ? reject(err) : resolve(rows || [])));
+        });
+        if (!taskColumns.some((column) => column.name === 'branch_no')) {
+            await executeOn(instance, 'ALTER TABLE run_task ADD COLUMN branch_no INTEGER');
+        }
+        if (!taskColumns.some((column) => column.name === 'branch_value')) {
+            await executeOn(instance, 'ALTER TABLE run_task ADD COLUMN branch_value TEXT');
+        }
         await executeOn(instance, 'INSERT OR REPLACE INTO run_schema(key, value) VALUES (?, ?)', ['version', String(SCHEMA_VERSION)]);
         db = instance;
         return db;

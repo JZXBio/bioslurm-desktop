@@ -189,6 +189,8 @@ async function refreshSlurmRun(session) {
                         started_at: remoteTask.startedAt || task.started_at,
                         finished_at: remoteTask.finishedAt || task.finished_at,
                         error: remoteTask.error || null,
+                        branch_no: remoteTask.branchNo ?? task.branch_no,
+                        branch_value: remoteTask.branchValue ?? task.branch_value,
                     });
                 }
             }

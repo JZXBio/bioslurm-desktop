@@ -344,7 +344,10 @@ export default function RunProgressModal({ runId, onClose }) {
                                                                 onClick={() => openLogs(task)}
                                                                 className="grid grid-cols-[minmax(0,1fr)_80px] gap-2 items-center text-[10px] py-0.5 text-left rounded hover:bg-[#eef5ff] px-1"
                                                             >
-                                                                <span className="truncate text-[#555]" title={task.logical_path}>{task.logical_path || task.node_id}</span>
+                                                                <span className="truncate text-[#555]" title={task.logical_path}>
+                                                                    {task.logical_path || task.node_id}
+                                                                    {task.branch_no ? ` · 分支 ${task.branch_no}` : ''}
+                                                                </span>
                                                                 <Badge status={task.status} />
                                                             </button>
                                                         ))}
