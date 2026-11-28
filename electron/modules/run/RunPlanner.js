@@ -44,8 +44,34 @@ function buildEdgeMap(flow) {
     return map;
 }
 
-function buildNodeDependencies(flow, commandNodeIds) {
-    const edgeMap = buildEdgeMap(flow);
+function collectFlowGraph(content, nodes = new Map(), edgeMap = new Map()) {
+    if (!content || typeof content !== 'object') return { nodes, edgeMap };
+    for (const [key, meta] of Object.entries(content.edge_meta || {})) {
+        const [fromNodeId, toNodeId] = String(key).split('|');
+        for (const item of meta?.mapping || []) {
+            if (!edgeMap.has(toNodeId)) edgeMap.set(toNodeId, []);
+            const target = edgeMap.get(toNodeId);
+            const duplicate = target.some((mapping) => mapping.fromNodeId === fromNodeId
+                && mapping.fromSlotId === item.fromSlotId
+                && mapping.toSlotId === item.toSlotId);
+            if (!duplicate) {
+                target.push({
+                    fromNodeId,
+                    fromSlotId: item.fromSlotId,
+                    toSlotId: item.toSlotId,
+                });
+            }
+        }
+    }
+    for (const node of content.nodes || []) {
+        if (node?.id) nodes.set(node.id, node);
+        if (node?.snapshot) collectFlowGraph(node.snapshot, nodes, edgeMap);
+    }
+    return { nodes, edgeMap };
+}
+
+function buildNodeDependencies(flow, commandNodeIds, providedEdgeMap = null) {
+    const edgeMap = providedEdgeMap || buildEdgeMap(flow);
     const cache = new Map();
 
     function upstreamCommands(nodeId, seen = new Set()) {
@@ -328,7 +354,7 @@ function orderCommandEntries(entries, flow) {
 
 export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const flow = snapshot.flow || config.flow_snapshot || {};
-    const supportedNodeTypes = new Set(['command', 'input', 'output']);
+    const supportedNodeTypes = new Set(['command', 'input', 'output', 'flow']);
     const unsupportedNodes = (flow?.nodes || []).filter((node) => (
         node?.node_type && !supportedNodeTypes.has(String(node.node_type))
     ));
@@ -337,10 +363,11 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
         throw new Error(`流程包含暂不支持的节点类型（${types}），请先使用单层命令流程`);
     }
     const entries = orderCommandEntries(collectCommandNodes(flow), flow);
-    const nodeById = new Map((flow?.nodes || []).map((node) => [node.id, node]));
-    const edgeMap = buildEdgeMap(flow);
+    const graph = collectFlowGraph(flow);
+    const nodeById = graph.nodes;
+    const edgeMap = graph.edgeMap;
     const commandNodeIds = new Set(entries.map((entry) => entry.nodeId));
-    const nodeDependencies = buildNodeDependencies(flow, commandNodeIds);
+    const nodeDependencies = buildNodeDependencies(flow, commandNodeIds, edgeMap);
     const seqByNode = new Map(entries.map((entry, seq) => [entry.nodeId, seq]));
     const sampleInputs = buildSampleInputs(config);
 
