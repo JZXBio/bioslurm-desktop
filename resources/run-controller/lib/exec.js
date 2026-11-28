@@ -15,6 +15,7 @@ function runCommand({ command, cwd, stdoutPath, stderrPath, env, onChild }) {
                 cwd,
                 env: { ...process.env, ...env },
                 stdio: ['ignore', 'pipe', 'pipe'],
+                detached: true,
             });
         } catch (error) {
             try { stdout.end(); stderr.end(); } catch { /* ignore */ }

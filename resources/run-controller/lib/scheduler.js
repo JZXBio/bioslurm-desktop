@@ -10,6 +10,21 @@ function readControl(file) {
     return readJson(file, { action: '', revision: 0 });
 }
 
+function killTaskGroup(child) {
+    if (!child?.pid) return;
+    try {
+        process.kill(-child.pid, 'SIGTERM');
+    } catch {
+        try { child.kill('SIGTERM'); } catch { /* ignore */ }
+    }
+}
+
+function cancelChildren(ctx) {
+    for (const child of ctx.children.values()) {
+        killTaskGroup(child);
+    }
+}
+
 function taskPaths(runRoot, sample, task) {
     const dir = path.join(runRoot, 'samples', sample.dirName, 'tasks', task.dirName);
     return {
@@ -124,6 +139,17 @@ async function runSample(ctx, sample, taskByNodeId) {
             onChild: (child) => ctx.children.set(task.taskKey, child),
         });
         ctx.children.delete(task.taskKey);
+        if (ctx.cancelled) {
+            taskState.status = 'canceled';
+            taskState.finishedAt = Date.now();
+            taskState.error = '已取消';
+            writeJsonAtomic(paths.status, taskState);
+            saveState(ctx.stateFile, ctx.state);
+            sampleState.status = 'canceled';
+            sampleState.finishedAt = Date.now();
+            saveState(ctx.stateFile, ctx.state);
+            return;
+        }
         taskState.exitCode = result.exitCode;
         taskState.finishedAt = Date.now();
         taskState.error = result.error;
@@ -152,65 +178,88 @@ async function runScheduler(ctx) {
     const running = new Map();
     let paused = false;
 
-    while (true) {
-        const control = readControl(ctx.controlFile);
-        if (control.action === 'cancel') {
+    const cancelWatcher = setInterval(() => {
+        try {
+            const control = readControl(ctx.controlFile);
+            if (control.action !== 'cancel' || ctx.cancelled) return;
             ctx.cancelled = true;
-            for (const child of ctx.children.values()) {
-                try { child.kill('SIGTERM'); } catch { /* ignore */ }
-            }
+            cancelChildren(ctx);
             ctx.state.status = 'canceled';
             ctx.state.finishedAt = Date.now();
             saveState(ctx.stateFile, ctx.state);
-            return;
-        }
-        if (control.action === 'pause') paused = true;
-        if (control.action === 'resume') paused = false;
+            appendLine(path.join(ctx.runRoot, 'controller.log'), 'cancel requested while task running');
+        } catch { /* ignore */ }
+    }, 300);
 
-        if (paused && running.size === 0) {
-            ctx.state.status = 'paused';
-            saveState(ctx.stateFile, ctx.state);
-            await new Promise((resolve) => setTimeout(resolve, 1000));
-            continue;
-        }
-        if (!paused) {
-            ctx.state.status = 'running';
-            while (running.size < maxParallel) {
-                const key = pending()[0];
-                if (!key) break;
-                const sample = ctx.plan.samples.find((item) => item.sampleKey === key);
-                if (!sample) break;
-                ctx.state.samples[key].status = 'starting';
-                saveState(ctx.stateFile, ctx.state);
-                const taskByNodeId = new Map((sample.tasks || []).map((task) => [task.nodeId, task]));
-                const promise = runSample(ctx, sample, taskByNodeId)
-                    .catch((error) => {
-                        const state = ctx.state.samples[key];
-                        state.status = 'failed';
-                        state.finishedAt = Date.now();
-                        state.error = error.message;
-                        saveState(ctx.stateFile, ctx.state);
-                    })
-                    .finally(() => running.delete(key));
-                running.set(key, promise);
+    try {
+        while (true) {
+            if (ctx.cancelled) {
+                if (ctx.state.status !== 'canceled') {
+                    ctx.state.status = 'canceled';
+                    ctx.state.finishedAt = Date.now();
+                    saveState(ctx.stateFile, ctx.state);
+                }
+                return;
             }
-        }
-
-        if (running.size === 0) {
-            const remaining = Object.values(ctx.state.samples).some((sample) => ['pending', 'starting', 'running'].includes(sample.status));
-            if (!remaining) {
-                const failed = Object.values(ctx.state.samples).some((sample) => sample.status === 'failed');
-                ctx.state.status = failed ? 'failed' : 'completed';
+            const control = readControl(ctx.controlFile);
+            if (control.action === 'cancel') {
+                ctx.cancelled = true;
+                cancelChildren(ctx);
+                ctx.state.status = 'canceled';
                 ctx.state.finishedAt = Date.now();
                 saveState(ctx.stateFile, ctx.state);
                 return;
             }
+            if (control.action === 'pause') paused = true;
+            if (control.action === 'resume') paused = false;
+
+            if (paused && running.size === 0) {
+                ctx.state.status = 'paused';
+                saveState(ctx.stateFile, ctx.state);
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+                continue;
+            }
+            if (!paused) {
+                ctx.state.status = 'running';
+                while (running.size < maxParallel) {
+                    const key = pending()[0];
+                    if (!key) break;
+                    const sample = ctx.plan.samples.find((item) => item.sampleKey === key);
+                    if (!sample) break;
+                    ctx.state.samples[key].status = 'starting';
+                    saveState(ctx.stateFile, ctx.state);
+                    const taskByNodeId = new Map((sample.tasks || []).map((task) => [task.nodeId, task]));
+                    const promise = runSample(ctx, sample, taskByNodeId)
+                        .catch((error) => {
+                            const state = ctx.state.samples[key];
+                            state.status = 'failed';
+                            state.finishedAt = Date.now();
+                            state.error = error.message;
+                            saveState(ctx.stateFile, ctx.state);
+                        })
+                        .finally(() => running.delete(key));
+                    running.set(key, promise);
+                }
+            }
+
+            if (running.size === 0) {
+                const remaining = Object.values(ctx.state.samples).some((sample) => ['pending', 'starting', 'running'].includes(sample.status));
+                if (!remaining) {
+                    const failed = Object.values(ctx.state.samples).some((sample) => sample.status === 'failed');
+                    ctx.state.status = failed ? 'failed' : 'completed';
+                    ctx.state.finishedAt = Date.now();
+                    saveState(ctx.stateFile, ctx.state);
+                    return;
+                }
+            }
+            if (running.size > 0) {
+                await Promise.race(running.values());
+            } else {
+                await new Promise((resolve) => setTimeout(resolve, 500));
+            }
         }
-        if (running.size > 0) {
-            await Promise.race(running.values());
-        } else {
-            await new Promise((resolve) => setTimeout(resolve, 500));
-        }
+    } finally {
+        clearInterval(cancelWatcher);
     }
 }
 
