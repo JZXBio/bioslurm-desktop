@@ -93,7 +93,45 @@ function buildNodeDependencies(flow, commandNodeIds, providedEdgeMap = null) {
 
     const result = new Map();
     for (const nodeId of commandNodeIds) {
-        result.set(nodeId, upstreamCommands(nodeId));
+        result.set(nodeId, new Set(upstreamCommands(nodeId)));
+    }
+
+    // 嵌套流程的边界：父流程连到 flow 节点时，内部入口命令继承父流程依赖；
+    // flow 节点连到父流程命令时，下游命令依赖内部出口命令。
+    for (const node of flow?.nodes || []) {
+        if (node?.node_type !== 'flow' && node?.snapshot?.kind !== 'flow') continue;
+        const innerEntries = collectCommandNodes(node.snapshot || {});
+        if (innerEntries.length === 0) continue;
+        const innerIds = new Set(innerEntries.map((entry) => entry.nodeId));
+        const innerEdges = buildEdgeMap(node.snapshot || {});
+        const hasIncoming = new Set();
+        const hasOutgoing = new Set();
+        for (const [toNodeId, mappings] of innerEdges) {
+            for (const mapping of mappings) {
+                if (innerIds.has(mapping.fromNodeId) && innerIds.has(toNodeId)) {
+                    hasOutgoing.add(mapping.fromNodeId);
+                    hasIncoming.add(toNodeId);
+                }
+            }
+        }
+        const entries = [...innerIds].filter((id) => !hasIncoming.has(id));
+        const exits = [...innerIds].filter((id) => !hasOutgoing.has(id));
+        const parentInputs = edgeMap.get(node.id) || [];
+        for (const entry of entries) {
+            const deps = result.get(entry);
+            if (!deps) continue;
+            for (const mapping of parentInputs) {
+                if (commandNodeIds.has(mapping.fromNodeId)) deps.add(mapping.fromNodeId);
+                else for (const parent of upstreamCommands(mapping.fromNodeId)) deps.add(parent);
+            }
+        }
+        for (const [targetId, mappings] of edgeMap) {
+            if (!commandNodeIds.has(targetId)) continue;
+            if (!mappings.some((mapping) => mapping.fromNodeId === node.id)) continue;
+            const deps = result.get(targetId);
+            if (!deps) continue;
+            for (const exit of exits) deps.add(exit);
+        }
     }
     return result;
 }

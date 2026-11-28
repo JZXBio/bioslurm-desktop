@@ -18,9 +18,12 @@ const assert = require('assert');
                 edges: [],
                 edge_meta: { 'c1|c2': { mapping: [{ from: 0, to: 0, fromSlotId: 'out', toSlotId: 'in' }] } },
             },
+        }, {
+            id: 'c3', node_type: 'command',
+            snapshot: { kind: 'command', name: 'three', raw_command: 'echo THREE', inputList: [], outputList: [], placeholders: [], resources: { cpu: 1 } },
         }],
         edges: [],
-        edge_meta: {},
+        edge_meta: { 'f1|c3': { mapping: [{ from: 0, to: 0, fromSlotId: 'out', toSlotId: 'in' }] } },
     };
     const plan = buildRunPlan({
         runId: 'planner-test',
@@ -28,10 +31,12 @@ const assert = require('assert');
         snapshot: { flow },
     });
     const tasks = plan.samples[0].tasks;
-    assert.strictEqual(tasks.length, 2);
-    assert.strictEqual(tasks[0].dependsOn.length, 0);
-    assert.deepStrictEqual(tasks[1].dependsOn, [`0:${tasks[0].nodeId}:0`]);
-    assert.strictEqual(tasks[1].cpu, 2);
+    const byNode = new Map(tasks.map((task) => [task.nodeId, task]));
+    assert.strictEqual(tasks.length, 3);
+    assert.strictEqual(byNode.get('c1').dependsOn.length, 0);
+    assert.deepStrictEqual(byNode.get('c2').dependsOn, [byNode.get('c1').taskKey]);
+    assert.strictEqual(byNode.get('c2').cpu, 2);
+    assert.deepStrictEqual(byNode.get('c3').dependsOn, [byNode.get('c2').taskKey]);
 
     let unsupported = false;
     try {
