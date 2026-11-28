@@ -12,6 +12,7 @@ import {
     updateRunSession,
     createRunSamples,
     createRunTasks,
+    createRunTaskDeps,
     listRunSamples,
     listRunTasks,
     updateRunSample,
@@ -323,6 +324,18 @@ export async function startRun(recordOrId) {
         }
     }
     await createRunTasks(taskRows);
+    const taskIdByKey = new Map(taskRows.map((row) => [row.task_key, row.id]));
+    const taskDeps = [];
+    for (const sample of plan.samples) {
+        for (const task of sample.tasks || []) {
+            for (const depKey of task.dependsOn || []) {
+                const depId = taskIdByKey.get(depKey);
+                const taskId = taskIdByKey.get(task.taskKey);
+                if (depId && taskId) taskDeps.push({ task_id: taskId, depends_on_task_id: depId });
+            }
+        }
+    }
+    await createRunTaskDeps(taskDeps);
     await addRunEvent({ runId: id, type: 'run_created', payload: { samples: plan.samples.length } });
 
     if (runMode === 'slurm') {
