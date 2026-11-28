@@ -12,7 +12,7 @@ export async function recoverRunsOnStartup() {
             try {
                 const current = await refreshRun(session.id);
                 refreshed += 1;
-                if (current?.status === 'unknown' && current.remote_root && current.plan_json) {
+                if (current?.status === 'unknown' && current.remote_root && current.plan_json && current.mode !== 'slurm') {
                     await restartRunController(session.id);
                     restarted += 1;
                 }
