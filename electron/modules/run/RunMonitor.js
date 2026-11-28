@@ -21,6 +21,7 @@ async function refreshSlurmRun(session) {
     let failed = 0;
     let allTerminal = true;
     let anyFailed = false;
+    let anyCanceled = false;
     const now = Date.now();
 
     for (const job of jobs) {
@@ -40,6 +41,7 @@ async function refreshSlurmRun(session) {
             if (nextStatus === 'completed') completed += 1;
             if (nextStatus === 'failed') failed += 1;
             if (nextStatus === 'failed') anyFailed = true;
+            if (nextStatus === 'canceled') anyCanceled = true;
             if (!['completed', 'failed', 'canceled'].includes(nextStatus)) allTerminal = false;
             for (const task of tasks.filter((item) => item.sample_id === sample.id)) {
                 const remoteTask = remoteSample.tasks?.[task.task_key];
@@ -57,6 +59,7 @@ async function refreshSlurmRun(session) {
         } else {
             if (['completed', 'failed', 'canceled'].includes(job.status)) {
                 if (job.status === 'failed') anyFailed = true;
+                if (job.status === 'canceled') anyCanceled = true;
                 if (sample && sample.status !== job.status) {
                     await updateRunSample(sample.id, {
                         status: job.status,
@@ -82,7 +85,7 @@ async function refreshSlurmRun(session) {
         }
     }
 
-    const nextStatus = allTerminal ? (anyFailed ? 'failed' : 'completed') : 'running';
+    const nextStatus = allTerminal ? (anyFailed ? 'failed' : anyCanceled ? 'canceled' : 'completed') : 'running';
     const updated = await updateRunSession(session.id, {
         status: nextStatus,
         completed_samples: completed,
