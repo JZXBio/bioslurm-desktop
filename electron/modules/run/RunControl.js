@@ -2,7 +2,7 @@
 import { getRunSession, updateRunSession, addRunEvent, listRunSlurmJobs, upsertRunSlurmJob, listRunSamples, listRunTasks, updateRunSample, updateRunTask } from '../../services/runDatabase/index.js';
 import { sendControllerAction } from './RunControllerClient.js';
 import { refreshRun } from './RunMonitor.js';
-import { cancelSlurmJob, submitSampleJob } from './RunSlurm.js';
+import { cancelSlurmJob, submitSampleJob, waitForSlurmJobEnd } from './RunSlurm.js';
 import { readRemoteJson, writeRemoteJson } from './RunSsh.js';
 import { resolveRemoteNode } from './RunLauncher.js';
 
@@ -86,7 +86,10 @@ export async function retrySample(id, sampleKey) {
     const plan = session.plan_json || {};
     const sample = (plan.samples || []).find((item) => item.sampleKey === job.sample_key);
     if (!sample) throw new Error('运行计划中找不到该样本');
-    if (job.slurm_job_id) await cancelSlurmJob(job.slurm_job_id).catch(() => {});
+    if (job.slurm_job_id) {
+        await cancelSlurmJob(job.slurm_job_id).catch(() => {});
+        await waitForSlurmJobEnd(job.slurm_job_id, 6000).catch(() => {});
+    }
 
     const state = await readRemoteJson(job.state_file, null).catch(() => null);
     if (state) {

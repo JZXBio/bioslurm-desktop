@@ -98,3 +98,14 @@ export async function querySlurmJob(jobId) {
         return { status: '', raw: '' };
     }
 }
+
+export async function waitForSlurmJobEnd(jobId, timeoutMs = 8000) {
+    if (!jobId) return true;
+    const deadline = Date.now() + Math.max(1000, timeoutMs);
+    while (Date.now() < deadline) {
+        const result = await querySlurmJob(jobId).catch(() => ({ status: '' }));
+        if (['completed', 'failed', 'canceled'].includes(result.status)) return true;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    return false;
+}

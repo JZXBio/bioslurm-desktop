@@ -236,7 +236,7 @@ export async function startRun(recordOrId) {
     const runMode = config.run_mode || 'direct';
     const previous = record.id ? await getRunSessionBySource(record.id) : null;
     if (previous && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(previous.status)) {
-        if (previous.status === 'unknown') return restartRunController(previous.id);
+        if (previous.status === 'unknown' && previous.mode !== 'slurm') return restartRunController(previous.id);
         return previous;
     }
 
@@ -257,7 +257,7 @@ export async function startRun(recordOrId) {
     const reusable = record.id ? await findReusableRunSession(record.id, signature) : null;
     if (reusable) {
         if (reusable.status === 'completed') return reusable;
-        if (['failed', 'canceled'].includes(reusable.status)) {
+        if (['failed', 'canceled'].includes(reusable.status) && reusable.mode !== 'slurm') {
             return resumeRunSession(reusable);
         }
         if (['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(reusable.status)) {
