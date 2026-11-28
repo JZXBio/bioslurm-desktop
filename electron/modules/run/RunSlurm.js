@@ -10,6 +10,9 @@ export async function submitSampleJob({ session, sample, sampleId, plan, config,
     const sampleKey = sample.sampleKey;
     const base = path.posix.join(runRoot, 'slurm', safeName(sampleId));
     await ensureRemoteDir(base);
+    const heartbeatPath = `${runRoot}/heartbeat.${sampleKey}.json`;
+    // 重试时旧 Controller 的心跳可能仍是旧的，先清掉，避免新作业刚提交就被判超时。
+    await runRemote(`rm -f ${shQuote(heartbeatPath)} 2>/dev/null || true`).catch(() => {});
     const planPath = `${base}/plan.json`;
     const statePath = `${base}/state.json`;
     const scriptPath = `${base}/job.sh`;
