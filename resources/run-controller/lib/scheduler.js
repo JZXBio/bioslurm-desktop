@@ -44,7 +44,7 @@ function cancelSampleTasks(ctx, sampleKey) {
     sampleState.status = 'canceled';
     sampleState.finishedAt = Date.now();
     saveState(ctx.stateFile, ctx.state);
-    appendLine(path.join(ctx.runRoot, 'controller.log'), `cancel sample ${sampleKey}`);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `cancel sample ${sampleKey}`);
 }
 
 function taskPaths(runRoot, sample, task) {
@@ -120,7 +120,7 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
     if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) return 'canceled';
     const paths = prepareTaskFiles(ctx, sample, task, taskByNodeId);
     writeTaskScript(paths.dir, task.command);
-    appendLine(path.join(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);
     taskState.status = 'running';
     taskState.attempt = Number(taskState.attempt || 0) + 1;
     taskState.pid = null;
@@ -129,7 +129,7 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
     taskState.error = null;
     writeJsonAtomic(paths.status, taskState);
     saveState(ctx.stateFile, ctx.state);
-    appendLine(path.join(ctx.runRoot, 'controller.log'), `task start ${sample.sampleKey}/${task.taskKey}`);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task start ${sample.sampleKey}/${task.taskKey}`);
     const result = await runCommand({
         command: task.command,
         cwd: paths.dir,
@@ -161,7 +161,7 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
     taskState.status = result.exitCode === 0 ? 'completed' : 'failed';
     writeJsonAtomic(paths.status, taskState);
     saveState(ctx.stateFile, ctx.state);
-    appendLine(path.join(ctx.runRoot, 'controller.log'), `task ${taskState.status} ${sample.sampleKey}/${task.taskKey} exit=${result.exitCode}`);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task ${taskState.status} ${sample.sampleKey}/${task.taskKey} exit=${result.exitCode}`);
     return taskState.status;
 }
 
@@ -189,7 +189,7 @@ async function runSample(ctx, sample, taskByNodeId) {
         1,
         Number(ctx.sampleCpus) || Number(process.env.SLURM_CPUS_PER_TASK) || Number(process.env.BIOSLURM_SAMPLE_CPUS) || os.cpus().length || 1
     );
-    appendLine(path.join(ctx.runRoot, 'controller.log'), `sample ${sample.sampleKey} cpuLimit=${cpuLimit} tasks=${tasks.length}`);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `sample ${sample.sampleKey} cpuLimit=${cpuLimit} tasks=${tasks.length}`);
 
     const depsOf = (task) => {
         if (legacy) {
@@ -291,7 +291,7 @@ async function runScheduler(ctx) {
                 ctx.state.status = 'canceled';
                 ctx.state.finishedAt = Date.now();
                 saveState(ctx.stateFile, ctx.state);
-                appendLine(path.join(ctx.runRoot, 'controller.log'), 'cancel requested while task running');
+                appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), 'cancel requested while task running');
                 return;
             }
             if (control.action === 'cancel-sample' && control.sampleKey) {

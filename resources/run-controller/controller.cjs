@@ -7,7 +7,7 @@ const { readJson, writeJsonAtomic, appendLine } = require('./lib/fsx');
 const { loadState, saveState } = require('./lib/state');
 const { runScheduler } = require('./lib/scheduler');
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 
 function arg(name) {
     const index = process.argv.indexOf(`--${name}`);
@@ -113,6 +113,7 @@ const ctx = {
     state,
     stateFile,
     controlFile,
+    logFile,
     children: new Map(),
     cancelled: false,
     cancelledSamples: new Set(),
