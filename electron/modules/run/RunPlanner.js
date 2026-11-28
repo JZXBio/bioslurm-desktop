@@ -44,6 +44,34 @@ function buildEdgeMap(flow) {
     return map;
 }
 
+function buildNodeDependencies(flow, commandNodeIds) {
+    const edgeMap = buildEdgeMap(flow);
+    const cache = new Map();
+
+    function upstreamCommands(nodeId, seen = new Set()) {
+        if (cache.has(nodeId)) return cache.get(nodeId);
+        if (seen.has(nodeId)) return new Set();
+        seen.add(nodeId);
+        const result = new Set();
+        for (const mapping of edgeMap.get(nodeId) || []) {
+            const source = mapping.fromNodeId;
+            if (commandNodeIds.has(source)) {
+                result.add(source);
+            } else {
+                for (const parent of upstreamCommands(source, seen)) result.add(parent);
+            }
+        }
+        cache.set(nodeId, result);
+        return result;
+    }
+
+    const result = new Map();
+    for (const nodeId of commandNodeIds) {
+        result.set(nodeId, upstreamCommands(nodeId));
+    }
+    return result;
+}
+
 function escapeRegExp(value) {
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -240,7 +268,7 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot) {
     return resolveNode;
 }
 
-function makeTask(runId, sampleIndex, seq, entry, resolved, config) {
+function makeTask(runId, sampleIndex, seq, entry, resolved, config, dependsOn = [], cpu = 1) {
     const nodeId = String(entry.nodeId);
     return {
         id: `task_${runId}_${sampleIndex}_${seq}`,
@@ -253,6 +281,8 @@ function makeTask(runId, sampleIndex, seq, entry, resolved, config) {
         unresolved: resolved.unresolved,
         links: resolved.links || [],
         placeholders: resolved.values || {},
+        dependsOn,
+        cpu: Math.max(1, Number(cpu) || 1),
         status: 'pending',
     };
 }
@@ -298,6 +328,9 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const entries = orderCommandEntries(collectCommandNodes(flow), flow);
     const nodeById = new Map((flow?.nodes || []).map((node) => [node.id, node]));
     const edgeMap = buildEdgeMap(flow);
+    const commandNodeIds = new Set(entries.map((entry) => entry.nodeId));
+    const nodeDependencies = buildNodeDependencies(flow, commandNodeIds);
+    const seqByNode = new Map(entries.map((entry, seq) => [entry.nodeId, seq]));
     const sampleInputs = buildSampleInputs(config);
 
     const samples = sampleInputs.map((sample, sampleIndex) => {
@@ -315,7 +348,19 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
         );
         const tasks = entries.map((entry, seq) => {
             const resolved = resolveNode(entry.nodeId);
-            return makeTask(runId, sampleIndex, seq, entry, resolved, config);
+            const dependsOn = [...(nodeDependencies.get(entry.nodeId) || [])]
+                .map((nodeId) => `${sampleIndex}:${nodeId}:${seqByNode.get(nodeId)}`)
+                .filter(Boolean);
+            return makeTask(
+                runId,
+                sampleIndex,
+                seq,
+                entry,
+                resolved,
+                config,
+                dependsOn,
+                entry.snapshot?.resources?.cpu || 1
+            );
         });
         return {
             sampleIndex,
@@ -329,7 +374,7 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     return {
         version: 1,
         runId,
-        mode: 'direct',
+        mode: config.run_mode || 'direct',
         maxParallelSamples: Math.max(1, Number(config.max_parallel_samples) || 1),
         samples,
     };

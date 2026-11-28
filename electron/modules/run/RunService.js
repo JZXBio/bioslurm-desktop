@@ -52,6 +52,8 @@ function buildRunSignature(plan = {}, inputFingerprint = '') {
                 command: task.command,
                 links: task.links || [],
                 placeholders: task.placeholders || {},
+                dependsOn: task.dependsOn || [],
+                cpu: task.cpu || 1,
             })),
         })),
     };
@@ -178,7 +180,7 @@ async function launchSlurmRun({ id, record, config, plan }) {
             mode: 'slurm',
             remote_root: root,
             controller_instance: deployedControllerDir,
-            controller_version: '1.5.0',
+            controller_version: '1.6.0',
             started_at: Date.now(),
             last_heartbeat_at: Date.now(),
         });

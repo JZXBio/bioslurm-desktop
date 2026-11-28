@@ -4,7 +4,7 @@ import path from 'path';
 import { app } from 'electron';
 import { ensureRemoteDir, readRemoteJson, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
 
-export const CONTROLLER_VERSION = '1.5.0';
+export const CONTROLLER_VERSION = '1.6.0';
 
 function controllerSourceRoot() {
     return app.isPackaged
@@ -26,8 +26,7 @@ async function remoteHome() {
     return String(result?.stdout || '').trim();
 }
 
-async function resolveRemoteNode() {
-    const result = await runRemote(
+export async function resolveRemoteNode() {    const result = await runRemote(
         `bash -lc 'found=$(ls -1 "$HOME/.bioslurm/runtime"/node-*/node 2>/dev/null | head -n 1); if [ -n "$found" ]; then printf %s "$found"; else command -v node 2>/dev/null || command -v nodejs 2>/dev/null || true; fi'`
     );
     let nodeBin = String(result?.stdout || '').trim().split(/\r?\n/).pop();

@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { appendLine, readJson, writeJsonAtomic } = require('./fsx');
 const { runCommand, writeTaskScript } = require('./exec');
@@ -115,6 +116,55 @@ function prepareTaskFiles(ctx, sample, task, taskByNodeId) {
     return paths;
 }
 
+async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
+    if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) return 'canceled';
+    const paths = prepareTaskFiles(ctx, sample, task, taskByNodeId);
+    writeTaskScript(paths.dir, task.command);
+    appendLine(path.join(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);
+    taskState.status = 'running';
+    taskState.attempt = Number(taskState.attempt || 0) + 1;
+    taskState.pid = null;
+    taskState.startedAt = Date.now();
+    taskState.exitCode = null;
+    taskState.error = null;
+    writeJsonAtomic(paths.status, taskState);
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(path.join(ctx.runRoot, 'controller.log'), `task start ${sample.sampleKey}/${task.taskKey}`);
+    const result = await runCommand({
+        command: task.command,
+        cwd: paths.dir,
+        stdoutPath: paths.stdout,
+        stderrPath: paths.stderr,
+        env: {
+            BIOSLURM_RUN_ID: ctx.plan.runId,
+            BIOSLURM_SAMPLE: sample.dirName,
+            BIOSLURM_TASK: task.taskKey,
+        },
+        onChild: (child) => {
+            ctx.children.set(task.taskKey, child);
+            taskState.pid = child.pid || null;
+            saveState(ctx.stateFile, ctx.state);
+        },
+    });
+    ctx.children.delete(task.taskKey);
+    if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) {
+        taskState.status = 'canceled';
+        taskState.finishedAt = Date.now();
+        taskState.error = '已取消';
+        writeJsonAtomic(paths.status, taskState);
+        saveState(ctx.stateFile, ctx.state);
+        return 'canceled';
+    }
+    taskState.exitCode = result.exitCode;
+    taskState.finishedAt = Date.now();
+    taskState.error = result.error;
+    taskState.status = result.exitCode === 0 ? 'completed' : 'failed';
+    writeJsonAtomic(paths.status, taskState);
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(path.join(ctx.runRoot, 'controller.log'), `task ${taskState.status} ${sample.sampleKey}/${task.taskKey} exit=${result.exitCode}`);
+    return taskState.status;
+}
+
 async function runSample(ctx, sample, taskByNodeId) {
     const sampleState = ctx.state.samples[sample.sampleKey];
     sampleState.status = 'running';
@@ -128,79 +178,98 @@ async function runSample(ctx, sample, taskByNodeId) {
         startedAt: sampleState.startedAt,
     });
     saveState(ctx.stateFile, ctx.state);
-    for (const task of sample.tasks) {
-        if (ctx.cancelledSamples?.has(sample.sampleKey)) {
+
+    const tasks = sample.tasks || [];
+    const legacy = !tasks.some((task) => Array.isArray(task.dependsOn));
+    const completed = new Set(tasks.filter((task) => sampleState.tasks?.[task.taskKey]?.status === 'completed').map((task) => task.taskKey));
+    const running = new Map();
+    let usedCpu = 0;
+    let sampleFailed = false;
+    const cpuLimit = Math.max(
+        1,
+        Number(process.env.SLURM_CPUS_PER_TASK) || Number(process.env.BIOSLURM_SAMPLE_CPUS) || os.cpus().length || 1
+    );
+
+    const depsOf = (task) => {
+        if (legacy) {
+            const index = tasks.findIndex((item) => item.taskKey === task.taskKey);
+            return index > 0 ? [tasks[index - 1].taskKey] : [];
+        }
+        return Array.isArray(task.dependsOn) ? task.dependsOn : [];
+    };
+
+    while (true) {
+        if (ctx.cancelledSamples?.has(sample.sampleKey) || ctx.cancelled) {
             sampleState.status = 'canceled';
             sampleState.finishedAt = Date.now();
             saveState(ctx.stateFile, ctx.state);
             return;
         }
-        if (ctx.cancelled) {
-            sampleState.status = 'canceled';
-            sampleState.finishedAt = Date.now();
-            saveState(ctx.stateFile, ctx.state);
-            return;
+
+        if (!sampleFailed) {
+            for (const task of tasks) {
+                if (completed.has(task.taskKey) || running.has(task.taskKey)) continue;
+                const taskState = sampleState.tasks[task.taskKey];
+                if (!taskState || taskState.status === 'canceled' || taskState.status === 'failed') continue;
+                const deps = depsOf(task);
+                if (!deps.every((key) => completed.has(key))) continue;
+                const cpu = Math.max(1, Number(task.cpu) || 1);
+                if (running.size > 0 && usedCpu + cpu > cpuLimit) continue;
+                running.set(task.taskKey, executeTask(ctx, sample, task, taskState, taskByNodeId)
+                    .then((status) => {
+                        if (status === 'completed') completed.add(task.taskKey);
+                        if (status === 'failed') sampleFailed = true;
+                        return status;
+                    })
+                    .catch((error) => {
+                        taskState.status = 'failed';
+                        taskState.finishedAt = Date.now();
+                        taskState.error = error.message || String(error);
+                        sampleFailed = true;
+                        saveState(ctx.stateFile, ctx.state);
+                        return 'failed';
+                    })
+                    .finally(() => {
+                        usedCpu -= cpu;
+                        running.delete(task.taskKey);
+                    }));
+                usedCpu += cpu;
+            }
         }
-        const taskState = sampleState.tasks[task.taskKey];
-        if (taskState.status === 'completed') continue;
-        const paths = prepareTaskFiles(ctx, sample, task, taskByNodeId);
-        writeTaskScript(paths.dir, task.command);
-        appendLine(path.join(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);
-        taskState.status = 'running';
-        taskState.attempt = Number(taskState.attempt || 0) + 1;
-        taskState.pid = null;
-        taskState.startedAt = Date.now();
-        taskState.exitCode = null;
-        taskState.error = null;
-        writeJsonAtomic(paths.status, taskState);
-        saveState(ctx.stateFile, ctx.state);
-        appendLine(path.join(ctx.runRoot, 'controller.log'), `task start ${sample.sampleKey}/${task.taskKey}`);
-        const result = await runCommand({
-            command: task.command,
-            cwd: paths.dir,
-            stdoutPath: paths.stdout,
-            stderrPath: paths.stderr,
-            env: {
-                BIOSLURM_RUN_ID: ctx.plan.runId,
-                BIOSLURM_SAMPLE: sample.dirName,
-                BIOSLURM_TASK: task.taskKey,
-            },
-            onChild: (child) => {
-                ctx.children.set(task.taskKey, child);
-                taskState.pid = child.pid || null;
+
+        if (running.size === 0) {
+            const unresolved = tasks.filter((task) => !completed.has(task.taskKey) && sampleState.tasks[task.taskKey]?.status !== 'canceled');
+            if (sampleFailed) {
+                sampleState.status = 'failed';
+                sampleState.finishedAt = Date.now();
+                sampleState.error = sampleState.error || '任务失败';
                 saveState(ctx.stateFile, ctx.state);
-            },
-        });
-        ctx.children.delete(task.taskKey);
-        if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) {
-            taskState.status = 'canceled';
-            taskState.finishedAt = Date.now();
-            taskState.error = '已取消';
-            writeJsonAtomic(paths.status, taskState);
-            saveState(ctx.stateFile, ctx.state);
-            sampleState.status = 'canceled';
+                return;
+            }
+            if (unresolved.length > 0) {
+                // 依赖环或依赖失败，避免死循环
+                for (const task of unresolved) {
+                    const taskState = sampleState.tasks[task.taskKey];
+                    if (taskState && taskState.status === 'pending') {
+                        taskState.status = 'failed';
+                        taskState.error = '上游任务失败或依赖无法满足';
+                        taskState.finishedAt = Date.now();
+                    }
+                }
+                sampleState.status = 'failed';
+                sampleState.finishedAt = Date.now();
+                sampleState.error = '任务依赖无法满足';
+                saveState(ctx.stateFile, ctx.state);
+                return;
+            }
+            sampleState.status = 'completed';
             sampleState.finishedAt = Date.now();
             saveState(ctx.stateFile, ctx.state);
             return;
         }
-        taskState.exitCode = result.exitCode;
-        taskState.finishedAt = Date.now();
-        taskState.error = result.error;
-        taskState.status = result.exitCode === 0 ? 'completed' : 'failed';
-        writeJsonAtomic(paths.status, taskState);
-        saveState(ctx.stateFile, ctx.state);
-        appendLine(path.join(ctx.runRoot, 'controller.log'), `task ${taskState.status} ${sample.sampleKey}/${task.taskKey} exit=${result.exitCode}`);
-        if (taskState.status !== 'completed') {
-            sampleState.status = 'failed';
-            sampleState.finishedAt = Date.now();
-            sampleState.error = result.error || `任务失败: ${task.logicalPath || task.taskKey}`;
-            saveState(ctx.stateFile, ctx.state);
-            return;
-        }
+
+        await Promise.race(running.values());
     }
-    sampleState.status = 'completed';
-    sampleState.finishedAt = Date.now();
-    saveState(ctx.stateFile, ctx.state);
 }
 
 async function runScheduler(ctx) {
