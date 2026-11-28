@@ -205,7 +205,7 @@ async function launchSlurmRun({ id, record, config, plan }) {
             mode: 'slurm',
             remote_root: root,
             controller_instance: deployedControllerDir,
-            controller_version: '1.8.0',
+            controller_version: '1.9.0',
             started_at: Date.now(),
             last_heartbeat_at: Date.now(),
         });
