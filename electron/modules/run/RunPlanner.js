@@ -328,6 +328,14 @@ function orderCommandEntries(entries, flow) {
 
 export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const flow = snapshot.flow || config.flow_snapshot || {};
+    const supportedNodeTypes = new Set(['command', 'input', 'output']);
+    const unsupportedNodes = (flow?.nodes || []).filter((node) => (
+        node?.node_type && !supportedNodeTypes.has(String(node.node_type))
+    ));
+    if (unsupportedNodes.length > 0) {
+        const types = [...new Set(unsupportedNodes.map((node) => String(node.node_type)))].join(', ');
+        throw new Error(`流程包含暂不支持的节点类型（${types}），请先使用单层命令流程`);
+    }
     const entries = orderCommandEntries(collectCommandNodes(flow), flow);
     const nodeById = new Map((flow?.nodes || []).map((node) => [node.id, node]));
     const edgeMap = buildEdgeMap(flow);
