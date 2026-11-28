@@ -79,6 +79,14 @@ async function refreshSlurmRun(session) {
             : null;
         const remoteSample = state?.samples?.[job.sample_key] || null;
         const sample = samples.find((item) => item.id === job.sample_id || item.sample_key === job.sample_key);
+        if (job.status === 'canceled') {
+            anyCanceled = true;
+            if (sample && sample.status !== 'completed' && sample.status !== 'canceled') {
+                await updateRunSample(sample.id, { status: 'canceled', finished_at: job.finished_at || now }).catch(() => {});
+                sample.status = 'canceled';
+            }
+            continue;
+        }
         const terminalJob = ['completed', 'failed', 'canceled'].includes(job.status);
         const live = !state && !terminalJob
             ? await querySlurmJob(job.slurm_job_id).catch(() => ({ status: '', raw: '' }))
