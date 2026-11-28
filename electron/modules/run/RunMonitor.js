@@ -92,20 +92,28 @@ async function refreshSlurmRun(session) {
             ? await querySlurmJob(job.slurm_job_id).catch(() => ({ status: '', raw: '' }))
             : { status: '', raw: '' };
         if (live.status) {
-            const liveStatus = live.status;
+            let liveStatus = live.status;
+            let liveError = '';
+            if (liveStatus === 'completed' && remoteSample?.status !== 'completed') {
+                liveStatus = 'failed';
+                liveError = remoteSample
+                    ? 'Slurm 作业结束，但 Controller 未完成任务'
+                    : 'Slurm 作业结束，但没有收到 Controller 状态';
+            }
             if (liveStatus !== job.status) {
                 await upsertRunSlurmJob({
                     ...job,
                     status: liveStatus,
                     finished_at: ['completed', 'failed', 'canceled'].includes(liveStatus) ? now : null,
                     exit_code: live.exitCode || job.exit_code,
+                    error: liveError || job.error || '',
                     raw_json: { ...(job.raw_json || {}), slurmState: live.raw },
                 }).catch(() => {});
                 await addRunEvent({
                     runId: session.id,
                     sampleId: job.sample_id,
                     type: `slurm_${liveStatus}`,
-                    payload: { slurmJobId: job.slurm_job_id, state: live.raw },
+                    payload: { slurmJobId: job.slurm_job_id, state: live.raw, error: liveError },
                 }).catch(() => {});
             }
             if (['completed', 'failed', 'canceled'].includes(liveStatus)) {
@@ -115,8 +123,10 @@ async function refreshSlurmRun(session) {
                     await updateRunSample(sample.id, {
                         status: liveStatus,
                         finished_at: now,
+                        error: liveError || sample.error || null,
                     }).catch(() => {});
                     sample.status = liveStatus;
+                    if (liveStatus === 'failed') sample.error = liveError || sample.error;
                 }
                 // Slurm 已经是终态时，旧 Controller 的 state.json 可能仍是 running；
                 // 以 Slurm 的终态为准，避免外部 scancel 后 UI 永远停在运行中。
