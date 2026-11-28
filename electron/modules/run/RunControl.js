@@ -79,8 +79,7 @@ export async function retrySample(id, sampleKey) {
         const sourceId = session.source_run_id;
         if (!sourceId) throw new Error('该运行没有关联作业，无法重试');
         const { startRun } = await import('./RunService.js');
-        await startRun(sourceId);
-        return getRunSession(id);
+        return startRun(sourceId);
     }
     const jobs = await listRunSlurmJobs(session.id);
     const job = jobs.find((item) => item.sample_key === sampleKey || item.sample_id === sampleKey);
