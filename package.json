@@ -10,6 +10,7 @@
         "dev": "vite",
         "build": "vite build",
         "lint": "eslint .",
+        "test:planner": "node scripts/test-run-planner.cjs",
         "preview": "vite preview",
         "electron": "electron .",
         "start": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
