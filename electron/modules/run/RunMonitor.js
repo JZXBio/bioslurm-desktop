@@ -19,6 +19,7 @@ async function refreshSlurmRun(session) {
     if (jobs.length === 0) return session;
     const samples = await listRunSamples(session.id);
     const tasks = await listRunTasks(session.id);
+    const now = Date.now();
     const plan = session.plan_json || {};
     const config = session.config_json || {};
     const concurrency = Math.max(1, Number(session.max_parallel_samples) || 1);
@@ -71,7 +72,6 @@ async function refreshSlurmRun(session) {
     let allTerminal = true;
     let anyFailed = false;
     let anyCanceled = false;
-    const now = Date.now();
 
     for (const job of jobs) {
         const state = await readRemoteJson(job.state_file, null).catch(() => null);
@@ -100,6 +100,7 @@ async function refreshSlurmRun(session) {
                         status: liveStatus,
                         finished_at: now,
                     }).catch(() => {});
+                    sample.status = liveStatus;
                     if (liveStatus === 'completed') completed += 1;
                     if (liveStatus === 'failed') failed += 1;
                 }
@@ -116,6 +117,7 @@ async function refreshSlurmRun(session) {
                     finished_at: remoteSample.finishedAt || sample.finished_at,
                     error: remoteSample.error || null,
                 });
+                sample.status = nextStatus;
             }
             if (nextStatus === 'completed') completed += 1;
             if (nextStatus === 'failed') failed += 1;
@@ -145,6 +147,7 @@ async function refreshSlurmRun(session) {
                         status: effectiveJobStatus,
                         finished_at: job.finished_at || now,
                     }).catch(() => {});
+                    sample.status = effectiveJobStatus;
                     if (effectiveJobStatus === 'completed') completed += 1;
                     if (effectiveJobStatus === 'failed') failed += 1;
                 }
@@ -165,6 +168,8 @@ async function refreshSlurmRun(session) {
         }
     }
 
+    completed = samples.filter((sample) => sample.status === 'completed').length;
+    failed = samples.filter((sample) => sample.status === 'failed').length;
     const nextStatus = allTerminal ? (anyFailed ? 'failed' : anyCanceled ? 'canceled' : 'completed') : 'running';
     const updated = await updateRunSession(session.id, {
         status: nextStatus,
