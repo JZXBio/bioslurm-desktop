@@ -223,7 +223,10 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot) {
             if (!existing) links.set(linkName, link);
         }
 
-        const placeholders = (snapshot.placeholders || []).map((placeholder) => ({
+        const placeholderList = Array.isArray(snapshot.placeholders)
+            ? snapshot.placeholders
+            : Object.entries(snapshot.placeholders || {}).map(([name, value]) => ({ name, value }));
+        const placeholders = placeholderList.map((placeholder) => ({
             ...placeholder,
             value: values[placeholder.name] !== undefined
                 ? values[placeholder.name]
