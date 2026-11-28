@@ -20,6 +20,7 @@ export default function RunModeConfig({ draft, patchDraft, totalSamples = 1, dis
     const isSlurm = draft.runMode === 'slurm';
     const parallel = Math.max(1, Number(draft.maxParallelSamples) || 1);
     const cpus = Math.max(1, Number(draft.slurmCpusPerSample) || 1);
+    const directCpus = Math.max(0, Number(draft.directCpusPerSample) || 0);
 
     return (
         <div className="flex flex-col gap-3">
@@ -143,6 +144,20 @@ export default function RunModeConfig({ draft, patchDraft, totalSamples = 1, dis
                             className="w-[72px] h-[26px] px-2 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
                         />
                     </div>
+                    <div className="flex items-center justify-between gap-3">
+                        <div>
+                            <div className="text-[11px] text-[#555]">每样本 CPU 预算</div>
+                            <div className="text-[10px] text-[#999]">0 表示自动使用主机 CPU；并行任务按该预算准入</div>
+                        </div>
+                        <input
+                            type="number"
+                            min={0}
+                            max={512}
+                            value={directCpus}
+                            onChange={(event) => patchDraft({ directCpusPerSample: Math.max(0, Math.min(512, Number(event.target.value) || 0)) })}
+                            className="w-[72px] h-[26px] px-2 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
+                        />
+                    </div>
                     <div className="grid grid-cols-3 gap-2 text-[10px]">
                         <div className="rounded bg-[#f7f7f7] p-1.5">
                             <div className="text-[#999]">总样本</div>
@@ -153,8 +168,8 @@ export default function RunModeConfig({ draft, patchDraft, totalSamples = 1, dis
                             <div className="text-[13px] font-mono text-[#333]">{parallel}</div>
                         </div>
                         <div className="rounded bg-[#f7f7f7] p-1.5">
-                            <div className="text-[#999]">资源准入</div>
-                            <div className="text-[12px] text-[#666]">不启用</div>
+                            <div className="text-[#999]">CPU 预算</div>
+                            <div className="text-[12px] text-[#666]">{directCpus || '自动'}</div>
                         </div>
                     </div>
                     <button

@@ -187,7 +187,7 @@ async function runSample(ctx, sample, taskByNodeId) {
     let sampleFailed = false;
     const cpuLimit = Math.max(
         1,
-        Number(process.env.SLURM_CPUS_PER_TASK) || Number(process.env.BIOSLURM_SAMPLE_CPUS) || os.cpus().length || 1
+        Number(ctx.sampleCpus) || Number(process.env.SLURM_CPUS_PER_TASK) || Number(process.env.BIOSLURM_SAMPLE_CPUS) || os.cpus().length || 1
     );
 
     const depsOf = (task) => {

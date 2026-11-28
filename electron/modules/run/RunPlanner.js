@@ -376,6 +376,7 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
         runId,
         mode: config.run_mode || 'direct',
         maxParallelSamples: Math.max(1, Number(config.max_parallel_samples) || 1),
+        sampleCpus: Math.max(0, Number(config.direct?.cpusPerSample) || 0),
         samples,
     };
 }

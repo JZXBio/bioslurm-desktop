@@ -379,6 +379,9 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                             .filter(([, value]) => value !== undefined && value !== '')
                     ),
                     max_parallel_samples: Math.max(1, Number(draft.maxParallelSamples) || 1),
+                    direct: {
+                        cpusPerSample: Math.max(0, Number(draft.directCpusPerSample) || 0),
+                    },
                     slurm: {
                         partition: draft.slurmPartition || '',
                         cpusPerSample: Math.max(1, Number(draft.slurmCpusPerSample) || 1),
@@ -466,6 +469,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
             flowName: run.command_flow_name || '',
             runMode: config.run_mode || 'direct',
             maxParallelSamples: Math.max(1, Number(config.max_parallel_samples) || 1),
+            directCpusPerSample: Math.max(0, Number(config.direct?.cpusPerSample) || 0),
             slurmPartition: config.slurm?.partition || '',
             slurmCpusPerSample: Math.max(1, Number(config.slurm?.cpusPerSample) || 8),
             slurmMemory: config.slurm?.memory || '',

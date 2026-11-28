@@ -44,6 +44,7 @@ function buildRunSignature(plan = {}, inputFingerprint = '') {
     const canonical = {
         mode: plan.mode || 'direct',
         inputFingerprint,
+        sampleCpus: plan.sampleCpus || 0,
         samples: (plan.samples || []).map((sample) => ({
             sampleKey: sample.sampleKey,
             inputs: sample.inputs || {},
@@ -199,7 +200,7 @@ async function launchSlurmRun({ id, record, config, plan }) {
             mode: 'slurm',
             remote_root: root,
             controller_instance: deployedControllerDir,
-            controller_version: '1.6.0',
+            controller_version: '1.7.0',
             started_at: Date.now(),
             last_heartbeat_at: Date.now(),
         });
@@ -330,6 +331,7 @@ export async function startRun(recordOrId) {
             plan,
             runMeta: { runId: id, name: record.name || '', mode: 'direct', totalSamples: plan.samples.length },
             controllerDir: deployedControllerDir,
+            sampleCpus: Number(config.direct?.cpusPerSample) || 0,
         });
         await waitForController(launched.root, 12000, id);
         const updated = await updateRunSession(id, {
@@ -391,6 +393,7 @@ export async function restartRunController(id) {
             totalSamples: session.total_samples || 0,
         },
         controllerDir: deployedControllerDir,
+        sampleCpus: Number(session.plan_json?.sampleCpus) || Number(session.config_json?.direct?.cpusPerSample) || 0,
     });
     await waitForController(launched.root, 12000, session.id);
     return updateRunSession(id, {

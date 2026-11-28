@@ -7,7 +7,7 @@ const { readJson, writeJsonAtomic, appendLine } = require('./lib/fsx');
 const { loadState, saveState } = require('./lib/state');
 const { runScheduler } = require('./lib/scheduler');
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 
 function arg(name) {
     const index = process.argv.indexOf(`--${name}`);
@@ -71,6 +71,7 @@ function cleanupStaleTasks(rawState, root) {
 const runRoot = path.resolve(String(arg('root') || process.env.BIOSLURM_RUN_ROOT || ''));
 if (!runRoot) fail('missing --root');
 const sampleFilter = String(arg('sample') || '').trim();
+const sampleCpus = Math.max(0, Number(arg('sample-cpus')) || 0);
 const suffix = sampleFilter ? `.${sampleFilter.replace(/[^a-zA-Z0-9._-]+/g, '_')}` : '';
 const planFile = path.resolve(String(arg('plan') || path.join(runRoot, 'plan.json')));
 const stateFile = path.resolve(String(arg('state') || path.join(runRoot, `state${suffix}.json`)));
@@ -116,6 +117,7 @@ const ctx = {
     cancelled: false,
     cancelledSamples: new Set(),
     lastSampleCancelRevision: 0,
+    sampleCpus,
 };
 
 const heartbeat = setInterval(() => {

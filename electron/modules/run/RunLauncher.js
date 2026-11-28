@@ -4,7 +4,7 @@ import path from 'path';
 import { app } from 'electron';
 import { ensureRemoteDir, readRemoteJson, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
 
-export const CONTROLLER_VERSION = '1.6.0';
+export const CONTROLLER_VERSION = '1.7.0';
 
 function controllerSourceRoot() {
     return app.isPackaged
@@ -56,7 +56,7 @@ export async function deployController() {
     return target;
 }
 
-export async function launchRunController({ runRoot, plan, runMeta, controllerDir }) {
+export async function launchRunController({ runRoot, plan, runMeta, controllerDir, sampleCpus = 0 }) {
     const home = await remoteHome();
     const expanded = String(runRoot || '');
     const resolvedRoot = expanded === '~'
@@ -70,10 +70,12 @@ export async function launchRunController({ runRoot, plan, runMeta, controllerDi
         ...runMeta,
         controllerVersion: CONTROLLER_VERSION,
         planVersion: plan.version || 1,
+        sampleCpus: Number(sampleCpus) || 0,
     });
     await writeRemoteJson(`${root}/control.json`, { action: '', revision: 0 });
     const nodeBin = await resolveRemoteNode();
-    const command = `cd ${shQuote(root)} && setsid nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)} > ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null & echo $!`;
+    const cpuArg = Number(sampleCpus) > 0 ? ` --sample-cpus ${Number(sampleCpus)}` : '';
+    const command = `cd ${shQuote(root)} && setsid nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)}${cpuArg} > ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null & echo $!`;
     try {
         const result = await runRemote(command);
         const pid = Number(String(result?.stdout || '').trim().split(/\s+/).pop()) || null;
