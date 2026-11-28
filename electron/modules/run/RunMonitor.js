@@ -74,7 +74,9 @@ async function refreshSlurmRun(session) {
     let anyCanceled = false;
 
     for (const job of jobs) {
-        const state = await readRemoteJson(job.state_file, null).catch(() => null);
+        const state = job.state_file
+            ? await readRemoteJson(job.state_file, null).catch(() => null)
+            : null;
         const remoteSample = state?.samples?.[job.sample_key] || null;
         const sample = samples.find((item) => item.id === job.sample_id || item.sample_key === job.sample_key);
         const terminalJob = ['completed', 'failed', 'canceled'].includes(job.status);
