@@ -1,5 +1,5 @@
 // electron/modules/run/RunControl.js
-import { getRunSession, updateRunSession, addRunEvent, listRunSlurmJobs } from '../../services/runDatabase/index.js';
+import { getRunSession, updateRunSession, addRunEvent, listRunSlurmJobs, upsertRunSlurmJob } from '../../services/runDatabase/index.js';
 import { sendControllerAction } from './RunControllerClient.js';
 import { refreshRun } from './RunMonitor.js';
 import { cancelSlurmJob } from './RunSlurm.js';
@@ -33,7 +33,10 @@ export async function cancelRun(id) {
     const session = await requireRun(id);
     if (session.mode === 'slurm') {
         const jobs = await listRunSlurmJobs(session.id);
-        await Promise.all(jobs.map((job) => cancelSlurmJob(job.slurm_job_id).catch(() => {})));
+        await Promise.all(jobs.map(async (job) => {
+            await cancelSlurmJob(job.slurm_job_id).catch(() => {});
+            await upsertRunSlurmJob({ ...job, status: 'canceled', finished_at: Date.now() }).catch(() => {});
+        }));
         await updateRunSession(id, { status: 'canceling' });
         await addRunEvent({ runId: id, type: 'run_cancel_requested' });
         return getRunSession(id);
@@ -50,7 +53,10 @@ export async function cancelSampleRun(id, sampleKey) {
     if (session.mode === 'slurm') {
         const jobs = await listRunSlurmJobs(session.id);
         const job = jobs.find((item) => item.sample_key === sampleKey);
-        if (job?.slurm_job_id) await cancelSlurmJob(job.slurm_job_id);
+        if (job?.slurm_job_id) {
+            await cancelSlurmJob(job.slurm_job_id);
+            await upsertRunSlurmJob({ ...job, status: 'canceled', finished_at: Date.now() }).catch(() => {});
+        }
         await addRunEvent({ runId: id, type: 'sample_cancel_requested', payload: { sampleKey } });
         return getRunSession(id);
     }

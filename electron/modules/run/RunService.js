@@ -347,11 +347,12 @@ export async function getRunDetail(id) {
     if (!session) return null;
     await refreshRun(session.id).catch(() => {});
     session = await getRunSession(session.id);
-    const [samples, tasks] = await Promise.all([
+    const [samples, tasks, slurmJobs] = await Promise.all([
         listRunSamples(session.id),
         listRunTasks(session.id),
+        listRunSlurmJobs(session.id),
     ]);
-    return { session, samples, tasks };
+    return { session, samples, tasks, slurmJobs };
 }
 
 export async function restartRunController(id) {

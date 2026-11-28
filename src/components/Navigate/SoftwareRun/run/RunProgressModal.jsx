@@ -86,6 +86,7 @@ export default function RunProgressModal({ runId, onClose }) {
     const session = detail?.session;
     const samples = detail?.samples || [];
     const tasks = detail?.tasks || [];
+    const slurmJobs = detail?.slurmJobs || [];
     const active = session?.status && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown'].includes(session.status);
     const completed = samples.filter((sample) => sample.status === 'completed').length;
     const failed = samples.filter((sample) => sample.status === 'failed').length;
@@ -204,6 +205,7 @@ export default function RunProgressModal({ runId, onClose }) {
                                         const sampleTasks = tasks.filter((task) => task.sample_id === sample.id);
                                         const done = sampleTasks.filter((task) => task.status === 'completed').length;
                                         const runningTask = sampleTasks.find((task) => task.status === 'running');
+                                        const slurmJob = slurmJobs.find((job) => job.sample_id === sample.id || job.sample_key === sample.sample_key);
                                         const isOpen = expanded === sample.id;
                                         return (
                                             <div key={sample.id} className="border-b border-[#f0f0f0] last:border-b-0">
@@ -212,7 +214,12 @@ export default function RunProgressModal({ runId, onClose }) {
                                                     onClick={() => setExpanded(isOpen ? '' : sample.id)}
                                                     className="w-full grid grid-cols-[90px_minmax(0,1fr)_90px_80px] gap-2 items-center px-2 py-1.5 text-left hover:bg-[#fafafa]"
                                                 >
-                                                    <span className="font-mono text-[10px] text-[#555]">{sample.sample_key}</span>
+                                                    <span className="font-mono text-[10px] text-[#555] min-w-0">
+                                                        <span className="block truncate">{sample.sample_key}</span>
+                                                        {slurmJob?.slurm_job_id && (
+                                                            <span className="block text-[9px] text-[#8a6d1d] truncate">#{slurmJob.slurm_job_id}</span>
+                                                        )}
+                                                    </span>
                                                     <span className="truncate text-[10px] text-[#777]">{runningTask?.logical_path || runningTask?.node_id || (sample.status === 'completed' ? '完成' : '等待')}</span>
                                                     <Badge status={sample.status} />
                                                     <span className="font-mono text-[10px] text-[#888]">{done}/{sampleTasks.length}</span>

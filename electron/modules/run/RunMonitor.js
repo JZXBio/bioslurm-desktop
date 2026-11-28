@@ -55,7 +55,19 @@ async function refreshSlurmRun(session) {
                 }
             }
         } else {
-            allTerminal = false;
+            if (['completed', 'failed', 'canceled'].includes(job.status)) {
+                if (job.status === 'failed') anyFailed = true;
+                if (sample && sample.status !== job.status) {
+                    await updateRunSample(sample.id, {
+                        status: job.status,
+                        finished_at: job.finished_at || now,
+                    }).catch(() => {});
+                    if (job.status === 'completed') completed += 1;
+                    if (job.status === 'failed') failed += 1;
+                }
+            } else {
+                allTerminal = false;
+            }
         }
         const jobStatus = state?.status || (remoteSample?.status === 'completed' ? 'completed' : job.status);
         if (jobStatus !== job.status || state) {
