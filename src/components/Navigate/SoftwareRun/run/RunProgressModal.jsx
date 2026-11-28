@@ -81,7 +81,7 @@ export default function RunProgressModal({ runId, onClose }) {
         } finally {
             setLogLoading(false);
         }
-    }, [detail?.session?.id, runId]);
+    }, [detail, runId]);
 
     const session = detail?.session;
     const samples = detail?.samples || [];
