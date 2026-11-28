@@ -367,6 +367,8 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                                 hierarchy: item.hierarchy,
                                 software_interface_id: software.id,
                                 path: software.check_target || software.address || '',
+                                activation_type: software.activation_type || '',
+                                activation_config: software.activation_config || '',
                             };
                         })
                         .filter(Boolean),

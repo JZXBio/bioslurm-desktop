@@ -81,6 +81,43 @@ function renderTemplate(template, values) {
     );
 }
 
+function shellQuote(value) {
+    return `'${String(value ?? '').replace(/'/g, `'\\''`)}'`;
+}
+
+function softwareCommandsForEntry(entry, config) {
+    const commands = Array.isArray(config?.commands) ? config.commands : [];
+    const exact = commands.filter((item) => item?.hierarchy === entry.logicalPath);
+    if (exact.length > 0) return exact;
+    return commands.filter((item) => {
+        const hierarchy = String(item?.hierarchy || '');
+        return hierarchy.startsWith(`${entry.logicalPath} / `);
+    });
+}
+
+function applySoftwareExecutables(command, entry, config) {
+    let text = String(command || '');
+    let activationPrefix = '';
+    for (const software of softwareCommandsForEntry(entry, config)) {
+        if (!software?.name) continue;
+        if (!activationPrefix && software.activation_type === 'conda' && software.activation_config) {
+            try {
+                const info = JSON.parse(software.activation_config);
+                const root = info.conda_root || '';
+                const env = info.env || '';
+                if (root && env) {
+                    activationPrefix = `source ${shellQuote(`${root}/etc/profile.d/conda.sh`)} && conda activate ${shellQuote(env)} && `;
+                }
+            } catch { /* ignore invalid activation config */ }
+        }
+        if (!software.path) continue;
+        const name = String(software.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const token = new RegExp(`(^|[\\s;&|()])(${name})(?=\\s|$)`, 'g');
+        text = text.replace(token, (full, prefix) => `${prefix}${shellQuote(software.path)}`);
+    }
+    return `${activationPrefix}${text}`;
+}
+
 function basenameOf(value) {
     const text = String(value ?? '').replace(/\\/g, '/');
     return path.posix.basename(text.replace(/\/+$/, ''));
@@ -203,7 +240,7 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot) {
     return resolveNode;
 }
 
-function makeTask(runId, sampleIndex, seq, entry, resolved) {
+function makeTask(runId, sampleIndex, seq, entry, resolved, config) {
     const nodeId = String(entry.nodeId);
     return {
         id: `task_${runId}_${sampleIndex}_${seq}`,
@@ -212,7 +249,7 @@ function makeTask(runId, sampleIndex, seq, entry, resolved) {
         nodeId,
         logicalPath: entry.logicalPath,
         dirName: taskDirName(seq, nodeId),
-        command: resolved.command,
+        command: applySoftwareExecutables(resolved.command, entry, config),
         unresolved: resolved.unresolved,
         links: resolved.links || [],
         placeholders: resolved.values || {},
@@ -278,7 +315,7 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
         );
         const tasks = entries.map((entry, seq) => {
             const resolved = resolveNode(entry.nodeId);
-            return makeTask(runId, sampleIndex, seq, entry, resolved);
+            return makeTask(runId, sampleIndex, seq, entry, resolved, config);
         });
         return {
             sampleIndex,
