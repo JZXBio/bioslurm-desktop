@@ -40,6 +40,12 @@ function pct(done, total) {
     return Math.max(0, Math.min(100, Math.round((done / total) * 100)));
 }
 
+function formatEventTime(value) {
+    const date = new Date(Number(value) || 0);
+    if (Number.isNaN(date.getTime())) return '--:--:--';
+    return date.toLocaleTimeString('zh-CN', { hour12: false });
+}
+
 export default function RunProgressModal({ runId, onClose }) {
     const [detail, setDetail] = useState(null);
     const [error, setError] = useState('');
@@ -49,6 +55,7 @@ export default function RunProgressModal({ runId, onClose }) {
     const [logs, setLogs] = useState({ stdout: '', stderr: '' });
     const [logTab, setLogTab] = useState('stdout');
     const [logLoading, setLogLoading] = useState(false);
+    const [eventsOpen, setEventsOpen] = useState(false);
 
     const load = useCallback(async () => {
         if (!runId) return;
@@ -95,6 +102,7 @@ export default function RunProgressModal({ runId, onClose }) {
     const samples = useMemo(() => detail?.samples || [], [detail]);
     const tasks = useMemo(() => detail?.tasks || [], [detail]);
     const slurmJobs = useMemo(() => detail?.slurmJobs || [], [detail]);
+    const events = useMemo(() => detail?.events || [], [detail]);
     const slurmCounts = slurmJobs.reduce((acc, job) => {
         const key = ['queued', 'submitted', 'running', 'completed', 'failed', 'canceled'].includes(job.status) ? job.status : 'submitted';
         acc[key] = (acc[key] || 0) + 1;
@@ -250,7 +258,24 @@ export default function RunProgressModal({ runId, onClose }) {
                                 {active && <button type="button" disabled={!!busy} onClick={() => control('runCancel')} className="px-2 h-[24px] text-[11px] rounded border border-[#e0b0b0] bg-white text-[#b03030] disabled:opacity-50">全部终止</button>}
                                 <button type="button" disabled={!!busy} onClick={openRunDir} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">运行目录</button>
                                 <button type="button" disabled={!!busy} onClick={load} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">刷新</button>
+                                <button type="button" onClick={() => setEventsOpen((value) => !value)} className="px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666]">事件 {events.length}</button>
                             </div>
+
+                            {eventsOpen && (
+                                <div className="rounded-lg border border-[#e5e5e5] bg-white overflow-hidden">
+                                    <div className="max-h-[160px] overflow-y-auto thin-scrollbar divide-y divide-[#f0f0f0]">
+                                        {events.length === 0 ? (
+                                            <div className="px-2.5 py-2 text-[10px] text-[#999]">暂无事件</div>
+                                        ) : events.slice(0, 40).map((event) => (
+                                            <div key={event.id} className="px-2.5 py-1.5 flex items-center gap-2 text-[10px]">
+                                                <span className="font-mono text-[#999] shrink-0">{formatEventTime(event.created_at)}</span>
+                                                <span className="font-medium text-[#555] truncate">{event.type}</span>
+                                                {event.sample_id && <span className="text-[#999] shrink-0">{String(event.sample_id).slice(-8)}</span>}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
 
                             <div className="rounded-lg border border-[#e5e5e5] overflow-hidden">
                                 <div className="grid grid-cols-[90px_minmax(0,1fr)_90px_80px] gap-2 px-2 py-1.5 bg-[#fafafa] border-b border-[#eee] text-[10px] text-[#888]">
