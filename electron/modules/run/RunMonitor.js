@@ -1,5 +1,5 @@
 // electron/modules/run/RunMonitor.js
-import { getRunSession, updateRunSession, listRunSamples, listRunTasks, updateRunSample, updateRunTask, addRunEvent } from '../../services/runDatabase/index.js';
+import { getRunSession, updateRunSession, listRunSamples, listRunTasks, updateRunSample, updateRunTask, addRunEvent, upsertRunJobAttempt } from '../../services/runDatabase/index.js';
 import { saveSoftwareRun } from '../../services/database/repositories/SoftwareRunRepository.js';
 import { getControllerStatus } from './RunControllerClient.js';
 
@@ -66,6 +66,25 @@ export async function refreshRun(id) {
                     finished_at: remoteTask.finishedAt || task.finished_at,
                     error: remoteTask.error || null,
                 });
+            }
+            if (remoteTask.pid || ['running', 'completed', 'failed', 'canceled'].includes(remoteTask.status)) {
+                await upsertRunJobAttempt({
+                    run_id: id,
+                    sample_id: sample.id,
+                    task_id: task.id,
+                    backend: 'direct',
+                    attempt: Number(remoteTask.attempt) || 1,
+                    external_job_id: remoteTask.pid ? String(remoteTask.pid) : '',
+                    remote_root: session.remote_root || '',
+                    command_hash: task.command_hash || '',
+                    status: remoteTask.status || 'pending',
+                    started_at: remoteTask.startedAt || null,
+                    finished_at: remoteTask.finishedAt || null,
+                    exit_code: remoteTask.exitCode ?? null,
+                    error: remoteTask.error || '',
+                    raw_json: remoteTask,
+                    created_at: remoteTask.startedAt || Date.now(),
+                }).catch(() => {});
             }
         }
     }

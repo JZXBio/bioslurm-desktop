@@ -35,4 +35,5 @@ export {
 } from './RunTaskRepository.js';
 
 export { addRunEvent, listRunEvents } from './RunEventRepository.js';
+export { upsertRunJobAttempt, listRunJobAttempts } from './RunJobAttemptRepository.js';
 export { addRunRevision, getLatestRevision, listRunRevisions } from './RunRevisionRepository.js';

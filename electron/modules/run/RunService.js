@@ -224,6 +224,7 @@ export async function startRun(recordOrId) {
                 logical_path: task.logicalPath,
                 workdir: `samples/${sample.dirName}/tasks/${task.dirName}`,
                 status: 'pending',
+                command_hash: crypto.createHash('sha256').update(String(task.command || '')).digest('hex'),
             });
         }
     }

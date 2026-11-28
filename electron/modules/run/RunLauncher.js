@@ -4,7 +4,7 @@ import path from 'path';
 import { app } from 'electron';
 import { ensureRemoteDir, readRemoteJson, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
 
-export const CONTROLLER_VERSION = '1.2.0';
+export const CONTROLLER_VERSION = '1.3.0';
 
 function controllerSourceRoot() {
     return app.isPackaged

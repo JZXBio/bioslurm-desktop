@@ -120,6 +120,8 @@ async function runSample(ctx, sample, taskByNodeId) {
         writeTaskScript(paths.dir, task.command);
         appendLine(path.join(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);
         taskState.status = 'running';
+        taskState.attempt = Number(taskState.attempt || 0) + 1;
+        taskState.pid = null;
         taskState.startedAt = Date.now();
         taskState.exitCode = null;
         taskState.error = null;
@@ -136,7 +138,11 @@ async function runSample(ctx, sample, taskByNodeId) {
                 BIOSLURM_SAMPLE: sample.dirName,
                 BIOSLURM_TASK: task.taskKey,
             },
-            onChild: (child) => ctx.children.set(task.taskKey, child),
+            onChild: (child) => {
+                ctx.children.set(task.taskKey, child);
+                taskState.pid = child.pid || null;
+                saveState(ctx.stateFile, ctx.state);
+            },
         });
         ctx.children.delete(task.taskKey);
         if (ctx.cancelled) {
