@@ -25,6 +25,7 @@ const STATUS_CLASS = {
     canceled: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]',
     paused: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]',
     pending: 'bg-[#f5f5f5] text-[#888] border-[#e5e5e5]',
+    skipped: 'bg-[#f7f7f7] text-[#999] border-[#e8e8e8]',
 };
 
 function Badge({ status }) {

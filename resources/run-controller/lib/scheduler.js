@@ -116,7 +116,89 @@ function prepareTaskFiles(ctx, sample, task, taskByNodeId) {
     return paths;
 }
 
+function readBranchValue(ctx, sample, task) {
+    const source = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
+    const config = task.branchConfig || {};
+    const branch = Array.isArray(config.branches) ? config.branches[0] : null;
+    const extraction = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
+    const sourceKey = String(branch?.sourceKey || config.sourceKey || 'stdout');
+    const sourceDir = source ? path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', source.dirName) : '';
+    const fileName = sourceKey === 'stderr' ? 'stderr.log' : 'stdout.log';
+    const file = sourceDir ? path.join(sourceDir, fileName) : '';
+    let text = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    if (sourceKey === 'directory' && sourceDir && fs.existsSync(sourceDir)) {
+        text = fs.readdirSync(sourceDir).join('\n');
+    }
+    if (!extraction) return text.trim();
+    const method = String(extraction.method || 'all');
+    if (method === 'rowcol') {
+        const row = Math.max(1, Number(extraction.row) || 1) - 1;
+        const col = Math.max(1, Number(extraction.col) || 1) - 1;
+        const separator = extraction.separator === 'comma' ? ',' : extraction.separator === 'tab' ? '\t' : /\s+/;
+        const line = String(text).split(/\r?\n/)[row] || '';
+        const cells = separator instanceof RegExp ? line.split(separator) : line.split(separator);
+        return String(cells[col] || '').trim();
+    }
+    if (method === 'regex') {
+        try {
+            return String(new RegExp(String(extraction.pattern || '')).exec(text)?.[0] || '').trim();
+        } catch {
+            return '';
+        }
+    }
+    return String(text).trim();
+}
+
+function branchJudgment(value, judgment, directoryCount) {
+    const mode = String(judgment?.mode || '');
+    if (mode === 'exists') return value !== '';
+    if (mode === 'empty') return value === '';
+    if (mode === 'mismatch') return value === '';
+    if (mode === 'count0') return directoryCount === 0;
+    if (mode === 'count1') return directoryCount === 1;
+    if (mode === 'formula') {
+        const match = String(judgment?.expr || '').match(/^\s*<value>\s*(>=|<=|==|!=|>|<)\s*(.+?)\s*$/);
+        if (!match) return false;
+        const leftNumber = Number(value);
+        const rightNumber = Number(match[2]);
+        if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) {
+            if (match[1] === '>') return leftNumber > rightNumber;
+            if (match[1] === '<') return leftNumber < rightNumber;
+            if (match[1] === '>=') return leftNumber >= rightNumber;
+            if (match[1] === '<=') return leftNumber <= rightNumber;
+            if (match[1] === '==') return leftNumber === rightNumber;
+            if (match[1] === '!=') return leftNumber !== rightNumber;
+        }
+        if (match[1] === '==') return value === String(match[2]);
+        if (match[1] === '!=') return value !== String(match[2]);
+        return false;
+    }
+    return false;
+}
+
+async function executeBranchTask(ctx, sample, task, taskState) {
+    const value = readBranchValue(ctx, sample, task);
+    const config = task.branchConfig || {};
+    const branch = Array.isArray(config.branches) ? config.branches[0] : null;
+    const extraction = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
+    const judgments = Array.isArray(extraction?.judgments) ? extraction.judgments : [];
+    const directoryCount = String(branch?.sourceKey || '') === 'directory' ? value.split(/\r?\n/).filter(Boolean).length : 0;
+    let branchNo = 1;
+    const index = judgments.findIndex((judgment) => branchJudgment(value, judgment, directoryCount));
+    if (index >= 0) branchNo = index + 1;
+    taskState.status = 'completed';
+    taskState.branchNo = branchNo;
+    taskState.branchValue = value;
+    taskState.startedAt = Date.now();
+    taskState.finishedAt = Date.now();
+    taskState.error = null;
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `branch selected ${sample.sampleKey}/${task.taskKey} branch=${branchNo}`);
+    return 'completed';
+}
+
 async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
+    if (task.kind === 'branch') return executeBranchTask(ctx, sample, task, taskState);
     if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) return 'canceled';
     const paths = prepareTaskFiles(ctx, sample, task, taskByNodeId);
     writeTaskScript(paths.dir, task.command);
@@ -182,6 +264,7 @@ async function runSample(ctx, sample, taskByNodeId) {
     const tasks = sample.tasks || [];
     const legacy = !tasks.some((task) => Array.isArray(task.dependsOn));
     const completed = new Set(tasks.filter((task) => sampleState.tasks?.[task.taskKey]?.status === 'completed').map((task) => task.taskKey));
+    const skipped = new Set(tasks.filter((task) => sampleState.tasks?.[task.taskKey]?.status === 'skipped').map((task) => task.taskKey));
     const running = new Map();
     let usedCpu = 0;
     let sampleFailed = false;
@@ -209,11 +292,31 @@ async function runSample(ctx, sample, taskByNodeId) {
 
         if (!sampleFailed) {
             for (const task of tasks) {
-                if (completed.has(task.taskKey) || running.has(task.taskKey)) continue;
+                if (completed.has(task.taskKey) || skipped.has(task.taskKey) || running.has(task.taskKey)) continue;
                 const taskState = sampleState.tasks[task.taskKey];
                 if (!taskState || taskState.status === 'canceled' || taskState.status === 'failed') continue;
                 const deps = depsOf(task);
-                if (!deps.every((key) => completed.has(key))) continue;
+                if (!deps.every((key) => completed.has(key) || skipped.has(key))) continue;
+                const gate = task.gate;
+                if (gate) {
+                    const branchState = sampleState.tasks[gate.branchTaskKey];
+                    if (branchState?.status === 'completed' && Number(branchState.branchNo) !== Number(gate.branchNo)) {
+                        taskState.status = 'skipped';
+                        taskState.finishedAt = Date.now();
+                        taskState.error = `分支未选中：${branchState.branchNo}`;
+                        skipped.add(task.taskKey);
+                        saveState(ctx.stateFile, ctx.state);
+                        continue;
+                    }
+                }
+                if (deps.some((key) => skipped.has(key))) {
+                    taskState.status = 'skipped';
+                    taskState.finishedAt = Date.now();
+                    taskState.error = '上游分支未选中';
+                    skipped.add(task.taskKey);
+                    saveState(ctx.stateFile, ctx.state);
+                    continue;
+                }
                 const cpu = Math.max(1, Number(task.cpu) || 1);
                 if (running.size > 0 && usedCpu + cpu > cpuLimit) continue;
                 running.set(task.taskKey, executeTask(ctx, sample, task, taskState, taskByNodeId)
@@ -239,7 +342,9 @@ async function runSample(ctx, sample, taskByNodeId) {
         }
 
         if (running.size === 0) {
-            const unresolved = tasks.filter((task) => !completed.has(task.taskKey) && sampleState.tasks[task.taskKey]?.status !== 'canceled');
+            const unresolved = tasks.filter((task) => !completed.has(task.taskKey)
+                && !skipped.has(task.taskKey)
+                && sampleState.tasks[task.taskKey]?.status !== 'canceled');
             if (sampleFailed) {
                 sampleState.status = 'failed';
                 sampleState.finishedAt = Date.now();

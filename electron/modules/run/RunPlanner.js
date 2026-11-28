@@ -38,6 +38,8 @@ function buildEdgeMap(flow) {
                 fromNodeId,
                 fromSlotId: item.fromSlotId,
                 toSlotId: item.toSlotId,
+                branchNo: Number(meta?.branchNo) || 0,
+                branchKey: meta?.branchKey || '',
             });
         }
     }
@@ -59,6 +61,8 @@ function collectFlowGraph(content, nodes = new Map(), edgeMap = new Map()) {
                     fromNodeId,
                     fromSlotId: item.fromSlotId,
                     toSlotId: item.toSlotId,
+                    branchNo: Number(meta?.branchNo) || 0,
+                    branchKey: meta?.branchKey || '',
                 });
             }
         }
@@ -68,6 +72,37 @@ function collectFlowGraph(content, nodes = new Map(), edgeMap = new Map()) {
         if (node?.snapshot) collectFlowGraph(node.snapshot, nodes, edgeMap);
     }
     return { nodes, edgeMap };
+}
+
+function isBranchNode(node) {
+    return node?.node_type === 'branch' || node?.snapshot?.kind === 'branch';
+}
+
+function branchKindOf(node) {
+    return node?.snapshot?.branchKind
+        || (node?.snapshot?.branchMode === 'merger' ? 'branch_merge' : 'branch_split');
+}
+
+function collectBranchSpecs(flow, entries, seqByNode, edgeMap) {
+    const branchNodes = (flow?.nodes || []).filter((node) => isBranchNode(node) && branchKindOf(node) === 'route_split');
+    return branchNodes.map((node, index) => {
+        const incoming = (edgeMap.get(node.id) || []).find((mapping) => seqByNode.has(mapping.fromNodeId));
+        const outgoing = [];
+        for (const [targetNodeId, mappings] of edgeMap) {
+            for (const mapping of mappings) {
+                if (mapping.fromNodeId !== node.id) continue;
+                if (!seqByNode.has(targetNodeId)) continue;
+                outgoing.push({ targetNodeId, branchNo: Number(mapping.branchNo) || 0 });
+            }
+        }
+        return {
+            nodeId: node.id,
+            seq: entries.length + index,
+            sourceNodeId: incoming?.fromNodeId || '',
+            outgoing,
+            config: node.snapshot?.extractor || {},
+        };
+    });
 }
 
 function buildNodeDependencies(flow, commandNodeIds, providedEdgeMap = null) {
@@ -392,10 +427,12 @@ function orderCommandEntries(entries, flow) {
 
 export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const flow = snapshot.flow || config.flow_snapshot || {};
-    const supportedNodeTypes = new Set(['command', 'input', 'output', 'flow']);
-    const unsupportedNodes = (flow?.nodes || []).filter((node) => (
-        node?.node_type && !supportedNodeTypes.has(String(node.node_type))
-    ));
+    const supportedNodeTypes = new Set(['command', 'input', 'output', 'flow', 'branch']);
+    const unsupportedNodes = (flow?.nodes || []).filter((node) => {
+        if (!node?.node_type) return false;
+        if (node.node_type === 'branch') return branchKindOf(node) !== 'route_split';
+        return !supportedNodeTypes.has(String(node.node_type));
+    });
     if (unsupportedNodes.length > 0) {
         const types = [...new Set(unsupportedNodes.map((node) => String(node.node_type)))].join(', ');
         throw new Error(`流程包含暂不支持的节点类型（${types}），请先使用单层命令流程`);
@@ -407,9 +444,22 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const commandNodeIds = new Set(entries.map((entry) => entry.nodeId));
     const nodeDependencies = buildNodeDependencies(flow, commandNodeIds, edgeMap);
     const seqByNode = new Map(entries.map((entry, seq) => [entry.nodeId, seq]));
+    const branchSpecs = collectBranchSpecs(flow, entries, seqByNode, edgeMap);
     const sampleInputs = buildSampleInputs(config);
 
     const samples = sampleInputs.map((sample, sampleIndex) => {
+        const branchGates = new Map();
+        const branchTaskKeys = new Map();
+        for (const spec of branchSpecs) {
+            branchTaskKeys.set(spec.nodeId, `${sampleIndex}:${spec.nodeId}:${spec.seq}`);
+            for (const target of spec.outgoing) {
+                if (!branchGates.has(target.targetNodeId)) branchGates.set(target.targetNodeId, []);
+                branchGates.get(target.targetNodeId).push({
+                    branchTaskKey: branchTaskKeys.get(spec.nodeId),
+                    branchNo: target.branchNo,
+                });
+            }
+        }
         const globalInputs = new Map();
         for (const [key, value] of Object.entries(sample.values || {})) {
             const parts = String(key).split(':');
@@ -427,7 +477,7 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
             const dependsOn = [...(nodeDependencies.get(entry.nodeId) || [])]
                 .map((nodeId) => `${sampleIndex}:${nodeId}:${seqByNode.get(nodeId)}`)
                 .filter(Boolean);
-            return makeTask(
+            const task = makeTask(
                 runId,
                 sampleIndex,
                 seq,
@@ -437,7 +487,38 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 dependsOn,
                 entry.snapshot?.resources?.cpu || 1
             );
+            const gates = branchGates.get(entry.nodeId);
+            if (gates?.length) {
+                task.gate = gates[0];
+                const branchKey = gates[0].branchTaskKey;
+                if (!task.dependsOn.includes(branchKey)) task.dependsOn.push(branchKey);
+            }
+            return task;
         });
+        for (const spec of branchSpecs) {
+            const branchTaskKey = branchTaskKeys.get(spec.nodeId);
+            const sourceTaskKey = spec.sourceNodeId
+                ? `${sampleIndex}:${spec.sourceNodeId}:${seqByNode.get(spec.sourceNodeId)}`
+                : '';
+            tasks.push({
+                id: `task_${runId}_${sampleIndex}_${spec.seq}`,
+                taskKey: branchTaskKey,
+                seq: spec.seq,
+                nodeId: spec.nodeId,
+                logicalPath: `分支 / ${nodeById.get(spec.nodeId)?.snapshot?.name || spec.nodeId}`,
+                dirName: taskDirName(spec.seq, spec.nodeId),
+                kind: 'branch',
+                command: '',
+                unresolved: [],
+                links: [],
+                placeholders: {},
+                dependsOn: sourceTaskKey ? [sourceTaskKey] : [],
+                cpu: 1,
+                branchConfig: spec.config,
+                sourceTaskKey,
+                status: 'pending',
+            });
+        }
         return {
             sampleIndex,
             sampleKey: sample.sampleKey,
