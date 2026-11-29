@@ -93,6 +93,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
         const applyMode = (event) => {
             if (event?.detail?.railMode) applyRailMode(event.detail.railMode);
             if (event?.detail?.railIconScope) applyRailIconScope(event.detail.railIconScope);
+            if (event?.detail?.railCollapsed !== undefined) applyCollapsed(!!event.detail.railCollapsed);
         };
         window.addEventListener('bioslurm-reset-layout', reset);
         window.addEventListener('bioslurm-layout-changed', applyMode);

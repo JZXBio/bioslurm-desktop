@@ -17,6 +17,9 @@ function Settings({ onClose }) {
     const [railIconScope, setRailIconScope] = useState(() => {
         try { return localStorage.getItem('bioslurm_left_rail_icon_scope') === 'all' ? 'all' : 'open'; } catch { return 'open'; }
     });
+    const [railCollapsed, setRailCollapsed] = useState(() => {
+        try { return localStorage.getItem('bioslurm_left_rail_collapsed') === '1'; } catch { return false; }
+    });
 
     const changeRailMode = (mode) => {
         setRailMode(mode);
@@ -28,6 +31,15 @@ function Settings({ onClose }) {
         setRailIconScope(scope);
         try { localStorage.setItem('bioslurm_left_rail_icon_scope', scope); } catch { /* ignore */ }
         window.dispatchEvent(new CustomEvent('bioslurm-layout-changed', { detail: { railIconScope: scope } }));
+    };
+
+    const changeRailCollapsed = (collapsed) => {
+        setRailCollapsed(collapsed);
+        try {
+            if (collapsed) localStorage.setItem('bioslurm_left_rail_collapsed', '1');
+            else localStorage.removeItem('bioslurm_left_rail_collapsed');
+        } catch { /* ignore */ }
+        window.dispatchEvent(new CustomEvent('bioslurm-layout-changed', { detail: { railCollapsed: collapsed } }));
     };
 
     useEffect(() => {
@@ -165,6 +177,7 @@ function Settings({ onClose }) {
                                     onClick={() => {
                                         changeRailMode('compact');
                                         changeRailIconScope('open');
+                                        changeRailCollapsed(false);
                                         window.dispatchEvent(new CustomEvent('bioslurm-reset-layout'));
                                         setLayoutReset(true);
                                     }}
@@ -175,6 +188,20 @@ function Settings({ onClose }) {
                                 )}
 
                                 <div className="mt-6">
+                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>隐藏左侧栏</h4>
+                                    <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
+                                        隐藏后左侧功能栏收起为边缘控制条，鼠标移入可临时展开。
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={() => changeRailCollapsed(!railCollapsed)}
+                                        className={`px-3 py-2 rounded text-xs border transition-colors ${railCollapsed ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                                    >
+                                        {railCollapsed ? '显示左侧栏' : '隐藏左侧栏'}
+                                    </button>
+                                </div>
+
+                                <div className="mt-10">
                                     <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏图标大小</h4>
                                     <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
                                         紧凑模式只显示图标；大图标模式会加宽左侧栏并显示名称。
@@ -193,7 +220,7 @@ function Settings({ onClose }) {
                                     </div>
                                 </div>
 
-                                <div className="mt-6">
+                                <div className="mt-8">
                                     <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏图标显示</h4>
                                     <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
                                         选择左侧栏只显示已打开的窗口，或始终显示所有功能图标；关闭状态的图标也可直接点击打开。
