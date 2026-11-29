@@ -188,20 +188,24 @@ function Settings({ onClose }) {
                                 )}
 
                                 <div className="mt-6">
-                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>隐藏左侧栏</h4>
+                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏</h4>
                                     <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
-                                        隐藏后左侧功能栏收起为边缘控制条，鼠标移入可临时展开。
+                                        取消勾选后隐藏左侧功能栏；隐藏时其他左侧栏选项不显示。
                                     </p>
-                                    <button
-                                        type="button"
-                                        onClick={() => changeRailCollapsed(!railCollapsed)}
-                                        className={`px-3 py-2 rounded text-xs border transition-colors ${railCollapsed ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                                    >
-                                        {railCollapsed ? '显示左侧栏' : '隐藏左侧栏'}
-                                    </button>
+                                    <label className="inline-flex items-center gap-2 px-3 py-2 rounded border border-[#4a4a4a] bg-[#333333] text-xs text-gray-300 cursor-pointer hover:bg-[#3d3d3d]">
+                                        <input
+                                            type="checkbox"
+                                            checked={!railCollapsed}
+                                            onChange={(event) => changeRailCollapsed(!event.target.checked)}
+                                            className="w-3.5 h-3.5 accent-[#4a90d9]"
+                                        />
+                                        <span>显示左侧栏</span>
+                                    </label>
                                 </div>
 
-                                <div className="mt-10">
+                                {!railCollapsed && (
+                                    <>
+                                <div className="mt-8">
                                     <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏图标大小</h4>
                                     <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
                                         紧凑模式只显示图标；大图标模式会加宽左侧栏并显示名称。
@@ -238,6 +242,8 @@ function Settings({ onClose }) {
                                         >显示所有图标</button>
                                     </div>
                                 </div>
+                                    </>
+                                )}
                             </div>
                         )}
                     </div>
