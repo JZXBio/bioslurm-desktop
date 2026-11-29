@@ -1,7 +1,7 @@
 // src/components/Transfer/PanelTitleBar.jsx
 import { memo } from 'react';
-import { TransferIcon } from '../icons/Function';
 import { FileTransferHistoryIcon } from '../icons/Navigate';
+import fileTransferIcon from '../../assets/file-transfer.png';
 
 function PanelTitleBar({
     isMaximized,
@@ -41,7 +41,7 @@ function PanelTitleBar({
             title={isMaximized ? '双击还原' : '双击最大化'}
         >
             <div className="flex items-center gap-2">
-                <TransferIcon className="w-4 h-4" />
+                <img src={fileTransferIcon} alt="" className="w-4 h-4 object-contain" draggable={false} />
                 <span className="text-sm font-semibold text-gray-300">文件传输</span>
             </div>
 
