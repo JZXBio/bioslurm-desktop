@@ -95,6 +95,7 @@ function TransferPanel({
     // ---------- 面板 ----------
     const [queueOpen, setQueueOpen] = useState(true);
     const [historyOpen, setHistoryOpen] = useState(false);
+    const [historyNonce, setHistoryNonce] = useState(0);
 
     useEffect(() => {
         if (!visible) setHistoryOpen(false);
@@ -1521,7 +1522,10 @@ function TransferPanel({
                     onToggleMaximize={toggleMaximize}
                     onToggleQueue={() => setQueueOpen((v) => !v)}
                     onTogglePanesCollapsed={togglePanesCollapsed}
-                    onOpenHistory={() => setHistoryOpen((value) => !value)}
+                    onOpenHistory={() => {
+                        if (!historyOpen) setHistoryNonce((value) => value + 1);
+                        setHistoryOpen((value) => !value);
+                    }}
                     historyOpen={historyOpen}
                     onClose={closePanel}
                 />
@@ -1591,6 +1595,7 @@ function TransferPanel({
                         style={{ top: `${TITLE_BAR_HEIGHT}px` }}
                     >
                         <TransferHistory
+                            key={historyNonce}
                             visible={visible}
                             active
                             server={server}

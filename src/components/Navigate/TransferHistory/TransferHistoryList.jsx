@@ -47,6 +47,9 @@ const STATUS_COLOR = {
 
 const STRIPE_BG = ['bg-white', 'bg-[#f6f7f9]'];
 const STRIPE_HOVER = ['hover:bg-[#f0f4fa]', 'hover:bg-[#eef2f8]'];
+const ROW_HEIGHT = 30;
+const OVERSCAN = 12;
+const HEADER_HEIGHT = 34;
 
 async function copyToClipboard(text) {
     if (!text || text === '—') return false;
@@ -127,6 +130,49 @@ function TransferHistoryList({
     onDelete,
 }) {
     const prepared = useMemo(() => prepareRows(rows || []), [rows]);
+    const scrollRef = useRef(null);
+    const [viewport, setViewport] = useState({ scrollTop: 0, height: 600 });
+
+    useEffect(() => {
+        const el = scrollRef.current;
+        if (!el) return undefined;
+        const updateViewport = () => {
+            setViewport((previous) => (previous.height === el.clientHeight ? previous : { ...previous, height: el.clientHeight }));
+        };
+        const handleScroll = () => {
+            setViewport((previous) => ({ ...previous, scrollTop: el.scrollTop }));
+        };
+        updateViewport();
+        el.addEventListener('scroll', handleScroll, { passive: true });
+        const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateViewport) : null;
+        observer?.observe(el);
+        return () => {
+            el.removeEventListener('scroll', handleScroll);
+            observer?.disconnect();
+        };
+    }, []);
+
+    useEffect(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        el.scrollTop = 0;
+        setViewport((previous) => ({ ...previous, scrollTop: 0 }));
+    }, [rows]);
+
+    const virtualRows = useMemo(() => {
+        const start = Math.max(0, Math.floor((viewport.scrollTop - HEADER_HEIGHT) / ROW_HEIGHT) - OVERSCAN);
+        const end = Math.min(
+            prepared.length,
+            Math.ceil((viewport.scrollTop + viewport.height - HEADER_HEIGHT) / ROW_HEIGHT) + OVERSCAN
+        );
+        return {
+            start,
+            end,
+            topPadding: start * ROW_HEIGHT,
+            bottomPadding: Math.max(0, (prepared.length - end) * ROW_HEIGHT),
+            rows: prepared.slice(start, end),
+        };
+    }, [prepared, viewport]);
 
     // 🔥 列宽 state —— 只在拖动结束时同步一次
     const [widths, setWidths] = useState(DEFAULT_WIDTHS);
@@ -271,7 +317,7 @@ function TransferHistoryList({
     }
 
     return (
-        <div className="flex-1 min-h-0 overflow-auto
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto
                         [&::-webkit-scrollbar]:w-2
                         [&::-webkit-scrollbar]:h-2
                         [&::-webkit-scrollbar-track]:bg-transparent
@@ -346,9 +392,14 @@ function TransferHistoryList({
                 </thead>
 
                 <tbody>
-                    {prepared.map((row, idx) => (
+                    {virtualRows.topPadding > 0 && (
+                        <tr style={{ height: virtualRows.topPadding }}>
+                            <td colSpan={COLUMNS.length} className="p-0" />
+                        </tr>
+                    )}
+                    {virtualRows.rows.map((row, idx) => (
                         <Row
-                            key={`${row.task_id}__${row.file_id || idx}`}
+                            key={`${row.task_id}__${row.file_id || virtualRows.start + idx}`}
                             row={row}
                             selected={selectedTaskIds.has(row.task_id)}
                             onToggleSelect={() => onToggleSelect(row.task_id)}
@@ -356,6 +407,11 @@ function TransferHistoryList({
                             onCopyCell={handleCopyCell}
                         />
                     ))}
+                    {virtualRows.bottomPadding > 0 && (
+                        <tr style={{ height: virtualRows.bottomPadding }}>
+                            <td colSpan={COLUMNS.length} className="p-0" />
+                        </tr>
+                    )}
                 </tbody>
             </table>
 
@@ -412,7 +468,7 @@ const Row = memo(function Row({ row, selected, onToggleSelect, onDelete, onCopyC
     const copyableCls = 'cursor-copy hover:bg-[#e8f0fe]/50 transition-colors';
 
     return (
-        <tr className={`${topBorder} ${bg} ${hoverBg} transition-colors`}>
+        <tr style={{ height: `${ROW_HEIGHT}px` }} className={`${topBorder} ${bg} ${hoverBg} transition-colors`}>
             <td className="px-2 py-1.5 text-center align-middle">
                 <input
                     type="checkbox"
