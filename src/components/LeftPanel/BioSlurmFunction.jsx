@@ -141,7 +141,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
         .sort((a, b) => WINDOW_ORDER.indexOf(a.type) - WINDOW_ORDER.indexOf(b.type));
 
     const railItems = railIconScope === 'all'
-        ? RAIL_ALL_TYPES.map((type) => {
+        ? (connected ? RAIL_ALL_TYPES : RAIL_ALL_TYPES.filter((type) => type !== 'server-config')).map((type) => {
             const open = openWindows.find((win) => win.type === type)
                 || (type === 'cmd-script' ? openWindows.find((win) => win.type === 'analysis-flow') : null);
             return open
