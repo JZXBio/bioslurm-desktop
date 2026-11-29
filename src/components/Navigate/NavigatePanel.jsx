@@ -451,15 +451,19 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                     <span className={`text-[10px] leading-tight tracking-wide text-center truncate max-w-full px-1 ${isConnecting ? 'text-yellow-200/90' : connected ? 'text-green-200/90' : 'text-white/55'}`} title={statusText}>{statusText}</span>
                 </button>
 
-                {connected && (
-                <button type="button" onClick={onOpenServerConfig} title="服务器配置 / Slurm 信息" className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${serverConfigOpened ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5'}`}>
+                <button
+                    type="button"
+                    disabled={!connected}
+                    onClick={onOpenServerConfig}
+                    title={!connected ? '请先登录服务器' : '服务器配置 / Slurm 信息'}
+                    className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${!connected ? 'bg-white/5 border-white/10 text-white/45 cursor-not-allowed' : serverConfigOpened ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5'}`}
+                >
                     <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
                         <ServerConfigIcon className="w-7 h-7" />
                     </span>
                     <span className="text-sm font-medium tracking-wide text-center">服务器配置</span>
-                    <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">Slurm · 使用信息</span>
+                    <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">{connected ? 'Slurm · 使用信息' : '登录后可用'}</span>
                 </button>
-                )}
             </div>
         </div>
     );
