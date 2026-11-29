@@ -9,21 +9,94 @@ const TABS = [
     { key: 'usage', label: '使用统计' },
 ];
 
+function LightText({ text, empty = '暂无输出' }) {
+    if (!text) return <div className="text-[10px] text-[#999]">{empty}</div>;
+    return (
+        <pre className="max-h-[260px] overflow-auto thin-scrollbar rounded border border-[#ececec] bg-[#fafafa] text-[#555] text-[10px] leading-4 p-2 whitespace-pre-wrap font-mono">
+            {text}
+        </pre>
+    );
+}
+
+function parseSystemText(text) {
+    const lines = String(text || '').split(/\r?\n/).filter(Boolean);
+    const result = { hostname: lines[0] || '', kernel: lines[1] || '', cores: lines[2] || '', memory: null, load: '', uptime: '' };
+    const memLine = lines.find((line) => line.startsWith('Mem:'));
+    if (memLine) {
+        const [total, used, free, shared, buffCache, available] = memLine.replace(/^Mem:\s*/, '').trim().split(/\s+/);
+        result.memory = { total, used, free, shared, buffCache, available };
+    }
+    const uptimeLine = lines.find((line) => line.includes('load average'));
+    if (uptimeLine) {
+        result.uptime = uptimeLine.replace(/\s*load average:.*$/, '').trim();
+        result.load = (uptimeLine.match(/load average:\s*(.+)$/) || [])[1] || '';
+    }
+    return result;
+}
+
+function parseNetworkText(text) {
+    const sections = {};
+    let current = '';
+    String(text || '').split(/\r?\n/).forEach((line) => {
+        const label = line.trim();
+        if (/^(IP|接口|路由|DNS):$/.test(label)) {
+            current = label.slice(0, -1);
+            sections[current] = [];
+            return;
+        }
+        if (current && line.trim()) sections[current].push(line.trim());
+    });
+    return sections;
+}
+
+function parseStorageText(text) {
+    const lines = String(text || '').split(/\r?\n/);
+    const disks = [];
+    const mounts = [];
+    let inMounts = false;
+    lines.forEach((line) => {
+        if (/^挂载点:?$/.test(line.trim())) { inMounts = true; return; }
+        if (inMounts) {
+            if (line.trim()) mounts.push(line.trim());
+            return;
+        }
+        const parts = line.trim().split(/\s+/);
+        if (parts.length >= 7 && parts[0] !== 'Filesystem' && !parts[0].startsWith('文件系统')) {
+            disks.push({
+                filesystem: parts[0],
+                type: parts[1],
+                size: parts[2],
+                used: parts[3],
+                available: parts[4],
+                usePercent: parts[5],
+                mount: parts.slice(6).join(' '),
+            });
+        }
+    });
+    return { disks, mounts };
+}
+
+function parseRuntimeText(text) {
+    const sections = {};
+    let current = '';
+    String(text || '').split(/\r?\n/).forEach((line) => {
+        const label = line.trim();
+        if (/^(Conda|Module|Apptainer|Docker|Python|PATH):$/.test(label)) {
+            current = label.slice(0, -1);
+            sections[current] = [];
+            return;
+        }
+        if (current && line.trim()) sections[current].push(line.trim());
+    });
+    return sections;
+}
+
 function InfoRow({ label, value }) {
     return (
         <div className="grid grid-cols-[100px_minmax(0,1fr)] gap-2 text-[11px] py-1 border-b border-[#f3f3f3] last:border-b-0">
             <span className="text-[#999]">{label}</span>
             <span className="text-[#555] break-all font-mono">{value || '-'}</span>
         </div>
-    );
-}
-
-function OutputBlock({ text, empty = '暂无输出' }) {
-    if (!text) return <div className="text-[10px] text-[#999]">{empty}</div>;
-    return (
-        <pre className="max-h-[260px] overflow-auto thin-scrollbar rounded bg-[#1f2937] text-[#d1d5db] text-[10px] leading-4 p-2 whitespace-pre-wrap">
-            {text}
-        </pre>
     );
 }
 
@@ -110,6 +183,11 @@ export default function ServerConfigPanel({ server }) {
         return { total: runs.length, active, failed, completed };
     }, [runs]);
 
+    const systemDetails = useMemo(() => parseSystemText(systemText), [systemText]);
+    const networkSections = useMemo(() => parseNetworkText(networkText), [networkText]);
+    const storageDetails = useMemo(() => parseStorageText(storageText), [storageText]);
+    const runtimeSections = useMemo(() => parseRuntimeText(runtimeText), [runtimeText]);
+
     return (
         <div className="h-full min-h-0 overflow-y-auto thin-scrollbar bg-[#f5f5f5] p-3 flex flex-col gap-3">
             <div className="flex items-center gap-2">
@@ -148,20 +226,89 @@ export default function ServerConfigPanel({ server }) {
                             <InfoRow label="时区" value={sysInfo?.timezone} />
                         </div>
                     </Section>
-                    <Section title="资源概况"><OutputBlock text={systemText} /></Section>
+                    <Section title="资源概况">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                            <div className="rounded-lg bg-[#f7f9fc] border border-[#e8edf5] p-2.5">
+                                <div className="text-[10px] text-[#999]">CPU 核心</div>
+                                <div className="text-[18px] font-mono text-[#333]">{systemDetails.cores || sysInfo?.cores || '-'}</div>
+                            </div>
+                            <div className="rounded-lg bg-[#f7f9fc] border border-[#e8edf5] p-2.5">
+                                <div className="text-[10px] text-[#999]">内存</div>
+                                <div className="text-[18px] font-mono text-[#333]">{systemDetails.memory?.total || '-'}</div>
+                                <div className="text-[10px] text-[#999]">已用 {systemDetails.memory?.used || '-'} / 可用 {systemDetails.memory?.available || '-'}</div>
+                            </div>
+                            <div className="rounded-lg bg-[#f7f9fc] border border-[#e8edf5] p-2.5">
+                                <div className="text-[10px] text-[#999]">负载</div>
+                                <div className="text-[18px] font-mono text-[#333]">{systemDetails.load || '-'}</div>
+                                <div className="text-[10px] text-[#999]">1 / 5 / 15 分钟</div>
+                            </div>
+                            <div className="rounded-lg bg-[#f7f9fc] border border-[#e8edf5] p-2.5">
+                                <div className="text-[10px] text-[#999]">运行时间</div>
+                                <div className="text-[12px] font-mono text-[#333] leading-5">{systemDetails.uptime || '-'}</div>
+                            </div>
+                        </div>
+                        <div className="mt-3 grid grid-cols-2 gap-x-6">
+                            <InfoRow label="内核" value={systemDetails.kernel || sysInfo?.os?.kernel} />
+                            <InfoRow label="主机名" value={systemDetails.hostname || sysInfo?.hostname} />
+                        </div>
+                    </Section>
                 </div>
             )}
 
             {tab === 'network' && (
-                <Section title="网络接口、路由与 DNS">
-                    <OutputBlock text={networkText} empty="未读取到网络信息；请确认远端存在 ip/ifconfig 命令" />
-                </Section>
+                Object.keys(networkSections).length === 0 ? (
+                    <Section title="网络"><LightText text={networkText} empty="未读取到网络信息；请确认远端存在 ip/ifconfig 命令" /></Section>
+                ) : (
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                        {Object.entries(networkSections).map(([title, values]) => (
+                            <Section key={title} title={title} extra={<span className="text-[10px] text-[#999]">{values.length}</span>}>
+                                {values.length === 0 ? <div className="text-[10px] text-[#999]">无</div> : (
+                                    <div className="flex flex-col gap-1">
+                                        {values.map((value, index) => (
+                                            <div key={`${title}-${index}`} className="text-[10px] font-mono text-[#555] bg-[#fafafa] rounded px-2 py-1 break-all">{value}</div>
+                                        ))}
+                                    </div>
+                                )}
+                            </Section>
+                        ))}
+                    </div>
+                )
             )}
 
             {tab === 'storage' && (
-                <Section title="磁盘与挂载">
-                    <OutputBlock text={storageText} empty="未读取到存储信息" />
-                </Section>
+                storageDetails.disks.length === 0 ? (
+                    <Section title="磁盘与挂载"><LightText text={storageText} empty="未读取到存储信息" /></Section>
+                ) : (
+                    <div className="flex flex-col gap-3">
+                        <Section title="磁盘" extra={<span className="text-[10px] text-[#999]">{storageDetails.disks.length} 个</span>}>
+                            <div className="overflow-x-auto">
+                                <div className="grid grid-cols-[minmax(0,1.5fr)_70px_70px_70px_70px_55px_minmax(0,1fr)] gap-2 px-2 py-1 bg-[#fafafa] text-[10px] text-[#888]">
+                                    <span>文件系统</span><span>类型</span><span>容量</span><span>已用</span><span>可用</span><span>使用率</span><span>挂载点</span>
+                                </div>
+                                {storageDetails.disks.map((disk, index) => (
+                                    <div key={`${disk.filesystem}-${index}`} className="grid grid-cols-[minmax(0,1.5fr)_70px_70px_70px_70px_55px_minmax(0,1fr)] gap-2 px-2 py-1 text-[10px] text-[#555] border-t border-[#f0f0f0]">
+                                        <span className="truncate font-mono">{disk.filesystem}</span>
+                                        <span>{disk.type}</span>
+                                        <span>{disk.size}</span>
+                                        <span>{disk.used}</span>
+                                        <span>{disk.available}</span>
+                                        <span className={parseInt(disk.usePercent, 10) >= 90 ? 'text-[#b03030]' : ''}>{disk.usePercent}</span>
+                                        <span className="truncate">{disk.mount}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </Section>
+                        {storageDetails.mounts.length > 0 && (
+                            <Section title="挂载点" extra={<span className="text-[10px] text-[#999]">{storageDetails.mounts.length} 项</span>}>
+                                <div className="max-h-[220px] overflow-y-auto thin-scrollbar flex flex-col gap-1">
+                                    {storageDetails.mounts.map((mount, index) => (
+                                        <div key={`${mount}-${index}`} className="text-[10px] font-mono text-[#555] bg-[#fafafa] rounded px-2 py-1 break-all">{mount}</div>
+                                    ))}
+                                </div>
+                            </Section>
+                        )}
+                    </div>
+                )
             )}
 
             {tab === 'slurm' && (
@@ -201,9 +348,25 @@ export default function ServerConfigPanel({ server }) {
             )}
 
             {tab === 'runtime' && (
-                <Section title="软件运行环境">
-                    <OutputBlock text={runtimeText} empty="未检测到 Conda / Module / Apptainer / Docker / Python" />
-                </Section>
+                Object.keys(runtimeSections).length === 0 ? (
+                    <Section title="软件运行环境"><LightText text={runtimeText} empty="未检测到 Conda / Module / Apptainer / Docker / Python" /></Section>
+                ) : (
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                        {Object.entries(runtimeSections).map(([title, values]) => (
+                            <Section key={title} title={title}>
+                                {values.length === 0 ? (
+                                    <span className="text-[10px] text-[#b03030]">未安装或未加入 PATH</span>
+                                ) : (
+                                    <div className="flex flex-col gap-1">
+                                        {values.map((value, index) => (
+                                            <div key={`${title}-${index}`} className="text-[10px] font-mono text-[#555] bg-[#fafafa] rounded px-2 py-1 break-all">{value}</div>
+                                        ))}
+                                    </div>
+                                )}
+                            </Section>
+                        ))}
+                    </div>
+                )
             )}
 
             {tab === 'usage' && (
