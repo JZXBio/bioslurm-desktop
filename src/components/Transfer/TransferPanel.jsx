@@ -21,6 +21,13 @@ const MIN_PANEL_HEIGHT = 500;
 
 const DRAG_THRESHOLD = 5;
 
+function getPanelLeftInset() {
+    if (typeof window === 'undefined') return 0;
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--bioslurm-rail-width');
+    const value = Number.parseFloat(raw);
+    return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
 const shellQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 
 const normalizeDirPath = (value) => {
@@ -426,7 +433,8 @@ function TransferPanel({
         let newX = e.clientX - restoreWidth / 2;
         let newY = e.clientY - TITLE_BAR_HEIGHT / 2;
         const MIN_VISIBLE = 80;
-        newX = Math.max(-(restoreWidth - MIN_VISIBLE), Math.min(winW - MIN_VISIBLE, newX));
+        const leftInset = getPanelLeftInset();
+        newX = Math.max(leftInset, Math.min(winW - MIN_VISIBLE, newX));
         newY = Math.max(TITLE_BAR_HEIGHT, Math.min(winH - 40, newY));
 
         setIsMaximized(false);
@@ -461,9 +469,15 @@ function TransferPanel({
         }
 
         setIsDraggingPanel(true);
+        const leftInset = getPanelLeftInset();
+        const startX = Math.max(leftInset, panelPosition.x);
+        const startY = Math.max(TITLE_BAR_HEIGHT, panelPosition.y);
+        if (startX !== panelPosition.x || startY !== panelPosition.y) {
+            setPanelPosition({ x: startX, y: startY });
+        }
         dragStartRef.current = {
             mouseX: e.clientX, mouseY: e.clientY,
-            panelX: panelPosition.x, panelY: panelPosition.y,
+            panelX: startX, panelY: startY,
         };
         pendingPosRef.current = null;
         const el = panelRef.current;
@@ -503,8 +517,9 @@ function TransferPanel({
             const winW = window.innerWidth;
             const winH = window.innerHeight;
             const MIN_VISIBLE = 80;
+            const leftInset = getPanelLeftInset();
 
-            const minX = -(panelSize.width - MIN_VISIBLE);
+            const minX = leftInset;
             const maxX = winW - MIN_VISIBLE;
             newX = Math.max(minX, Math.min(maxX, newX));
 
