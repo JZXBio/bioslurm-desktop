@@ -12,13 +12,13 @@ import useSoftwareCommandStore from '../../store/softwareCommandStore';
 import {
     LocalCodeIcon,
     LocalAceCodeIcon,
-    FileTransferIcon,
     SoftwareWorkspaceIcon,
     SoftwareInterfaceIcon,
     RunIcon,
     RemoteHostIcon,
     RemoteHostConnectedIcon,
 } from '../icons/Navigate';
+import { TransferIcon } from '../icons/Function';
 
 const NAV_GROUPS = [
     {
@@ -412,7 +412,7 @@ function FileTransferCard({ onClick, runningTaskCount = 0 }) {
         <button type="button" onClick={onClick} title={runningTaskCount > 0 ? `文件传输（${runningTaskCount} 个进行中）` : '文件传输'} className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
             {runningTaskCount > 0 && <span className="absolute top-1.5 left-1.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold leading-none bg-blue-500 text-white shadow-[0_2px_6px_rgba(0,0,0,0.3)]" style={{ lineHeight: '18px' }}>{formatCount(runningTaskCount)}</span>}
             <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
-                <FileTransferIcon className="w-7 h-7" />
+                <TransferIcon className="w-7 h-7" />
             </span>
             <span className="text-sm font-medium tracking-wide text-center">文件传输</span>
             <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">{runningTaskCount > 0 ? `${runningTaskCount} 个进行中` : '暂无任务'}</span>
