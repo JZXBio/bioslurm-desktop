@@ -12,7 +12,6 @@ function TransferHistoryToolbar({
     onReload,
     onClearAll,
     onDeleteSelected,
-    onMinimize,
     onClose,
 }) {
     const total = stats.total || 0;
@@ -110,17 +109,6 @@ function TransferHistoryToolbar({
                     title="清空全部历史"
                 >
                     🗑️ 清空
-                </button>
-
-                <button
-                    onClick={onMinimize}
-                    className="w-6 h-6 flex items-center justify-center rounded
-                               hover:bg-[#d0d0d0] text-[#666666] transition-colors"
-                    title="最小化"
-                >
-                    <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
-                        <rect width="10" height="1" y="4.5" />
-                    </svg>
                 </button>
 
                 <button

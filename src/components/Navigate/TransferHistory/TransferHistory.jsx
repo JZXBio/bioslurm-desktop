@@ -5,7 +5,7 @@ import TransferHistoryList from './TransferHistoryList';
 import TransferHistoryToast from './TransferHistoryToast';
 import useTransferHistoryToastStore from '../../../store/transferHistoryToastStore';
 
-function TransferHistory({ visible, active, onMinimize, onClose, server }) {
+function TransferHistory({ visible, active, onClose, server }) {
     const [rows, setRows] = useState([]);              // 🔥 扁平行
     const [stats, setStats] = useState({});
     const [loading, setLoading] = useState(false);
@@ -195,7 +195,6 @@ function TransferHistory({ visible, active, onMinimize, onClose, server }) {
                 onReload={loadList}
                 onClearAll={handleClearAll}
                 onDeleteSelected={handleDeleteSelected}
-                onMinimize={onMinimize}
                 onClose={onClose}
             />
 

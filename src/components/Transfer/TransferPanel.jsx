@@ -7,6 +7,7 @@ import { ConflictChoiceHost } from './dialogs/ConflictChoiceHost';
 import TransferToast from './common/TransferToast';
 import PanelTitleBar from './PanelTitleBar';
 import PanelBody from './PanelBody';
+import TransferHistory from '../Navigate/TransferHistory';
 import { useConfirm } from './hooks/useConfirm';
 import { useToast } from './hooks/useToast';
 import { useConflictChoice } from './hooks/useConflictChoice';
@@ -86,6 +87,11 @@ function TransferPanel({
 
     // ---------- 面板 ----------
     const [queueOpen, setQueueOpen] = useState(true);
+    const [historyOpen, setHistoryOpen] = useState(false);
+
+    useEffect(() => {
+        if (!visible) setHistoryOpen(false);
+    }, [visible]);
     const [panesCollapsed, setPanesCollapsed] = useState(false);
     const [isMaximized, setIsMaximized] = useState(false);
     const [focusedPane, setFocusedPane] = useState(null);
@@ -1500,7 +1506,7 @@ function TransferPanel({
                     onToggleMaximize={toggleMaximize}
                     onToggleQueue={() => setQueueOpen((v) => !v)}
                     onTogglePanesCollapsed={togglePanesCollapsed}
-                    onOpenHistory={() => window.dispatchEvent(new CustomEvent('bioslurm-open-transfer-history'))}
+                    onOpenHistory={() => setHistoryOpen(true)}
                     onClose={closePanel}
                 />
 
@@ -1562,6 +1568,20 @@ function TransferPanel({
                     activeTaskCount={activeTaskCount}
                     onCloseQueue={() => setQueueOpen(false)}
                 />
+
+                {historyOpen && (
+                    <div
+                        className="absolute left-0 right-0 bottom-0 z-30 bg-[#fafafa] overflow-hidden"
+                        style={{ top: `${TITLE_BAR_HEIGHT}px` }}
+                    >
+                        <TransferHistory
+                            visible={visible}
+                            active
+                            server={server}
+                            onClose={() => setHistoryOpen(false)}
+                        />
+                    </div>
+                )}
 
                 {!isMaximized && (
                     <div

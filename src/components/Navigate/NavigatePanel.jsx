@@ -2,7 +2,6 @@
 import { useState, useEffect, useCallback, useRef, memo } from 'react';
 import LocalCodeManager from './LocalCodeManager';
 import LocalAceCodeManager from './LocalAceCodeManager';
-import TransferHistory from './TransferHistory';
 import SoftwareBase from './SoftwareBase';
 import SoftwareInterfaceWorkspace from './SoftwareInterface';
 import SoftwareRunWorkspace from './SoftwareRun';
@@ -20,7 +19,6 @@ import {
     RemoteHostIcon,
     RemoteHostConnectedIcon,
 } from '../icons/Navigate';
-import SoftwarePanelIcon from '../icons/System/software_scanner/SoftwarePanelIcon';
 
 const NAV_GROUPS = [
     {
@@ -52,7 +50,6 @@ const WINDOW_TITLE_MAP = {
     'analysis-flow':  '命令流程', // 🔥 兜底
     'r-plot-entry':   'R作图',
     'ace-code-editor': '本地ACE编辑器',
-    'transfer-history': '传输历史',
 };
 
 const CARD_SIZE_CLS = 'w-[200px] h-[120px]';
@@ -163,16 +160,6 @@ function NavigatePanel({
     }, [onDisconnect]);
 
     const handleOpenTransfer = useCallback(() => window.dispatchEvent(new CustomEvent('bioslurm-toggle-transfer')), []);
-    const handleOpenTransferHistory = useCallback(() => {
-        openWindow({ type: 'transfer-history', label: '传输历史', icon: SoftwarePanelIcon });
-    }, [openWindow]);
-
-    useEffect(() => {
-        const handleOpenHistory = () => handleOpenTransferHistory();
-        window.addEventListener('bioslurm-open-transfer-history', handleOpenHistory);
-        return () => window.removeEventListener('bioslurm-open-transfer-history', handleOpenHistory);
-    }, [handleOpenTransferHistory]);
-
     const renderWindowContent = useCallback((w) => {
         switch (w.type) {
             // 🔥 命令脚本 / 流程统一进新的 SoftwareBase 工作区（外壳只负责标题栏与最小化/关闭）
@@ -192,8 +179,6 @@ function NavigatePanel({
                 return <LocalCodeManager visible={visible} active={activeId === w.id} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
             case 'ace-code-editor': 
                 return <LocalAceCodeManager visible={visible} active={activeId === w.id} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
-            case 'transfer-history': 
-                return <TransferHistory visible={visible} active={activeId === w.id} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} server={currentServer} />;
             case 'soft-interface':
                 return (
                     <WorkspaceWindow
