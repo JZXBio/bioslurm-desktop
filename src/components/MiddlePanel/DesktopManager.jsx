@@ -140,6 +140,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     const windowsRef = useRef(windows);
     const windowRefs = useRef({});
     const isInitializedRef = useRef(false);
+    const scanServerIdRef = useRef(undefined);
 
     const [showDesktopText, setShowDesktopText] = useState(true);
 
@@ -949,10 +950,17 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     useEffect(() => {
         if (!sshConnected) {
             isInitializedRef.current = false;
-            useServerUserSoftwareStore.getState().resetScanData();
             window.electronAPI?.sshCloseAllShells?.();
         }
     }, [sshConnected]);
+
+    useEffect(() => {
+        if (!sshConnected) return;
+        const serverId = server?.id || '';
+        if (scanServerIdRef.current === serverId) return;
+        scanServerIdRef.current = serverId;
+        useServerUserSoftwareStore.getState().resetScanData();
+    }, [sshConnected, server?.id]);
 
     useEffect(() => {
         const handleOpenTerminal = (e) => {
