@@ -42,6 +42,10 @@ function PanelTitleBar({
             <div className="flex items-center gap-2">
                 <TransferIcon className="w-4 h-4" />
                 <span className="text-sm font-semibold text-gray-300">文件传输</span>
+            </div>
+
+            <div className="flex items-center gap-1">
+                {/* 传输历史：放在同行右侧、队列按钮左侧 */}
                 <button
                     type="button"
                     onClick={onOpenHistory}
@@ -53,9 +57,7 @@ function PanelTitleBar({
                     <FileTransferHistoryIcon className="w-3.5 h-3.5" />
                     <span>传输历史</span>
                 </button>
-            </div>
 
-            <div className="flex items-center gap-1">
                 {/* 🔥 组合按钮：左三角 = 队列最大化，右队列 = 显隐队列 */}
                 <div
                     className="flex items-stretch overflow-hidden"
