@@ -121,7 +121,7 @@ export default function ServerConfigPanel({ server }) {
             </div>
             {error && <div className="rounded border border-[#f0c8c8] bg-[#fdecec] px-2 py-1.5 text-[11px] text-[#b03030]">{error}</div>}
 
-            <div className="flex flex-wrap items-center gap-1 border-b border-[#e0e0e0] pb-2">
+            <div className="flex flex-wrap items-center gap-1 pb-2">
                 {TABS.map((item) => (
                     <button
                         key={item.key}
