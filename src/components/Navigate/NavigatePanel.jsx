@@ -415,9 +415,6 @@ function FileTransferCard({ onClick, runningTaskCount = 0 }) {
                 <FileTransferIcon className="w-7 h-7" />
             </span>
             <span className="text-sm font-medium tracking-wide text-center">文件传输</span>
-            {runningTaskCount > 0 && (
-                <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">{runningTaskCount} 个进行中</span>
-            )}
         </button>
     );
 }
