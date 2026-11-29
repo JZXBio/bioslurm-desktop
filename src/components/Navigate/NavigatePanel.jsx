@@ -84,6 +84,16 @@ function NavigatePanel({
     }, []);
 
     useEffect(() => {
+        if (connected) return;
+        setWindowState((prev) => {
+            const nextWindows = prev.windows.filter((w) => w.type !== 'server-config');
+            if (nextWindows.length === prev.windows.length) return prev;
+            const activeId = nextWindows.some((w) => w.id === prev.activeId) ? prev.activeId : null;
+            return { windows: nextWindows, activeId };
+        });
+    }, [connected]);
+
+    useEffect(() => {
         const handler = (event) => {
             const detail = event?.detail || {};
             if (!detail.id) return;
@@ -165,14 +175,16 @@ function NavigatePanel({
 
     const handleOpenTransfer = useCallback(() => window.dispatchEvent(new CustomEvent('bioslurm-toggle-transfer')), []);
     const handleOpenServerConfig = useCallback(() => {
+        if (!connected) return;
         openWindow({ type: 'server-config', label: '服务器配置', icon: ServerConfigIcon });
-    }, [openWindow]);
+    }, [openWindow, connected]);
 
     useEffect(() => {
         const handler = (event) => {
             let type = event?.detail?.type;
             if (!type) return;
             if (type === 'analysis-flow') type = 'cmd-script';
+            if (type === 'server-config' && !connected) return;
             const meta = {
                 'code-editor': { label: '本地代码编辑器 (Monaco)', icon: LocalCodeIcon },
                 'ace-code-editor': { label: '本地代码编辑器 (ACE)', icon: LocalAceCodeIcon },
@@ -185,7 +197,7 @@ function NavigatePanel({
         };
         window.addEventListener('bioslurm-navigate-open-type', handler);
         return () => window.removeEventListener('bioslurm-navigate-open-type', handler);
-    }, [openWindow]);
+    }, [openWindow, connected]);
     const renderWindowContent = useCallback((w) => {
         switch (w.type) {
             // 🔥 命令脚本 / 流程统一进新的 SoftwareBase 工作区（外壳只负责标题栏与最小化/关闭）
@@ -235,7 +247,7 @@ function NavigatePanel({
                         onMinimize={minimizeActiveWindow}
                         onClose={() => closeWindow(w.id)}
                     >
-                        <ServerConfigPanel server={currentServer} />
+                        <ServerConfigPanel key={currentServer?.id || 'none'} server={currentServer} />
                     </WorkspaceWindow>
                 );
             case 'r-plot-entry':
@@ -439,6 +451,7 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                     <span className={`text-[10px] leading-tight tracking-wide text-center truncate max-w-full px-1 ${isConnecting ? 'text-yellow-200/90' : connected ? 'text-green-200/90' : 'text-white/55'}`} title={statusText}>{statusText}</span>
                 </button>
 
+                {connected && (
                 <button type="button" onClick={onOpenServerConfig} title="服务器配置 / Slurm 信息" className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${serverConfigOpened ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5'}`}>
                     <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
                         <ServerConfigIcon className="w-7 h-7" />
@@ -446,6 +459,7 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                     <span className="text-sm font-medium tracking-wide text-center">服务器配置</span>
                     <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">Slurm · 使用信息</span>
                 </button>
+                )}
             </div>
         </div>
     );
