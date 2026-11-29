@@ -65,6 +65,8 @@ function PanelBody({
     panesCollapsed,
     totalTaskCount,
     activeTaskCount,
+    queueFilter,
+    onQueueFilterChange,
     onCloseQueue,
 }) {
     const effectiveCollapsed = panesCollapsed && queueOpen;
@@ -213,7 +215,13 @@ function PanelBody({
                             className="flex items-center gap-1.5 px-1 flex-shrink-0"
                             style={{ height: '20px' }}
                         >
-                            <span className="text-sm">📋</span>
+                            <span className="text-sm flex items-center">
+                                <svg viewBox="0 0 1024 1024" className="w-3.5 h-3.5" aria-hidden="true">
+                                    <path d="M64 430.72h896v160H64v-160z m0 224.64v160.768h661.12c129.216 0 234.88-28.608 234.88-157.76v-3.008H64z m0-447.552h896V366.08H64V207.808z" fill="#159EE2" />
+                                    <path d="M64 655.36v160.768h661.12c129.216 0 234.88-28.608 234.88-157.76v-3.008H64z" fill="#159EE2" opacity="0.75" />
+                                    <path d="M64 430.72h896v160H64v-160z m0-222.912h896V366.08H64V207.808z" fill="#159EE2" />
+                                </svg>
+                            </span>
                             <span className="text-xs font-semibold text-gray-300">
                                 队列
                             </span>
@@ -236,6 +244,8 @@ function PanelBody({
                             <TransferQueue
                                 onClose={onCloseQueue}
                                 showClose={true}
+                                filter={queueFilter}
+                                onFilterChange={onQueueFilterChange}
                             />
                         </div>
 

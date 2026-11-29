@@ -86,6 +86,7 @@ function TransferPanel({
 
     // ---------- 面板 ----------
     const [queueOpen, setQueueOpen] = useState(true);
+    const [queueFilter, setQueueFilter] = useState('all');
     const [panesCollapsed, setPanesCollapsed] = useState(false);
     const [isMaximized, setIsMaximized] = useState(false);
     const [focusedPane, setFocusedPane] = useState(null);
@@ -1500,6 +1501,7 @@ function TransferPanel({
                     onToggleMaximize={toggleMaximize}
                     onToggleQueue={() => setQueueOpen((v) => !v)}
                     onTogglePanesCollapsed={togglePanesCollapsed}
+                    onOpenHistory={() => { setQueueOpen(true); setQueueFilter('history'); }}
                     onClose={closePanel}
                 />
 
@@ -1559,6 +1561,8 @@ function TransferPanel({
                     panesCollapsed={panesCollapsed}
                     totalTaskCount={totalTaskCount}
                     activeTaskCount={activeTaskCount}
+                    queueFilter={queueFilter}
+                    onQueueFilterChange={setQueueFilter}
                     onCloseQueue={() => setQueueOpen(false)}
                 />
 
