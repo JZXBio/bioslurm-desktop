@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const STATUS_LABEL = {
     queued: '排队',
@@ -73,6 +73,69 @@ export default function RunProgressModal({ runId, onClose }) {
     const [logLoading, setLogLoading] = useState(false);
     const [eventsOpen, setEventsOpen] = useState(false);
     const [dirBrowse, setDirBrowse] = useState(null);
+    const [win, setWin] = useState(() => {
+        const width = typeof window === 'undefined' ? 760 : Math.min(760, window.innerWidth - 40);
+        const height = typeof window === 'undefined' ? 560 : Math.min(560, window.innerHeight - 60);
+        return {
+            x: typeof window === 'undefined' ? 40 : Math.max(8, Math.round((window.innerWidth - width) / 2)),
+            y: typeof window === 'undefined' ? 30 : Math.max(8, Math.round((window.innerHeight - height) / 2)),
+            w: width,
+            h: height,
+            maximized: false,
+        };
+    });
+    const [restoreWin, setRestoreWin] = useState(null);
+    const dragRef = useRef(null);
+
+    const toggleMaximize = () => {
+        if (win.maximized) {
+            setWin(restoreWin ? { ...restoreWin, maximized: false } : { ...win, maximized: false });
+            return;
+        }
+        setRestoreWin({ ...win, maximized: false });
+        setWin((previous) => ({ ...previous, maximized: true }));
+    };
+
+    const startWindowDrag = (event) => {
+        if (event.button !== 0 || event.target.closest('button')) return;
+        event.preventDefault();
+        const wasMaximized = win.maximized;
+        const base = wasMaximized && restoreWin
+            ? { ...restoreWin, maximized: false }
+            : { ...win, maximized: false };
+        dragRef.current = {
+            startX: event.clientX,
+            startY: event.clientY,
+            base,
+            wasMaximized,
+            moved: false,
+        };
+        const onMove = (moveEvent) => {
+            const drag = dragRef.current;
+            if (!drag) return;
+            const dx = moveEvent.clientX - drag.startX;
+            const dy = moveEvent.clientY - drag.startY;
+            if (!drag.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+            drag.moved = true;
+            if (drag.wasMaximized) {
+                setWin({ ...drag.base, maximized: false });
+                drag.wasMaximized = false;
+                drag.startX = moveEvent.clientX;
+                drag.startY = moveEvent.clientY;
+                return;
+            }
+            const nextX = Math.max(0, Math.min(window.innerWidth - 120, drag.base.x + dx));
+            const nextY = Math.max(0, Math.min(window.innerHeight - 40, drag.base.y + dy));
+            setWin((previous) => ({ ...previous, x: nextX, y: nextY, maximized: false }));
+        };
+        const onUp = () => {
+            dragRef.current = null;
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+    };
 
     const load = useCallback(async () => {
         if (!runId) return;
@@ -234,22 +297,47 @@ export default function RunProgressModal({ runId, onClose }) {
     if (!runId) return null;
 
     return (
-        <div className="fixed inset-0 z-[220] bg-black/20 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}>
-            <div className="w-[760px] max-w-[calc(100vw-40px)] max-h-[calc(100vh-60px)] bg-white rounded-lg border border-[#d0d0d0] shadow-2xl flex flex-col overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-[#e5e5e5] flex items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                            <span className="text-[13px] font-semibold text-[#333] truncate">{session?.name || '运行进度'}</span>
-                            {session && <Badge status={session.status} />}
-                        </div>
-                        <div className="text-[10px] text-[#999] truncate mt-0.5">
-                            {session?.mode === 'direct' ? '直接运行' : session?.mode === 'slurm' ? 'Slurm' : session?.mode || '-'} · {session?.remote_root || '等待启动'}
-                        </div>
+        <div className="fixed inset-0 z-[220] bg-black/20" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}>
+            <div
+                className="absolute bg-white border border-[#b8b8b8] shadow-2xl flex flex-col overflow-hidden"
+                style={{
+                    left: win.maximized ? 0 : win.x,
+                    top: win.maximized ? 0 : win.y,
+                    width: win.maximized ? '100%' : win.w,
+                    height: win.maximized ? '100%' : win.h,
+                    borderRadius: win.maximized ? 0 : 8,
+                }}
+                onMouseDown={(event) => event.stopPropagation()}
+            >
+                <div
+                    className="h-8 px-2 flex items-center justify-between gap-2 bg-[#efefef] border-b border-[#d8d8d8] select-none cursor-move flex-shrink-0"
+                    onMouseDown={startWindowDrag}
+                    onDoubleClick={toggleMaximize}
+                >
+                    <div className="min-w-0 flex items-center gap-2">
+                        <span className="text-[12px] font-semibold text-[#555] truncate">{session?.name || '运行进度'}</span>
+                        {session && <Badge status={session.status} />}
                     </div>
-                    <button type="button" onClick={onClose} className="w-6 h-6 rounded hover:bg-[#f0f0f0] text-[#666]">✕</button>
+                    <div className="flex items-center gap-1" onMouseDown={(event) => event.stopPropagation()}>
+                        <button type="button" onClick={toggleMaximize} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title={win.maximized ? '还原' : '最大化'}>
+                            {win.maximized ? (
+                                <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg>
+                            ) : (
+                                <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
+                            )}
+                        </button>
+                        <button type="button" onClick={onClose} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666]" title="关闭">
+                            <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
+                        </button>
+                    </div>
                 </div>
 
-                <div className="p-3 flex flex-col gap-3 overflow-y-auto thin-scrollbar">
+                <div className="px-3 pt-2 pb-1 border-b border-[#f0f0f0] flex items-center gap-2 text-[10px] text-[#999] flex-shrink-0">
+                    <span>{session?.mode === 'direct' ? '直接运行' : session?.mode === 'slurm' ? 'Slurm' : session?.mode || '-'}</span>
+                    <span className="truncate" title={session?.remote_root || ''}>{session?.remote_root || '等待启动'}</span>
+                </div>
+
+                <div className="p-3 flex flex-col gap-3 overflow-y-auto thin-scrollbar flex-1 min-h-0">
                     {error && <div className="rounded border border-[#f0c8c8] bg-[#fdecec] px-2 py-1.5 text-[11px] text-[#b03030]">{error}</div>}
                     {!session ? (
                         <div className="py-8 text-center text-[12px] text-[#999]">加载中...</div>
