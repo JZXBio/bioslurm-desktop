@@ -14,6 +14,7 @@ function PanelTitleBar({
     onToggleQueue,
     onTogglePanesCollapsed,
     onOpenHistory,
+    historyOpen = false,
     onClose,
     titleBarHeight = 40,
 }) {
@@ -51,8 +52,12 @@ function PanelTitleBar({
                     onClick={onOpenHistory}
                     onMouseDown={(e) => e.stopPropagation()}
                     onDoubleClick={(e) => e.stopPropagation()}
-                    className="h-6 px-1.5 flex items-center gap-1 rounded hover:bg-[#3d3d3d] text-[11px] text-[#b8b8b8] hover:text-white transition-colors"
-                    title="传输历史"
+                    className={`h-6 px-1.5 flex items-center gap-1 rounded transition-colors ${
+                        historyOpen
+                            ? 'bg-[#4a90d9] text-white'
+                            : 'text-[#b8b8b8] hover:text-white hover:bg-[#3d3d3d]'
+                    }`}
+                    title={historyOpen ? '关闭传输历史' : '传输历史'}
                 >
                     <FileTransferHistoryIcon className="w-3.5 h-3.5" />
                     <span>传输历史</span>

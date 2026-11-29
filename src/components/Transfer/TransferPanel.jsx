@@ -1521,7 +1521,8 @@ function TransferPanel({
                     onToggleMaximize={toggleMaximize}
                     onToggleQueue={() => setQueueOpen((v) => !v)}
                     onTogglePanesCollapsed={togglePanesCollapsed}
-                    onOpenHistory={() => setHistoryOpen(true)}
+                    onOpenHistory={() => setHistoryOpen((value) => !value)}
+                    historyOpen={historyOpen}
                     onClose={closePanel}
                 />
 
