@@ -169,13 +169,19 @@ export default function RunProgressModal({ runId, onClose }) {
         if (!root) return;
         const relative = String(sample?.workdir || '').replace(/^\/+/, '');
         const cwd = relative ? `${root}/${relative}` : root;
-        window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd } }));
+        onClose?.();
+        setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd } }));
+        }, 0);
     };
 
     const openRunDir = () => {
         const root = String(detail?.session?.remote_root || '').replace(/\/+$/, '');
         if (!root) return;
-        window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd: root } }));
+        onClose?.();
+        setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd: root } }));
+        }, 0);
     };
 
     const slurmJobLabel = (job) => {
