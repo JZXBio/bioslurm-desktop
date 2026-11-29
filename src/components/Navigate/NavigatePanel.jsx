@@ -5,6 +5,7 @@ import LocalAceCodeManager from './LocalAceCodeManager';
 import SoftwareBase from './SoftwareBase';
 import SoftwareInterfaceWorkspace from './SoftwareInterface';
 import SoftwareRunWorkspace from './SoftwareRun';
+import ServerConfigPanel from './ServerConfig/ServerConfigPanel';
 import useTransferStore from '../../store/transferStore';
 import useSoftwareCommandStore from '../../store/softwareCommandStore';
 
@@ -18,6 +19,7 @@ import {
     RunIcon,
     RemoteHostIcon,
     RemoteHostConnectedIcon,
+    ServerConfigIcon,
 } from '../icons/Navigate';
 
 const NAV_GROUPS = [
@@ -50,6 +52,7 @@ const WINDOW_TITLE_MAP = {
     'analysis-flow':  '命令流程', // 🔥 兜底
     'r-plot-entry':   'R作图',
     'ace-code-editor': '本地ACE编辑器',
+    'server-config': '服务器配置',
 };
 
 const CARD_SIZE_CLS = 'w-[200px] h-[120px]';
@@ -161,6 +164,9 @@ function NavigatePanel({
     }, [onDisconnect]);
 
     const handleOpenTransfer = useCallback(() => window.dispatchEvent(new CustomEvent('bioslurm-toggle-transfer')), []);
+    const handleOpenServerConfig = useCallback(() => {
+        openWindow({ type: 'server-config', label: '服务器配置', icon: ServerConfigIcon });
+    }, [openWindow]);
     const renderWindowContent = useCallback((w) => {
         switch (w.type) {
             // 🔥 命令脚本 / 流程统一进新的 SoftwareBase 工作区（外壳只负责标题栏与最小化/关闭）
@@ -200,6 +206,17 @@ function NavigatePanel({
                         onClose={() => closeWindow(w.id)}
                     >
                         <SoftwareRunWorkspace visible={visible} />
+                    </WorkspaceWindow>
+                );
+            case 'server-config':
+                return (
+                    <WorkspaceWindow
+                        title="服务器配置"
+                        icon={ServerConfigIcon}
+                        onMinimize={minimizeActiveWindow}
+                        onClose={() => closeWindow(w.id)}
+                    >
+                        <ServerConfigPanel server={currentServer} />
                     </WorkspaceWindow>
                 );
             case 'r-plot-entry':
@@ -318,7 +335,7 @@ function NavigatePanel({
                             <span className="text-base font-semibold tracking-[0.2em] text-white/90">导航</span>
                         </div>
                         <NavGroup group={LOCAL_HOST_GROUP} trailing={<FileTransferCard onClick={handleOpenTransfer} runningTaskCount={runningTaskCount} />} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
-                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} />
+                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} onOpenServerConfig={handleOpenServerConfig} />
                         {NAV_GROUPS.map((group) => (
                             <NavGroup key={group.id} group={group} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
                         ))}
@@ -381,7 +398,7 @@ function PlaceholderWindow({ title, icon, onMinimize, onClose }) {
     );
 }
 
-function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect }) {
+function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, onOpenServerConfig }) {
     const dotClass = isConnecting ? 'bg-yellow-400 shadow-[0_0_8px_rgba(250,204,21,0.9)]' : connected ? 'bg-green-400 shadow-[0_0_8px_rgba(74,222,128,0.9)]' : 'bg-gray-400';
     const statusText = isConnecting ? '连接中...' : connected ? (currentServer ? `${currentServer.username || ''}@${currentServer.host || ''}` : '已连接') : '未连接';
     const isHostHighlighted = isConnecting || connected;
@@ -401,6 +418,14 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                     <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>{isConnecting ? <svg viewBox="0 0 24 24" className="w-7 h-7 text-white animate-spin" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" /><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg> : connected ? <RemoteHostConnectedIcon className="w-7 h-7" /> : <RemoteHostIcon className="w-7 h-7" />}</span>
                     <span className="text-sm font-medium tracking-wide text-center">远程主机</span>
                     <span className={`text-[10px] leading-tight tracking-wide text-center truncate max-w-full px-1 ${isConnecting ? 'text-yellow-200/90' : connected ? 'text-green-200/90' : 'text-white/55'}`} title={statusText}>{statusText}</span>
+                </button>
+
+                <button type="button" onClick={onOpenServerConfig} title="服务器配置 / Slurm 信息" className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
+                    <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
+                        <ServerConfigIcon className="w-7 h-7" />
+                    </span>
+                    <span className="text-sm font-medium tracking-wide text-center">服务器配置</span>
+                    <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">Slurm · 使用信息</span>
                 </button>
             </div>
         </div>

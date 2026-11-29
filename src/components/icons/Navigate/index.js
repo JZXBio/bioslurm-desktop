@@ -3,6 +3,7 @@ export { default as LocalCodeIcon } from './LocalCodeIcon';
 export { default as LocalAceCodeIcon } from './LocalAceCodeIcon';
 export { default as FileTransferIcon } from './FileTransferIcon';
 export { default as FileTransferHistoryIcon } from './FileTransferHistoryIcon';
+export { default as ServerConfigIcon } from './ServerConfigIcon';
 export { default as SoftwareCommandIcon } from './SoftwareCommandIcon';
 export { default as SoftwareFlowIcon } from './SoftwareFlowIcon';
 export { default as SoftwareWorkspaceIcon } from './SoftwareWorkspaceIcon';
