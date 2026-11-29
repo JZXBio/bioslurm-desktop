@@ -190,17 +190,20 @@ function Settings({ onClose }) {
                                 <div className="mt-6">
                                     <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏</h4>
                                     <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
-                                        取消勾选后隐藏左侧功能栏；隐藏时其他左侧栏选项不显示。
+                                        选择显示或隐藏左侧功能栏；隐藏时其他左侧栏选项不显示。
                                     </p>
-                                    <label className="inline-flex items-center gap-2 px-3 py-2 rounded border border-[#4a4a4a] bg-[#333333] text-xs text-gray-300 cursor-pointer hover:bg-[#3d3d3d]">
-                                        <input
-                                            type="checkbox"
-                                            checked={!railCollapsed}
-                                            onChange={(event) => changeRailCollapsed(!event.target.checked)}
-                                            className="w-3.5 h-3.5 accent-[#4a90d9]"
-                                        />
-                                        <span>显示左侧栏</span>
-                                    </label>
+                                    <div className="flex gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => changeRailCollapsed(false)}
+                                            className={`px-3 py-2 rounded text-xs border transition-colors ${!railCollapsed ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                                        >显示左侧栏</button>
+                                        <button
+                                            type="button"
+                                            onClick={() => changeRailCollapsed(true)}
+                                            className={`px-3 py-2 rounded text-xs border transition-colors ${railCollapsed ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                                        >隐藏左侧栏</button>
+                                    </div>
                                 </div>
 
                                 {!railCollapsed && (
