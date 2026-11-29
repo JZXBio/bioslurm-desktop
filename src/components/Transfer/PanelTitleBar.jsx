@@ -52,14 +52,14 @@ function PanelTitleBar({
                     onClick={onOpenHistory}
                     onMouseDown={(e) => e.stopPropagation()}
                     onDoubleClick={(e) => e.stopPropagation()}
-                    className={`h-6 px-1.5 flex items-center gap-1 rounded transition-colors ${
+                    className={`h-6 px-1.5 flex items-center gap-1 rounded text-[10px] leading-none transition-colors ${
                         historyOpen
-                            ? 'bg-[#4a90d9] text-white'
-                            : 'text-[#b8b8b8] hover:text-white hover:bg-[#3d3d3d]'
+                            ? 'bg-white/15 text-white'
+                            : 'text-[#b8b8b8] hover:text-white hover:bg-white/10'
                     }`}
                     title={historyOpen ? '关闭传输历史' : '传输历史'}
                 >
-                    <FileTransferHistoryIcon className="w-3.5 h-3.5" />
+                    <FileTransferHistoryIcon className="w-3 h-3" />
                     <span>传输历史</span>
                 </button>
 
