@@ -14,7 +14,6 @@ import {
     LocalCodeIcon,
     LocalAceCodeIcon,
     FileTransferIcon,
-    FileTransferHistoryIcon,
     SoftwareWorkspaceIcon,
     SoftwareInterfaceIcon,
     RunIcon,
@@ -167,6 +166,12 @@ function NavigatePanel({
     const handleOpenTransferHistory = useCallback(() => {
         openWindow({ type: 'transfer-history', label: '传输历史', icon: SoftwarePanelIcon });
     }, [openWindow]);
+
+    useEffect(() => {
+        const handleOpenHistory = () => handleOpenTransferHistory();
+        window.addEventListener('bioslurm-open-transfer-history', handleOpenHistory);
+        return () => window.removeEventListener('bioslurm-open-transfer-history', handleOpenHistory);
+    }, [handleOpenTransferHistory]);
 
     const renderWindowContent = useCallback((w) => {
         switch (w.type) {
@@ -327,7 +332,7 @@ function NavigatePanel({
                             <span className="text-base font-semibold tracking-[0.2em] text-white/90">导航</span>
                         </div>
                         <NavGroup group={LOCAL_HOST_GROUP} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
-                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} runningTaskCount={runningTaskCount} onOpenTransfer={handleOpenTransfer} onOpenTransferHistory={handleOpenTransferHistory} />
+                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} runningTaskCount={runningTaskCount} onOpenTransfer={handleOpenTransfer} />
                         {NAV_GROUPS.map((group) => (
                             <NavGroup key={group.id} group={group} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
                         ))}
@@ -390,7 +395,7 @@ function PlaceholderWindow({ title, icon, onMinimize, onClose }) {
     );
 }
 
-function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, runningTaskCount = 0, onOpenTransfer, onOpenTransferHistory }) {
+function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, runningTaskCount = 0, onOpenTransfer }) {
     const dotClass = isConnecting ? 'bg-yellow-400 shadow-[0_0_8px_rgba(250,204,21,0.9)]' : connected ? 'bg-green-400 shadow-[0_0_8px_rgba(74,222,128,0.9)]' : 'bg-gray-400';
     const statusText = isConnecting ? '连接中...' : connected ? (currentServer ? `${currentServer.username || ''}@${currentServer.host || ''}` : '已连接') : '未连接';
     const formatCount = (num) => (num > 99 ? '99+' : num);
@@ -420,14 +425,6 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                     </span>
                     <span className="text-sm font-medium tracking-wide text-center">文件传输</span>
                     <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">{runningTaskCount > 0 ? `${runningTaskCount} 个进行中` : '暂无任务'}</span>
-                </button>
-                
-                <button type="button" onClick={onOpenTransferHistory} title="查看/管理传输历史记录（可真正删除）" className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
-                    <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
-                        <FileTransferHistoryIcon className="w-7 h-7" />
-                    </span>
-                    <span className="text-sm font-medium tracking-wide text-center">传输历史</span>
-                    <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">记录管理</span>
                 </button>
             </div>
         </div>

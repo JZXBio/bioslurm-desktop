@@ -5,7 +5,7 @@ import useTransferStore, { TRANSFER_STATUS } from '../../store/transferStore';
 import useTransferDialogStore from '../../store/transferDialogStore';
 import { useConfirm } from './hooks/useConfirm';
 
-function TransferQueue({ onClose, showClose = true, filter: controlledFilter, onFilterChange }) {
+function TransferQueue({ onClose, showClose = true }) {
     // ============================================================
     // 分开订阅，避免整个 store 变化导致全量重渲染
     // ============================================================
@@ -16,9 +16,7 @@ function TransferQueue({ onClose, showClose = true, filter: controlledFilter, on
     const confirm = useConfirm();
     const pushToast = useTransferDialogStore((s) => s.pushToast);
 
-    const [localFilter, setLocalFilter] = useState('all');
-    const filter = controlledFilter ?? localFilter;
-    const setFilter = onFilterChange ?? setLocalFilter;
+    const [filter, setFilter] = useState('all');
 
     // ============================================================
     // 下拉菜单状态
@@ -111,12 +109,6 @@ function TransferQueue({ onClose, showClose = true, filter: controlledFilter, on
                 return t.status === TRANSFER_STATUS.FAILED
                     || t.status === TRANSFER_STATUS.PARTIAL;
             }
-            if (filter === 'history') {
-                return t.status === TRANSFER_STATUS.SUCCESS
-                    || t.status === TRANSFER_STATUS.CANCELLED
-                    || t.status === TRANSFER_STATUS.FAILED
-                    || t.status === TRANSFER_STATUS.PARTIAL;
-            }
             return true;
         });
     }, [sortedTasks, filter]);
@@ -152,7 +144,6 @@ function TransferQueue({ onClose, showClose = true, filter: controlledFilter, on
         { key: 'running', label: '进行中', count: stats.running },
         { key: 'completed', label: '已完成', count: stats.completed },
         { key: 'failed', label: '失败', count: stats.failed },
-        { key: 'history', label: '历史', count: stats.completed + stats.failed },
     ];
 
     // ============================================================

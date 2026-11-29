@@ -1,6 +1,7 @@
 // src/components/Transfer/PanelTitleBar.jsx
 import { memo } from 'react';
 import { TransferIcon } from '../icons/Function';
+import { FileTransferHistoryIcon } from '../icons/Navigate';
 
 function PanelTitleBar({
     isMaximized,
@@ -41,6 +42,17 @@ function PanelTitleBar({
             <div className="flex items-center gap-2">
                 <TransferIcon className="w-4 h-4" />
                 <span className="text-sm font-semibold text-gray-300">文件传输</span>
+                <button
+                    type="button"
+                    onClick={onOpenHistory}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    className="h-6 px-1.5 flex items-center gap-1 rounded hover:bg-[#3d3d3d] text-[11px] text-[#b8b8b8] hover:text-white transition-colors"
+                    title="传输历史"
+                >
+                    <FileTransferHistoryIcon className="w-3.5 h-3.5" />
+                    <span>传输历史</span>
+                </button>
             </div>
 
             <div className="flex items-center gap-1">
@@ -122,17 +134,6 @@ function PanelTitleBar({
                         )}
                     </button>
                 </div>
-
-                {/* 传输历史 */}
-                <button
-                    onClick={onOpenHistory}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                    className="h-6 px-2 flex items-center rounded border border-[#4a4a4a] bg-[#333333] text-[11px] text-[#d0d0d0] hover:bg-[#3f3f3f] hover:text-white transition-colors"
-                    title="查看已结束的传输记录"
-                >
-                    传输历史
-                </button>
 
                 {/* 最大化/还原（面板） */}
                 <button

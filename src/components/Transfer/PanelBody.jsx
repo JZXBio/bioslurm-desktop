@@ -65,8 +65,6 @@ function PanelBody({
     panesCollapsed,
     totalTaskCount,
     activeTaskCount,
-    queueFilter,
-    onQueueFilterChange,
     onCloseQueue,
 }) {
     const effectiveCollapsed = panesCollapsed && queueOpen;
@@ -244,8 +242,6 @@ function PanelBody({
                             <TransferQueue
                                 onClose={onCloseQueue}
                                 showClose={true}
-                                filter={queueFilter}
-                                onFilterChange={onQueueFilterChange}
                             />
                         </div>
 
