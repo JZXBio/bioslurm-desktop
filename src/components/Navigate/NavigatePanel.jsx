@@ -53,6 +53,7 @@ const WINDOW_TITLE_MAP = {
 };
 
 const CARD_SIZE_CLS = 'w-[200px] h-[120px]';
+const formatCount = (num) => (num > 99 ? '99+' : num);
 
 // ============================================================
 // 主面板组件
@@ -383,7 +384,6 @@ function PlaceholderWindow({ title, icon, onMinimize, onClose }) {
 function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect }) {
     const dotClass = isConnecting ? 'bg-yellow-400 shadow-[0_0_8px_rgba(250,204,21,0.9)]' : connected ? 'bg-green-400 shadow-[0_0_8px_rgba(74,222,128,0.9)]' : 'bg-gray-400';
     const statusText = isConnecting ? '连接中...' : connected ? (currentServer ? `${currentServer.username || ''}@${currentServer.host || ''}` : '已连接') : '未连接';
-    const formatCount = (num) => (num > 99 ? '99+' : num);
     const isHostHighlighted = isConnecting || connected;
     const hostBtnClass = isHostHighlighted ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset]';
     const hostHoverCls = isHostHighlighted ? '' : 'hover:-translate-y-0.5';
