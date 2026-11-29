@@ -203,8 +203,8 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                 type="button"
                 onClick={() => onToggleServerManager?.()}
                 title="远程主机"
-                style={{ order: 1 }}
-                className={`mb-1 border-b border-[#2d2d2d] ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${serverManagerActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
+                style={{ order: 20 }}
+                className={`mb-1 ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${serverManagerActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
             >
                 {connected
                     ? <RemoteHostConnectedIcon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />
@@ -213,6 +213,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                     <span className="text-[10px] leading-none whitespace-nowrap">远程</span>
                 )}
             </button>
+            <div style={{ order: 15 }} className="w-8 border-t border-[#3a3a3a] my-1 flex-shrink-0" />
             {railItems.map((win) => {
                 const Icon = WINDOW_ICONS[win.type];
                 const active = !win.closed && pageVisible && win.id === activeId;
@@ -235,7 +236,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                             setRailMenu({ x: e.clientX, y: e.clientY, win });
                         }}
                         className={`${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${active ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
-                        style={{ order: win.type === 'server-config' ? 2 : (win.type === 'code-editor' || win.type === 'ace-code-editor') ? 0 : 3 }}
+                        style={{ order: win.type === 'server-config' ? 20 : (win.type === 'code-editor' || win.type === 'ace-code-editor') ? 10 : 30 }}
                         title={WINDOW_LABELS[win.type] || win.title || '窗口'}
                     >
                         <Icon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />
@@ -245,6 +246,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                     </button>
                 );
             })}
+            <div style={{ order: 25 }} className="w-8 border-t border-[#3a3a3a] my-1 flex-shrink-0" />
             {railMenu && createPortal(
                 <div
                     data-rail-menu
