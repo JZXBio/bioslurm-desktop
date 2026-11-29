@@ -102,12 +102,19 @@ export default function RunProgressModal({ runId, onClose }) {
     }, [load]);
 
     const openLogs = useCallback(async (task) => {
+        const targetId = detail?.session?.id || runId;
         setLogTask(task);
+        setLogTab('stdout');
+        setLogs({ stdout: '', stderr: '' });
         setLogLoading(true);
         try {
-            const res = await window.electronAPI.runLogs(detail?.session?.id || runId, task.id);
+            const res = await window.electronAPI.runLogs(targetId, task.id);
             if (!res?.success) throw new Error(res?.error || '读取日志失败');
-            setLogs(res.logs || { stdout: '', stderr: '' });
+            const nextLogs = res.logs || { stdout: '', stderr: '' };
+            setLogs(nextLogs);
+            if (!String(nextLogs.stdout || '').trim() && String(nextLogs.stderr || '').trim()) {
+                setLogTab('stderr');
+            }
         } catch (e) {
             setLogs({ stdout: '', stderr: `读取日志失败: ${e.message}` });
         } finally {
@@ -377,13 +384,15 @@ export default function RunProgressModal({ runId, onClose }) {
                                                                 key={task.id}
                                                                 type="button"
                                                                 onClick={() => openLogs(task)}
-                                                                className="grid grid-cols-[minmax(0,1fr)_80px] gap-2 items-center text-[10px] py-0.5 text-left rounded hover:bg-[#eef5ff] px-1"
+                                                                className="w-full grid grid-cols-[minmax(0,1fr)_72px_32px] gap-2 items-center text-[10px] py-0.5 text-left rounded hover:bg-[#eef5ff] px-1"
+                                                                title="查看该步骤的 stdout / stderr 日志"
                                                             >
                                                                 <span className="truncate text-[#555]" title={task.logical_path}>
                                                                     {task.logical_path || task.node_id}
                                                                     {task.branch_no ? ` · 分支 ${task.branch_no}` : ''}
                                                                 </span>
                                                                 <Badge status={task.status} />
+                                                                <span className="text-right text-[#4a90d9]">日志</span>
                                                             </button>
                                                         ))}
                                                     </div>
@@ -441,13 +450,17 @@ export default function RunProgressModal({ runId, onClose }) {
                             {logTask && (
                                 <div className="rounded-lg border border-[#e5e5e5] overflow-hidden">
                                     <div className="flex items-center gap-2 px-2 py-1.5 bg-[#fafafa] border-b border-[#eee]">
-                                        <span className="min-w-0 flex-1 truncate text-[10px] text-[#555]" title={logTask.logical_path}>{logTask.logical_path || logTask.node_id}</span>
-                                        <button type="button" onClick={() => setLogTab('stdout')} className={`px-1.5 py-0.5 text-[10px] rounded ${logTab === 'stdout' ? 'bg-[#4a90d9] text-white' : 'text-[#777]'}`}>stdout</button>
-                                        <button type="button" onClick={() => setLogTab('stderr')} className={`px-1.5 py-0.5 text-[10px] rounded ${logTab === 'stderr' ? 'bg-[#4a90d9] text-white' : 'text-[#777]'}`}>stderr</button>
+                                        <span className="min-w-0 flex-1 truncate text-[10px] text-[#555]" title={logTask.logical_path}>
+                                            {logTask.logical_path || logTask.node_id} · 步骤日志
+                                        </span>
+                                        <button type="button" onClick={() => setLogTab('stdout')} className={`px-1.5 py-0.5 text-[10px] rounded ${logTab === 'stdout' ? 'bg-[#4a90d9] text-white' : 'text-[#777]'}`}>stdout{logs.stdout ? ` (${logs.stdout.split(/\r?\n/).length})` : ''}</button>
+                                        <button type="button" onClick={() => setLogTab('stderr')} className={`px-1.5 py-0.5 text-[10px] rounded ${logTab === 'stderr' ? 'bg-[#4a90d9] text-white' : 'text-[#777]'}`}>stderr{logs.stderr ? ` (${logs.stderr.split(/\r?\n/).length})` : ''}</button>
                                         <button type="button" onClick={() => setLogTask(null)} className="text-[#999] px-1">✕</button>
                                     </div>
-                                    <pre className="max-h-[180px] overflow-auto thin-scrollbar bg-[#1f2937] text-[#d1d5db] text-[10px] leading-4 p-2 whitespace-pre-wrap">
-                                        {logLoading ? '加载日志...' : (logs[logTab] || '(空)')}
+                                    <pre className="max-h-[220px] overflow-auto thin-scrollbar bg-[#1f2937] text-[#d1d5db] text-[10px] leading-4 p-2 whitespace-pre-wrap">
+                                        {logLoading
+                                            ? '加载日志...'
+                                            : (logs[logTab] || (logTask.error ? `任务错误: ${logTask.error}` : '该步骤没有 stdout/stderr 日志'))}
                                     </pre>
                                 </div>
                             )}
