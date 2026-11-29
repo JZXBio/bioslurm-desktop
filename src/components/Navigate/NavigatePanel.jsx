@@ -179,6 +179,7 @@ function NavigatePanel({
                 'cmd-script': { label: '命令流程', icon: SoftwareWorkspaceIcon },
                 'soft-interface': { label: '软件接口', icon: SoftwareInterfaceIcon },
                 'run': { label: '运行', icon: RunIcon },
+                'server-config': { label: '服务器配置', icon: ServerConfigIcon },
             }[type];
             if (meta) openWindow({ type, label: meta.label, icon: meta.icon });
         };
@@ -353,7 +354,7 @@ function NavigatePanel({
                             <span className="text-base font-semibold tracking-[0.2em] text-white/90">导航</span>
                         </div>
                         <NavGroup group={LOCAL_HOST_GROUP} trailing={<FileTransferCard onClick={handleOpenTransfer} runningTaskCount={runningTaskCount} />} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
-                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} onOpenServerConfig={handleOpenServerConfig} />
+                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} onOpenServerConfig={handleOpenServerConfig} serverConfigOpened={isWindowOpened('server-config')} />
                         {NAV_GROUPS.map((group) => (
                             <NavGroup key={group.id} group={group} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
                         ))}
@@ -416,7 +417,7 @@ function PlaceholderWindow({ title, icon, onMinimize, onClose }) {
     );
 }
 
-function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, onOpenServerConfig }) {
+function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, onOpenServerConfig, serverConfigOpened = false }) {
     const dotClass = isConnecting ? 'bg-yellow-400 shadow-[0_0_8px_rgba(250,204,21,0.9)]' : connected ? 'bg-green-400 shadow-[0_0_8px_rgba(74,222,128,0.9)]' : 'bg-gray-400';
     const statusText = isConnecting ? '连接中...' : connected ? (currentServer ? `${currentServer.username || ''}@${currentServer.host || ''}` : '已连接') : '未连接';
     const isHostHighlighted = isConnecting || connected;
@@ -438,7 +439,7 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                     <span className={`text-[10px] leading-tight tracking-wide text-center truncate max-w-full px-1 ${isConnecting ? 'text-yellow-200/90' : connected ? 'text-green-200/90' : 'text-white/55'}`} title={statusText}>{statusText}</span>
                 </button>
 
-                <button type="button" onClick={onOpenServerConfig} title="服务器配置 / Slurm 信息" className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
+                <button type="button" onClick={onOpenServerConfig} title="服务器配置 / Slurm 信息" className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${serverConfigOpened ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5'}`}>
                     <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
                         <ServerConfigIcon className="w-7 h-7" />
                     </span>

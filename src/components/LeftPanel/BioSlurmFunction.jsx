@@ -9,6 +9,7 @@ import {
     RunIcon,
     RemoteHostIcon,
     RemoteHostConnectedIcon,
+    ServerConfigIcon,
 } from '../icons/Navigate';
 
 const WINDOW_ICONS = {
@@ -18,6 +19,7 @@ const WINDOW_ICONS = {
     'analysis-flow': SoftwareWorkspaceIcon,
     'soft-interface': SoftwareInterfaceIcon,
     'run': RunIcon,
+    'server-config': ServerConfigIcon,
 };
 
 const WINDOW_LABELS = {
@@ -27,9 +29,10 @@ const WINDOW_LABELS = {
     'analysis-flow': '命令流程',
     'soft-interface': '软件接口',
     'run': '运行',
+    'server-config': '服务器配置',
 };
 
-const WINDOW_ORDER = ['cmd-script', 'analysis-flow', 'soft-interface', 'run', 'code-editor', 'ace-code-editor'];
+const WINDOW_ORDER = ['cmd-script', 'analysis-flow', 'soft-interface', 'run', 'server-config', 'code-editor', 'ace-code-editor'];
 const WINDOW_SHORT_LABELS = {
     'code-editor': 'Monaco',
     'ace-code-editor': 'ACE',
@@ -37,11 +40,12 @@ const WINDOW_SHORT_LABELS = {
     'analysis-flow': '命令流程',
     'soft-interface': '软件接口',
     'run': '运行',
+    'server-config': '服务器配置',
 };
 const LAYOUT_LS_KEY = 'bioslurm_left_rail_collapsed';
 const RAIL_MODE_LS_KEY = 'bioslurm_left_rail_mode';
 const RAIL_ICON_SCOPE_LS_KEY = 'bioslurm_left_rail_icon_scope';
-const RAIL_ALL_TYPES = ['code-editor', 'ace-code-editor', 'cmd-script', 'soft-interface', 'run'];
+const RAIL_ALL_TYPES = ['code-editor', 'ace-code-editor', 'cmd-script', 'soft-interface', 'run', 'server-config'];
 
 function readCollapsed() {
     try { return localStorage.getItem(LAYOUT_LS_KEY) === '1'; } catch { return false; }
