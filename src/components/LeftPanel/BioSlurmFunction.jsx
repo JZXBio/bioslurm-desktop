@@ -40,6 +40,8 @@ const WINDOW_SHORT_LABELS = {
 };
 const LAYOUT_LS_KEY = 'bioslurm_left_rail_collapsed';
 const RAIL_MODE_LS_KEY = 'bioslurm_left_rail_mode';
+const RAIL_ICON_SCOPE_LS_KEY = 'bioslurm_left_rail_icon_scope';
+const RAIL_ALL_TYPES = ['code-editor', 'ace-code-editor', 'cmd-script', 'soft-interface', 'run'];
 
 function readCollapsed() {
     try { return localStorage.getItem(LAYOUT_LS_KEY) === '1'; } catch { return false; }
@@ -49,9 +51,14 @@ function readRailMode() {
     try { return localStorage.getItem(RAIL_MODE_LS_KEY) === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
 }
 
+function readRailIconScope() {
+    try { return localStorage.getItem(RAIL_ICON_SCOPE_LS_KEY) === 'all' ? 'all' : 'open'; } catch { return 'open'; }
+}
+
 function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false }) {
     const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
     const [railMode, setRailMode] = useState(readRailMode);
+    const [railIconScope, setRailIconScope] = useState(readRailIconScope);
     const [openWindows, setOpenWindows] = useState([]);
     const [activeId, setActiveId] = useState(null);
     const [pageVisible, setPageVisible] = useState(false);
@@ -71,13 +78,21 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
         try { localStorage.setItem(RAIL_MODE_LS_KEY, next); } catch { /* ignore */ }
     };
 
+    const applyRailIconScope = (value) => {
+        const next = value === 'all' ? 'all' : 'open';
+        setRailIconScope(next);
+        try { localStorage.setItem(RAIL_ICON_SCOPE_LS_KEY, next); } catch { /* ignore */ }
+    };
+
     useEffect(() => {
         const reset = () => {
             applyCollapsed(false);
             applyRailMode('compact');
+            applyRailIconScope('open');
         };
         const applyMode = (event) => {
             if (event?.detail?.railMode) applyRailMode(event.detail.railMode);
+            if (event?.detail?.railIconScope) applyRailIconScope(event.detail.railIconScope);
         };
         window.addEventListener('bioslurm-reset-layout', reset);
         window.addEventListener('bioslurm-layout-changed', applyMode);
@@ -120,17 +135,27 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
         .filter((win) => WINDOW_ICONS[win.type])
         .sort((a, b) => WINDOW_ORDER.indexOf(a.type) - WINDOW_ORDER.indexOf(b.type));
 
+    const railItems = railIconScope === 'all'
+        ? RAIL_ALL_TYPES.map((type) => {
+            const open = openWindows.find((win) => win.type === type)
+                || (type === 'cmd-script' ? openWindows.find((win) => win.type === 'analysis-flow') : null);
+            return open
+                ? { ...open, type }
+                : { id: `closed:${type}`, type, title: WINDOW_LABELS[type] || type, closed: true };
+        })
+        : visibleWindows;
+
     useEffect(() => {
-        const hasContent = openWindows.some((win) => WINDOW_ICONS[win.type]);
+        const hasContent = railItems.length > 0;
         const width = !hasContent || isCollapsed ? 0 : (railMode === 'labeled' ? 64 : 48);
         document.documentElement.style.setProperty('--bioslurm-rail-width', `${width}px`);
-    }, [openWindows, isCollapsed, railMode]);
+    }, [railItems.length, isCollapsed, railMode]);
 
     useEffect(() => () => {
         document.documentElement.style.setProperty('--bioslurm-rail-width', '0px');
     }, []);
 
-    if (visibleWindows.length === 0) return null;
+    if (railItems.length === 0) return null;
 
     if (isCollapsed) {
         return (
@@ -183,18 +208,23 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                     <span className="text-[10px] leading-none whitespace-nowrap">远程</span>
                 )}
             </button>
-            {visibleWindows.map((win) => {
+            {railItems.map((win) => {
                 const Icon = WINDOW_ICONS[win.type];
-                const active = pageVisible && win.id === activeId;
+                const active = !win.closed && pageVisible && win.id === activeId;
                 return (
                     <button
                         key={win.id}
                         type="button"
                         onClick={() => {
+                            if (win.closed) {
+                                window.dispatchEvent(new CustomEvent('bioslurm-navigate-open-type', { detail: { type: win.type } }));
+                                return;
+                            }
                             window.dispatchEvent(new CustomEvent('bioslurm-navigate-activate', { detail: { id: win.id } }));
                             window.dispatchEvent(new CustomEvent('bioslurm-navigate-open-window', { detail: { id: win.id } }));
                         }}
                         onContextMenu={(e) => {
+                            if (win.closed) return;
                             e.preventDefault();
                             e.stopPropagation();
                             setRailMenu({ x: e.clientX, y: e.clientY, win });

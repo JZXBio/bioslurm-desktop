@@ -14,11 +14,20 @@ function Settings({ onClose }) {
     const [railMode, setRailMode] = useState(() => {
         try { return localStorage.getItem('bioslurm_left_rail_mode') === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
     });
+    const [railIconScope, setRailIconScope] = useState(() => {
+        try { return localStorage.getItem('bioslurm_left_rail_icon_scope') === 'all' ? 'all' : 'open'; } catch { return 'open'; }
+    });
 
     const changeRailMode = (mode) => {
         setRailMode(mode);
         try { localStorage.setItem('bioslurm_left_rail_mode', mode); } catch { /* ignore */ }
         window.dispatchEvent(new CustomEvent('bioslurm-layout-changed', { detail: { railMode: mode } }));
+    };
+
+    const changeRailIconScope = (scope) => {
+        setRailIconScope(scope);
+        try { localStorage.setItem('bioslurm_left_rail_icon_scope', scope); } catch { /* ignore */ }
+        window.dispatchEvent(new CustomEvent('bioslurm-layout-changed', { detail: { railIconScope: scope } }));
     };
 
     useEffect(() => {
@@ -155,6 +164,7 @@ function Settings({ onClose }) {
                                     type="button"
                                     onClick={() => {
                                         changeRailMode('compact');
+                                        changeRailIconScope('open');
                                         window.dispatchEvent(new CustomEvent('bioslurm-reset-layout'));
                                         setLayoutReset(true);
                                     }}
@@ -180,6 +190,25 @@ function Settings({ onClose }) {
                                             onClick={() => changeRailMode('labeled')}
                                             className={`px-3 py-2 rounded text-xs border transition-colors ${railMode === 'labeled' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
                                         >大图标 + 名称</button>
+                                    </div>
+                                </div>
+
+                                <div className="mt-6">
+                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏图标显示</h4>
+                                    <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
+                                        选择左侧栏只显示已打开的窗口，或始终显示所有功能图标；关闭状态的图标也可直接点击打开。
+                                    </p>
+                                    <div className="flex gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => changeRailIconScope('open')}
+                                            className={`px-3 py-2 rounded text-xs border transition-colors ${railIconScope === 'open' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                                        >仅显示当前打开</button>
+                                        <button
+                                            type="button"
+                                            onClick={() => changeRailIconScope('all')}
+                                            className={`px-3 py-2 rounded text-xs border transition-colors ${railIconScope === 'all' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                                        >显示所有图标</button>
                                     </div>
                                 </div>
                             </div>

@@ -167,6 +167,24 @@ function NavigatePanel({
     const handleOpenServerConfig = useCallback(() => {
         openWindow({ type: 'server-config', label: '服务器配置', icon: ServerConfigIcon });
     }, [openWindow]);
+
+    useEffect(() => {
+        const handler = (event) => {
+            let type = event?.detail?.type;
+            if (!type) return;
+            if (type === 'analysis-flow') type = 'cmd-script';
+            const meta = {
+                'code-editor': { label: '本地代码编辑器 (Monaco)', icon: LocalCodeIcon },
+                'ace-code-editor': { label: '本地代码编辑器 (ACE)', icon: LocalAceCodeIcon },
+                'cmd-script': { label: '命令流程', icon: SoftwareWorkspaceIcon },
+                'soft-interface': { label: '软件接口', icon: SoftwareInterfaceIcon },
+                'run': { label: '运行', icon: RunIcon },
+            }[type];
+            if (meta) openWindow({ type, label: meta.label, icon: meta.icon });
+        };
+        window.addEventListener('bioslurm-navigate-open-type', handler);
+        return () => window.removeEventListener('bioslurm-navigate-open-type', handler);
+    }, [openWindow]);
     const renderWindowContent = useCallback((w) => {
         switch (w.type) {
             // 🔥 命令脚本 / 流程统一进新的 SoftwareBase 工作区（外壳只负责标题栏与最小化/关闭）
