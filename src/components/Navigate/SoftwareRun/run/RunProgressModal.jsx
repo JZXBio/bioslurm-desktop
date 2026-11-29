@@ -47,6 +47,21 @@ function formatEventTime(value) {
     return date.toLocaleTimeString('zh-CN', { hour12: false });
 }
 
+function formatFileSize(value) {
+    const size = Number(value) || 0;
+    if (size < 1024) return `${size} B`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+    if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function parentRemotePath(value) {
+    const text = String(value || '').replace(/\/+$/, '');
+    if (!text || text === '/') return '/';
+    const index = text.lastIndexOf('/');
+    return index <= 0 ? '/' : text.slice(0, index);
+}
+
 export default function RunProgressModal({ runId, onClose }) {
     const [detail, setDetail] = useState(null);
     const [error, setError] = useState('');
@@ -57,6 +72,7 @@ export default function RunProgressModal({ runId, onClose }) {
     const [logTab, setLogTab] = useState('stdout');
     const [logLoading, setLogLoading] = useState(false);
     const [eventsOpen, setEventsOpen] = useState(false);
+    const [dirBrowse, setDirBrowse] = useState(null);
 
     const load = useCallback(async () => {
         if (!runId) return;
@@ -164,24 +180,37 @@ export default function RunProgressModal({ runId, onClose }) {
         }
     };
 
+    const loadDirectory = useCallback(async (remotePath) => {
+        if (!remotePath) return;
+        setDirBrowse((previous) => ({ ...(previous || {}), path: remotePath, loading: true, error: '' }));
+        try {
+            if (!window.electronAPI?.sshListFiles) throw new Error('当前版本没有目录浏览接口');
+            const res = await window.electronAPI.sshListFiles(remotePath);
+            if (!res?.success) throw new Error(res?.message || res?.error || '读取目录失败');
+            const files = (Array.isArray(res.files) ? res.files : [])
+                .filter((file) => !String(file.name || '').startsWith('.'))
+                .sort((a, b) => {
+                    if (!!a.isDirectory !== !!b.isDirectory) return a.isDirectory ? -1 : 1;
+                    return String(a.name || '').localeCompare(String(b.name || ''));
+                });
+            setDirBrowse({ path: remotePath, files, loading: false, error: '' });
+        } catch (e) {
+            setDirBrowse({ path: remotePath, files: [], loading: false, error: e.message || '读取目录失败' });
+        }
+    }, []);
+
     const openSampleDir = (sample) => {
         const root = String(detail?.session?.remote_root || '').replace(/\/+$/, '');
         if (!root) return;
         const relative = String(sample?.workdir || '').replace(/^\/+/, '');
         const cwd = relative ? `${root}/${relative}` : root;
-        onClose?.();
-        setTimeout(() => {
-            window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd } }));
-        }, 0);
+        void loadDirectory(cwd);
     };
 
     const openRunDir = () => {
         const root = String(detail?.session?.remote_root || '').replace(/\/+$/, '');
         if (!root) return;
-        onClose?.();
-        setTimeout(() => {
-            window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd: root } }));
-        }, 0);
+        void loadDirectory(root);
     };
 
     const slurmJobLabel = (job) => {
@@ -365,6 +394,49 @@ export default function RunProgressModal({ runId, onClose }) {
                                     {samples.length === 0 && <div className="px-2 py-6 text-center text-[11px] text-[#999]">暂无样本</div>}
                                 </div>
                             </div>
+
+                            {dirBrowse && (
+                                <div className="rounded-lg border border-[#e5e5e5] overflow-hidden bg-white">
+                                    <div className="flex items-center gap-2 px-2 py-1.5 bg-[#fafafa] border-b border-[#eee]">
+                                        <button
+                                            type="button"
+                                            onClick={() => loadDirectory(parentRemotePath(dirBrowse.path))}
+                                            disabled={dirBrowse.path === '/'}
+                                            className="px-1.5 h-[22px] text-[10px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-40"
+                                            title="上一级"
+                                        >↑</button>
+                                        <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-[#555]" title={dirBrowse.path}>{dirBrowse.path}</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => loadDirectory(dirBrowse.path)}
+                                            disabled={dirBrowse.loading}
+                                            className="px-1.5 h-[22px] text-[10px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-40"
+                                        >刷新</button>
+                                        <button type="button" onClick={() => setDirBrowse(null)} className="text-[#999] px-1">✕</button>
+                                    </div>
+                                    <div className="max-h-[220px] overflow-y-auto thin-scrollbar">
+                                        {dirBrowse.loading && <div className="px-2 py-2 text-[10px] text-[#999]">加载目录...</div>}
+                                        {!dirBrowse.loading && dirBrowse.error && <div className="px-2 py-2 text-[10px] text-[#b03030]">{dirBrowse.error}</div>}
+                                        {!dirBrowse.loading && !dirBrowse.error && dirBrowse.files.length === 0 && <div className="px-2 py-2 text-[10px] text-[#999]">空目录</div>}
+                                        {!dirBrowse.loading && !dirBrowse.error && dirBrowse.files.map((file) => {
+                                            const filePath = file.path || `${dirBrowse.path.replace(/\/+$/, '')}/${file.name}`;
+                                            return (
+                                                <button
+                                                    key={filePath}
+                                                    type="button"
+                                                    onClick={() => { if (file.isDirectory) void loadDirectory(filePath); }}
+                                                    className={`w-full grid grid-cols-[18px_minmax(0,1fr)_80px] gap-2 items-center px-2 py-1 text-left text-[10px] border-b border-[#f4f4f4] last:border-b-0 ${file.isDirectory ? 'hover:bg-[#eef5ff]' : 'cursor-default'}`}
+                                                    title={filePath}
+                                                >
+                                                    <span className="text-[12px]">{file.isDirectory ? '📁' : '📄'}</span>
+                                                    <span className="truncate text-[#555]">{file.name}</span>
+                                                    <span className="text-right font-mono text-[#999]">{file.isDirectory ? '目录' : formatFileSize(file.size)}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
 
                             {logTask && (
                                 <div className="rounded-lg border border-[#e5e5e5] overflow-hidden">
