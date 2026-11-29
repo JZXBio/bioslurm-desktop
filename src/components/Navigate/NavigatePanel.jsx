@@ -316,8 +316,8 @@ function NavigatePanel({
                             <svg viewBox="0 0 24 24" className="w-4 h-4 text-white/85" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4 20-7z" /></svg>
                             <span className="text-base font-semibold tracking-[0.2em] text-white/90">导航</span>
                         </div>
-                        <NavGroup group={LOCAL_HOST_GROUP} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
-                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} runningTaskCount={runningTaskCount} onOpenTransfer={handleOpenTransfer} />
+                        <NavGroup group={LOCAL_HOST_GROUP} trailing={<FileTransferCard onClick={handleOpenTransfer} runningTaskCount={runningTaskCount} />} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
+                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} />
                         {NAV_GROUPS.map((group) => (
                             <NavGroup key={group.id} group={group} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
                         ))}
@@ -380,7 +380,7 @@ function PlaceholderWindow({ title, icon, onMinimize, onClose }) {
     );
 }
 
-function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, runningTaskCount = 0, onOpenTransfer }) {
+function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect }) {
     const dotClass = isConnecting ? 'bg-yellow-400 shadow-[0_0_8px_rgba(250,204,21,0.9)]' : connected ? 'bg-green-400 shadow-[0_0_8px_rgba(74,222,128,0.9)]' : 'bg-gray-400';
     const statusText = isConnecting ? '连接中...' : connected ? (currentServer ? `${currentServer.username || ''}@${currentServer.host || ''}` : '已连接') : '未连接';
     const formatCount = (num) => (num > 99 ? '99+' : num);
@@ -402,17 +402,21 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                     <span className="text-sm font-medium tracking-wide text-center">远程主机</span>
                     <span className={`text-[10px] leading-tight tracking-wide text-center truncate max-w-full px-1 ${isConnecting ? 'text-yellow-200/90' : connected ? 'text-green-200/90' : 'text-white/55'}`} title={statusText}>{statusText}</span>
                 </button>
-                
-                <button type="button" onClick={onOpenTransfer} title={runningTaskCount > 0 ? `文件传输（${runningTaskCount} 个进行中）` : '文件传输'} className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
-                    {runningTaskCount > 0 && <span className="absolute top-1.5 left-1.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold leading-none bg-blue-500 text-white shadow-[0_2px_6px_rgba(0,0,0,0.3)]" style={{ lineHeight: '18px' }}>{formatCount(runningTaskCount)}</span>}
-                    <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
-                        <FileTransferIcon className="w-7 h-7" />
-                    </span>
-                    <span className="text-sm font-medium tracking-wide text-center">文件传输</span>
-                    <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">{runningTaskCount > 0 ? `${runningTaskCount} 个进行中` : '暂无任务'}</span>
-                </button>
             </div>
         </div>
+    );
+}
+
+function FileTransferCard({ onClick, runningTaskCount = 0 }) {
+    return (
+        <button type="button" onClick={onClick} title={runningTaskCount > 0 ? `文件传输（${runningTaskCount} 个进行中）` : '文件传输'} className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
+            {runningTaskCount > 0 && <span className="absolute top-1.5 left-1.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold leading-none bg-blue-500 text-white shadow-[0_2px_6px_rgba(0,0,0,0.3)]" style={{ lineHeight: '18px' }}>{formatCount(runningTaskCount)}</span>}
+            <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
+                <FileTransferIcon className="w-7 h-7" />
+            </span>
+            <span className="text-sm font-medium tracking-wide text-center">文件传输</span>
+            <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">{runningTaskCount > 0 ? `${runningTaskCount} 个进行中` : '暂无任务'}</span>
+        </button>
     );
 }
 
@@ -434,7 +438,7 @@ function DisconnectConfirm({ server, onConfirm, onCancel }) {
     );
 }
 
-function NavGroup({ group, onItemClick, onItemClose, isWindowOpened, isWindowMinimized, isWindowActive }) {
+function NavGroup({ group, onItemClick, onItemClose, isWindowOpened, isWindowMinimized, isWindowActive, trailing = null }) {
     const hasItems = Array.isArray(group.items) && group.items.length > 0;
     return (
         <div className="flex flex-col gap-3">
@@ -449,6 +453,7 @@ function NavGroup({ group, onItemClick, onItemClose, isWindowOpened, isWindowMin
                         const minimized = isWindowMinimized(item.type);
                         return <NavItem key={item.id} item={item} highlight={opened} showClose={opened && minimized} onClick={() => onItemClick(item)} onClose={() => onItemClose(item)} />;
                     })}
+                    {trailing}
                 </div>
             )}
         </div>
