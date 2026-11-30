@@ -31,7 +31,7 @@ function FileIcon({ className = 'w-4 h-4' }) {
     );
 }
 
-export default function SoftwareRunWorkspace({ visible = true }) {
+export default function SoftwareRunWorkspace({ visible = true, connected = true }) {
     const [viewMode, setViewMode] = useState('card');
     const [tab, setTab] = useState('all');
     const [flowViewerOpen, setFlowViewerOpen] = useState(false);
@@ -1203,6 +1203,41 @@ export default function SoftwareRunWorkspace({ visible = true }) {
     };
     const allComplete = [1, 2, 3, 4, 5].every(stepComplete);
     const canExecute = allComplete;
+
+    if (!connected) {
+        return (
+            <div className="relative h-full w-full flex min-h-0 overflow-hidden bg-[#fafafa]">
+                <aside className="w-64 shrink-0 border-r border-[#d0d0d0] bg-[#f0f0f0] flex flex-col min-h-0">
+                    <div className="p-2 pb-1 flex gap-1 flex-shrink-0">
+                        <button
+                            type="button"
+                            disabled
+                            className="flex-1 py-1.5 rounded text-[12px] text-[#f5f5f5] whitespace-nowrap shadow-sm bg-[#c8c8c8] cursor-not-allowed"
+                        >+ 新作业</button>
+                    </div>
+                </aside>
+                <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col">
+                    <div className="h-10 px-3 flex items-center gap-2 border-b border-[#d0d0d0] bg-[#fafafa] flex-shrink-0">
+                        <div className="flex items-center rounded border border-[#d0d0d0] overflow-hidden">
+                            {RUN_TABS.map((item, index) => (
+                                <button
+                                    key={item.value}
+                                    type="button"
+                                    disabled
+                                    className={`px-2 h-[22px] text-[12px] bg-white text-[#aaa] cursor-not-allowed ${index > 0 ? 'border-l border-[#d0d0d0]' : ''}`}
+                                >{item.label}</button>
+                            ))}
+                        </div>
+                        <div className="ml-auto flex items-center gap-1">
+                            <button type="button" disabled className="px-2 h-[22px] text-[12px] rounded border border-[#d0d0d0] bg-white text-[#aaa] cursor-not-allowed">卡片</button>
+                            <button type="button" disabled className="px-2 h-[22px] text-[12px] rounded border border-[#d0d0d0] bg-white text-[#aaa] cursor-not-allowed">列表</button>
+                        </div>
+                    </div>
+                    <div className="flex-1 min-h-0 flex items-center justify-center px-6 text-center text-[13px] text-[#888]">请先连接远程服务器再使用运行功能</div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div ref={runRootRef} className="relative h-full w-full flex min-h-0 overflow-hidden bg-[#fafafa]">

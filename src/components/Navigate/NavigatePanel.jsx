@@ -223,7 +223,7 @@ function NavigatePanel({
                         onMinimize={minimizeActiveWindow}
                         onClose={() => closeWindow(w.id)}
                     >
-                        {connected ? <SoftwareRunWorkspace visible={visible} /> : <DisconnectedWindow text="请先连接远程服务器后再使用运行功能" />}
+                        <SoftwareRunWorkspace visible={visible} connected={connected} />
                     </WorkspaceWindow>
                 );
             case 'server-config':
