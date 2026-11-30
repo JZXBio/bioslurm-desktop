@@ -164,19 +164,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
 
     if (railItems.length === 0) return null;
 
-    if (isCollapsed) {
-        return (
-            <div className="relative w-0 flex-shrink-0">
-                <button
-                    onClick={() => applyCollapsed(false)}
-                    className="absolute left-0 top-1/2 -translate-y-1/2 z-[9999] pointer-events-auto w-4 h-8 flex items-center justify-center rounded-r bg-[#242424] text-gray-500 opacity-20 hover:opacity-100 hover:text-gray-200 hover:bg-[#333333] transition-opacity"
-                    title="展开"
-                >
-                    <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3.5,1.5 7,5 3.5,8.5" /></svg>
-                </button>
-            </div>
-        );
-    }
+    if (isCollapsed) return null;
 
     return (
         <div className={`group relative ${railMode === 'labeled' ? 'w-16' : 'w-12'} bg-[#1a1a1a] border-r border-[#2d2d2d] flex flex-col items-center py-0 gap-0 flex-shrink-0`}>
