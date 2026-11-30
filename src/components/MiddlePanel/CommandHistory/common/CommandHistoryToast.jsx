@@ -45,7 +45,9 @@ function ToastItem({ toast }) {
                 ${visible ? 'opacity-100 scale-100' : 'opacity-0 scale-90'}
             `}
             style={{
-                width: `${TOAST_WIDTH}px`,
+                width: 'max-content',
+                maxWidth: `${TOAST_WIDTH}px`,
+                minWidth: '96px',
                 wordBreak: 'break-all',
                 whiteSpace: 'normal',
                 lineHeight: 1.4,

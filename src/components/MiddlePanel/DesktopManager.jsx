@@ -7,6 +7,7 @@ import FileManager from './FileManager/FileManager';
 import CommandHistory from './CommandHistory';
 import FileViewerContent from './FileViewer';
 import { getFileIcon } from '../icons/FileTypes';
+import { RefreshIcon } from '../icons/ContextMenu';
 import { TerminalContent } from './TerminalManager';
 import {
     FileManagerIcon,
@@ -139,6 +140,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     const windowsRef = useRef(windows);
     const windowRefs = useRef({});
     const isInitializedRef = useRef(false);
+    const scanServerIdRef = useRef(undefined);
 
     const [showDesktopText, setShowDesktopText] = useState(true);
 
@@ -639,6 +641,8 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                 terminalId: id,
                 displayNumber,
                 initialCwd: customProps.initialCwd || '',
+                initialCommand: customProps.initialCommand || '',
+                initialExecute: !!customProps.initialExecute,
             };
             setWindows(prev => [...prev, newWindow]);
             setWindowOrder(prev => [...prev, id]);
@@ -810,6 +814,8 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                             displayNumber={window.displayNumber}
                             sshConnected={sshConnected}
                             initialCwd={window.initialCwd || ''}
+                            initialCommand={window.initialCommand || ''}
+                            initialExecute={!!window.initialExecute}
                         />
                     );
                     break;
@@ -944,17 +950,28 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     useEffect(() => {
         if (!sshConnected) {
             isInitializedRef.current = false;
-            useServerUserSoftwareStore.getState().resetScanData();
             window.electronAPI?.sshCloseAllShells?.();
         }
     }, [sshConnected]);
 
     useEffect(() => {
+        if (!sshConnected) return;
+        const serverId = server?.id || '';
+        if (scanServerIdRef.current === serverId) return;
+        scanServerIdRef.current = serverId;
+        useServerUserSoftwareStore.getState().resetScanData();
+    }, [sshConnected, server?.id]);
+
+    useEffect(() => {
         const handleOpenTerminal = (e) => {
-            const { cwd } = e.detail || {};
-            if (!cwd) return;
+            const { cwd, command, execute } = e.detail || {};
+            if (!cwd && !command) return;
             console.log('📟 [DesktopManager] 收到打开终端事件, cwd =', cwd);
-            openWindow('terminal', { initialCwd: cwd });
+            openWindow('terminal', {
+                initialCwd: cwd || '',
+                initialCommand: command || '',
+                initialExecute: !!execute,
+            });
         };
 
         window.addEventListener('bioslurm-open-terminal', handleOpenTerminal);
@@ -1390,10 +1407,11 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     onClick={(e) => e.stopPropagation()}
                 >
                     <div
-                        className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none"
+                        className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none flex items-center gap-2"
                         onClick={handleRefreshAllFileManagers}
                     >
-                        🔄 刷新
+                        <RefreshIcon className="w-4 h-4 flex-shrink-0" />
+                        <span>刷新</span>
                     </div>
                 </div>,
                 document.body

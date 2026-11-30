@@ -175,10 +175,38 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     }, []);
 
     const handlePermissionsConfirm = useCallback(async () => {
+        const currentProperties = dialogs.propertiesDialog;
         setPermissionsDialog(null);
         await directory.loadDirectory(directory.currentPath);
         clearSelection();
-    }, [directory, clearSelection]);
+        if (!currentProperties) return;
+        try {
+            const result = await window.electronAPI.sshListFiles(directory.currentPath);
+            if (!result?.success) return;
+            const latestByName = new Map(
+                (result.files || []).map((item) => [item.name, item])
+            );
+            if (currentProperties.mode === 'single' && currentProperties.file) {
+                const latest = latestByName.get(currentProperties.file.name);
+                if (latest) {
+                    dialogs.setPropertiesDialog({
+                        ...currentProperties,
+                        file: { ...currentProperties.file, ...latest },
+                    });
+                }
+            } else if (currentProperties.mode === 'multiple' && currentProperties.selectedFiles) {
+                dialogs.setPropertiesDialog({
+                    ...currentProperties,
+                    selectedFiles: currentProperties.selectedFiles.map((item) => {
+                        const latest = latestByName.get(item.name);
+                        return latest ? { ...item, ...latest } : item;
+                    }),
+                });
+            }
+        } catch (error) {
+            console.warn('刷新属性权限失败:', error);
+        }
+    }, [directory, clearSelection, dialogs]);
 
     // ============================================================
     // 冲突对话框处理函数

@@ -59,6 +59,9 @@ function DialogProperties({
     const [itemCount, setItemCount] = useState(0);
     const [isCalculating, setIsCalculating] = useState(false);
     const [isCalculatingSub, setIsCalculatingSub] = useState(false);
+    const [refreshingSingle, setRefreshingSingle] = useState(false);
+    const [refreshingFileTotal, setRefreshingFileTotal] = useState(false);
+    const [refreshingFolderTotal, setRefreshingFolderTotal] = useState(false);
 
     const [singleDirCalculated, setSingleDirCalculated] = useState(false);
     const [multipleFolderCalculated, setMultipleFolderCalculated] = useState(false);
@@ -142,6 +145,11 @@ function DialogProperties({
         };
     }, [isOpen, file?.id, file?.isLink, file?.path, file?.name, currentPath]);
 
+    const singleFileKey = `${file?.path || ''}\u0000${file?.name || ''}\u0000${file?.isDirectory ? 1 : 0}`;
+    const selectedFilesKey = (selectedFiles || [])
+        .map((item) => `${item?.path || ''}\u0000${item?.name || ''}\u0000${item?.isDirectory ? 1 : 0}`)
+        .join('|');
+
     useEffect(() => {
         if (!isOpen || (mode !== 'single' && mode !== 'searchSingle') || !file) return;
 
@@ -160,7 +168,7 @@ function DialogProperties({
         setSize(0);
         setItemCount(0);
         setSingleDirCalculated(false);
-    }, [isOpen, mode, file, currentPath]);
+    }, [isOpen, mode, singleFileKey, currentPath]);
 
     useEffect(() => {
         if (!isOpen || mode !== 'multiple' || !selectedFiles || selectedFiles.length === 0) return;
@@ -183,7 +191,7 @@ function DialogProperties({
             setSubSize(0);
             setMultipleFolderCalculated(false);
         }
-    }, [isOpen, mode, selectedFiles, currentPath]);
+    }, [isOpen, mode, selectedFilesKey, currentPath]);
 
     useEffect(() => {
         if (!isOpen || mode !== 'searchMultiple' || !selectedFiles || selectedFiles.length === 0) return;
@@ -234,6 +242,64 @@ function DialogProperties({
         } finally {
             if (!calcCancelledRef.current) setIsCalculating(false);
         }
+    };
+
+    const handleRefreshSingleSize = async () => {
+        if (!file || refreshingSingle || isCalculating) return;
+        const isDir = file.isDirectory === true;
+        const fullPath = file.path
+            || (currentPath === '/' ? `/${file.name}` : `${currentPath}/${file.name}`);
+        setRefreshingSingle(true);
+        try {
+            const result = await onCalculateSize?.(fullPath, isDir, isDir);
+            if (calcCancelledRef.current) return;
+            if (result) {
+                setSize(result.size || 0);
+                if (isDir) setItemCount(result.count || 0);
+            }
+        } finally {
+            if (!calcCancelledRef.current) setRefreshingSingle(false);
+        }
+    };
+
+    const selectedFullPath = (item) =>
+        item?.path || (currentPath === '/' ? `/${item?.name || ''}` : `${currentPath}/${item?.name || ''}`);
+
+    const handleRefreshFileTotal = async () => {
+        if (refreshingFileTotal || isCalculating) return;
+        const paths = (selectedFiles || [])
+            .filter((item) => !item.isDirectory)
+            .map(selectedFullPath)
+            .filter(Boolean);
+        if (paths.length === 0) {
+            setSize(0);
+            return;
+        }
+        setRefreshingFileTotal(true);
+        try {
+            const result = await onCalculateSize?.(paths, false, false);
+            if (!calcCancelledRef.current && result) setSize(result.size || 0);
+        } finally {
+            if (!calcCancelledRef.current) setRefreshingFileTotal(false);
+        }
+    };
+
+    const handleRefreshFolderTotal = async () => {
+        if (refreshingFolderTotal || isCalculating || multipleFolderPaths.length === 0) return;
+        setRefreshingFolderTotal(true);
+        try {
+            const result = await onCalculateSize?.(multipleFolderPaths, true, false);
+            if (calcCancelledRef.current) return;
+            if (result) setSubSize(result.size || 0);
+            setMultipleFolderCalculated(true);
+        } finally {
+            if (!calcCancelledRef.current) setRefreshingFolderTotal(false);
+        }
+    };
+
+    const handleRefreshMultiTotal = () => {
+        handleRefreshFileTotal();
+        handleRefreshFolderTotal();
     };
 
     const handleCalcMultipleFolders = async () => {
@@ -366,7 +432,14 @@ function DialogProperties({
                                         <span className="text-sm text-[#333333]">计算中...</span>
                                     ) : singleDirCalculated ? (
                                         <>
-                                            <span className="text-sm text-[#333333]">{formatSize(size)}</span>
+                                            <button
+                                                type="button"
+                                                onClick={handleRefreshSingleSize}
+                                                className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
+                                                title="点击重新计算大小和子项数量"
+                                            >
+                                                {formatSize(size)}{refreshingSingle ? '...' : ''}
+                                            </button>
                                             <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
                                         </>
                                     ) : (
@@ -379,7 +452,14 @@ function DialogProperties({
                                         </button>
                                     )
                                 ) : (
-                                    <span className="text-sm text-[#333333]">{formatSize(size)}</span>
+                                    <button
+                                        type="button"
+                                        onClick={handleRefreshSingleSize}
+                                        className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
+                                        title="点击重新计算文件大小"
+                                    >
+                                        {formatSize(size)}{refreshingSingle ? '...' : ''}
+                                    </button>
                                 )}
                             </div>
                             {isDir && singleDirCalculated && (
@@ -401,7 +481,6 @@ function DialogProperties({
                                 </span>
                                 <button
                                     onClick={() => {
-                                        onClose();
                                         if (onOpenPermissions) {
                                             onOpenPermissions([file], currentPath);
                                         }
@@ -480,7 +559,14 @@ function DialogProperties({
                             </div>
                             <div className="flex items-center">
                                 <span className="text-sm text-[#666666] w-24 flex-shrink-0">文件总大小</span>
-                                <span className="text-sm text-[#333333]">{formatSize(size)}</span>
+                                <button
+                                    type="button"
+                                    onClick={handleRefreshFileTotal}
+                                    className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
+                                    title="点击重新计算文件总大小"
+                                >
+                                    {formatSize(size)}{refreshingFileTotal ? '...' : ''}
+                                </button>
                                 <span className="text-xs text-[#888888] ml-2">（直接累加）</span>
                             </div>
                             {hasFolder && (
@@ -490,7 +576,14 @@ function DialogProperties({
                                         <span className="text-sm text-[#333333]">计算中...</span>
                                     ) : multipleFolderCalculated ? (
                                         <>
-                                            <span className="text-sm text-[#333333]">{formatSize(subSize)}</span>
+                                            <button
+                                                type="button"
+                                                onClick={handleRefreshFolderTotal}
+                                                className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
+                                                title="点击重新计算文件夹递归总大小"
+                                            >
+                                                {formatSize(subSize)}{refreshingFolderTotal ? '...' : ''}
+                                            </button>
                                             <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
                                         </>
                                     ) : (
@@ -522,7 +615,6 @@ function DialogProperties({
                                 </span>
                                 <button
                                     onClick={() => {
-                                        onClose();
                                         if (onOpenPermissions) {
                                             onOpenPermissions(selectedFiles, currentPath);
                                         }
@@ -535,9 +627,19 @@ function DialogProperties({
                             </div>
                             <div className="flex items-center border-t border-[#e0e0e0] pt-2">
                                 <span className="text-sm text-[#666666] w-24 flex-shrink-0 font-medium">合计</span>
-                                <span className="text-sm font-medium text-[#333333]">
-                                    {isCalculating ? '计算中...' : formatSize(size + subSize)}
-                                </span>
+                                {isCalculating ? (
+                                    <span className="text-sm font-medium text-[#333333]">计算中...</span>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={handleRefreshMultiTotal}
+                                        className="text-sm font-medium text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
+                                        title="点击重新计算文件总大小和文件夹递归总大小"
+                                    >
+                                        {formatSize(size + subSize)}
+                                        {(refreshingFileTotal || refreshingFolderTotal) ? '...' : ''}
+                                    </button>
+                                )}
                             </div>
                         </div>
                         <div className="flex gap-3 justify-end mt-5">
@@ -618,7 +720,6 @@ function DialogProperties({
                                 </span>
                                 <button
                                     onClick={() => {
-                                        onClose();
                                         if (onOpenPermissions) {
                                             onOpenPermissions(selectedFiles, currentPath);
                                         }

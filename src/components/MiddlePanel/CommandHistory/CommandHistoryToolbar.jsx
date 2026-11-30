@@ -19,6 +19,8 @@ function CommandHistoryToolbar({
     loading,
     userUuid,
     onClose,
+    onMinimize,
+    onMaximize,
 }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const [cleaning, setCleaning] = useState(false);
@@ -233,6 +235,29 @@ function CommandHistoryToolbar({
                 </div>
 
                 <button
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={onMinimize}
+                    className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
+                    title="最小化"
+                >
+                    <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
+                        <rect width="10" height="1" y="4.5" />
+                    </svg>
+                </button>
+
+                <button
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={onMaximize}
+                    className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
+                    title="最大化/还原"
+                >
+                    <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
+                        <rect x="0.5" y="0.5" width="9" height="9" />
+                    </svg>
+                </button>
+
+                <button
+                    onMouseDown={(e) => e.stopPropagation()}
                     onClick={onClose}
                     className="w-7 h-7 flex items-center justify-center rounded
                                hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"

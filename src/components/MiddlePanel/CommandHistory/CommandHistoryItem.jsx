@@ -11,8 +11,59 @@ import {
 } from '../../../services/commandHistory';
 import { TerminalIcon } from '../../icons/system';
 import { useTimezone } from '../../../hooks/useTimezone';
+import { useToast } from './hooks/useToast';
 
 const CMD_SEPARATOR = '@2j0z2x6fqq;';
+
+function dispatchEvent(name, detail) {
+    window.dispatchEvent(new CustomEvent(name, { detail }));
+}
+
+async function copyText(text) {
+    const value = String(text || '');
+    if (!value) return false;
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(value);
+            return true;
+        }
+    } catch { /* fallback below */ }
+    try {
+        const area = document.createElement('textarea');
+        area.value = value;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(area);
+        return copied;
+    } catch {
+        return false;
+    }
+}
+
+function parentPath(value) {
+    const text = String(value || '').replace(/\/+$/, '');
+    const index = text.lastIndexOf('/');
+    return index > 0 ? text.slice(0, index) : '/';
+}
+
+function HistoryAction({ label, disabled = false, onClick }) {
+    return (
+        <button
+            type="button"
+            disabled={disabled}
+            onClick={(event) => {
+                event.stopPropagation();
+                onClick?.();
+            }}
+            className="text-xs text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline disabled:text-[#b8b8b8] disabled:no-underline disabled:cursor-default"
+        >
+            {label}
+        </button>
+    );
+}
 
 function CommandHistoryItem({ record }) {
     const [expanded, setExpanded] = useState(false);
@@ -106,14 +157,34 @@ function H1Head({ record }) {
                 </div>
                 <div className="flex items-center gap-2 text-xs text-[#888888] mt-0.5 flex-wrap">
                     {record.source_path && (
-                        <span className="truncate max-w-[280px]" title={record.source_path}>
+                        <button
+                            type="button"
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                dispatchEvent('bioslurm-open-new-filemanager', {
+                                    cwd: parentPath(record.source_path),
+                                });
+                            }}
+                            className="truncate max-w-[280px] text-left hover:text-[#1a2a4a] hover:underline"
+                            title={`在文件管理器中打开: ${parentPath(record.source_path)}`}
+                        >
                             📁 {record.source_path}
-                        </span>
+                        </button>
                     )}
                     {record.target_path && (
-                        <span className="truncate max-w-[280px]" title={record.target_path}>
+                        <button
+                            type="button"
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                dispatchEvent('bioslurm-open-new-filemanager', {
+                                    cwd: parentPath(record.target_path),
+                                });
+                            }}
+                            className="truncate max-w-[280px] text-left hover:text-[#1a2a4a] hover:underline"
+                            title={`在文件管理器中打开: ${parentPath(record.target_path)}`}
+                        >
                             → {record.target_path}
-                        </span>
+                        </button>
                     )}
                 </div>
             </div>
@@ -153,9 +224,17 @@ function H2Head({ record }) {
                 </div>
                 <div className="flex items-center gap-3 text-xs text-[#888888] mt-0.5 flex-wrap">
                     {record.cwd && (
-                        <span className="truncate max-w-[280px]" title={record.cwd}>
+                        <button
+                            type="button"
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                dispatchEvent('bioslurm-open-new-filemanager', { cwd: record.cwd });
+                            }}
+                            className="truncate max-w-[280px] text-left hover:text-[#1a2a4a] hover:underline"
+                            title={`在文件管理器中打开: ${record.cwd}`}
+                        >
                             📂 {record.cwd}
-                        </span>
+                        </button>
                     )}
                     <span className={`flex-shrink-0 ${exitColor}`}>
                         exit {exitText}
@@ -180,9 +259,11 @@ function StatusBadge({ status }) {
 // 展开详情
 // ============================================================
 function DetailPanel({ record, isH1, tz }) {
+    const toast = useToast();
     const rows = [];
 
     if (isH1) {
+        rows.push({ label: '操作', isActions: true });
         if (record.file_count) {
             rows.push({ label: '文件数', value: record.file_count });
         }
@@ -240,8 +321,9 @@ function DetailPanel({ record, isH1, tz }) {
         }
     } else {
         // ============================================================
-        // 🔥 h2（终端命令）：耗时 / 开始 / 结束 / 命令
+        // 🔥 h2（终端命令）：操作 / 耗时 / 开始 / 结束 / 命令
         // ============================================================
+        rows.push({ label: '操作', isActions: true });
         if (record.duration_ms) {
             rows.push({ label: '耗时', value: formatDuration(record.duration_ms) });
         }
@@ -271,6 +353,13 @@ function DetailPanel({ record, isH1, tz }) {
         }
     }
 
+    const actionCwd = isH1
+        ? parentPath(record.source_path || record.target_path)
+        : record.cwd;
+    const handleCopyCommand = async () => {
+        if (await copyText(record.command)) toast.success('已复制');
+    };
+
     if (rows.length === 0) {
         return null;
     }
@@ -296,6 +385,37 @@ function DetailPanel({ record, isH1, tz }) {
                                     {cmd}
                                 </div>
                             ))}
+                        </div>
+                    ) : r.isActions ? (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+                            <HistoryAction
+                                label="复制命令"
+                                disabled={!record.command}
+                                onClick={handleCopyCommand}
+                            />
+                            <HistoryAction
+                                label="打开目录"
+                                disabled={!actionCwd}
+                                onClick={() => dispatchEvent('bioslurm-open-new-filemanager', { cwd: actionCwd })}
+                            />
+                            <HistoryAction
+                                label="重新执行"
+                                disabled={!record.command}
+                                onClick={() => dispatchEvent('bioslurm-open-terminal', {
+                                    cwd: actionCwd,
+                                    command: record.command,
+                                    execute: true,
+                                })}
+                            />
+                            <HistoryAction
+                                label="复制到终端"
+                                disabled={!record.command}
+                                onClick={() => dispatchEvent('bioslurm-open-terminal', {
+                                    cwd: actionCwd,
+                                    command: record.command,
+                                    execute: false,
+                                })}
+                            />
                         </div>
                     ) : (
                         <span

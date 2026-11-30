@@ -27,7 +27,8 @@ const TextWithLineNumbers = memo(function TextWithLineNumbers({
         <div
             ref={containerRef}
             data-text-container="true"
-            className="w-full h-full overflow-auto bg-white
+            tabIndex={-1}
+            className="w-full h-full overflow-auto bg-white outline-none
                        [&::-webkit-scrollbar]:w-2
                        [&::-webkit-scrollbar]:h-2
                        [&::-webkit-scrollbar-track]:bg-transparent
