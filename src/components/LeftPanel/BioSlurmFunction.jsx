@@ -67,6 +67,8 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
     const [activeId, setActiveId] = useState(null);
     const [pageVisible, setPageVisible] = useState(false);
     const [railMenu, setRailMenu] = useState(null);
+    const [layoutMenu, setLayoutMenu] = useState(null);
+    const [hideRailConfirm, setHideRailConfirm] = useState(false);
 
     const applyCollapsed = (value) => {
         setIsCollapsed(value);
@@ -180,8 +182,13 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
         <div className={`group relative ${railMode === 'labeled' ? 'w-16' : 'w-12'} bg-[#1a1a1a] border-r border-[#2d2d2d] flex flex-col items-center py-0 gap-0 flex-shrink-0`}>
             <button
                 onClick={() => applyCollapsed(true)}
+                onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setLayoutMenu({ x: event.clientX, y: event.clientY });
+                }}
                 className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-4 h-8 flex items-center justify-center rounded-r bg-[#242424] text-gray-500 opacity-0 group-hover:opacity-100 hover:text-gray-200 hover:bg-[#333333] transition-opacity"
-                title="折叠"
+                title="折叠（右键布局设置）"
             >
                 <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6.5,1.5 3,5 6.5,8.5" /></svg>
             </button>
@@ -276,6 +283,85 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                         }}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
                     >关闭</button>
+                </div>,
+                document.body
+            )}
+            {layoutMenu && createPortal(
+                <div
+                    className="fixed inset-0 z-[2147483604]"
+                    onMouseDown={() => setLayoutMenu(null)}
+                >
+                    <div
+                        className="absolute w-[220px] rounded-lg border border-[#4a4a4a] bg-[#252526] shadow-2xl p-2"
+                        style={{
+                            left: Math.max(4, Math.min(layoutMenu.x, window.innerWidth - 228)),
+                            top: Math.max(4, Math.min(layoutMenu.y, window.innerHeight - 172)),
+                        }}
+                        onMouseDown={(event) => event.stopPropagation()}
+                    >
+                        <div className="px-1 pb-1.5 text-[10px] text-gray-500">布局</div>
+                        <div className="grid grid-cols-2 gap-1">
+                            <button
+                                type="button"
+                                onClick={() => { applyCollapsed(false); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${!isCollapsed ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                            >显示左侧栏</button>
+                            <button
+                                type="button"
+                                onClick={() => { setLayoutMenu(null); setHideRailConfirm(true); }}
+                                className="h-7 px-1.5 rounded border border-[#4a4a4a] bg-[#333333] text-[11px] text-gray-300 hover:bg-[#3d3d3d]"
+                            >隐藏左侧栏</button>
+                            <button
+                                type="button"
+                                onClick={() => { applyRailMode('compact'); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railMode === 'compact' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                            >紧凑图标</button>
+                            <button
+                                type="button"
+                                onClick={() => { applyRailMode('labeled'); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railMode === 'labeled' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                            >大图标 + 名称</button>
+                            <button
+                                type="button"
+                                onClick={() => { applyRailIconScope('open'); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railIconScope === 'open' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                            >仅当前打开</button>
+                            <button
+                                type="button"
+                                onClick={() => { applyRailIconScope('all'); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railIconScope === 'all' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                            >显示所有图标</button>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
+            {hideRailConfirm && createPortal(
+                <div
+                    className="fixed inset-0 z-[2147483605] flex items-center justify-center bg-black/50"
+                    onMouseDown={() => setHideRailConfirm(false)}
+                >
+                    <div
+                        className="w-[360px] rounded-lg border border-[#4a4a4a] bg-[#2d2d30] p-4 shadow-2xl"
+                        onMouseDown={(event) => event.stopPropagation()}
+                    >
+                        <h3 className="text-sm font-semibold text-gray-200">隐藏左侧栏</h3>
+                        <p className="mt-2 text-[12px] leading-5 text-gray-400">
+                            隐藏后，您可以在标题栏 → 设置 → 布局中重新显示左侧栏。
+                        </p>
+                        <div className="mt-4 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setHideRailConfirm(false)}
+                                className="px-3 h-7 rounded border border-[#4a4a4a] bg-[#333333] text-[12px] text-gray-300 hover:bg-[#3d3d3d]"
+                            >取消</button>
+                            <button
+                                type="button"
+                                onClick={() => { setHideRailConfirm(false); applyCollapsed(true); }}
+                                className="px-3 h-7 rounded bg-[#4a90d9] text-[12px] text-white hover:bg-[#3a7bc8]"
+                            >隐藏左侧栏</button>
+                        </div>
+                    </div>
                 </div>,
                 document.body
             )}
