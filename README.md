@@ -41,3 +41,16 @@ public/         图标与壁纸资源
 - `bioslurm.db` 使用 WAL，运行中不要直接复制 `.db` 做备份；先退出所有实例。
 - 不要把共享数据库放到 SMB/NFS/OneDrive 同步目录。
 - 远端 agent 按客户端实例隔离在 `~/.bioslurm/instances/<clientId>/`。
+
+## 许可证
+
+Copyright 2026 JZXBio
+
+本项目使用 [Apache License 2.0](LICENSE) 授权。
+
+- 允许使用、修改、分发和商业使用；
+- 需要保留版权、许可证和 NOTICE 声明；
+- 需要保留第三方组件的许可证声明，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
+- BioSlurm 名称、Logo 和相关品牌素材归 JZXBio 所有，Apache-2.0 不授予商标使用权。
+
+安全问题请参阅 [SECURITY.md](SECURITY.md)，不要公开提交漏洞细节。
