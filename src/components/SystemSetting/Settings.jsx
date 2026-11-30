@@ -15,7 +15,7 @@ function Settings({ onClose }) {
         try { return localStorage.getItem('bioslurm_left_rail_mode') === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
     });
     const [railIconScope, setRailIconScope] = useState(() => {
-        try { return localStorage.getItem('bioslurm_left_rail_icon_scope') === 'all' ? 'all' : 'open'; } catch { return 'open'; }
+        try { return localStorage.getItem('bioslurm_left_rail_icon_scope') === 'open' ? 'open' : 'all'; } catch { return 'all'; }
     });
     const [railCollapsed, setRailCollapsed] = useState(() => {
         try { return localStorage.getItem('bioslurm_left_rail_collapsed') === '1'; } catch { return false; }
@@ -176,7 +176,7 @@ function Settings({ onClose }) {
                                     type="button"
                                     onClick={() => {
                                         changeRailMode('compact');
-                                        changeRailIconScope('open');
+                                        changeRailIconScope('all');
                                         changeRailCollapsed(false);
                                         window.dispatchEvent(new CustomEvent('bioslurm-reset-layout'));
                                         setLayoutReset(true);

@@ -56,7 +56,7 @@ function readRailMode() {
 }
 
 function readRailIconScope() {
-    try { return localStorage.getItem(RAIL_ICON_SCOPE_LS_KEY) === 'all' ? 'all' : 'open'; } catch { return 'open'; }
+    try { return localStorage.getItem(RAIL_ICON_SCOPE_LS_KEY) === 'open' ? 'open' : 'all'; } catch { return 'all'; }
 }
 
 function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false }) {
@@ -94,7 +94,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
         const reset = () => {
             applyCollapsed(false);
             applyRailMode('compact');
-            applyRailIconScope('open');
+            applyRailIconScope('all');
         };
         const applyMode = (event) => {
             if (event?.detail?.railMode) applyRailMode(event.detail.railMode);
