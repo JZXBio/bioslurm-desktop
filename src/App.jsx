@@ -473,8 +473,13 @@ function App() {
             if (!event?.detail?.id) return;
             setActiveButton('navigate');
         };
+        const openWindowByType = () => setActiveButton('navigate');
         window.addEventListener('bioslurm-navigate-open-window', openWindow);
-        return () => window.removeEventListener('bioslurm-navigate-open-window', openWindow);
+        window.addEventListener('bioslurm-navigate-open-type', openWindowByType);
+        return () => {
+            window.removeEventListener('bioslurm-navigate-open-window', openWindow);
+            window.removeEventListener('bioslurm-navigate-open-type', openWindowByType);
+        };
     }, []);
 
     const desktopNode = useMemo(() => {
