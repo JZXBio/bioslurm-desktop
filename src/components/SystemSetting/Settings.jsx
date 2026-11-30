@@ -17,8 +17,8 @@ function Settings({ onClose }) {
     const [railIconScope, setRailIconScope] = useState(() => {
         try { return localStorage.getItem('bioslurm_left_rail_icon_scope') === 'open' ? 'open' : 'all'; } catch { return 'all'; }
     });
-    const [railCollapsed, setRailCollapsed] = useState(() => {
-        try { return localStorage.getItem('bioslurm_left_rail_collapsed') === '1'; } catch { return false; }
+    const [railHidden, setRailHidden] = useState(() => {
+        try { return localStorage.getItem('bioslurm_left_rail_hidden') === '1'; } catch { return false; }
     });
     const [updaterState, setUpdaterState] = useState({
         version: '',
@@ -67,13 +67,13 @@ function Settings({ onClose }) {
         window.dispatchEvent(new CustomEvent('bioslurm-layout-changed', { detail: { railIconScope: scope } }));
     };
 
-    const changeRailCollapsed = (collapsed) => {
-        setRailCollapsed(collapsed);
+    const changeRailHidden = (hidden) => {
+        setRailHidden(hidden);
         try {
-            if (collapsed) localStorage.setItem('bioslurm_left_rail_collapsed', '1');
-            else localStorage.removeItem('bioslurm_left_rail_collapsed');
+            if (hidden) localStorage.setItem('bioslurm_left_rail_hidden', '1');
+            else localStorage.removeItem('bioslurm_left_rail_hidden');
         } catch { /* ignore */ }
-        window.dispatchEvent(new CustomEvent('bioslurm-layout-changed', { detail: { railCollapsed: collapsed } }));
+        window.dispatchEvent(new CustomEvent('bioslurm-layout-changed', { detail: { railHidden: hidden } }));
     };
 
     useEffect(() => {
@@ -326,7 +326,7 @@ function Settings({ onClose }) {
                                     onClick={() => {
                                         changeRailMode('compact');
                                         changeRailIconScope('all');
-                                        changeRailCollapsed(false);
+                                        changeRailHidden(false);
                                         window.dispatchEvent(new CustomEvent('bioslurm-reset-layout'));
                                         setLayoutReset(true);
                                     }}
@@ -344,18 +344,18 @@ function Settings({ onClose }) {
                                     <div className="flex gap-2">
                                         <button
                                             type="button"
-                                            onClick={() => changeRailCollapsed(false)}
-                                            className={`px-3 py-2 rounded text-xs border transition-colors ${!railCollapsed ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                                            onClick={() => changeRailHidden(false)}
+                                            className={`px-3 py-2 rounded text-xs border transition-colors ${!railHidden ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
                                         >显示左侧栏</button>
                                         <button
                                             type="button"
-                                            onClick={() => changeRailCollapsed(true)}
-                                            className={`px-3 py-2 rounded text-xs border transition-colors ${railCollapsed ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                                            onClick={() => changeRailHidden(true)}
+                                            className={`px-3 py-2 rounded text-xs border transition-colors ${railHidden ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
                                         >隐藏左侧栏</button>
                                     </div>
                                 </div>
 
-                                {!railCollapsed && (
+                                {!railHidden && (
                                     <>
                                 <div className="mt-8">
                                     <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏图标大小</h4>

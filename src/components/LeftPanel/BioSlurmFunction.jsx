@@ -43,12 +43,17 @@ const WINDOW_SHORT_LABELS = {
     'server-config': '服务器配置',
 };
 const LAYOUT_LS_KEY = 'bioslurm_left_rail_collapsed';
+const RAIL_HIDDEN_LS_KEY = 'bioslurm_left_rail_hidden';
 const RAIL_MODE_LS_KEY = 'bioslurm_left_rail_mode';
 const RAIL_ICON_SCOPE_LS_KEY = 'bioslurm_left_rail_icon_scope';
 const RAIL_ALL_TYPES = ['code-editor', 'ace-code-editor', 'cmd-script', 'soft-interface', 'run', 'server-config'];
 
 function readCollapsed() {
     try { return localStorage.getItem(LAYOUT_LS_KEY) === '1'; } catch { return false; }
+}
+
+function readRailHidden() {
+    try { return localStorage.getItem(RAIL_HIDDEN_LS_KEY) === '1'; } catch { return false; }
 }
 
 function readRailMode() {
@@ -61,6 +66,7 @@ function readRailIconScope() {
 
 function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false, onDisconnect, onOpenServerManager }) {
     const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
+    const [isHidden, setIsHidden] = useState(readRailHidden);
     const [railMode, setRailMode] = useState(readRailMode);
     const [railIconScope, setRailIconScope] = useState(readRailIconScope);
     const [openWindows, setOpenWindows] = useState([]);
@@ -79,6 +85,15 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
         } catch { /* ignore */ }
     };
 
+    const applyRailHidden = (value) => {
+        setIsHidden(value);
+        try {
+            if (value) localStorage.setItem(RAIL_HIDDEN_LS_KEY, '1');
+            else localStorage.removeItem(RAIL_HIDDEN_LS_KEY);
+        } catch { /* ignore */ }
+        if (!value) applyCollapsed(false);
+    };
+
     const applyRailMode = (value) => {
         const next = value === 'labeled' ? 'labeled' : 'compact';
         setRailMode(next);
@@ -94,6 +109,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
     useEffect(() => {
         const reset = () => {
             applyCollapsed(false);
+            applyRailHidden(false);
             applyRailMode('compact');
             applyRailIconScope('all');
         };
@@ -101,6 +117,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
             if (event?.detail?.railMode) applyRailMode(event.detail.railMode);
             if (event?.detail?.railIconScope) applyRailIconScope(event.detail.railIconScope);
             if (event?.detail?.railCollapsed !== undefined) applyCollapsed(!!event.detail.railCollapsed);
+            if (event?.detail?.railHidden !== undefined) applyRailHidden(!!event.detail.railHidden);
         };
         window.addEventListener('bioslurm-reset-layout', reset);
         window.addEventListener('bioslurm-layout-changed', applyMode);
@@ -155,17 +172,29 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
 
     useEffect(() => {
         const hasContent = railItems.length > 0;
-        const width = !hasContent || isCollapsed ? 0 : (railMode === 'labeled' ? 64 : 48);
+        const width = !hasContent || isCollapsed || isHidden ? 0 : (railMode === 'labeled' ? 64 : 48);
         document.documentElement.style.setProperty('--bioslurm-rail-width', `${width}px`);
-    }, [railItems.length, isCollapsed, railMode]);
+    }, [railItems.length, isCollapsed, isHidden, railMode]);
 
     useEffect(() => () => {
         document.documentElement.style.setProperty('--bioslurm-rail-width', '0px');
     }, []);
 
-    if (railItems.length === 0) return null;
+    if (isHidden || railItems.length === 0) return null;
 
-    if (isCollapsed) return null;
+    if (isCollapsed) {
+        return (
+            <div className="relative w-0 flex-shrink-0">
+                <button
+                    onClick={() => applyCollapsed(false)}
+                    className="absolute left-0 top-1/2 -translate-y-1/2 z-[9999] pointer-events-auto w-4 h-8 flex items-center justify-center rounded-r bg-[#242424] text-gray-500 opacity-20 hover:opacity-100 hover:text-gray-200 hover:bg-[#333333] transition-opacity"
+                    title="展开"
+                >
+                    <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3.5,1.5 7,5 3.5,8.5" /></svg>
+                </button>
+            </div>
+        );
+    }
 
     return (
         <div className={`group relative ${railMode === 'labeled' ? 'w-16' : 'w-12'} bg-[#1a1a1a] border-r border-[#2d2d2d] flex flex-col items-center py-0 gap-0 flex-shrink-0`}>
@@ -327,8 +356,8 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                         <div className="grid grid-cols-2 gap-1">
                             <button
                                 type="button"
-                                onClick={() => { applyCollapsed(false); setLayoutMenu(null); }}
-                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${!isCollapsed ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                                onClick={() => { applyRailHidden(false); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${!isHidden ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
                             >显示左侧栏</button>
                             <button
                                 type="button"
@@ -381,7 +410,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                             >取消</button>
                             <button
                                 type="button"
-                                onClick={() => { setHideRailConfirm(false); applyCollapsed(true); }}
+                                onClick={() => { setHideRailConfirm(false); applyRailHidden(true); }}
                                 className="px-3 h-7 rounded bg-[#4a90d9] text-[12px] text-white hover:bg-[#3a7bc8]"
                             >隐藏左侧栏</button>
                         </div>
