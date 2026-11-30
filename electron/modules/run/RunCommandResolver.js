@@ -21,9 +21,10 @@ function placeholderMap(snapshot, config) {
         if (!placeholder?.name) continue;
         if (placeholder.value !== undefined && placeholder.value !== '') {
             values[placeholder.name] = String(placeholder.value);
-        }
-        if (Array.isArray(placeholder.choices) && placeholder.choices.length > 0) {
-            values[placeholder.name] = String(placeholder.choices[0]);
+        } else if (Array.isArray(placeholder.choices) && placeholder.choices.length > 0) {
+            const first = String(placeholder.choices[0]);
+            if (first === '__EMPTY__') values[placeholder.name] = '';
+            else if (first !== '__UNSELECTED__') values[placeholder.name] = first;
         }
     }
     const pre = config?.pre_selection_values || {};
@@ -73,6 +74,10 @@ export function resolveCommand(snapshot, config, sampleInputs = {}, resources = 
         cursor = range.end;
     }
     command += raw.slice(cursor);
+    command = command.replace(
+        /\[([A-Za-z0-9_]+)\]/g,
+        (full, name) => (values[name] === undefined ? full : String(values[name]))
+    );
     command = command
         .replace(/\{\{CPU\}\}/g, String(resourceValues.cpu))
         .replace(/\{\{RAM\}\}/g, String(resourceValues.memoryGb))

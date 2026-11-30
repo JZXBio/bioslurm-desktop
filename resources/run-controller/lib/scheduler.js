@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { appendLine, readJson, writeJsonAtomic } = require('./fsx');
 const { runCommand, writeTaskScript } = require('./exec');
@@ -8,6 +9,42 @@ const { saveState } = require('./state');
 
 function readControl(file) {
     return readJson(file, { action: '', revision: 0 });
+}
+
+function killTaskGroup(child) {
+    if (!child?.pid) return;
+    try {
+        process.kill(-child.pid, 'SIGTERM');
+    } catch {
+        try { child.kill('SIGTERM'); } catch { /* ignore */ }
+    }
+}
+
+function cancelChildren(ctx) {
+    for (const child of ctx.children.values()) {
+        killTaskGroup(child);
+    }
+}
+
+function cancelSampleTasks(ctx, sampleKey) {
+    const sample = (ctx.plan.samples || []).find((item) => item.sampleKey === sampleKey);
+    const sampleState = ctx.state.samples?.[sampleKey];
+    if (!sample || !sampleState || sampleState.status === 'completed') return;
+    ctx.cancelledSamples.add(sampleKey);
+    for (const task of sample.tasks || []) {
+        const child = ctx.children.get(task.taskKey);
+        if (child) killTaskGroup(child);
+        const taskState = sampleState.tasks?.[task.taskKey];
+        if (taskState && taskState.status !== 'completed') {
+            taskState.status = 'canceled';
+            taskState.finishedAt = Date.now();
+            taskState.error = '已取消';
+        }
+    }
+    sampleState.status = 'canceled';
+    sampleState.finishedAt = Date.now();
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `cancel sample ${sampleKey}`);
 }
 
 function taskPaths(runRoot, sample, task) {
@@ -18,10 +55,218 @@ function taskPaths(runRoot, sample, task) {
         stdout: path.join(dir, 'stdout.log'),
         stderr: path.join(dir, 'stderr.log'),
         status: path.join(dir, 'status.json'),
+        placeholders: path.join(dir, 'placeholders.json'),
     };
 }
 
-async function runSample(ctx, sample) {
+function pathExists(target) {
+    try {
+        fs.lstatSync(target);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function ensureSymlink(linkPath, target) {
+    if (pathExists(linkPath)) return;
+    fs.symlinkSync(target, linkPath);
+}
+
+function linkSourcePath(ctx, sample, task, taskByNodeId, link) {
+    if (link.target) return link.target;
+    const sourceTask = taskByNodeId.get(link.sourceNodeId);
+    if (!sourceTask) return '';
+    return path.join(
+        ctx.runRoot,
+        'samples',
+        sample.dirName,
+        'tasks',
+        sourceTask.dirName,
+        link.sourceName || link.name
+    );
+}
+
+function prepareTaskFiles(ctx, sample, task, taskByNodeId) {
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    for (const link of task.links || []) {
+        const target = linkSourcePath(ctx, sample, task, taskByNodeId, link);
+        if (!target) {
+            throw new Error(`任务 ${task.taskKey} 的输入链接 ${link.name} 找不到来源`);
+        }
+        if (pathExists(target)) {
+            ensureSymlink(path.join(paths.dir, link.name), target);
+            continue;
+        }
+        // hisat2 索引这类“前缀”输出会生成多个 .ht2 文件
+        const targetDir = path.dirname(target);
+        const prefix = path.basename(target);
+        if (fs.existsSync(targetDir)) {
+            const matches = fs.readdirSync(targetDir)
+                .filter((name) => name === prefix || name.startsWith(`${prefix}.`));
+            for (const name of matches) {
+                ensureSymlink(path.join(paths.dir, name), path.join(targetDir, name));
+            }
+            if (matches.length > 0) continue;
+        }
+        throw new Error(`任务 ${task.taskKey} 的输入链接目标不存在: ${target}`);
+    }
+    writeJsonAtomic(paths.placeholders, task.placeholders || {});
+    return paths;
+}
+
+function readBranchValue(ctx, sample, task) {
+    const source = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
+    const config = task.branchConfig || {};
+    const branch = Array.isArray(config.branches) ? config.branches[0] : null;
+    const extraction = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
+    const sourceKey = String(branch?.sourceKey || config.sourceKey || 'stdout');
+    const sourceDir = source ? path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', source.dirName) : '';
+    const fileName = sourceKey === 'stderr' ? 'stderr.log' : 'stdout.log';
+    const file = sourceDir ? path.join(sourceDir, fileName) : '';
+    let text = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    if (sourceKey === 'directory' && sourceDir && fs.existsSync(sourceDir)) {
+        text = fs.readdirSync(sourceDir).join('\n');
+    }
+    if (!extraction) return text.trim();
+    const method = String(extraction.method || 'all');
+    if (method === 'rowcol') {
+        const row = Math.max(1, Number(extraction.row) || 1) - 1;
+        const col = Math.max(1, Number(extraction.col) || 1) - 1;
+        const separator = extraction.separator === 'comma' ? ',' : extraction.separator === 'tab' ? '\t' : /\s+/;
+        const line = String(text).split(/\r?\n/)[row] || '';
+        const cells = separator instanceof RegExp ? line.split(separator) : line.split(separator);
+        return String(cells[col] || '').trim();
+    }
+    if (method === 'regex') {
+        try {
+            return String(new RegExp(String(extraction.pattern || '')).exec(text)?.[0] || '').trim();
+        } catch {
+            return '';
+        }
+    }
+    return String(text).trim();
+}
+
+function branchJudgment(value, judgment, directoryCount) {
+    const mode = String(judgment?.mode || '');
+    if (mode === 'exists') return value !== '';
+    if (mode === 'empty') return value === '';
+    if (mode === 'mismatch') return value === '';
+    if (mode === 'count0') return directoryCount === 0;
+    if (mode === 'count1') return directoryCount === 1;
+    if (mode === 'formula') {
+        const match = String(judgment?.expr || '').match(/^\s*<value>\s*(>=|<=|==|!=|>|<)\s*(.+?)\s*$/);
+        if (!match) return false;
+        const leftNumber = Number(value);
+        const rightNumber = Number(match[2]);
+        if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) {
+            if (match[1] === '>') return leftNumber > rightNumber;
+            if (match[1] === '<') return leftNumber < rightNumber;
+            if (match[1] === '>=') return leftNumber >= rightNumber;
+            if (match[1] === '<=') return leftNumber <= rightNumber;
+            if (match[1] === '==') return leftNumber === rightNumber;
+            if (match[1] === '!=') return leftNumber !== rightNumber;
+        }
+        if (match[1] === '==') return value === String(match[2]);
+        if (match[1] === '!=') return value !== String(match[2]);
+        return false;
+    }
+    return false;
+}
+
+async function executeBranchTask(ctx, sample, task, taskState) {
+    const value = readBranchValue(ctx, sample, task);
+    const config = task.branchConfig || {};
+    const branch = Array.isArray(config.branches) ? config.branches[0] : null;
+    const extraction = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
+    const judgments = Array.isArray(extraction?.judgments) ? extraction.judgments : [];
+    const directoryCount = String(branch?.sourceKey || '') === 'directory' ? value.split(/\r?\n/).filter(Boolean).length : 0;
+    let branchNo = 1;
+    const index = judgments.findIndex((judgment) => branchJudgment(value, judgment, directoryCount));
+    if (index >= 0) branchNo = index + 1;
+    taskState.status = 'completed';
+    taskState.branchNo = branchNo;
+    taskState.branchValue = value;
+    taskState.startedAt = Date.now();
+    taskState.finishedAt = Date.now();
+    taskState.error = null;
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `branch selected ${sample.sampleKey}/${task.taskKey} branch=${branchNo}`);
+    return 'completed';
+}
+
+async function executeMergeTask(ctx, sample, task, taskState) {
+    const mergeKey = String(task.mergeKey || '');
+    let active = true;
+    if (mergeKey) {
+        const [splitNodeId, branchNo] = mergeKey.split(':');
+        const branchTask = (sample.tasks || []).find((item) => item.kind === 'branch' && item.nodeId === splitNodeId);
+        const branchState = branchTask ? ctx.state.samples?.[sample.sampleKey]?.tasks?.[branchTask.taskKey] : null;
+        active = !!branchState && Number(branchState.branchNo) === Number(branchNo);
+    }
+    taskState.status = active ? 'completed' : 'skipped';
+    taskState.startedAt = Date.now();
+    taskState.finishedAt = Date.now();
+    taskState.error = active ? null : '分支未选中，汇合跳过';
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `merge ${active ? 'completed' : 'skipped'} ${sample.sampleKey}/${task.taskKey}`);
+    return taskState.status;
+}
+
+async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
+    if (task.kind === 'merge') return executeMergeTask(ctx, sample, task, taskState);
+    if (task.kind === 'branch') return executeBranchTask(ctx, sample, task, taskState);
+    if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) return 'canceled';
+    const paths = prepareTaskFiles(ctx, sample, task, taskByNodeId);
+    writeTaskScript(paths.dir, task.command);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);
+    taskState.status = 'running';
+    taskState.attempt = Number(taskState.attempt || 0) + 1;
+    taskState.pid = null;
+    taskState.startedAt = Date.now();
+    taskState.exitCode = null;
+    taskState.error = null;
+    writeJsonAtomic(paths.status, taskState);
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task start ${sample.sampleKey}/${task.taskKey}`);
+    const result = await runCommand({
+        command: task.command,
+        cwd: paths.dir,
+        stdoutPath: paths.stdout,
+        stderrPath: paths.stderr,
+        env: {
+            BIOSLURM_RUN_ID: ctx.plan.runId,
+            BIOSLURM_SAMPLE: sample.dirName,
+            BIOSLURM_TASK: task.taskKey,
+        },
+        onChild: (child) => {
+            ctx.children.set(task.taskKey, child);
+            taskState.pid = child.pid || null;
+            saveState(ctx.stateFile, ctx.state);
+        },
+    });
+    ctx.children.delete(task.taskKey);
+    if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) {
+        taskState.status = 'canceled';
+        taskState.finishedAt = Date.now();
+        taskState.error = '已取消';
+        writeJsonAtomic(paths.status, taskState);
+        saveState(ctx.stateFile, ctx.state);
+        return 'canceled';
+    }
+    taskState.exitCode = result.exitCode;
+    taskState.finishedAt = Date.now();
+    taskState.error = result.error;
+    taskState.status = result.exitCode === 0 ? 'completed' : 'failed';
+    writeJsonAtomic(paths.status, taskState);
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task ${taskState.status} ${sample.sampleKey}/${task.taskKey} exit=${result.exitCode}`);
+    return taskState.status;
+}
+
+async function runSample(ctx, sample, taskByNodeId) {
     const sampleState = ctx.state.samples[sample.sampleKey];
     sampleState.status = 'running';
     sampleState.startedAt = Date.now();
@@ -34,55 +279,122 @@ async function runSample(ctx, sample) {
         startedAt: sampleState.startedAt,
     });
     saveState(ctx.stateFile, ctx.state);
-    for (const task of sample.tasks) {
-        if (ctx.cancelled) {
+
+    const tasks = sample.tasks || [];
+    const legacy = !tasks.some((task) => Array.isArray(task.dependsOn));
+    const completed = new Set(tasks.filter((task) => sampleState.tasks?.[task.taskKey]?.status === 'completed').map((task) => task.taskKey));
+    const skipped = new Set(tasks.filter((task) => sampleState.tasks?.[task.taskKey]?.status === 'skipped').map((task) => task.taskKey));
+    const running = new Map();
+    let usedCpu = 0;
+    let sampleFailed = false;
+    const cpuLimit = Math.max(
+        1,
+        Number(ctx.sampleCpus) || Number(process.env.SLURM_CPUS_PER_TASK) || Number(process.env.BIOSLURM_SAMPLE_CPUS) || os.cpus().length || 1
+    );
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `sample ${sample.sampleKey} cpuLimit=${cpuLimit} tasks=${tasks.length}`);
+
+    const depsOf = (task) => {
+        if (legacy) {
+            const index = tasks.findIndex((item) => item.taskKey === task.taskKey);
+            return index > 0 ? [tasks[index - 1].taskKey] : [];
+        }
+        return Array.isArray(task.dependsOn) ? task.dependsOn : [];
+    };
+
+    while (true) {
+        if (ctx.cancelledSamples?.has(sample.sampleKey) || ctx.cancelled) {
             sampleState.status = 'canceled';
             sampleState.finishedAt = Date.now();
             saveState(ctx.stateFile, ctx.state);
             return;
         }
-        const taskState = sampleState.tasks[task.taskKey];
-        if (taskState.status === 'completed') continue;
-        const paths = taskPaths(ctx.runRoot, sample, task);
-        writeTaskScript(paths.dir, task.command);
-        taskState.status = 'running';
-        taskState.startedAt = Date.now();
-        taskState.exitCode = null;
-        taskState.error = null;
-        writeJsonAtomic(paths.status, taskState);
-        saveState(ctx.stateFile, ctx.state);
-        appendLine(path.join(ctx.runRoot, 'controller.log'), `task start ${sample.sampleKey}/${task.taskKey}`);
-        const result = await runCommand({
-            command: task.command,
-            cwd: paths.dir,
-            stdoutPath: paths.stdout,
-            stderrPath: paths.stderr,
-            env: {
-                BIOSLURM_RUN_ID: ctx.plan.runId,
-                BIOSLURM_SAMPLE: sample.dirName,
-                BIOSLURM_TASK: task.taskKey,
-            },
-            onChild: (child) => ctx.children.set(task.taskKey, child),
-        });
-        ctx.children.delete(task.taskKey);
-        taskState.exitCode = result.exitCode;
-        taskState.finishedAt = Date.now();
-        taskState.error = result.error;
-        taskState.status = result.exitCode === 0 ? 'completed' : 'failed';
-        writeJsonAtomic(paths.status, taskState);
-        saveState(ctx.stateFile, ctx.state);
-        appendLine(path.join(ctx.runRoot, 'controller.log'), `task ${taskState.status} ${sample.sampleKey}/${task.taskKey} exit=${result.exitCode}`);
-        if (taskState.status !== 'completed') {
-            sampleState.status = 'failed';
+
+        if (!sampleFailed) {
+            for (const task of tasks) {
+                if (completed.has(task.taskKey) || skipped.has(task.taskKey) || running.has(task.taskKey)) continue;
+                const taskState = sampleState.tasks[task.taskKey];
+                if (!taskState || taskState.status === 'canceled' || taskState.status === 'failed') continue;
+                const deps = depsOf(task);
+                if (!deps.every((key) => completed.has(key) || skipped.has(key))) continue;
+                const gate = task.gate;
+                if (gate) {
+                    const branchState = sampleState.tasks[gate.branchTaskKey];
+                    if (branchState?.status === 'completed' && Number(branchState.branchNo) !== Number(gate.branchNo)) {
+                        taskState.status = 'skipped';
+                        taskState.finishedAt = Date.now();
+                        taskState.error = `分支未选中：${branchState.branchNo}`;
+                        skipped.add(task.taskKey);
+                        saveState(ctx.stateFile, ctx.state);
+                        continue;
+                    }
+                }
+                if (task.kind !== 'merge' && deps.some((key) => skipped.has(key))) {
+                    taskState.status = 'skipped';
+                    taskState.finishedAt = Date.now();
+                    taskState.error = '上游分支未选中';
+                    skipped.add(task.taskKey);
+                    saveState(ctx.stateFile, ctx.state);
+                    continue;
+                }
+                const cpu = Math.max(1, Number(task.cpu) || 1);
+                if (running.size > 0 && usedCpu + cpu > cpuLimit) continue;
+                running.set(task.taskKey, executeTask(ctx, sample, task, taskState, taskByNodeId)
+                    .then((status) => {
+                        if (status === 'completed') completed.add(task.taskKey);
+                        if (status === 'failed') sampleFailed = true;
+                        return status;
+                    })
+                    .catch((error) => {
+                        taskState.status = 'failed';
+                        taskState.finishedAt = Date.now();
+                        taskState.error = error.message || String(error);
+                        sampleFailed = true;
+                        saveState(ctx.stateFile, ctx.state);
+                        return 'failed';
+                    })
+                    .finally(() => {
+                        usedCpu -= cpu;
+                        running.delete(task.taskKey);
+                    }));
+                usedCpu += cpu;
+            }
+        }
+
+        if (running.size === 0) {
+            const unresolved = tasks.filter((task) => !completed.has(task.taskKey)
+                && !skipped.has(task.taskKey)
+                && sampleState.tasks[task.taskKey]?.status !== 'canceled');
+            if (sampleFailed) {
+                sampleState.status = 'failed';
+                sampleState.finishedAt = Date.now();
+                sampleState.error = sampleState.error || '任务失败';
+                saveState(ctx.stateFile, ctx.state);
+                return;
+            }
+            if (unresolved.length > 0) {
+                // 依赖环或依赖失败，避免死循环
+                for (const task of unresolved) {
+                    const taskState = sampleState.tasks[task.taskKey];
+                    if (taskState && taskState.status === 'pending') {
+                        taskState.status = 'failed';
+                        taskState.error = '上游任务失败或依赖无法满足';
+                        taskState.finishedAt = Date.now();
+                    }
+                }
+                sampleState.status = 'failed';
+                sampleState.finishedAt = Date.now();
+                sampleState.error = '任务依赖无法满足';
+                saveState(ctx.stateFile, ctx.state);
+                return;
+            }
+            sampleState.status = 'completed';
             sampleState.finishedAt = Date.now();
-            sampleState.error = result.error || `任务失败: ${task.logicalPath || task.taskKey}`;
             saveState(ctx.stateFile, ctx.state);
             return;
         }
+
+        await Promise.race(running.values());
     }
-    sampleState.status = 'completed';
-    sampleState.finishedAt = Date.now();
-    saveState(ctx.stateFile, ctx.state);
 }
 
 async function runScheduler(ctx) {
@@ -93,64 +405,97 @@ async function runScheduler(ctx) {
     const running = new Map();
     let paused = false;
 
-    while (true) {
-        const control = readControl(ctx.controlFile);
-        if (control.action === 'cancel') {
-            ctx.cancelled = true;
-            for (const child of ctx.children.values()) {
-                try { child.kill('SIGTERM'); } catch { /* ignore */ }
-            }
-            ctx.state.status = 'canceled';
-            ctx.state.finishedAt = Date.now();
-            saveState(ctx.stateFile, ctx.state);
-            return;
-        }
-        if (control.action === 'pause') paused = true;
-        if (control.action === 'resume') paused = false;
-
-        if (paused && running.size === 0) {
-            ctx.state.status = 'paused';
-            saveState(ctx.stateFile, ctx.state);
-            await new Promise((resolve) => setTimeout(resolve, 1000));
-            continue;
-        }
-        if (!paused) {
-            ctx.state.status = 'running';
-            while (running.size < maxParallel) {
-                const key = pending()[0];
-                if (!key) break;
-                const sample = ctx.plan.samples.find((item) => item.sampleKey === key);
-                if (!sample) break;
-                ctx.state.samples[key].status = 'starting';
+    const cancelWatcher = setInterval(() => {
+        try {
+            const control = readControl(ctx.controlFile);
+            if (control.action === 'cancel') {
+                if (ctx.cancelled) return;
+                ctx.cancelled = true;
+                cancelChildren(ctx);
+                ctx.state.status = 'canceled';
+                ctx.state.finishedAt = Date.now();
                 saveState(ctx.stateFile, ctx.state);
-                const promise = runSample(ctx, sample)
-                    .catch((error) => {
-                        const state = ctx.state.samples[key];
-                        state.status = 'failed';
-                        state.finishedAt = Date.now();
-                        state.error = error.message;
-                        saveState(ctx.stateFile, ctx.state);
-                    })
-                    .finally(() => running.delete(key));
-                running.set(key, promise);
+                appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), 'cancel requested while task running');
+                return;
             }
-        }
+            if (control.action === 'cancel-sample' && control.sampleKey) {
+                const revision = Number(control.revision) || 0;
+                if (revision && revision <= (ctx.lastSampleCancelRevision || 0)) return;
+                ctx.lastSampleCancelRevision = revision;
+                cancelSampleTasks(ctx, control.sampleKey);
+            }
+        } catch { /* ignore */ }
+    }, 300);
 
-        if (running.size === 0) {
-            const remaining = Object.values(ctx.state.samples).some((sample) => ['pending', 'starting', 'running'].includes(sample.status));
-            if (!remaining) {
-                const failed = Object.values(ctx.state.samples).some((sample) => sample.status === 'failed');
-                ctx.state.status = failed ? 'failed' : 'completed';
+    try {
+        while (true) {
+            if (ctx.cancelled) {
+                if (ctx.state.status !== 'canceled') {
+                    ctx.state.status = 'canceled';
+                    ctx.state.finishedAt = Date.now();
+                    saveState(ctx.stateFile, ctx.state);
+                }
+                return;
+            }
+            const control = readControl(ctx.controlFile);
+            if (control.action === 'cancel') {
+                ctx.cancelled = true;
+                cancelChildren(ctx);
+                ctx.state.status = 'canceled';
                 ctx.state.finishedAt = Date.now();
                 saveState(ctx.stateFile, ctx.state);
                 return;
             }
+            if (control.action === 'pause') paused = true;
+            if (control.action === 'resume') paused = false;
+
+            if (paused && running.size === 0) {
+                ctx.state.status = 'paused';
+                saveState(ctx.stateFile, ctx.state);
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+                continue;
+            }
+            if (!paused) {
+                ctx.state.status = 'running';
+                while (running.size < maxParallel) {
+                    const key = pending()[0];
+                    if (!key) break;
+                    const sample = ctx.plan.samples.find((item) => item.sampleKey === key);
+                    if (!sample) break;
+                    ctx.state.samples[key].status = 'starting';
+                    saveState(ctx.stateFile, ctx.state);
+                    const taskByNodeId = new Map((sample.tasks || []).map((task) => [task.nodeId, task]));
+                    const promise = runSample(ctx, sample, taskByNodeId)
+                        .catch((error) => {
+                            const state = ctx.state.samples[key];
+                            state.status = 'failed';
+                            state.finishedAt = Date.now();
+                            state.error = error.message;
+                            saveState(ctx.stateFile, ctx.state);
+                        })
+                        .finally(() => running.delete(key));
+                    running.set(key, promise);
+                }
+            }
+
+            if (running.size === 0) {
+                const remaining = Object.values(ctx.state.samples).some((sample) => ['pending', 'starting', 'running'].includes(sample.status));
+                if (!remaining) {
+                    const failed = Object.values(ctx.state.samples).some((sample) => sample.status === 'failed');
+                    ctx.state.status = failed ? 'failed' : 'completed';
+                    ctx.state.finishedAt = Date.now();
+                    saveState(ctx.stateFile, ctx.state);
+                    return;
+                }
+            }
+            if (running.size > 0) {
+                await Promise.race(running.values());
+            } else {
+                await new Promise((resolve) => setTimeout(resolve, 500));
+            }
         }
-        if (running.size > 0) {
-            await Promise.race(running.values());
-        } else {
-            await new Promise((resolve) => setTimeout(resolve, 500));
-        }
+    } finally {
+        clearInterval(cancelWatcher);
     }
 }
 

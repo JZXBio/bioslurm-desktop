@@ -1,5 +1,6 @@
 {
   "name": "bioslurm-run-controller",
+  "version": "1.10.0",
   "private": true,
   "type": "commonjs"
 }

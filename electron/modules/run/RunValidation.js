@@ -23,8 +23,8 @@ export function validatePlan(plan) {
             return [`样本 ${sample.sampleKey} 没有可执行任务`];
         }
         for (const task of sample.tasks) {
-            if (!task.command) return [`任务 ${task.logicalPath || task.nodeId} 命令为空`];
-            if (task.unresolved.length > 0) {
+            if (!['branch', 'merge'].includes(task.kind) && !task.command) return [`任务 ${task.logicalPath || task.nodeId} 命令为空`];
+            if (!['branch', 'merge'].includes(task.kind) && task.unresolved.length > 0) {
                 return [`任务 ${task.logicalPath || task.nodeId} 存在未解析占位符：${task.unresolved.join(', ')}`];
             }
         }

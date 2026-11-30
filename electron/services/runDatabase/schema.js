@@ -1,7 +1,7 @@
 // electron/services/runDatabase/schema.js
 // 独立的运行库 schema。运行状态写频繁，和主数据分开，便于恢复与清理。
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS run_session (
     config_json TEXT,
     snapshot_json TEXT,
     plan_json TEXT,
+    signature TEXT,
     total_samples INTEGER NOT NULL DEFAULT 0,
     completed_samples INTEGER NOT NULL DEFAULT 0,
     failed_samples INTEGER NOT NULL DEFAULT 0,
@@ -65,6 +66,8 @@ CREATE TABLE IF NOT EXISTS run_task (
     attempt INTEGER NOT NULL DEFAULT 0,
     exit_code INTEGER,
     command_hash TEXT,
+    branch_no INTEGER,
+    branch_value TEXT,
     stdout_path TEXT,
     stderr_path TEXT,
     started_at INTEGER,
@@ -75,8 +78,64 @@ CREATE TABLE IF NOT EXISTS run_task (
     FOREIGN KEY(sample_id) REFERENCES run_sample(id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS run_task_dep (
-    task_id TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS run_slurm_job (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    sample_id TEXT NOT NULL,
+    sample_key TEXT NOT NULL,
+    slurm_job_id TEXT NOT NULL,
+    state_file TEXT,
+    heartbeat_file TEXT,
+    plan_file TEXT,
+    script_file TEXT,
+    partition TEXT,
+    cpus INTEGER,
+    memory TEXT,
+    time_limit TEXT,
+    status TEXT NOT NULL DEFAULT 'submitted',
+    submitted_at INTEGER,
+    started_at INTEGER,
+    finished_at INTEGER,
+    exit_code INTEGER,
+    error TEXT,
+    raw_json TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(run_id, sample_id),
+    FOREIGN KEY(run_id) REFERENCES run_session(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_run_slurm_job_run
+    ON run_slurm_job(run_id, created_at);
+
+CREATE TABLE IF NOT EXISTS run_job_attempt (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    sample_id TEXT,
+    task_id TEXT,
+    backend TEXT NOT NULL DEFAULT 'direct',
+    attempt INTEGER NOT NULL DEFAULT 1,
+    external_job_id TEXT,
+    remote_root TEXT,
+    command_hash TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    submitted_at INTEGER,
+    started_at INTEGER,
+    finished_at INTEGER,
+    exit_code INTEGER,
+    error TEXT,
+    raw_json TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(task_id, attempt),
+    FOREIGN KEY(run_id) REFERENCES run_session(id) ON DELETE CASCADE,
+    FOREIGN KEY(task_id) REFERENCES run_task(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_run_job_attempt_run
+    ON run_job_attempt(run_id, created_at);
+
+CREATE TABLE IF NOT EXISTS run_task_dep (    task_id TEXT NOT NULL,
     depends_on_task_id TEXT NOT NULL,
     PRIMARY KEY(task_id, depends_on_task_id),
     FOREIGN KEY(task_id) REFERENCES run_task(id) ON DELETE CASCADE,

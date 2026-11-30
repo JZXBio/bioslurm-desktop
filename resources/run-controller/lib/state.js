@@ -12,6 +12,8 @@ function createState(plan) {
             tasks: Object.fromEntries((sample.tasks || []).map((task) => [task.taskKey, {
                 status: 'pending',
                 exitCode: null,
+                pid: null,
+                attempt: 0,
                 startedAt: null,
                 finishedAt: null,
                 error: null,

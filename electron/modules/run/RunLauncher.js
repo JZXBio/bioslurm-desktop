@@ -2,9 +2,9 @@
 import fs from 'fs';
 import path from 'path';
 import { app } from 'electron';
-import { ensureRemoteDir, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
+import { ensureRemoteDir, readRemoteJson, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
 
-export const CONTROLLER_VERSION = '1.0.0';
+export const CONTROLLER_VERSION = '1.10.0';
 
 function controllerSourceRoot() {
     return app.isPackaged
@@ -26,6 +26,22 @@ async function remoteHome() {
     return String(result?.stdout || '').trim();
 }
 
+export async function resolveRemoteNode() {    const result = await runRemote(
+        `bash -lc 'found=$(ls -1 "$HOME/.bioslurm/runtime"/node-*/node 2>/dev/null | head -n 1); if [ -n "$found" ]; then printf %s "$found"; else command -v node 2>/dev/null || command -v nodejs 2>/dev/null || true; fi'`
+    );
+    let nodeBin = String(result?.stdout || '').trim().split(/\r?\n/).pop();
+    if (!nodeBin) {
+        const legacy = await runRemote(
+            `bash -lc 'test -x "$HOME/.bioslurm/node" && printf %s "$HOME/.bioslurm/node" || true'`
+        );
+        nodeBin = String(legacy?.stdout || '').trim().split(/\r?\n/).pop();
+    }
+    if (!nodeBin) {
+        throw new Error('远端未找到 node；Agent 运行时目录中也没有可用的 node');
+    }
+    return nodeBin;
+}
+
 export async function deployController() {
     const source = controllerSourceRoot();
     if (!fs.existsSync(source)) throw new Error(`Controller 源目录不存在: ${source}`);
@@ -40,7 +56,7 @@ export async function deployController() {
     return target;
 }
 
-export async function launchRunController({ runRoot, plan, runMeta, controllerDir }) {
+export async function launchRunController({ runRoot, plan, runMeta, controllerDir, sampleCpus = 0 }) {
     const home = await remoteHome();
     const expanded = String(runRoot || '');
     const resolvedRoot = expanded === '~'
@@ -54,15 +70,21 @@ export async function launchRunController({ runRoot, plan, runMeta, controllerDi
         ...runMeta,
         controllerVersion: CONTROLLER_VERSION,
         planVersion: plan.version || 1,
+        sampleCpus: Number(sampleCpus) || 0,
     });
     await writeRemoteJson(`${root}/control.json`, { action: '', revision: 0 });
-    const command = [
-        `cd ${shQuote(root)}`,
-        `nohup node ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)}`,
-        `> ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null &`,
-        'echo $!',
-    ].join(' ');
-    const result = await runRemote(command);
-    const pid = Number(String(result?.stdout || '').trim().split(/\s+/).pop()) || null;
-    return { root, pid };
+    const nodeBin = await resolveRemoteNode();
+    const cpuArg = Number(sampleCpus) > 0 ? ` --sample-cpus ${Number(sampleCpus)}` : '';
+    const command = `cd ${shQuote(root)} && setsid nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)}${cpuArg} > ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null & echo $!`;
+    try {
+        const result = await runRemote(command);
+        const pid = Number(String(result?.stdout || '').trim().split(/\s+/).pop()) || null;
+        return { root, pid };
+    } catch (error) {
+        // Agent 可能会等到后台进程的 stdio 关闭才返回。只要目标 run 的状态文件
+        // 已经由新 Controller 写出，就说明启动成功，不能把这次超时当成失败。
+        const state = await readRemoteJson(path.posix.join(root, 'state.json'), null).catch(() => null);
+        if (state?.runId === runMeta.runId) return { root, pid: null };
+        throw error;
+    }
 }

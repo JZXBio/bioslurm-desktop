@@ -4,6 +4,26 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
+function spawnOrphanWatchdog(child) {
+    if (process.platform === 'win32') return null;
+    const parentPid = process.pid;
+    const taskPid = child.pid;
+    if (!taskPid) return null;
+    const script = [
+        `while kill -0 ${parentPid} 2>/dev/null && kill -0 ${taskPid} 2>/dev/null; do sleep 1; done`,
+        `if ! kill -0 ${parentPid} 2>/dev/null; then`,
+        `  kill -TERM -${taskPid} 2>/dev/null || kill -TERM ${taskPid} 2>/dev/null || true`,
+        'fi',
+    ].join('\n');
+    try {
+        const watchdog = spawn('bash', ['-c', script], { detached: true, stdio: 'ignore' });
+        watchdog.unref();
+        return watchdog;
+    } catch {
+        return null;
+    }
+}
+
 function runCommand({ command, cwd, stdoutPath, stderrPath, env, onChild }) {
     return new Promise((resolve) => {
         fs.mkdirSync(cwd, { recursive: true });
@@ -15,21 +35,25 @@ function runCommand({ command, cwd, stdoutPath, stderrPath, env, onChild }) {
                 cwd,
                 env: { ...process.env, ...env },
                 stdio: ['ignore', 'pipe', 'pipe'],
+                detached: true,
             });
         } catch (error) {
             try { stdout.end(); stderr.end(); } catch { /* ignore */ }
             resolve({ exitCode: -1, error: error.message });
             return;
         }
+        const watchdog = spawnOrphanWatchdog(child);
         if (onChild) onChild(child);
         child.stdout.pipe(stdout);
         child.stderr.pipe(stderr);
         child.on('error', (error) => {
             try { stdout.end(); stderr.end(); } catch { /* ignore */ }
+            if (watchdog) { try { watchdog.kill(); } catch { /* ignore */ } }
             resolve({ exitCode: -1, error: error.message });
         });
         child.on('close', (code) => {
             try { stdout.end(); stderr.end(); } catch { /* ignore */ }
+            if (watchdog) { try { watchdog.kill(); } catch { /* ignore */ } }
             resolve({ exitCode: code == null ? -1 : code, error: code === 0 ? null : `exit ${code}` });
         });
     });
