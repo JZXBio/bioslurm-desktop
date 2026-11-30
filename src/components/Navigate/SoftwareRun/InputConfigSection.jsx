@@ -133,7 +133,7 @@ export default function InputConfigSection({
                                                             <option value="single_file">单输入（手动选择文件）</option>
                                                             <option value="single_text">单输入（手动输入）</option>
                                                             <option value="multi_matrix">多输入（列表/矩阵）</option>
-                                                            <option value="multi_files">多输入（多选文件）</option>
+                                                            <option value="multi_files">多选文件（每个文件一样本）</option>
                                                             <option value="ignore">忽略（不覆盖，如有占位符）</option>
                                                         </select>
                                                         {meta.mode === 'single_file' && (

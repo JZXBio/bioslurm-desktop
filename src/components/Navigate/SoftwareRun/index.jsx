@@ -14,6 +14,7 @@ import RunProgressModal from './run/RunProgressModal';
 import ConfirmDialog from '../SoftwareBase/shared/ConfirmDialog';
 import useSoftwareOptions from './useSoftwareOptions';
 import useRunList from './useRunList';
+import { getCurrentUserUuid, onUserChange } from '../../../services/userService';
 import {
     RUN_TABS, RUN_STEPS, ensureRunDirOnce, makeDefaultDraft, splitRunPath,
     normalizeInputMode, matrixParseError, shellSingleQuote, parseMatrix, joinRunPath,
@@ -30,7 +31,7 @@ function FileIcon({ className = 'w-4 h-4' }) {
     );
 }
 
-export default function SoftwareRunWorkspace({ visible = true }) {
+export default function SoftwareRunWorkspace({ visible = true, connected = true }) {
     const [viewMode, setViewMode] = useState('card');
     const [tab, setTab] = useState('all');
     const [flowViewerOpen, setFlowViewerOpen] = useState(false);
@@ -41,7 +42,20 @@ export default function SoftwareRunWorkspace({ visible = true }) {
     const runListRef = useRef(null);
     const runDragRef = useRef(null);
     const suppressRunClickRef = useRef(false);
-    const userUuid = useMemo(getUserId, []);
+    const [userUuid, setUserUuid] = useState(() => getUserId() || getCurrentUserUuid());
+
+    useEffect(() => {
+        const unsubscribe = onUserChange(({ uuid }) => {
+            if (uuid) setUserUuid(uuid);
+        });
+        return unsubscribe;
+    }, []);
+
+    useEffect(() => {
+        if (!visible) return;
+        const currentUuid = getUserId() || getCurrentUserUuid();
+        if (currentUuid) setUserUuid(currentUuid);
+    }, [visible]);
     const {
         loading,
         error,
@@ -51,7 +65,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         visibleRuns,
     } = useRunList({ visible, userUuid, tab });
     const [createOpen, setCreateOpen] = useState(false);
-    const [editorWin, setEditorWin] = useState({ x: 120, y: 80, w: 520, h: 260, maximized: false, minimized: false });
+    const [editorWin, setEditorWin] = useState({ x: 120, y: 80, w: 620, h: 430, maximized: false, minimized: false });
     const [titleBarSlot, setTitleBarSlot] = useState(null);
     const runRootRef = useRef(null);
 
@@ -246,6 +260,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
     const [pathPicker, setPathPicker] = useState({ open: false, mode: 'dir', target: null, path: '', input: '', entries: [], loading: false, error: '', history: [] });
     const [pickerMenu, setPickerMenu] = useState(null);
     const [pickerNewFolder, setPickerNewFolder] = useState(null);
+    const [pickerDelete, setPickerDelete] = useState(null);
     const [pickerFilter, setPickerFilter] = useState('');
     const [pickerShowFolders, setPickerShowFolders] = useState(true);
     const [pickerShowFiles, setPickerShowFiles] = useState(true);
@@ -289,6 +304,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         const counts = inputFields.map((field) => {
             const meta = inputMeta[field.key] || {};
             if (meta.mode === 'multi_matrix') return Math.max(0, Number(meta.rows) || 0);
+            if (meta.mode === 'multi_files') return Array.isArray(meta.files) ? meta.files.length : 0;
             return 1;
         }).filter((count) => count > 0);
         return Math.max(1, ...counts, 1);
@@ -351,6 +367,8 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                                 hierarchy: item.hierarchy,
                                 software_interface_id: software.id,
                                 path: software.check_target || software.address || '',
+                                activation_type: software.activation_type || '',
+                                activation_config: software.activation_config || '',
                             };
                         })
                         .filter(Boolean),
@@ -361,6 +379,16 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                             .filter(([, value]) => value !== undefined && value !== '')
                     ),
                     max_parallel_samples: Math.max(1, Number(draft.maxParallelSamples) || 1),
+                    direct: {
+                        cpusPerSample: Math.max(0, Number(draft.directCpusPerSample) || 0),
+                    },
+                    slurm: {
+                        partition: draft.slurmPartition || '',
+                        cpusPerSample: Math.max(1, Number(draft.slurmCpusPerSample) || 1),
+                        memory: draft.slurmMemory || '',
+                        time: draft.slurmTime || '',
+                        extra: draft.slurmExtra || '',
+                    },
                     total_samples: totalSamples,
                 },
             });
@@ -374,9 +402,17 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                 setLastRunId(res.record.id);
             }
             if (startAfter) {
-                const started = await window.electronAPI.runStart(res.record.id);
-                if (!started?.success) throw new Error(started?.error || '启动运行失败');
-                setProgressRunId(started.session?.id || '');
+                const runId = res.record.id;
+                setProgressRunId(runId);
+                let started;
+                try {
+                    started = await window.electronAPI.runStart(runId);
+                    if (!started?.success) throw new Error(started?.error || '启动运行失败');
+                    setProgressRunId(started.session?.id || runId);
+                } catch (startError) {
+                    setProgressRunId('');
+                    throw startError;
+                }
                 await load();
             }
             if (closeAfter) {
@@ -417,7 +453,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         setSelectedFlowRecord(null);
         setFlowSnapshot(null);
         setFlowSearch('');
-        setEditorWin((prev) => ({ ...prev, x: 120, y: 80, w: 620, h: 430, maximized: false, minimized: false }));
+        setEditorWin((prev) => ({ ...prev, maximized: false, minimized: false }));
         setFlowViewerOpen(false);
         setCreateOpen(true);
     };
@@ -433,6 +469,12 @@ export default function SoftwareRunWorkspace({ visible = true }) {
             flowName: run.command_flow_name || '',
             runMode: config.run_mode || 'direct',
             maxParallelSamples: Math.max(1, Number(config.max_parallel_samples) || 1),
+            directCpusPerSample: Math.max(0, Number(config.direct?.cpusPerSample) || 0),
+            slurmPartition: config.slurm?.partition || '',
+            slurmCpusPerSample: Math.max(1, Number(config.slurm?.cpusPerSample) || 8),
+            slurmMemory: config.slurm?.memory || '',
+            slurmTime: config.slurm?.time || '',
+            slurmExtra: config.slurm?.extra || '',
             note: config.note || '',
         });
         setInputValues(config.inputs || {});
@@ -464,7 +506,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         setPreSelections(config.pre_selections || {});
         setStep(1);
         setSelectedFlowRecord(null);
-        setEditorWin((prev) => ({ ...prev, x: 120, y: 80, w: 620, h: 430, maximized: false, minimized: false }));
+        setEditorWin((prev) => ({ ...prev, maximized: false, minimized: false }));
         setCreateOpen(true);
         if (run.command_flow_id) {
             try {
@@ -609,17 +651,39 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         loadPickerPath(absolute, false);
     };
 
+    const rememberInputPickerDir = (filePath) => {
+        const [dir] = splitRunPath(filePath || '');
+        if (!dir) return;
+        try {
+            localStorage.setItem(`bioslurm_input_picker_dir_${userUuid || 'default'}`, dir);
+        } catch { /* ignore */ }
+    };
+
     const openInputPicker = async (key) => {
         if (!homeDir) await ensureRunDir();
         const current = inputValues[key] || '';
-        const [dir] = current ? splitRunPath(current) : [homeDir || '~'];
-        const absolute = toAbsolutePath(dir);
+        const [currentDir] = current ? splitRunPath(current) : [homeDir || '~'];
+        const fallbackDir = currentDir || homeDir || '~';
+        const storageKey = `bioslurm_input_picker_dir_${userUuid || 'default'}`;
+        let savedDir = '';
+        try {
+            savedDir = localStorage.getItem(storageKey) || '';
+        } catch { /* ignore */ }
+        const startDir = savedDir || fallbackDir;
+        const absolute = toAbsolutePath(startDir);
         const mode = inputMetaOf(key).mode === 'multi_files' ? 'files' : 'file';
         setPickerFilter('');
         setPickerShowFolders(true);
         setPickerShowFiles(true);
         setPathPicker({ open: true, mode, target: key, path: absolute, input: absolute, entries: [], loading: false, error: '', history: [] });
-        loadPickerPath(absolute, false);
+        const loaded = await loadPickerPath(absolute, false);
+        if (!loaded && savedDir) {
+            const fallbackAbsolute = toAbsolutePath(fallbackDir);
+            if (fallbackAbsolute !== absolute) {
+                setPathPicker((prev) => ({ ...prev, path: fallbackAbsolute, input: fallbackAbsolute }));
+                loadPickerPath(fallbackAbsolute, false);
+            }
+        }
     };
 
     const openMatrixPicker = async (key) => {
@@ -865,6 +929,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
     const selectAllPickerFiles = () => {
         const files = filteredPickerEntries.filter((entry) => !entry.isDirectory).map((entry) => entry.path);
         if (files.length === 0) return;
+        rememberInputPickerDir(pathPicker.path);
         setInputMeta((prev) => {
             const current = prev[pathPicker.target]?.files || [];
             const merged = [...current, ...files.filter((file) => !current.includes(file))];
@@ -893,6 +958,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
 
     const selectInputFile = async (entry) => {
         if (!entry || entry.isDirectory) return;
+        rememberInputPickerDir(entry.path);
         const key = pathPicker.target;
         if (pathPicker.mode === 'matrix') {
             setPathPicker((prev) => ({ ...prev, open: false }));
@@ -973,6 +1039,42 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         const path = joinRunPath(pathPicker.path, value);
         await window.electronAPI.sshExec(`mkdir -p -- ${shellQuotePath(path)}`);
         setPickerNewFolder(null);
+        loadPickerPath(pathPicker.path, false);
+    };
+
+    const deletePickerEntry = async () => {
+        const entry = pickerDelete;
+        if (!entry || !window.electronAPI?.sshExec) return;
+        const res = await window.electronAPI.sshExec(`rm -rf -- ${shellQuotePath(entry.path)}`);
+        if (!res?.success) {
+            setPathPicker((prev) => ({ ...prev, error: res?.stderr || '删除失败' }));
+            setPickerDelete(null);
+            return;
+        }
+        const target = pathPicker.target;
+        const normalized = String(entry.path || '').replace(/\/+$/, '');
+        setInputMeta((prev) => {
+            const current = prev[target]?.files;
+            if (!Array.isArray(current)) return prev;
+            return {
+                ...prev,
+                [target]: {
+                    ...(prev[target] || {}),
+                    files: current.filter((file) => {
+                        const value = String(file || '').replace(/\/+$/, '');
+                        return value !== normalized && !value.startsWith(`${normalized}/`);
+                    }),
+                },
+            };
+        });
+        setInputValues((prev) => {
+            if (!Object.prototype.hasOwnProperty.call(prev, target)) return prev;
+            const value = String(prev[target] || '').replace(/\/+$/, '');
+            if (value !== normalized && !value.startsWith(`${normalized}/`)) return prev;
+            return { ...prev, [target]: '' };
+        });
+        setPickerDelete(null);
+        setPickerMenu(null);
         loadPickerPath(pathPicker.path, false);
     };
 
@@ -1100,7 +1202,51 @@ export default function SoftwareRunWorkspace({ visible = true }) {
         return true;
     };
     const allComplete = [1, 2, 3, 4, 5].every(stepComplete);
-    const canExecute = allComplete && draft.runMode === 'direct';
+    const canExecute = allComplete;
+
+    if (!connected) {
+        return (
+            <div className="relative h-full w-full flex min-h-0 overflow-hidden bg-[#fafafa]">
+                <aside className="w-64 shrink-0 border-r border-[#d0d0d0] bg-[#f0f0f0] flex flex-col min-h-0">
+                    <div className="p-2 pb-1 flex gap-1 flex-shrink-0">
+                        <button
+                            type="button"
+                            disabled
+                            className="flex-1 py-1.5 rounded text-[12px] text-[#f5f5f5] whitespace-nowrap shadow-sm bg-[#c8c8c8] cursor-not-allowed"
+                        >+ 新作业</button>
+                    </div>
+                </aside>
+                <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col">
+                    <div className="h-9 px-3 flex items-center gap-2 border-b border-[#e0e0e0] bg-[#f8f8f8] flex-shrink-0">
+                        <div className="flex items-center gap-0.5 bg-[#e8e8e8] p-0.5 rounded select-none">
+                            {RUN_TABS.map((item) => (
+                                <button
+                                    key={item.value}
+                                    type="button"
+                                    onClick={() => setTab(item.value)}
+                                    className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${tab === item.value ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333] hover:bg-white/50'}`}
+                                >{item.label}</button>
+                            ))}
+                        </div>
+                        <span className="text-[11px] text-gray-500">0 项</span>
+                        <div className="ml-auto flex items-center bg-[#e8e8e8] p-0.5 rounded select-none">
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('card')}
+                                className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'card' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
+                            >卡片</button>
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('list')}
+                                className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'list' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
+                            >列表</button>
+                        </div>
+                    </div>
+                    <div className="flex-1 min-h-0 flex items-center justify-center px-6 text-center text-[13px] text-[#888]">请先连接远程服务器再使用运行功能</div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div ref={runRootRef} className="relative h-full w-full flex min-h-0 overflow-hidden bg-[#fafafa]">
@@ -1115,28 +1261,28 @@ export default function SoftwareRunWorkspace({ visible = true }) {
             </aside>
 
             <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col">
-                <div className="h-10 px-3 flex items-center gap-2 border-b border-[#d0d0d0] bg-[#fafafa] flex-shrink-0">
-                    <div className="flex items-center rounded border border-[#d0d0d0] overflow-hidden">
-                        {RUN_TABS.map((item, index) => (
+                <div className="h-9 px-3 flex items-center gap-2 border-b border-[#e0e0e0] bg-[#f8f8f8] flex-shrink-0">
+                    <div className="flex items-center gap-0.5 bg-[#e8e8e8] p-0.5 rounded select-none">
+                        {RUN_TABS.map((item) => (
                             <button
                                 key={item.value}
                                 type="button"
                                 onClick={() => setTab(item.value)}
-                                className={`px-2 h-[22px] text-[12px] ${tab === item.value ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#666] hover:bg-[#eee]'} ${index > 0 ? 'border-l border-[#d0d0d0]' : ''}`}
+                                className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${tab === item.value ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333] hover:bg-white/50'}`}
                             >{item.label}</button>
                         ))}
                     </div>
-                    <span className="text-[12px] text-[#999]">{loading ? '加载中...' : visibleRuns.length}</span>
-                    <div className="ml-auto flex items-center gap-1">
+                    <span className="text-[11px] text-gray-500">{loading ? '加载中...' : `${visibleRuns.length} 项`}</span>
+                    <div className="ml-auto flex items-center bg-[#e8e8e8] p-0.5 rounded select-none">
                         <button
                             type="button"
                             onClick={() => setViewMode('card')}
-                            className={`px-2 h-[22px] text-[12px] rounded border ${viewMode === 'card' ? 'bg-[#4a90d9] text-white border-[#4a90d9]' : 'bg-white text-[#666] border-[#d0d0d0]'}`}
+                            className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'card' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
                         >卡片</button>
                         <button
                             type="button"
                             onClick={() => setViewMode('list')}
-                            className={`px-2 h-[22px] text-[12px] rounded border ${viewMode === 'list' ? 'bg-[#4a90d9] text-white border-[#4a90d9]' : 'bg-white text-[#666] border-[#d0d0d0]'}`}
+                            className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'list' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
                         >列表</button>
                     </div>
                 </div>
@@ -1405,7 +1551,7 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                             className="px-3 py-1.5 text-[12px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-50"
                         >{saving ? '保存中...' : '保存'}</button>
                         {allComplete && (
-                            <button type="button" onClick={() => saveRun(true, true)} disabled={saving || !canExecute} title={draft.runMode === 'slurm' ? 'Slurm 暂未实现' : ''} className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50">执行</button>
+                            <button type="button" onClick={() => saveRun(true, true)} disabled={saving || !canExecute} className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50">执行</button>
                         )}
                         <button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
                     </div>
@@ -1899,6 +2045,19 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                                     className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
                                 >导入右侧</button>
                             )}
+                            {pickerMenu.entry && (
+                                <>
+                                    <div className="h-px bg-[#eee]" />
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setPickerDelete(pickerMenu.entry);
+                                            setPickerMenu(null);
+                                        }}
+                                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#b03030] hover:bg-[#fdecec]"
+                                    >删除{pickerMenu.entry.isDirectory ? '文件夹' : '文件'}</button>
+                                </>
+                            )}
                         </div>
                     )}
 
@@ -1917,6 +2076,26 @@ export default function SoftwareRunWorkspace({ visible = true }) {
                                 <div className="mt-3 flex justify-end gap-2">
                                     <button type="button" onClick={() => setPickerNewFolder(null)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
                                     <button type="button" onClick={createPickerFolder} disabled={!pickerNewFolder.name.trim()} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white disabled:opacity-50">创建</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {pickerDelete && (
+                        <div className="fixed inset-0 z-[170] bg-black/20 flex items-center justify-center" onMouseDown={(event) => { event.stopPropagation(); setPickerDelete(null); }}>
+                            <div className="w-[360px] bg-white rounded-lg shadow-2xl p-3" onMouseDown={(event) => event.stopPropagation()}>
+                                <div className="text-[12px] font-semibold text-[#b03030]">
+                                    删除{pickerDelete.isDirectory ? '文件夹' : '文件'}
+                                </div>
+                                <div className="mt-2 text-[11px] text-[#555] break-all">
+                                    {pickerDelete.path}
+                                </div>
+                                <div className="mt-2 text-[11px] text-[#999]">
+                                    此操作不可恢复。
+                                </div>
+                                <div className="mt-3 flex justify-end gap-2">
+                                    <button type="button" onClick={() => setPickerDelete(null)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
+                                    <button type="button" onClick={deletePickerEntry} className="px-3 py-1.5 text-[12px] rounded bg-[#c0392b] text-white">删除</button>
                                 </div>
                             </div>
                         </div>
