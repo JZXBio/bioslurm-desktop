@@ -86,7 +86,7 @@ function NavigatePanel({
     useEffect(() => {
         if (connected) return;
         setWindowState((prev) => {
-            const nextWindows = prev.windows.filter((w) => w.type !== 'server-config');
+            const nextWindows = prev.windows.filter((w) => w.type !== 'server-config' && w.type !== 'run');
             if (nextWindows.length === prev.windows.length) return prev;
             const activeId = nextWindows.some((w) => w.id === prev.activeId) ? prev.activeId : null;
             return { windows: nextWindows, activeId };
@@ -184,7 +184,7 @@ function NavigatePanel({
             let type = event?.detail?.type;
             if (!type) return;
             if (type === 'analysis-flow') type = 'cmd-script';
-            if (type === 'server-config' && !connected) return;
+            if ((type === 'server-config' || type === 'run') && !connected) return;
             const meta = {
                 'code-editor': { label: '本地代码编辑器 (Monaco)', icon: LocalCodeIcon },
                 'ace-code-editor': { label: '本地代码编辑器 (ACE)', icon: LocalAceCodeIcon },
@@ -367,9 +367,11 @@ function NavigatePanel({
                         </div>
                         <NavGroup group={LOCAL_HOST_GROUP} trailing={<FileTransferCard onClick={handleOpenTransfer} runningTaskCount={runningTaskCount} />} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
                         <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} onOpenServerConfig={handleOpenServerConfig} serverConfigOpened={isWindowOpened('server-config')} />
-                        {NAV_GROUPS.map((group) => (
-                            <NavGroup key={group.id} group={group} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
-                        ))}
+                        {NAV_GROUPS.map((group) => {
+                            const items = group.items.filter((item) => item.type !== 'run' || connected);
+                            if (items.length === 0) return null;
+                            return <NavGroup key={group.id} group={{ ...group, items }} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />;
+                        })}
                     </div>
                 </div>
             )}
