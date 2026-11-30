@@ -10,7 +10,7 @@ const ServerList = forwardRef(function ServerList({
     onScrollSave,
     onScrollRestore,
 }, ref) {
-    const { servers, selectedId, selectServer } = useServerStore();
+    const { servers, selectedId, selectServer, lastConnectedId: storedLastConnectedId } = useServerStore();
     const listRef = useRef(null);
     const targetItemRef = useRef(null);
     const hasSelectedRef = useRef(false);
@@ -22,15 +22,22 @@ const ServerList = forwardRef(function ServerList({
 
     const lastConnectedId = useMemo(() => {
         if (!servers || servers.length === 0) return null;
-        
+
+        if (storedLastConnectedId) {
+            const matched = servers.find(
+                (server) => String(server.id) === String(storedLastConnectedId)
+            );
+            if (matched) return matched.id;
+        }
+
         const sorted = [...servers].sort((a, b) => {
             if (!a.lastConnectTime) return 1;
             if (!b.lastConnectTime) return -1;
             return new Date(b.lastConnectTime) - new Date(a.lastConnectTime);
         });
-        
+
         return sorted.length > 0 ? sorted[0].id : null;
-    }, [servers]);
+    }, [servers, storedLastConnectedId]);
 
     const targetId = useMemo(() => {
         if (connectedServerId) return connectedServerId;

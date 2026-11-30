@@ -129,6 +129,8 @@ const TerminalContent = forwardRef(({
     sshConnected,
     isActive = true,
     initialCwd = '',
+    initialCommand = '',
+    initialExecute = false,
     onWindowDragStart,
     onWindowMinimize,
     onWindowMaximize,
@@ -148,6 +150,7 @@ const TerminalContent = forwardRef(({
     const [shellError, setShellError] = useState(null);   // 🔥 坑 4：错误态
     const shellCreatedRef = useRef(false);
     const isClosingRef = useRef(false);
+    const initialCommandSentRef = useRef(false);
 
     // 当前 shell 类型 / 来源
     const [shellType, setShellType] = useState('bash');
@@ -926,6 +929,18 @@ const TerminalContent = forwardRef(({
         }, 50);
         return () => clearTimeout(timer);
     }, [shellReady]);
+
+    useEffect(() => {
+        if (!shellReady || !sshConnected || !initialCommand || initialCommandSentRef.current) return;
+        initialCommandSentRef.current = true;
+        const timer = setTimeout(() => {
+            window.electronAPI?.sshSendData?.(
+                terminalId,
+                initialCommand + (initialExecute ? '\r' : '')
+            );
+        }, 180);
+        return () => clearTimeout(timer);
+    }, [shellReady, sshConnected, initialCommand, initialExecute, terminalId]);
 
     useEffect(() => {
         if (!contextMenu) return;

@@ -111,7 +111,6 @@ function TaskStatusDropdown({ onClose }) {
             {/* 标题栏 */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-[#3d3d3d] bg-[#2d2d30] flex-shrink-0">
                 <div className="flex items-center gap-2">
-                    <span className="text-lg">📋</span>
                     <span className="text-sm font-semibold text-gray-300">任务状态</span>
                     {hasActiveTasks && (
                         <span className="text-xs text-blue-400 ml-1">

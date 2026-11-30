@@ -137,7 +137,6 @@ function ClipboardStatus() {
                     {/* 标题栏 */}
                     <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#3d3d3d] bg-[#2d2d30] flex-shrink-0">
                         <div className="flex items-center gap-2">
-                            <span className="text-lg">{action === 'cut' ? '✂️' : '📋'}</span>
                             <span className="text-sm font-semibold text-gray-300">剪贴板</span>
                             {hasContent && (
                                 <span className={`text-xs ${action === 'cut' ? 'text-yellow-400' : 'text-blue-400'}`}>
