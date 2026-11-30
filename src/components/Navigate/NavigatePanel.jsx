@@ -84,16 +84,6 @@ function NavigatePanel({
     }, []);
 
     useEffect(() => {
-        if (connected) return;
-        setWindowState((prev) => {
-            const nextWindows = prev.windows.filter((w) => w.type !== 'server-config' && w.type !== 'run');
-            if (nextWindows.length === prev.windows.length) return prev;
-            const activeId = nextWindows.some((w) => w.id === prev.activeId) ? prev.activeId : null;
-            return { windows: nextWindows, activeId };
-        });
-    }, [connected]);
-
-    useEffect(() => {
         const handler = (event) => {
             const detail = event?.detail || {};
             if (!detail.id) return;
@@ -175,24 +165,21 @@ function NavigatePanel({
 
     const handleOpenTransfer = useCallback(() => window.dispatchEvent(new CustomEvent('bioslurm-toggle-transfer')), []);
     const handleOpenServerConfig = useCallback(() => {
-        if (!connected) return;
         openWindow({ type: 'server-config', label: '服务器配置', icon: ServerConfigIcon });
-    }, [openWindow, connected]);
+    }, [openWindow]);
 
     useEffect(() => {
         const handler = (event) => {
             let type = event?.detail?.type;
             if (!type) return;
             if (type === 'analysis-flow') type = 'cmd-script';
-            if ((type === 'server-config' || type === 'run') && !connected) return;
             const meta = {
                 'code-editor': { label: '本地代码编辑器 (Monaco)', icon: LocalCodeIcon },
                 'ace-code-editor': { label: '本地代码编辑器 (ACE)', icon: LocalAceCodeIcon },
                 'cmd-script': { label: '命令流程', icon: SoftwareWorkspaceIcon },
                 'soft-interface': { label: '软件接口', icon: SoftwareInterfaceIcon },
                 'run': { label: '运行', icon: RunIcon },
-                'server-config': { label: '服务器配置', icon: ServerConfigIcon },
-            }[type];
+                'server-config': { label: '服务器配置', icon: ServerConfigIcon },            }[type];
             if (meta) openWindow({ type, label: meta.label, icon: meta.icon });
         };
         window.addEventListener('bioslurm-navigate-open-type', handler);
@@ -236,7 +223,7 @@ function NavigatePanel({
                         onMinimize={minimizeActiveWindow}
                         onClose={() => closeWindow(w.id)}
                     >
-                        <SoftwareRunWorkspace visible={visible} />
+                        {connected ? <SoftwareRunWorkspace visible={visible} /> : <DisconnectedWindow text="请先连接远程服务器后再使用运行功能" />}
                     </WorkspaceWindow>
                 );
             case 'server-config':
@@ -247,7 +234,9 @@ function NavigatePanel({
                         onMinimize={minimizeActiveWindow}
                         onClose={() => closeWindow(w.id)}
                     >
-                        <ServerConfigPanel key={currentServer?.id || 'none'} server={currentServer} />
+                        {connected
+                            ? <ServerConfigPanel key={currentServer?.id || 'none'} server={currentServer} />
+                            : <DisconnectedWindow text="请先连接远程服务器后再使用服务器配置功能" />}
                     </WorkspaceWindow>
                 );
             case 'r-plot-entry':
@@ -367,11 +356,9 @@ function NavigatePanel({
                         </div>
                         <NavGroup group={LOCAL_HOST_GROUP} trailing={<FileTransferCard onClick={handleOpenTransfer} runningTaskCount={runningTaskCount} />} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
                         <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} onOpenServerConfig={handleOpenServerConfig} serverConfigOpened={isWindowOpened('server-config')} />
-                        {NAV_GROUPS.map((group) => {
-                            const items = group.items.filter((item) => item.type !== 'run' || connected);
-                            if (items.length === 0) return null;
-                            return <NavGroup key={group.id} group={{ ...group, items }} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />;
-                        })}
+                        {NAV_GROUPS.map((group) => (
+                            <NavGroup key={group.id} group={group} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
+                        ))}
                     </div>
                 </div>
             )}
@@ -401,6 +388,14 @@ function WorkspaceWindow({ title, icon, onMinimize, onClose, children }) {
             <div className="flex-1 min-h-0 overflow-hidden">
                 {children}
             </div>
+        </div>
+    );
+}
+
+function DisconnectedWindow({ text }) {
+    return (
+        <div className="h-full min-h-0 flex items-center justify-center bg-[#fafafa] px-6 text-center text-[13px] text-[#999]">
+            {text}
         </div>
     );
 }
@@ -455,10 +450,9 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
 
                 <button
                     type="button"
-                    disabled={!connected}
                     onClick={onOpenServerConfig}
-                    title={!connected ? '请先登录服务器' : '服务器配置 / Slurm 信息'}
-                    className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${!connected ? 'bg-white/5 border-white/10 text-white/45 cursor-not-allowed' : serverConfigOpened ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5'}`}
+                    title="服务器配置 / Slurm 信息"
+                    className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${serverConfigOpened ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5'}`}
                 >
                     <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
                         <ServerConfigIcon className="w-7 h-7" />
