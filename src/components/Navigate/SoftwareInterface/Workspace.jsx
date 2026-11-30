@@ -1518,7 +1518,6 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
 
     useEffect(() => {
         if (windows.length === 0) {
-            editorShellInitRef.current = false;
             setEditorMinimized(false);
             setEditorMaximized(false);
             setEditorAutoHeight(true);
