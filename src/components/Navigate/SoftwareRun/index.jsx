@@ -1223,14 +1223,23 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 <button
                                     key={item.value}
                                     type="button"
-                                    disabled
-                                    className="px-2.5 py-1 text-[11px] rounded text-[#aaa] cursor-not-allowed"
+                                    onClick={() => setTab(item.value)}
+                                    className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${tab === item.value ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333] hover:bg-white/50'}`}
                                 >{item.label}</button>
                             ))}
                         </div>
+                        <span className="text-[11px] text-gray-500">0 项</span>
                         <div className="ml-auto flex items-center bg-[#e8e8e8] p-0.5 rounded select-none">
-                            <button type="button" disabled className="px-2.5 py-1 text-[11px] rounded text-[#aaa] cursor-not-allowed">卡片</button>
-                            <button type="button" disabled className="px-2.5 py-1 text-[11px] rounded text-[#aaa] cursor-not-allowed">列表</button>
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('card')}
+                                className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'card' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
+                            >卡片</button>
+                            <button
+                                type="button"
+                                onClick={() => setViewMode('list')}
+                                className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'list' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
+                            >列表</button>
                         </div>
                     </div>
                     <div className="flex-1 min-h-0 flex items-center justify-center px-6 text-center text-[13px] text-[#888]">请先连接远程服务器再使用运行功能</div>
