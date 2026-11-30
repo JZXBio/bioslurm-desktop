@@ -316,6 +316,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     runPause: (id) => ipcRenderer.invoke('run:pause', id),
     runResume: (id) => ipcRenderer.invoke('run:resume', id),
     runCancel: (id) => ipcRenderer.invoke('run:cancel', id),
+    runCancelSample: (id, sampleKey) => ipcRenderer.invoke('run:cancel-sample', id, sampleKey),
+    runRetrySample: (id, sampleKey) => ipcRenderer.invoke('run:retry-sample', id, sampleKey),
     runRefresh: (id) => ipcRenderer.invoke('run:refresh', id),
     runLogs: (runId, taskId) => ipcRenderer.invoke('run:logs', runId, taskId),
     softwareInterfaceList: (search, userUuid) => ipcRenderer.invoke('software-interface:list', search, userUuid),
@@ -388,4 +390,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     desktopConfigWrite: (config) => ipcRenderer.invoke('desktop-config:write', config),
     saveWallpaper: (payload) => ipcRenderer.invoke('desktop-config:save-wallpaper', payload),
     deleteWallpaper: (filePath) => ipcRenderer.invoke('desktop-config:delete-wallpaper', filePath),
+
+    // ============================================================
+    // 软件更新
+    // ============================================================
+    updaterGetState: () => ipcRenderer.invoke('updater:get-state'),
+    updaterSetFeedUrl: (url) => ipcRenderer.invoke('updater:set-feed-url', url),
+    updaterCheck: () => ipcRenderer.invoke('updater:check'),
+    updaterDownload: () => ipcRenderer.invoke('updater:download'),
+    updaterInstall: () => ipcRenderer.invoke('updater:install'),
+    onUpdaterStatus: makeOn('updater:status'),
 });

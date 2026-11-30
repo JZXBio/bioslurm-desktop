@@ -3,13 +3,17 @@
     "private": true,
     "version": "0.0.0",
     "description": "BioSlurm - 生物信息学远程工作平台",
-    "author": "BioSlurm",
+    "author": "JZXBio",
+    "license": "Apache-2.0",
     "type": "module",
     "main": "electron/main.js",
     "scripts": {
         "dev": "vite",
         "build": "vite build",
         "lint": "eslint .",
+        "test:planner": "node scripts/test-run-planner.cjs",
+        "test:slurm-state": "node scripts/test-slurm-state.cjs",
+        "test:slurm-smoke": "electron scripts/slurm-smoke.cjs",
         "preview": "vite preview",
         "electron": "electron .",
         "start": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
@@ -20,6 +24,7 @@
         "@tanstack/react-virtual": "^3.14.13",
         "ace-builds": "^1.44.0",
         "axios": "^1.20.0",
+        "electron-updater": "^6.8.11",
         "monaco-editor": "^0.56.0",
         "pdfjs-dist": "^4.7.76",
         "react": "^19.2.8",
@@ -61,11 +66,20 @@
         "directories": {
             "output": "dist_electron"
         },
+        "publish": [
+            {
+                "provider": "generic",
+                "url": "https://github.com/JZXBio/bioslurm-desktop/releases/latest/download"
+            }
+        ],
         "files": [
             "dist/**/*",
             "electron/**/*",
             "public/favicon.ico",
-            "public/favicon.png"
+            "public/favicon.png",
+            "LICENSE",
+            "NOTICE",
+            "THIRD_PARTY_NOTICES.md"
         ],
         "extraResources": [
             {
@@ -92,7 +106,10 @@
         },
         "mac": {
             "category": "public.app-category.productivity",
-            "target": ["dmg", "zip"],
+            "target": [
+                "dmg",
+                "zip"
+            ],
             "icon": "public/favicon.icns"
         }
     }

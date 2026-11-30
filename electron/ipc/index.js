@@ -22,6 +22,7 @@ import { registerSoftwareCommandIpc } from './softwareCommand/index.js';
 import { registerSoftwareInterfaceIpc } from './softwareInterface/index.js';
 import { registerSoftwareRunIpc } from './softwareRun/index.js';
 import { registerRunControlIpc } from './runControl/index.js';
+import { registerUpdaterIpc } from './updater.js';
 
 export function registerAllIpc() {
     registerWindowIpc();
@@ -47,4 +48,5 @@ export function registerAllIpc() {
     registerSoftwareInterfaceIpc();
     registerSoftwareRunIpc();
     registerRunControlIpc();
+    registerUpdaterIpc();
 }
