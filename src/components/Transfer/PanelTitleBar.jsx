@@ -1,6 +1,7 @@
 // src/components/Transfer/PanelTitleBar.jsx
 import { memo } from 'react';
 import { TransferIcon } from '../icons/Function';
+import { FileTransferHistoryIcon } from '../icons/Navigate';
 
 function PanelTitleBar({
     isMaximized,
@@ -12,6 +13,8 @@ function PanelTitleBar({
     onToggleMaximize,
     onToggleQueue,
     onTogglePanesCollapsed,
+    onOpenHistory,
+    historyOpen = false,
     onClose,
     titleBarHeight = 40,
 }) {
@@ -43,6 +46,23 @@ function PanelTitleBar({
             </div>
 
             <div className="flex items-center gap-1">
+                {/* 传输历史：放在同行右侧、队列按钮左侧 */}
+                <button
+                    type="button"
+                    onClick={onOpenHistory}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    className={`h-6 px-1.5 flex items-center gap-1 rounded text-[10px] leading-none transition-colors ${
+                        historyOpen
+                            ? 'bg-white/15 text-white'
+                            : 'text-[#b8b8b8] hover:text-white hover:bg-white/10'
+                    }`}
+                    title={historyOpen ? '关闭传输历史' : '传输历史'}
+                >
+                    <FileTransferHistoryIcon className="w-3 h-3" />
+                    <span>传输历史</span>
+                </button>
+
                 {/* 🔥 组合按钮：左三角 = 队列最大化，右队列 = 显隐队列 */}
                 <div
                     className="flex items-stretch overflow-hidden"
@@ -99,6 +119,11 @@ function PanelTitleBar({
                         }}
                         title={queueOpen ? '隐藏队列' : '显示队列'}
                     >
+                        <svg viewBox="0 0 1024 1024" className="w-3 h-3 flex-shrink-0" aria-hidden="true">
+                            <path d="M64 430.72h896v160H64v-160z m0 224.64v160.768h661.12c129.216 0 234.88-28.608 234.88-157.76v-3.008H64z m0-447.552h896V366.08H64V207.808z" fill="currentColor" />
+                            <path d="M64 655.36v160.768h661.12c129.216 0 234.88-28.608 234.88-157.76v-3.008H64z" fill="currentColor" opacity="0.7" />
+                            <path d="M64 430.72h896v160H64v-160z m0-222.912h896V366.08H64V207.808z" fill="currentColor" opacity="0.85" />
+                        </svg>
                         <span>队列</span>
                         {activeTaskCount > 0 && (
                             <span
