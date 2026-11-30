@@ -59,7 +59,7 @@ function readRailIconScope() {
     try { return localStorage.getItem(RAIL_ICON_SCOPE_LS_KEY) === 'open' ? 'open' : 'all'; } catch { return 'all'; }
 }
 
-function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false }) {
+function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false, onDisconnect, onOpenServerManager }) {
     const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
     const [railMode, setRailMode] = useState(readRailMode);
     const [railIconScope, setRailIconScope] = useState(readRailIconScope);
@@ -68,6 +68,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
     const [pageVisible, setPageVisible] = useState(false);
     const [railMenu, setRailMenu] = useState(null);
     const [layoutMenu, setLayoutMenu] = useState(null);
+    const [railServerMenu, setRailServerMenu] = useState(null);
     const [hideRailConfirm, setHideRailConfirm] = useState(false);
 
     const applyCollapsed = (value) => {
@@ -197,6 +198,12 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
             <button
                 type="button"
                 onClick={() => onToggleServerManager?.()}
+                onContextMenu={(event) => {
+                    if (!connected) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setRailServerMenu({ x: event.clientX, y: event.clientY });
+                }}
                 title="远程主机"
                 style={{ order: 20 }}
                 className={`mb-1 ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${serverManagerActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
@@ -271,6 +278,35 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                         }}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
                     >关闭</button>
+                </div>,
+                document.body
+            )}
+            {railServerMenu && createPortal(
+                <div
+                    className="fixed inset-0 z-[2147483604]"
+                    onMouseDown={() => setRailServerMenu(null)}
+                    onContextMenu={(event) => { event.preventDefault(); setRailServerMenu(null); }}
+                >
+                    <div
+                        className="absolute min-w-[90px] bg-[#f5f5f5] border border-[#d0d0d0] shadow-2xl select-none overflow-hidden"
+                        style={{
+                            left: Math.max(4, Math.min(railServerMenu.x, window.innerWidth - 104)),
+                            top: Math.max(4, Math.min(railServerMenu.y, window.innerHeight - 70)),
+                        }}
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onContextMenu={(event) => event.preventDefault()}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => { setRailServerMenu(null); onDisconnect?.(); }}
+                            className="w-full block px-1 py-1 text-sm text-center text-[#333333] hover:bg-[#e0e0e0] transition-colors cursor-pointer"
+                        >断开连接</button>
+                        <button
+                            type="button"
+                            onClick={() => { setRailServerMenu(null); onOpenServerManager?.(); }}
+                            className="w-full block px-1 py-1 text-sm text-center text-[#333333] hover:bg-[#e0e0e0] transition-colors cursor-pointer"
+                        >信息查看</button>
+                    </div>
                 </div>,
                 document.body
             )}

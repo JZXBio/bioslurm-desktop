@@ -546,6 +546,8 @@ function App() {
                 onToggleNavigate={handleToggleNavigate}
                 navigateActive={activeButton === 'navigate' && !navigateInnerActive}
                 connected={connected}
+                onDisconnect={handleDisconnect}
+                onOpenServerManager={handleOpenServerManagerFromMenu}
             >
                 <div className="flex-1 flex flex-col min-h-0 bg-[#fafafa] overflow-hidden relative">
                     {connected ? desktopNode : emptyDesktopNode}
