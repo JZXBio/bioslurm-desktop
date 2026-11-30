@@ -23,6 +23,7 @@
         "@tanstack/react-virtual": "^3.14.13",
         "ace-builds": "^1.44.0",
         "axios": "^1.20.0",
+        "electron-updater": "^6.8.11",
         "monaco-editor": "^0.56.0",
         "pdfjs-dist": "^4.7.76",
         "react": "^19.2.8",
@@ -64,6 +65,12 @@
         "directories": {
             "output": "dist_electron"
         },
+        "publish": [
+            {
+                "provider": "generic",
+                "url": "https://github.com/JZXBio/bioslurm-desktop/releases/latest/download"
+            }
+        ],
         "files": [
             "dist/**/*",
             "electron/**/*",
@@ -95,7 +102,10 @@
         },
         "mac": {
             "category": "public.app-category.productivity",
-            "target": ["dmg", "zip"],
+            "target": [
+                "dmg",
+                "zip"
+            ],
             "icon": "public/favicon.icns"
         }
     }

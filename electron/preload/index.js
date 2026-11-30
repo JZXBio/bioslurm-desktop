@@ -390,4 +390,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     desktopConfigWrite: (config) => ipcRenderer.invoke('desktop-config:write', config),
     saveWallpaper: (payload) => ipcRenderer.invoke('desktop-config:save-wallpaper', payload),
     deleteWallpaper: (filePath) => ipcRenderer.invoke('desktop-config:delete-wallpaper', filePath),
+
+    // ============================================================
+    // 软件更新
+    // ============================================================
+    updaterGetState: () => ipcRenderer.invoke('updater:get-state'),
+    updaterSetFeedUrl: (url) => ipcRenderer.invoke('updater:set-feed-url', url),
+    updaterCheck: () => ipcRenderer.invoke('updater:check'),
+    updaterDownload: () => ipcRenderer.invoke('updater:download'),
+    updaterInstall: () => ipcRenderer.invoke('updater:install'),
+    onUpdaterStatus: makeOn('updater:status'),
 });
