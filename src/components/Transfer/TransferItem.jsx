@@ -525,9 +525,14 @@ const EntryBlock = memo(function EntryBlock({
     const confirm = useConfirm();
 
     const [userExpanded, setUserExpanded] = useState(null);
+    const [visibleChildCount, setVisibleChildCount] = useState(100);
 
     const isDir = entry.isDirectory;
     const childCount = entry.children.length;
+    const visibleChildren = useMemo(
+        () => entry.children.slice(0, visibleChildCount),
+        [entry.children, visibleChildCount]
+    );
 
     const isFinal = isFinalStatus(entry.status);
     const defaultExpanded = isFinal && childCount > 0;
@@ -786,7 +791,7 @@ const EntryBlock = memo(function EntryBlock({
                         rowGap: '3px',
                     }}
                 >
-                    {entry.children.map((child, idx) => (
+                    {visibleChildren.map((child, idx) => (
                         <ChildRow
                             key={child.id || `${child.relPath || child.name}_${idx}`}
                             child={child}
@@ -797,6 +802,18 @@ const EntryBlock = memo(function EntryBlock({
                             tz={tz}
                         />
                     ))}
+                    {childCount > visibleChildCount && (
+                        <button
+                            type="button"
+                            onClick={() => setVisibleChildCount((count) => count + 100)}
+                            className="mt-1 mb-1 text-[10px] text-[#6ab0ff] hover:text-white
+                                       bg-[#2a2a2e] hover:bg-[#3a3a40] border border-[#3d3d3d]
+                                       rounded py-1 transition-colors"
+                            style={{ gridColumn: '1 / -1' }}
+                        >
+                            显示更多（剩余 {childCount - visibleChildCount} 项）
+                        </button>
+                    )}
                 </div>
             )}
         </div>

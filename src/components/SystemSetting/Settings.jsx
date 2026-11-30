@@ -7,6 +7,7 @@ import TerminalShellSelect from './TerminalShellSelect';
 // 🔥 固定高度（像素）
 const PANEL_HEIGHT = 560;
 const PANEL_WIDTH = 750;
+const DEFAULT_UPDATE_URL = 'https://github.com/JZXBio/bioslurm-desktop/releases/latest/download';
 
 function Settings({ onClose }) {
     const [activeTab, setActiveTab] = useState('layout');
@@ -243,6 +244,23 @@ function Settings({ onClose }) {
                                         }}
                                         className="px-3 h-8 rounded border border-[#4a4a4a] bg-[#333333] text-[11px] text-gray-300 hover:bg-[#3d3d3d]"
                                     >保存地址</button>
+                                    {feedUrlInput !== (updaterState.defaultFeedUrl || DEFAULT_UPDATE_URL) && (
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                const defaultUrl = updaterState.defaultFeedUrl || DEFAULT_UPDATE_URL;
+                                                setFeedUrlInput(defaultUrl);
+                                                const result = await window.electronAPI?.updaterSetFeedUrl?.(defaultUrl);
+                                                if (result?.success) {
+                                                    applyUpdaterState(result.state);
+                                                    setUpdateMessage('已恢复默认更新地址');
+                                                } else {
+                                                    setUpdateMessage(result?.error || '恢复默认地址失败');
+                                                }
+                                            }}
+                                            className="px-3 h-8 rounded border border-[#4a4a4a] bg-[#333333] text-[11px] text-gray-300 hover:bg-[#3d3d3d] whitespace-nowrap"
+                                        >恢复默认</button>
+                                    )}
                                 </div>
 
                                 <div className="rounded border border-[#3d3d3d] bg-[#252526] p-3 mb-4">

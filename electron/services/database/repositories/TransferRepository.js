@@ -391,6 +391,35 @@ export function updateTransferFile(id, updates) {
     });
 }
 
+export function getActiveFilesByTask(taskId) {
+    return new Promise((resolve, reject) => {
+        const db = getDb();
+        if (!db) return reject(new Error('数据库未初始化'));
+        db.all(
+            `SELECT * FROM transfer_file
+             WHERE task_id = ? AND is_directory = 0
+               AND status IN ('running', 'verifying', 'paused')`,
+            [taskId],
+            (err, rows) => (err ? reject(new Error(err.message)) : resolve(rows || []))
+        );
+    });
+}
+
+export function cancelUnfinishedTransferFiles(taskId) {
+    return new Promise((resolve, reject) => {
+        const db = getDb();
+        if (!db) return reject(new Error('数据库未初始化'));
+        db.run(
+            `UPDATE transfer_file
+             SET status = 'cancelled', updated_at = ?
+             WHERE task_id = ? AND is_directory = 0
+               AND status NOT IN ('success', 'cancelled')`,
+            [getNowUTC(), taskId],
+            (err) => (err ? reject(new Error(err.message)) : resolve())
+        );
+    });
+}
+
 export function updateTransferFileByPath(taskId, targetPath, updates) {
     return new Promise((resolve, reject) => {
         const db = getDb();

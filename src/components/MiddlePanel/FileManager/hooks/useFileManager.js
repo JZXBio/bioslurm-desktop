@@ -56,6 +56,43 @@ function getFileParentPath(file) {
     return '';
 }
 
+function normalizeRemotePath(value) {
+    let path = String(value || '').replace(/\\/g, '/').replace(/\/+/g, '/');
+    if (!path.startsWith('/')) path = `/${path}`;
+    if (path.length > 1) path = path.replace(/\/+$/, '');
+    return path || '/';
+}
+
+function isSameOrInsidePath(childPath, parentPath) {
+    const child = normalizeRemotePath(childPath);
+    const parent = normalizeRemotePath(parentPath);
+    if (child === parent) return true;
+    return child.startsWith(parent === '/' ? '/' : `${parent}/`);
+}
+
+function remoteDirname(value) {
+    const path = normalizeRemotePath(value);
+    if (path === '/') return '/';
+    const index = path.lastIndexOf('/');
+    return index <= 0 ? '/' : path.slice(0, index);
+}
+
+function remoteBasename(value) {
+    const path = normalizeRemotePath(value);
+    return path === '/' ? '/' : path.slice(path.lastIndexOf('/') + 1);
+}
+
+function quoteRemote(value) {
+    return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+function buildMergeUpCommand(srcPath, destPath) {
+    const src = quoteRemote(srcPath);
+    const dest = quoteRemote(destPath);
+    const script = `shopt -s dotglob nullglob; for item in ${src}/*; do [ -e "$item" ] || continue; name="\${item##*/}"; rm -rf ${dest}/"$name"; mv "$item" ${dest}/"$name"; done; rmdir ${src}`;
+    return `bash -lc ${quoteRemote(script)}`;
+}
+
 function getUserContext() {
     return {
         userUuid: getCurrentUserUuid() || '',
@@ -408,6 +445,25 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 let destName = file.name;
                 let destPath = targetPath === '/' ? `/${destName}` : `${targetPath}/${destName}`;
 
+                // 特例：/root/A/A 剪切到 /root，目标 /root/A 正好是源目录的父目录。
+                // Windows 资源管理器会把 A/A 的内容合并到 A，再删除多余的空 A/A。
+                const mergeUp = action === CLIPBOARD_ACTION.CUT
+                    && file.isDirectory
+                    && normalizeRemotePath(destPath) === remoteDirname(srcPath)
+                    && remoteBasename(destPath) === remoteBasename(srcPath);
+                if (mergeUp) {
+                    if (conflictAction === 'skip') {
+                        warnings.push(`⏭️ "${file.name}" 已跳过`);
+                        skippedCount++;
+                        continue;
+                    }
+                    if (conflictAction === 'overwrite') {
+                        generatedNames.push(destName);
+                        resolvedFiles.push({ ...file, srcPath, destName, destPath, mergeUp: true });
+                        continue;
+                    }
+                }
+
                 const allExistingNames = [...existingNames, ...generatedNames];
                 let exists = allExistingNames.includes(destName) || await pathExists(destPath);
 
@@ -428,11 +484,24 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                         console.log(`📝 重命名为: ${destName}`);
                         warnings.push(`📝 "${file.name}" 已存在，重命名为 "${destName}"`);
                     } else {
+                        // 覆盖前必须确认目标不是源目录本身或它的祖先，否则会先删掉源。
+                        if (isSameOrInsidePath(srcPath, destPath) || isSameOrInsidePath(destPath, srcPath)) {
+                            warnings.push(`⚠️ "${file.name}" 不能覆盖到自身或子目录中`);
+                            skippedCount++;
+                            continue;
+                        }
                         // 🔥 覆盖时用 rm -f（软链接直接删链接本身；-rf 也行，防止目标是目录）
                         await window.electronAPI.sshExec(`rm -rf "${destPath}"`);
                         console.log(`🔄 覆盖: ${destPath}`);
                         warnings.push(`🔄 "${file.name}" 已存在，已覆盖`);
                     }
+                }
+
+                // 复制到自身子目录、或在重命名后仍然形成自嵌套时，直接跳过。
+                if (isSameOrInsidePath(srcPath, destPath) || isSameOrInsidePath(destPath, srcPath)) {
+                    warnings.push(`⚠️ "${file.name}" 不能移动到自身或子目录中`);
+                    skippedCount++;
+                    continue;
                 }
 
                 generatedNames.push(destName);
@@ -467,7 +536,9 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
             for (let i = 0; i < resolvedFiles.length; i++) {
                 const file = resolvedFiles[i];
                 let cmd;
-                if (action === CLIPBOARD_ACTION.COPY) {
+                if (file.mergeUp) {
+                    cmd = buildMergeUpCommand(file.srcPath, file.destPath);
+                } else if (action === CLIPBOARD_ACTION.COPY) {
                     if (file.isLink) {
                         // 🔥 软链接：cp -P 不解引用，复制链接本身
                         cmd = `cp -P "${file.srcPath}" "${file.destPath}"`;

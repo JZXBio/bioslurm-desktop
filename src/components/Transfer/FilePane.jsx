@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import PaneBreadcrumb from './PaneBreadcrumb';
 import FileListItem from './FileListItem';
+import EmptyDirectoryIcon from '../icons/FileTypes/EmptyDirectoryIcon';
 import { useConfirm } from './hooks/useConfirm';
 import {
     RenameIcon,
@@ -873,7 +874,7 @@ function FilePane({
                             onContextMenu={handleBlankContextMenu}
                         >
                             <div className="text-center">
-                                <div className="text-3xl mb-2">📂</div>
+                                <EmptyDirectoryIcon className="w-10 h-10 mx-auto mb-2" />
                                 <div>
                                     {searchQuery.trim()
                                         ? `未找到匹配 "${searchQuery.trim()}" 的文件`

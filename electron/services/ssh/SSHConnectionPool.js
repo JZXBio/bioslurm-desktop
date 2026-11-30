@@ -1663,6 +1663,11 @@ export function connectSsh(config) {
                 if (resolved) return;
                 resolved = true;
                 isConnected = true;
+                // 禁用 Nagle，避免粘贴较大文本时被 TCP 合并延迟
+                try {
+                    sshClient._sock?.setNoDelay?.(true);
+                    sshClient._sock?.setKeepAlive?.(true, 10000);
+                } catch (_) {}
                 emitConnectionState('connected', currentServerName, myGen);
                 sendConnectStep('auth', config.host);
 

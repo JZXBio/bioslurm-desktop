@@ -30,7 +30,7 @@ const NAV_GROUPS = [
             // 🔥 合并入口，使用新图标
             { id: 'workspace', type: 'cmd-script', label: '命令流程', description: '单个命令或工作流程知识库', icon: SoftwareWorkspaceIcon },
             { id: 'soft-interface', type: 'soft-interface', label: '软件接口', description: '命令在远程主机的打开方式', icon: SoftwareInterfaceIcon },
-            { id: 'run', type: 'run', label: '运行', description: '任务生成和调度管理', icon: RunIcon },
+            { id: 'run', type: 'run', label: '运行作业', description: '任务生成和调度管理', icon: RunIcon },
         ],
     },
 ];
@@ -47,7 +47,7 @@ const LOCAL_HOST_GROUP = {
 
 const WINDOW_TITLE_MAP = {
     'soft-interface': '软件接口',
-    'run': '运行',
+    'run': '运行作业',
     'cmd-script':     '命令流程', // 🔥 改名
     'analysis-flow':  '命令流程', // 🔥 兜底
     'r-plot-entry':   'R作图',
@@ -178,7 +178,7 @@ function NavigatePanel({
                 'ace-code-editor': { label: '本地代码编辑器 (ACE)', icon: LocalAceCodeIcon },
                 'cmd-script': { label: '命令流程', icon: SoftwareWorkspaceIcon },
                 'soft-interface': { label: '软件接口', icon: SoftwareInterfaceIcon },
-                'run': { label: '运行', icon: RunIcon },
+                'run': { label: '运行作业', icon: RunIcon },
                 'server-config': { label: '服务器配置', icon: ServerConfigIcon },            }[type];
             if (meta) openWindow({ type, label: meta.label, icon: meta.icon });
         };

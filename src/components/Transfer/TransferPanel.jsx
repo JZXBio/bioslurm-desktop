@@ -156,6 +156,18 @@ function TransferPanel({
     const toast = useToast();
     const conflictChoice = useConflictChoice();
 
+    const confirmLargeTransfer = useCallback(async (plan) => {
+        const totalFiles = Number(plan?.totalFiles) || 0;
+        if (totalFiles <= 1000) return true;
+        return confirm({
+            title: '传输文件数量过多',
+            message: `本次将传输 ${totalFiles} 个文件。\n\n文件数量过多会明显增加传输和校验时间，建议先将目录打包成压缩包后再传输。\n\n确定仍要继续吗？`,
+            confirmText: '仍然继续',
+            cancelText: '取消并打包',
+            danger: false,
+        });
+    }, [confirm]);
+
     const addTaskWithId = useTransferStore((s) => s.addTaskWithId);
     const addTaskFromRecovery = useTransferStore((s) => s.addTaskFromRecovery);
     const updateProgress = useTransferStore((s) => s.updateProgress);
@@ -1380,6 +1392,7 @@ function TransferPanel({
         });
 
         if (!plan.success) { toast.error(`规划失败: ${plan.error}`); return; }
+        if (!(await confirmLargeTransfer(plan))) return;
 
         addTaskWithId(taskId, {
             direction: 'upload',
@@ -1395,6 +1408,7 @@ function TransferPanel({
     }, [
         localSelected, localPath, sshConnected, localFiles, remotePath,
         transferTasks, addTaskWithId, toast, checkRemoteConflicts, conflictChoice,
+        confirmLargeTransfer,
     ]);
 
     const handleDownload = useCallback(async () => {
@@ -1431,6 +1445,7 @@ function TransferPanel({
         });
 
         if (!plan.success) { toast.error(`规划失败: ${plan.error}`); return; }
+        if (!(await confirmLargeTransfer(plan))) return;
 
         addTaskWithId(taskId, {
             direction: 'download',
@@ -1445,7 +1460,7 @@ function TransferPanel({
         setRemoteSelected([]);
     }, [
         remoteSelected, sshConnected, localPath, remoteFiles, remotePath,
-        addTaskWithId, toast, conflictChoice,
+        addTaskWithId, toast, conflictChoice, confirmLargeTransfer,
     ]);
 
     // ============================================================

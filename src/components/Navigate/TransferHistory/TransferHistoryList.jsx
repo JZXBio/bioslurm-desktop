@@ -136,11 +136,16 @@ function TransferHistoryList({
     useEffect(() => {
         const el = scrollRef.current;
         if (!el) return undefined;
+        let frame = 0;
         const updateViewport = () => {
             setViewport((previous) => (previous.height === el.clientHeight ? previous : { ...previous, height: el.clientHeight }));
         };
         const handleScroll = () => {
-            setViewport((previous) => ({ ...previous, scrollTop: el.scrollTop }));
+            if (frame) return;
+            frame = requestAnimationFrame(() => {
+                frame = 0;
+                setViewport((previous) => ({ ...previous, scrollTop: el.scrollTop }));
+            });
         };
         updateViewport();
         el.addEventListener('scroll', handleScroll, { passive: true });
@@ -148,6 +153,7 @@ function TransferHistoryList({
         observer?.observe(el);
         return () => {
             el.removeEventListener('scroll', handleScroll);
+            if (frame) cancelAnimationFrame(frame);
             observer?.disconnect();
         };
     }, []);

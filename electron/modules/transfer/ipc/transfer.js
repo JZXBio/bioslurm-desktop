@@ -9,10 +9,34 @@ import {
 import {
     updateTransferTask,
     updateTransferFile,
+    updateTransferFileByPath,
     getTransferTask,
     getFilesByTask,
+    getActiveFilesByTask,
+    cancelUnfinishedTransferFiles,
 } from '../../../services/database/index.js';
 import { ensureSftp } from '../services/TransferPlanner.js';
+
+async function cleanupCancelledParts(files, direction) {
+    const candidates = (files || []).filter((f) => !f.is_directory && f.part_path);
+    if (candidates.length === 0) return;
+
+    if (direction === 'upload') {
+        let sftp = null;
+        try { sftp = await ensureSftp(); } catch { return; }
+        if (!sftp) return;
+        for (const file of candidates) {
+            await new Promise((resolve) => sftp.unlink(file.part_path, () => resolve()));
+        }
+        return;
+    }
+
+    for (const file of candidates) {
+        try {
+            if (file.part_path && fs.existsSync(file.part_path)) fs.unlinkSync(file.part_path);
+        } catch { /* best effort */ }
+    }
+}
 
 export function registerTransferIpc() {
     // ============================================================
@@ -47,48 +71,28 @@ export function registerTransferIpc() {
             return { success: true, message: '任务已结束' };
         }
 
+        let activeFiles = [];
         try {
-            const files = await getFilesByTask(taskId);
-
-            if (task.direction === 'upload') {
-                let sftp = null;
-                try {
-                    sftp = await ensureSftp();
-                } catch (e) {
-                    console.warn('⚠️ [transfer:cancel] ensureSftp 失败:', e.message);
-                }
-
-                for (const f of files) {
-                    if (f.is_directory) continue;
-                    if (f.status === 'success') continue;
-
-                    if (sftp && f.part_path) {
-                        await new Promise((r) => sftp.unlink(f.part_path, () => r()));
-                    }
-
-                    await updateTransferFile(f.id, { status: 'cancelled' });
-                }
-            } else {
-                for (const f of files) {
-                    if (f.is_directory) continue;
-                    if (f.status === 'success') continue;
-
-                    try {
-                        if (f.part_path && fs.existsSync(f.part_path)) {
-                            fs.unlinkSync(f.part_path);
-                        }
-                    } catch (e) {}
-
-                    await updateTransferFile(f.id, { status: 'cancelled' });
-                }
-            }
+            activeFiles = await getActiveFilesByTask(taskId);
         } catch (e) {
-            console.warn('⚠️ [transfer:cancel] 清理 .part 失败:', e.message);
+            console.warn('⚠️ [transfer:cancel] getActiveFilesByTask 失败:', e.message);
         }
 
-        await updateTransferTask(taskId, { status: 'cancelled' });
+        // 先批量标记，避免几千个文件逐个 await 导致界面一直停在“取消中”
+        try {
+            await cancelUnfinishedTransferFiles(taskId);
+            await updateTransferTask(taskId, { status: 'cancelled' });
+        } catch (e) {
+            console.warn('⚠️ [transfer:cancel] 批量标记失败:', e.message);
+            await updateTransferTask(taskId, { status: 'cancelled' }).catch(() => {});
+        }
 
         if (ctl) cleanupTaskControl(taskId);
+
+        // 只清理正在传输/校验/暂停的少量 .part 文件，其余未开始的文件无需处理
+        await cleanupCancelledParts(activeFiles, task.direction).catch((e) => {
+            console.warn('⚠️ [transfer:cancel] 清理 .part 失败:', e.message);
+        });
 
         return { success: true };
     });

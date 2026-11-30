@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect, memo } from 'react';
 import { createPortal } from 'react-dom';
 import TableRow from '../components/TableRow';
+import EmptyDirectoryIcon from '../../../icons/FileTypes/EmptyDirectoryIcon';
 import useClipboardStore from '../../../../store/clipboardStore';
 
 const COLUMN_ORDER = ['name', 'path', 'size', 'type', 'owner', 'group', 'permissions', 'modified'];
@@ -591,7 +592,7 @@ const TableView = memo(({
         onClick={handleContainerClick}
       >
         <div className="text-center">
-          <div className="text-4xl mb-2">📂</div>
+          <EmptyDirectoryIcon className="w-20 h-20 mx-auto mb-2" />
           <p className="text-[#555555]">此目录为空</p>
         </div>
       </div>

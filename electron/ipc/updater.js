@@ -61,6 +61,7 @@ function getState() {
         ...state,
         version: app.getVersion(),
         packaged: app.isPackaged,
+        defaultFeedUrl: DEFAULT_UPDATE_URL,
     };
 }
 

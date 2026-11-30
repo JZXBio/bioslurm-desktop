@@ -94,6 +94,8 @@ export {
     createTransferFile,
     createTransferFilesBatch,
     updateTransferFile,
+    getActiveFilesByTask,
+    cancelUnfinishedTransferFiles,
     updateTransferFileByPath,
     getFilesByTask,
     getPendingFilesByTask,

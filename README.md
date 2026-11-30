@@ -2,6 +2,34 @@
 
 生物信息学远程工作平台，Electron + React + Vite。通过 SSH 连接 Linux 集群，在桌面式界面里使用文件管理、终端、代码编辑、Slurm 任务和文件传输。
 
+## 下载安装（Windows）
+
+适用于 **Windows 10 / Windows 11 64 位**。
+
+下载地址：
+
+```text
+https://github.com/JZXBio/bioslurm-desktop/releases/latest
+```
+
+安装步骤：
+
+1. 打开 Releases 页面，下载最新版本的 `BioSlurm.Setup.<版本号>.exe`；
+2. 双击安装包，按向导完成安装；
+3. 如果 Windows SmartScreen 提示“已保护你的电脑”，选择“更多信息 → 仍要运行”；
+4. 安装完成后从开始菜单或桌面快捷方式启动 BioSlurm；
+5. 首次启动后添加服务器，填写 SSH 地址、端口、用户名和密码/密钥。
+
+当前 Release 示例：
+
+```text
+https://github.com/JZXBio/bioslurm-desktop/releases/download/v1.0.0/BioSlurm.Setup.1.0.0.exe
+```
+
+应用支持从 GitHub Releases 自动检查更新。
+
+> 目前只提供 Windows x64 安装包，没有 macOS / Linux 桌面安装包。
+
 ## 开发
 
 ```bash

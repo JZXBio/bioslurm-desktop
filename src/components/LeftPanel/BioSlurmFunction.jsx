@@ -28,7 +28,7 @@ const WINDOW_LABELS = {
     'cmd-script': '命令流程',
     'analysis-flow': '命令流程',
     'soft-interface': '软件接口',
-    'run': '运行',
+    'run': '运行作业',
     'server-config': '服务器配置',
 };
 
@@ -39,7 +39,7 @@ const WINDOW_SHORT_LABELS = {
     'cmd-script': '命令流程',
     'analysis-flow': '命令流程',
     'soft-interface': '软件接口',
-    'run': '运行',
+    'run': '运行作业',
     'server-config': '服务器配置',
 };
 const LAYOUT_LS_KEY = 'bioslurm_left_rail_collapsed';

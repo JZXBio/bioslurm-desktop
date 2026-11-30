@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from 'react';
 import GridItem from '../components/GridItem';
+import EmptyDirectoryIcon from '../../../icons/FileTypes/EmptyDirectoryIcon';
 import useClipboardStore from '../../../../store/clipboardStore';
 
 const MemoizedGridItem = memo(GridItem);
@@ -405,7 +406,7 @@ function GridView({
     return (
       <div className="w-full h-full flex items-center justify-center bg-[#fafafa] select-none">
         <div className="text-center">
-          <div className="text-4xl mb-2">📂</div>
+          <EmptyDirectoryIcon className="w-20 h-20 mx-auto mb-2" />
           <p className="text-[#555555]">此目录为空</p>
         </div>
       </div>

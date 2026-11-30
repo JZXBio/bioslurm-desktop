@@ -68,6 +68,18 @@ function splitPasteGroups(text) {
     }
     return groups;
 }
+
+function isInteractivePasteGroup(group) {
+    const first = String(group?.[0] || '').trim();
+    if (!first) return false;
+    if (/^(sudo|su|ssh|vim?|nano|less|more|top|htop|watch|read|passwd|screen|tmux)\b/i.test(first)) return true;
+    if (/^cat\s*>>?/.test(first)) return true;
+    if (/^(python3?|ipython|R|julia)\s*$/i.test(first)) return true;
+    if (/^(python3?|ipython|R|julia)\s+-i\b/i.test(first)) return true;
+    if (/^tail\s+-f\b/i.test(first)) return true;
+    if (/^docker\s+exec\s+-it\b/i.test(first)) return true;
+    return false;
+}
 const HIGHLIGHT_DURATION = 5000;
 
 const INPUT_LINE_LAYER = 'bottom';
@@ -168,6 +180,7 @@ const TerminalContent = forwardRef(({
 
     const [contextMenu, setContextMenu] = useState(null);
     const [hasClipboardText, setHasClipboardText] = useState(false);
+    const contextClipboardTextRef = useRef('');
     const menuRef = useRef(null);
 
     // ============================================================
@@ -278,7 +291,6 @@ const TerminalContent = forwardRef(({
     const lastPasteRef = useRef({ text: '', at: 0 });
     const pasteQueueRef = useRef([]);
     const pasteWaitingRef = useRef(false);
-    const pasteTimerRef = useRef(null);
 
     const hasJumpedRef = useRef(false);
     const isBrowsingHistoryRef = useRef(false);
@@ -966,14 +978,18 @@ const TerminalContent = forwardRef(({
     const handleTerminalContextMenu = useCallback(async (e) => {
         e.preventDefault();
         e.stopPropagation();
-        let has = false;
+        let text = '';
         try {
-            const res = await window.electronAPI?.clipboardHasText?.();
-            has = !!res?.hasText;
+            text = window.electronAPI?.clipboardReadTextSync?.() || '';
+            if (!text) {
+                const res = await window.electronAPI?.clipboardReadText?.();
+                text = res?.text || '';
+            }
         } catch (err) {
-            has = false;
+            text = '';
         }
-        setHasClipboardText(has);
+        contextClipboardTextRef.current = text;
+        setHasClipboardText(Boolean(text));
         setContextMenu({ x: e.clientX, y: e.clientY });
     }, []);
 
@@ -1006,29 +1022,29 @@ const TerminalContent = forwardRef(({
         if (!group || group.length === 0) return;
         pasteWaitingRef.current = true;
         window.electronAPI?.sshSendData?.(terminalId, `${group.join('\r')}\r`);
-        if (pasteTimerRef.current) clearTimeout(pasteTimerRef.current);
-        // 某些环境没有 shell integration，避免队列永久卡住
-        pasteTimerRef.current = setTimeout(() => {
-            pasteWaitingRef.current = false;
-            sendNextPasteGroup();
-        }, 5000);
     }, [terminalId]);
 
     const enqueuePaste = useCallback((text) => {
         const groups = splitPasteGroups(text);
         if (groups.length === 0) return;
+
+        // 普通多行命令直接一次性发送，不等待 shell integration。
+        // 只有包含 sudo/ssh/read 等交互式命令时，才需要排队等待命令结束。
+        const interactive = groups.some(isInteractivePasteGroup);
+        if (!interactive) {
+            const payload = groups.map((lines) => `${lines.join('\r')}\r`).join('');
+            window.electronAPI?.sshSendData?.(terminalId, payload);
+            return;
+        }
+
         pasteQueueRef.current = groups;
         pasteWaitingRef.current = false;
         sendNextPasteGroup();
-    }, [sendNextPasteGroup]);
+    }, [sendNextPasteGroup, terminalId]);
 
     const cancelPasteQueue = useCallback(() => {
         pasteQueueRef.current = [];
         pasteWaitingRef.current = false;
-        if (pasteTimerRef.current) {
-            clearTimeout(pasteTimerRef.current);
-            pasteTimerRef.current = null;
-        }
     }, []);
 
     // 逐条粘贴：等待上一条真正执行完再发下一条
@@ -1038,10 +1054,6 @@ const TerminalContent = forwardRef(({
         const handler = (data) => {
             if (data?.terminalId !== terminalId) return;
             if (!pasteWaitingRef.current) return;
-            if (pasteTimerRef.current) {
-                clearTimeout(pasteTimerRef.current);
-                pasteTimerRef.current = null;
-            }
             pasteWaitingRef.current = false;
             setTimeout(() => sendNextPasteGroup(), 0);
         };
@@ -1081,9 +1093,18 @@ const TerminalContent = forwardRef(({
 
     const handlePaste = useCallback(async () => {
         try {
-            const res = await window.electronAPI?.clipboardReadText?.();
-            const text = res?.text || '';
+            let text = contextClipboardTextRef.current;
+            contextClipboardTextRef.current = '';
+            if (!text) {
+                text = window.electronAPI?.clipboardReadTextSync?.() || '';
+            }
+            if (!text) {
+                const res = await window.electronAPI?.clipboardReadText?.();
+                text = res?.text || '';
+            }
             if (text) {
+                // 先恢复终端焦点，再写入，避免右键菜单关闭后输入框尚未获得焦点
+                term.current?.focus?.();
                 // 统一交给 xterm 的 onData 处理，避免自定义通道和原生 paste 双发
                 if (typeof term.current?.paste === 'function') {
                     term.current.paste(text);
@@ -1192,9 +1213,26 @@ const TerminalContent = forwardRef(({
                     return true;
                 }
 
-                // Ctrl+V：不拦截，浏览器 paste → xterm onData 收到
-                if (key === 'v') {
-                    return true;
+                // Ctrl+V：shell 模式下走剪贴板粘贴；vim/less 等全屏程序保留原生 ^V
+                if (ctrl && !e.shiftKey && key === 'v') {
+                    if (inAltBufferRef.current) return true;
+                    e.preventDefault();
+                    const syncText = window.electronAPI?.clipboardReadTextSync?.() || '';
+                    if (syncText) {
+                        t.focus();
+                        if (typeof t.paste === 'function') t.paste(syncText);
+                        else window.electronAPI?.sshSendData?.(terminalId, syncText);
+                    } else {
+                        window.electronAPI?.clipboardReadText?.().then((res) => {
+                            const text = res?.text || '';
+                            if (text) {
+                                t.focus();
+                                if (typeof t.paste === 'function') t.paste(text);
+                                else window.electronAPI?.sshSendData?.(terminalId, text);
+                            }
+                        }).catch(() => {});
+                    }
+                    return false;
                 }
 
                 // Ctrl+Shift+C：强制复制
@@ -1212,13 +1250,21 @@ const TerminalContent = forwardRef(({
                 // Ctrl+Shift+V：强制粘贴（绕过浏览器默认，直接读剪贴板发远端）
                 if (e.shiftKey && key === 'v') {
                     e.preventDefault();
-                    window.electronAPI?.clipboardReadText?.().then((res) => {
-                        const text = res?.text || '';
-                        if (text) {
-                            if (typeof t.paste === 'function') t.paste(text);
-                            else window.electronAPI?.sshSendData?.(terminalId, text);
-                        }
-                    }).catch(() => {});
+                    const syncText = window.electronAPI?.clipboardReadTextSync?.() || '';
+                    if (syncText) {
+                        t.focus();
+                        if (typeof t.paste === 'function') t.paste(syncText);
+                        else window.electronAPI?.sshSendData?.(terminalId, syncText);
+                    } else {
+                        window.electronAPI?.clipboardReadText?.().then((res) => {
+                            const text = res?.text || '';
+                            if (text) {
+                                t.focus();
+                                if (typeof t.paste === 'function') t.paste(text);
+                                else window.electronAPI?.sshSendData?.(terminalId, text);
+                            }
+                        }).catch(() => {});
+                    }
                     return false;
                 }
 
@@ -2128,7 +2174,7 @@ const TerminalContent = forwardRef(({
                         </button>
                     </div>
 
-                    {agentMode === 'agent' && (
+                    {agentMode === 'agent' && !forceExecShell && shellSource !== 'ssh-fallback' && (
                         <>
                             <div className="border-t border-[#d0d0d0]" />
                             <div className="px-3 py-2">

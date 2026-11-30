@@ -1,5 +1,5 @@
 // electron/preload/index.js
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webUtils, clipboard } = require('electron');
 
 // ============================================================
 // 统一订阅辅助：返回取消函数，避免 removeAllListeners 误伤
@@ -51,6 +51,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // 系统剪贴板
     // ============================================================
     clipboardReadText: () => ipcRenderer.invoke('clipboard:read-text'),
+    clipboardReadTextSync: () => {
+        try { return clipboard.readText() || ''; } catch (_) { return ''; }
+    },
     clipboardWriteText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
     clipboardHasText: () => ipcRenderer.invoke('clipboard:has-text'),
 

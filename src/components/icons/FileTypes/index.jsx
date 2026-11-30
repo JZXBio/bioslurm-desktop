@@ -1,5 +1,6 @@
 // src/components/icons/FileTypes/index.jsx
 import FolderIcon from './FolderIcon';
+import EmptyDirectoryIcon from './EmptyDirectoryIcon';
 import LinkIcon from './LinkIcon';
 import SymlinkIcon from './SymlinkIcon';      // 🔥 新增
 import FileDefaultIcon from './FileDefaultIcon';
@@ -22,6 +23,7 @@ import ShellIcon from './ShellIcon';
 
 export {
     FolderIcon,
+    EmptyDirectoryIcon,
     LinkIcon,
     SymlinkIcon,           // 🔥 新增
     FileDefaultIcon,

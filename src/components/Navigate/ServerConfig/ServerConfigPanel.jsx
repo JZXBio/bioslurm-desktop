@@ -5,9 +5,14 @@ const TABS = [
     { key: 'network', label: '网络' },
     { key: 'storage', label: '存储' },
     { key: 'slurm', label: 'Slurm' },
-    { key: 'runtime', label: '运行环境' },
-    { key: 'usage', label: '使用统计' },
 ];
+
+const NETWORK_TITLES = {
+    IP: '本机内网 IP',
+    '接口': '网络接口（本机）',
+    '路由': '路由表',
+    DNS: 'DNS 配置',
+};
 
 function LightText({ text, empty = '暂无输出' }) {
     if (!text) return <div className="text-[10px] text-[#999]">{empty}</div>;
@@ -76,21 +81,6 @@ function parseStorageText(text) {
     return { disks, mounts };
 }
 
-function parseRuntimeText(text) {
-    const sections = {};
-    let current = '';
-    String(text || '').split(/\r?\n/).forEach((line) => {
-        const label = line.trim();
-        if (/^(Conda|Module|Apptainer|Docker|Python|PATH):$/.test(label)) {
-            current = label.slice(0, -1);
-            sections[current] = [];
-            return;
-        }
-        if (current && line.trim()) sections[current].push(line.trim());
-    });
-    return sections;
-}
-
 function InfoRow({ label, value }) {
     return (
         <div className="grid grid-cols-[100px_minmax(0,1fr)] gap-2 text-[11px] py-1 border-b border-[#f3f3f3] last:border-b-0">
@@ -137,15 +127,13 @@ export default function ServerConfigPanel({ server }) {
     const [slurmVersion, setSlurmVersion] = useState('');
     const [partitions, setPartitions] = useState([]);
     const [jobs, setJobs] = useState([]);
-    const [runtimeText, setRuntimeText] = useState('');
-    const [runs, setRuns] = useState([]);
 
     const load = useCallback(async () => {
         setLoading(true);
         setError('');
         try {
             const exec = (command) => window.electronAPI.sshExec?.(command).catch(() => null);
-            const [cached, system, network, storage, slurmVer, partitionInfo, queueInfo, runtime, runList] = await Promise.all([
+            const [cached, system, network, storage, slurmVer, partitionInfo, queueInfo] = await Promise.all([
                 window.electronAPI.sshGetSysInfoCached?.().catch(() => null),
                 exec("hostname; uname -sr; nproc; free -h | head -2; uptime"),
                 exec("echo 'IP:'; hostname -I 2>/dev/null; echo; echo '接口:'; ip -brief addr 2>/dev/null || ifconfig 2>/dev/null; echo; echo '路由:'; ip route 2>/dev/null | head -20; echo; echo 'DNS:'; cat /etc/resolv.conf 2>/dev/null | head -20"),
@@ -153,8 +141,6 @@ export default function ServerConfigPanel({ server }) {
                 exec("sinfo -V 2>/dev/null || scontrol -V 2>/dev/null"),
                 exec("sinfo -h -o '%P|%a|%D|%c|%m' 2>/dev/null"),
                 exec("squeue -h -o '%j|%T|%C|%P|%u' 2>/dev/null"),
-                exec("echo 'Conda:'; command -v conda && conda --version 2>/dev/null; echo; echo 'Module:'; command -v module && module --version 2>&1 | head -2; echo; echo 'Apptainer:'; command -v apptainer && apptainer --version 2>/dev/null; echo; echo 'Docker:'; command -v docker && docker --version 2>/dev/null; echo; echo 'Python:'; command -v python3 && python3 --version 2>/dev/null; echo; echo 'PATH:'; echo \"$PATH\""),
-                window.electronAPI.runList?.(server?.user_uuid || '').catch(() => null),
             ]);
             const info = cached?.success ? cached.sysInfo : (await window.electronAPI.sshGetSysInfo?.().catch(() => null))?.sysInfo;
             setSysInfo(info || null);
@@ -164,8 +150,6 @@ export default function ServerConfigPanel({ server }) {
             setSlurmVersion(String(slurmVer?.stdout || slurmVer?.stderr || '').trim());
             setPartitions(parseSlurmPartitions(partitionInfo?.stdout || ''));
             setJobs(parseJobs(queueInfo?.stdout || ''));
-            setRuntimeText(String(runtime?.stdout || runtime?.stderr || '').trim());
-            setRuns(Array.isArray(runList?.runs) ? runList.runs : []);
             if (!info && !system?.stdout) setError('无法读取服务器信息');
         } catch (e) {
             setError(e.message || '读取服务器信息失败');
@@ -176,17 +160,9 @@ export default function ServerConfigPanel({ server }) {
 
     useEffect(() => { load(); }, [load]);
 
-    const runStats = useMemo(() => {
-        const active = runs.filter((run) => ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(run.status)).length;
-        const failed = runs.filter((run) => run.status === 'failed').length;
-        const completed = runs.filter((run) => run.status === 'completed').length;
-        return { total: runs.length, active, failed, completed };
-    }, [runs]);
-
     const systemDetails = useMemo(() => parseSystemText(systemText), [systemText]);
     const networkSections = useMemo(() => parseNetworkText(networkText), [networkText]);
     const storageDetails = useMemo(() => parseStorageText(storageText), [storageText]);
-    const runtimeSections = useMemo(() => parseRuntimeText(runtimeText), [runtimeText]);
 
     return (
         <div className="h-full min-h-0 overflow-y-auto thin-scrollbar bg-[#f5f5f5] p-3 flex flex-col gap-3">
@@ -256,23 +232,39 @@ export default function ServerConfigPanel({ server }) {
             )}
 
             {tab === 'network' && (
-                Object.keys(networkSections).length === 0 ? (
-                    <Section title="网络"><LightText text={networkText} empty="未读取到网络信息；请确认远端存在 ip/ifconfig 命令" /></Section>
-                ) : (
-                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                        {Object.entries(networkSections).map(([title, values]) => (
-                            <Section key={title} title={title} extra={<span className="text-[10px] text-[#999]">{values.length}</span>}>
-                                {values.length === 0 ? <div className="text-[10px] text-[#999]">无</div> : (
-                                    <div className="flex flex-col gap-1">
-                                        {values.map((value, index) => (
-                                            <div key={`${title}-${index}`} className="text-[10px] font-mono text-[#555] bg-[#fafafa] rounded px-2 py-1 break-all">{value}</div>
-                                        ))}
-                                    </div>
-                                )}
-                            </Section>
-                        ))}
-                    </div>
-                )
+                <div className="flex flex-col gap-3">
+                    <Section title="连接地址">
+                        <InfoRow label="登录地址" value={server?.host} />
+                        <p className="mt-2 text-[10px] leading-5 text-[#999]">
+                            云服务器的公网 IP 通常由云平台通过 NAT 映射，不会直接出现在网卡上。10.x、172.16-31.x、192.168.x 属于内网地址。
+                        </p>
+                    </Section>
+                    {Object.keys(networkSections).length === 0 ? (
+                        <Section title="网络"><LightText text={networkText} empty="未读取到网络信息；请确认远端存在 ip/ifconfig 命令" /></Section>
+                    ) : (
+                        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                            {Object.entries(networkSections).map(([title, values]) => {
+                                const visibleValues = title === 'DNS'
+                                    ? values.filter((value) => {
+                                        const line = String(value).trim();
+                                        return line && !line.startsWith('#') && !line.startsWith(';');
+                                    })
+                                    : values;
+                                return (
+                                <Section key={title} title={NETWORK_TITLES[title] || title} extra={<span className="text-[10px] text-[#999]">{visibleValues.length}</span>}>
+                                    {visibleValues.length === 0 ? <div className="text-[10px] text-[#999]">无</div> : (
+                                        <div className="flex flex-col gap-1">
+                                            {visibleValues.map((value, index) => (
+                                                <div key={`${title}-${index}`} className="text-[10px] font-mono text-[#555] bg-[#fafafa] rounded px-2 py-1 break-all">{value}</div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </Section>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
             )}
 
             {tab === 'storage' && (
@@ -339,55 +331,6 @@ export default function ServerConfigPanel({ server }) {
                                         <span className="text-[#888]">{job.state}</span>
                                         <span className="text-[#888]">{job.cpus} CPU</span>
                                         <span className="truncate text-[#888]">{job.partition}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </Section>
-                </div>
-            )}
-
-            {tab === 'runtime' && (
-                Object.keys(runtimeSections).length === 0 ? (
-                    <Section title="软件运行环境"><LightText text={runtimeText} empty="未检测到 Conda / Module / Apptainer / Docker / Python" /></Section>
-                ) : (
-                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                        {Object.entries(runtimeSections).map(([title, values]) => (
-                            <Section key={title} title={title}>
-                                {values.length === 0 ? (
-                                    <span className="text-[10px] text-[#b03030]">未安装或未加入 PATH</span>
-                                ) : (
-                                    <div className="flex flex-col gap-1">
-                                        {values.map((value, index) => (
-                                            <div key={`${title}-${index}`} className="text-[10px] font-mono text-[#555] bg-[#fafafa] rounded px-2 py-1 break-all">{value}</div>
-                                        ))}
-                                    </div>
-                                )}
-                            </Section>
-                        ))}
-                    </div>
-                )
-            )}
-
-            {tab === 'usage' && (
-                <div className="flex flex-col gap-3">
-                    <Section title="运行统计">
-                        <div className="grid grid-cols-4 gap-2">
-                            <div className="rounded bg-[#f7f7f7] p-2"><div className="text-[10px] text-[#999]">运行记录</div><div className="text-[16px] font-mono text-[#333]">{runStats.total}</div></div>
-                            <div className="rounded bg-[#f7f7f7] p-2"><div className="text-[10px] text-[#999]">进行中</div><div className="text-[16px] font-mono text-[#2f6fd0]">{runStats.active}</div></div>
-                            <div className="rounded bg-[#f7f7f7] p-2"><div className="text-[10px] text-[#999]">已完成</div><div className="text-[16px] font-mono text-[#2f7d4a]">{runStats.completed}</div></div>
-                            <div className="rounded bg-[#f7f7f7] p-2"><div className="text-[10px] text-[#999]">失败</div><div className="text-[16px] font-mono text-[#b03030]">{runStats.failed}</div></div>
-                        </div>
-                        <div className="mt-2 text-[10px] text-[#999]">运行统计来自本地运行数据库；Slurm 队列和分区来自当前连接节点。</div>
-                    </Section>
-                    <Section title="最近运行" extra={<span className="text-[10px] text-[#999]">{Math.min(runs.length, 20)} 条</span>}>
-                        {runs.length === 0 ? <div className="text-[10px] text-[#999]">暂无运行记录</div> : (
-                            <div className="max-h-[280px] overflow-y-auto thin-scrollbar">
-                                {runs.slice(0, 20).map((run) => (
-                                    <div key={run.id} className="grid grid-cols-[minmax(0,1fr)_80px_130px] gap-2 px-1 py-1 text-[10px] border-b border-[#f3f3f3] last:border-b-0">
-                                        <span className="truncate text-[#555]">{run.name || run.id}</span>
-                                        <span className="text-[#888]">{run.status}</span>
-                                        <span className="text-[#999] font-mono">{run.created_at ? new Date(run.created_at).toLocaleString() : '-'}</span>
                                     </div>
                                 ))}
                             </div>
