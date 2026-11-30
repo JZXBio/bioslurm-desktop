@@ -1217,20 +1217,20 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     </div>
                 </aside>
                 <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col">
-                    <div className="h-10 px-3 flex items-center gap-2 border-b border-[#d0d0d0] bg-[#fafafa] flex-shrink-0">
-                        <div className="flex items-center rounded border border-[#d0d0d0] overflow-hidden">
-                            {RUN_TABS.map((item, index) => (
+                    <div className="h-9 px-3 flex items-center gap-2 border-b border-[#e0e0e0] bg-[#f8f8f8] flex-shrink-0">
+                        <div className="flex items-center gap-0.5 bg-[#e8e8e8] p-0.5 rounded select-none">
+                            {RUN_TABS.map((item) => (
                                 <button
                                     key={item.value}
                                     type="button"
                                     disabled
-                                    className={`px-2 h-[22px] text-[12px] bg-white text-[#aaa] cursor-not-allowed ${index > 0 ? 'border-l border-[#d0d0d0]' : ''}`}
+                                    className="px-2.5 py-1 text-[11px] rounded text-[#aaa] cursor-not-allowed"
                                 >{item.label}</button>
                             ))}
                         </div>
-                        <div className="ml-auto flex items-center gap-1">
-                            <button type="button" disabled className="px-2 h-[22px] text-[12px] rounded border border-[#d0d0d0] bg-white text-[#aaa] cursor-not-allowed">卡片</button>
-                            <button type="button" disabled className="px-2 h-[22px] text-[12px] rounded border border-[#d0d0d0] bg-white text-[#aaa] cursor-not-allowed">列表</button>
+                        <div className="ml-auto flex items-center bg-[#e8e8e8] p-0.5 rounded select-none">
+                            <button type="button" disabled className="px-2.5 py-1 text-[11px] rounded text-[#aaa] cursor-not-allowed">卡片</button>
+                            <button type="button" disabled className="px-2.5 py-1 text-[11px] rounded text-[#aaa] cursor-not-allowed">列表</button>
                         </div>
                     </div>
                     <div className="flex-1 min-h-0 flex items-center justify-center px-6 text-center text-[13px] text-[#888]">请先连接远程服务器再使用运行功能</div>
@@ -1252,28 +1252,28 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             </aside>
 
             <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col">
-                <div className="h-10 px-3 flex items-center gap-2 border-b border-[#d0d0d0] bg-[#fafafa] flex-shrink-0">
-                    <div className="flex items-center rounded border border-[#d0d0d0] overflow-hidden">
-                        {RUN_TABS.map((item, index) => (
+                <div className="h-9 px-3 flex items-center gap-2 border-b border-[#e0e0e0] bg-[#f8f8f8] flex-shrink-0">
+                    <div className="flex items-center gap-0.5 bg-[#e8e8e8] p-0.5 rounded select-none">
+                        {RUN_TABS.map((item) => (
                             <button
                                 key={item.value}
                                 type="button"
                                 onClick={() => setTab(item.value)}
-                                className={`px-2 h-[22px] text-[12px] ${tab === item.value ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#666] hover:bg-[#eee]'} ${index > 0 ? 'border-l border-[#d0d0d0]' : ''}`}
+                                className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${tab === item.value ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333] hover:bg-white/50'}`}
                             >{item.label}</button>
                         ))}
                     </div>
-                    <span className="text-[12px] text-[#999]">{loading ? '加载中...' : visibleRuns.length}</span>
-                    <div className="ml-auto flex items-center gap-1">
+                    <span className="text-[11px] text-gray-500">{loading ? '加载中...' : `${visibleRuns.length} 项`}</span>
+                    <div className="ml-auto flex items-center bg-[#e8e8e8] p-0.5 rounded select-none">
                         <button
                             type="button"
                             onClick={() => setViewMode('card')}
-                            className={`px-2 h-[22px] text-[12px] rounded border ${viewMode === 'card' ? 'bg-[#4a90d9] text-white border-[#4a90d9]' : 'bg-white text-[#666] border-[#d0d0d0]'}`}
+                            className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'card' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
                         >卡片</button>
                         <button
                             type="button"
                             onClick={() => setViewMode('list')}
-                            className={`px-2 h-[22px] text-[12px] rounded border ${viewMode === 'list' ? 'bg-[#4a90d9] text-white border-[#4a90d9]' : 'bg-white text-[#666] border-[#d0d0d0]'}`}
+                            className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'list' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
                         >列表</button>
                     </div>
                 </div>

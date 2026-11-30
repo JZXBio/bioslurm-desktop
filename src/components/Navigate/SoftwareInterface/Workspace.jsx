@@ -2432,8 +2432,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             </div>
 
             <div className="flex-1 min-w-0 flex flex-col min-h-0">
-                <div className="h-10 px-3 flex items-center gap-2 border-b border-[#d0d0d0] bg-[#fafafa] flex-shrink-0">
-                    <div className="flex items-center rounded border border-[#d0d0d0] overflow-hidden">
+                <div className="h-9 px-3 flex items-center gap-2 border-b border-[#e0e0e0] bg-[#f8f8f8] flex-shrink-0">
+                    <div className="flex items-center gap-0.5 bg-[#e8e8e8] p-0.5 rounded select-none min-w-0 overflow-x-auto">
                         {[
                             ['all', '全部'],
                             ['internal', '软件接口（不含外源）'],
@@ -2445,21 +2445,21 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 key={v}
                                 type="button"
                                 onClick={() => setTab(v)}
-                                className={`px-2 h-[24px] text-[12px] ${tab === v ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#666] hover:bg-[#eee]'} ${v !== 'all' ? 'border-l border-[#d0d0d0]' : ''}`}
+                                className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${tab === v ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333] hover:bg-white/50'}`}
                             >{l}</button>
                         ))}
                     </div>
-                    <span className="text-[12px] text-[#999]">{totalCount}</span>
-                    <div className="ml-auto flex items-center gap-1">
+                    <span className="text-[11px] text-gray-500 flex-shrink-0">{totalCount} 项</span>
+                    <div className="ml-auto flex items-center bg-[#e8e8e8] p-0.5 rounded select-none flex-shrink-0">
                         <button
                             type="button"
                             onClick={() => setViewMode('card')}
-                            className={`px-2 h-[24px] text-[12px] rounded border ${viewMode === 'card' ? 'bg-[#4a90d9] text-white border-[#4a90d9]' : 'bg-white text-[#666] border-[#d0d0d0]'}`}
+                            className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'card' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
                         >卡片</button>
                         <button
                             type="button"
                             onClick={() => setViewMode('list')}
-                            className={`px-2 h-[24px] text-[12px] rounded border ${viewMode === 'list' ? 'bg-[#4a90d9] text-white border-[#4a90d9]' : 'bg-white text-[#666] border-[#d0d0d0]'}`}
+                            className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'list' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
                         >列表</button>
                     </div>
                 </div>
