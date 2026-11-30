@@ -355,7 +355,7 @@ function NavigatePanel({
                             <span className="text-base font-semibold tracking-[0.2em] text-white/90">导航</span>
                         </div>
                         <NavGroup group={LOCAL_HOST_GROUP} trailing={<FileTransferCard onClick={handleOpenTransfer} runningTaskCount={runningTaskCount} />} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
-                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} onOpenServerConfig={handleOpenServerConfig} serverConfigOpened={isWindowOpened('server-config')} />
+                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} onOpenServerConfig={handleOpenServerConfig} onCloseServerConfig={() => { const w = windows.find((ww) => ww.type === 'server-config'); if (w) closeWindow(w.id); }} serverConfigOpened={isWindowOpened('server-config')} />
                         {NAV_GROUPS.map((group) => (
                             <NavGroup key={group.id} group={group} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
                         ))}
@@ -426,7 +426,7 @@ function PlaceholderWindow({ title, icon, onMinimize, onClose }) {
     );
 }
 
-function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, onOpenServerConfig, serverConfigOpened = false }) {
+function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, onOpenServerConfig, onCloseServerConfig, serverConfigOpened = false }) {
     const dotClass = isConnecting ? 'bg-yellow-400 shadow-[0_0_8px_rgba(250,204,21,0.9)]' : connected ? 'bg-green-400 shadow-[0_0_8px_rgba(74,222,128,0.9)]' : 'bg-gray-400';
     const statusText = isConnecting ? '连接中...' : connected ? (currentServer ? `${currentServer.username || ''}@${currentServer.host || ''}` : '已连接') : '未连接';
     const isHostHighlighted = isConnecting || connected;
@@ -454,6 +454,18 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                     title="服务器配置 / Slurm 信息"
                     className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${serverConfigOpened ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5'}`}
                 >
+                    {serverConfigOpened && (
+                        <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(event) => { event.stopPropagation(); onCloseServerConfig?.(); }}
+                            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onCloseServerConfig?.(); } }}
+                            className="absolute top-1.5 right-1.5 w-5 h-5 flex items-center justify-center rounded-full text-white/70 hover:text-white bg-black/20 hover:bg-red-500/80 transition-colors cursor-pointer z-10"
+                            title="关闭服务器配置"
+                        >
+                            <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
+                        </span>
+                    )}
                     <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
                         <ServerConfigIcon className="w-7 h-7" />
                     </span>
