@@ -33,30 +33,6 @@ export function initRunDatabase() {
         await exec(instance, 'PRAGMA synchronous = NORMAL');
         await exec(instance, 'PRAGMA foreign_keys = ON');
         await exec(instance, SCHEMA_SQL);
-        const columns = await new Promise((resolve, reject) => {
-            instance.all('PRAGMA table_info(run_session)', (err, rows) => (err ? reject(err) : resolve(rows || [])));
-        });
-        if (!columns.some((column) => column.name === 'source_run_id')) {
-            await executeOn(instance, 'ALTER TABLE run_session ADD COLUMN source_run_id TEXT');
-        }
-        if (!columns.some((column) => column.name === 'signature')) {
-            await executeOn(instance, 'ALTER TABLE run_session ADD COLUMN signature TEXT');
-        }
-        const slurmColumns = await new Promise((resolve, reject) => {
-            instance.all('PRAGMA table_info(run_slurm_job)', (err, rows) => (err ? reject(err) : resolve(rows || [])));
-        });
-        if (!slurmColumns.some((column) => column.name === 'heartbeat_file')) {
-            await executeOn(instance, 'ALTER TABLE run_slurm_job ADD COLUMN heartbeat_file TEXT');
-        }
-        const taskColumns = await new Promise((resolve, reject) => {
-            instance.all('PRAGMA table_info(run_task)', (err, rows) => (err ? reject(err) : resolve(rows || [])));
-        });
-        if (!taskColumns.some((column) => column.name === 'branch_no')) {
-            await executeOn(instance, 'ALTER TABLE run_task ADD COLUMN branch_no INTEGER');
-        }
-        if (!taskColumns.some((column) => column.name === 'branch_value')) {
-            await executeOn(instance, 'ALTER TABLE run_task ADD COLUMN branch_value TEXT');
-        }
         await executeOn(instance, 'INSERT OR REPLACE INTO run_schema(key, value) VALUES (?, ?)', ['version', String(SCHEMA_VERSION)]);
         db = instance;
         return db;

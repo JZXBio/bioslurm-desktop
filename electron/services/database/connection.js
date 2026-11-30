@@ -409,12 +409,6 @@ export function createTables(db) {
         else console.log('✅ software_command 表已就绪');
     });
 
-    // 老库自动补列：新库上面 CREATE 已带；若已存在这条会静默失败
-    db.run(`ALTER TABLE software_command ADD COLUMN content_size INTEGER DEFAULT 0`, () => {});
-
-    // 数据来源列（老库自动补列）
-    db.run(`ALTER TABLE software_command ADD COLUMN data_source TEXT DEFAULT 'new'`, () => {});
-    
     db.run(`CREATE INDEX IF NOT EXISTS idx_software_command_type
             ON software_command(command_type)`,
         (err) => { if (err) console.warn('⚠️ idx_software_command_type:', err.message); });
