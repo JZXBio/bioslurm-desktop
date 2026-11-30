@@ -65,7 +65,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         visibleRuns,
     } = useRunList({ visible, userUuid, tab });
     const [createOpen, setCreateOpen] = useState(false);
-    const [editorWin, setEditorWin] = useState({ x: 120, y: 80, w: 520, h: 260, maximized: false, minimized: false });
+    const [editorWin, setEditorWin] = useState({ x: 120, y: 80, w: 620, h: 430, maximized: false, minimized: false });
     const [titleBarSlot, setTitleBarSlot] = useState(null);
     const runRootRef = useRef(null);
 
@@ -453,7 +453,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         setSelectedFlowRecord(null);
         setFlowSnapshot(null);
         setFlowSearch('');
-        setEditorWin((prev) => ({ ...prev, x: 120, y: 80, w: 620, h: 430, maximized: false, minimized: false }));
+        setEditorWin((prev) => ({ ...prev, maximized: false, minimized: false }));
         setFlowViewerOpen(false);
         setCreateOpen(true);
     };
@@ -506,7 +506,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         setPreSelections(config.pre_selections || {});
         setStep(1);
         setSelectedFlowRecord(null);
-        setEditorWin((prev) => ({ ...prev, x: 120, y: 80, w: 620, h: 430, maximized: false, minimized: false }));
+        setEditorWin((prev) => ({ ...prev, maximized: false, minimized: false }));
         setCreateOpen(true);
         if (run.command_flow_id) {
             try {
