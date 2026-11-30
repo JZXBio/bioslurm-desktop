@@ -37,6 +37,7 @@ function App() {
     const isConnectedRef = useRef(false);
     const quickConnectionRef = useRef({ server: null, result: null, token: 0 });
     const quickConnectionTokenRef = useRef(0);
+    const quickConnectionDoneRef = useRef(0);
     const initDesktopConfig = useDesktopConfigStore((s) => s.initConfig);
     const connectedRef = useRef(connected);
 
@@ -187,10 +188,30 @@ function App() {
                 ? firstPath.substring(0, sepIndex)
                 : '';
 
-            const maximizedManager = Array.from(
-                document.querySelectorAll('[data-desktop-window="true"][data-maximized="true"] [data-filemanager-path]')
-            ).find((el) => el.getClientRects().length > 0);
-            const remoteDir = maximizedManager?.getAttribute('data-filemanager-path') || '';
+            const visibleManagers = Array.from(
+                document.querySelectorAll('[data-filemanager-path]')
+            )
+                .filter((el) => el.getClientRects().length > 0)
+                .map((el) => {
+                    const windowEl = el.closest('[data-desktop-window="true"]');
+                    return {
+                        path: el.getAttribute('data-filemanager-path') || '',
+                        maximized: windowEl?.getAttribute('data-maximized') === 'true',
+                        zIndex: windowEl
+                            ? Number(window.getComputedStyle(windowEl).zIndex) || 0
+                            : 0,
+                    };
+                })
+                .filter((item) => item.path);
+            const maximizedManager = visibleManagers
+                .filter((item) => item.maximized)
+                .sort((a, b) => b.zIndex - a.zIndex)[0];
+            const activeManager = visibleManagers
+                .slice()
+                .sort((a, b) => b.zIndex - a.zIndex)[0];
+            const remoteDir = maximizedManager?.path
+                || activeManager?.path
+                || '';
 
             setTransferOpenIntent({
                 mode: 'local-drop',
@@ -302,6 +323,7 @@ function App() {
         if (!server) return;
         const token = quickConnectionTokenRef.current + 1;
         quickConnectionTokenRef.current = token;
+        quickConnectionDoneRef.current = 0;
         quickConnectionRef.current = { server, result: null, token };
         setQuickConnection({ status: 'connecting', error: '' });
         setIsConnecting(true);
@@ -346,10 +368,18 @@ function App() {
     const handleQuickConnectionDone = useCallback(() => {
         const { server, result, token } = quickConnectionRef.current;
         if (token !== quickConnectionTokenRef.current) return;
+        if (quickConnectionDoneRef.current === token) return;
+        quickConnectionDoneRef.current = token;
         setQuickConnection({ status: 'idle', error: '' });
         setIsConnecting(false);
         if (server) handleConnected(server, result);
     }, [handleConnected]);
+
+    useEffect(() => {
+        if (quickConnection.status !== 'success') return undefined;
+        const timer = window.setTimeout(handleQuickConnectionDone, 1600);
+        return () => window.clearTimeout(timer);
+    }, [quickConnection.status, handleQuickConnectionDone]);
 
     const handleQuickConnectionCancel = useCallback(() => {
         quickConnectionTokenRef.current += 1;
@@ -443,8 +473,13 @@ function App() {
             if (!event?.detail?.id) return;
             setActiveButton('navigate');
         };
+        const openWindowByType = () => setActiveButton('navigate');
         window.addEventListener('bioslurm-navigate-open-window', openWindow);
-        return () => window.removeEventListener('bioslurm-navigate-open-window', openWindow);
+        window.addEventListener('bioslurm-navigate-open-type', openWindowByType);
+        return () => {
+            window.removeEventListener('bioslurm-navigate-open-window', openWindow);
+            window.removeEventListener('bioslurm-navigate-open-type', openWindowByType);
+        };
     }, []);
 
     const desktopNode = useMemo(() => {
@@ -516,6 +551,8 @@ function App() {
                 onToggleNavigate={handleToggleNavigate}
                 navigateActive={activeButton === 'navigate' && !navigateInnerActive}
                 connected={connected}
+                onDisconnect={handleDisconnect}
+                onOpenServerManager={handleOpenServerManagerFromMenu}
             >
                 <div className="flex-1 flex flex-col min-h-0 bg-[#fafafa] overflow-hidden relative">
                     {connected ? desktopNode : emptyDesktopNode}
@@ -557,6 +594,7 @@ function App() {
                 error={quickConnection.error}
                 onCancel={handleQuickConnectionCancel}
                 onDone={handleQuickConnectionDone}
+                layerClassName="z-[9997]"
             />
 
             {isDragOver && (

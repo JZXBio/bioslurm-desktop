@@ -2,10 +2,10 @@
 import { useState, useEffect, useCallback, useRef, memo } from 'react';
 import LocalCodeManager from './LocalCodeManager';
 import LocalAceCodeManager from './LocalAceCodeManager';
-import TransferHistory from './TransferHistory';
 import SoftwareBase from './SoftwareBase';
 import SoftwareInterfaceWorkspace from './SoftwareInterface';
 import SoftwareRunWorkspace from './SoftwareRun';
+import ServerConfigPanel from './ServerConfig/ServerConfigPanel';
 import useTransferStore from '../../store/transferStore';
 import useSoftwareCommandStore from '../../store/softwareCommandStore';
 
@@ -14,14 +14,13 @@ import {
     LocalCodeIcon,
     LocalAceCodeIcon,
     FileTransferIcon,
-    FileTransferHistoryIcon,
     SoftwareWorkspaceIcon,
     SoftwareInterfaceIcon,
     RunIcon,
     RemoteHostIcon,
     RemoteHostConnectedIcon,
+    ServerConfigIcon,
 } from '../icons/Navigate';
-import SoftwarePanelIcon from '../icons/System/software_scanner/SoftwarePanelIcon';
 
 const NAV_GROUPS = [
     {
@@ -53,10 +52,11 @@ const WINDOW_TITLE_MAP = {
     'analysis-flow':  '命令流程', // 🔥 兜底
     'r-plot-entry':   'R作图',
     'ace-code-editor': '本地ACE编辑器',
-    'transfer-history': '传输历史',
+    'server-config': '服务器配置',
 };
 
 const CARD_SIZE_CLS = 'w-[200px] h-[120px]';
+const formatCount = (num) => (num > 99 ? '99+' : num);
 
 // ============================================================
 // 主面板组件
@@ -164,10 +164,27 @@ function NavigatePanel({
     }, [onDisconnect]);
 
     const handleOpenTransfer = useCallback(() => window.dispatchEvent(new CustomEvent('bioslurm-toggle-transfer')), []);
-    const handleOpenTransferHistory = useCallback(() => {
-        openWindow({ type: 'transfer-history', label: '传输历史', icon: SoftwarePanelIcon });
+    const handleOpenServerConfig = useCallback(() => {
+        openWindow({ type: 'server-config', label: '服务器配置', icon: ServerConfigIcon });
     }, [openWindow]);
 
+    useEffect(() => {
+        const handler = (event) => {
+            let type = event?.detail?.type;
+            if (!type) return;
+            if (type === 'analysis-flow') type = 'cmd-script';
+            const meta = {
+                'code-editor': { label: '本地代码编辑器 (Monaco)', icon: LocalCodeIcon },
+                'ace-code-editor': { label: '本地代码编辑器 (ACE)', icon: LocalAceCodeIcon },
+                'cmd-script': { label: '命令流程', icon: SoftwareWorkspaceIcon },
+                'soft-interface': { label: '软件接口', icon: SoftwareInterfaceIcon },
+                'run': { label: '运行', icon: RunIcon },
+                'server-config': { label: '服务器配置', icon: ServerConfigIcon },            }[type];
+            if (meta) openWindow({ type, label: meta.label, icon: meta.icon });
+        };
+        window.addEventListener('bioslurm-navigate-open-type', handler);
+        return () => window.removeEventListener('bioslurm-navigate-open-type', handler);
+    }, [openWindow, connected]);
     const renderWindowContent = useCallback((w) => {
         switch (w.type) {
             // 🔥 命令脚本 / 流程统一进新的 SoftwareBase 工作区（外壳只负责标题栏与最小化/关闭）
@@ -187,8 +204,6 @@ function NavigatePanel({
                 return <LocalCodeManager visible={visible} active={activeId === w.id} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
             case 'ace-code-editor': 
                 return <LocalAceCodeManager visible={visible} active={activeId === w.id} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} />;
-            case 'transfer-history': 
-                return <TransferHistory visible={visible} active={activeId === w.id} onMinimize={minimizeActiveWindow} onClose={() => closeWindow(w.id)} server={currentServer} />;
             case 'soft-interface':
                 return (
                     <WorkspaceWindow
@@ -208,7 +223,20 @@ function NavigatePanel({
                         onMinimize={minimizeActiveWindow}
                         onClose={() => closeWindow(w.id)}
                     >
-                        <SoftwareRunWorkspace visible={visible} />
+                        <SoftwareRunWorkspace visible={visible} connected={connected} />
+                    </WorkspaceWindow>
+                );
+            case 'server-config':
+                return (
+                    <WorkspaceWindow
+                        title="服务器配置"
+                        icon={ServerConfigIcon}
+                        onMinimize={minimizeActiveWindow}
+                        onClose={() => closeWindow(w.id)}
+                    >
+                        {connected
+                            ? <ServerConfigPanel key={currentServer?.id || 'none'} server={currentServer} />
+                            : <DisconnectedWindow text="请先连接远程服务器后再使用服务器配置功能" />}
                     </WorkspaceWindow>
                 );
             case 'r-plot-entry':
@@ -326,8 +354,8 @@ function NavigatePanel({
                             <svg viewBox="0 0 24 24" className="w-4 h-4 text-white/85" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13" /><path d="M22 2l-7 20-4-9-9-4 20-7z" /></svg>
                             <span className="text-base font-semibold tracking-[0.2em] text-white/90">导航</span>
                         </div>
-                        <NavGroup group={LOCAL_HOST_GROUP} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
-                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} runningTaskCount={runningTaskCount} onOpenTransfer={handleOpenTransfer} onOpenTransferHistory={handleOpenTransferHistory} />
+                        <NavGroup group={LOCAL_HOST_GROUP} trailing={<FileTransferCard onClick={handleOpenTransfer} runningTaskCount={runningTaskCount} />} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
+                        <RemoteHostGroup connected={connected} isConnecting={isConnecting} currentServer={currentServer} onClick={onToggleServerManager} onRequestDisconnect={() => setConfirmDisconnectOpen(true)} onOpenServerConfig={handleOpenServerConfig} onCloseServerConfig={() => { const w = windows.find((ww) => ww.type === 'server-config'); if (w) closeWindow(w.id); }} serverConfigOpened={isWindowOpened('server-config')} />
                         {NAV_GROUPS.map((group) => (
                             <NavGroup key={group.id} group={group} onItemClick={openWindow} onItemClose={(item) => { const w = windows.find((ww) => ww.type === item.type); if (w) closeWindow(w.id); }} isWindowOpened={isWindowOpened} isWindowMinimized={isWindowMinimized} isWindowActive={isWindowActive} />
                         ))}
@@ -364,6 +392,14 @@ function WorkspaceWindow({ title, icon, onMinimize, onClose, children }) {
     );
 }
 
+function DisconnectedWindow({ text }) {
+    return (
+        <div className="h-full min-h-0 flex items-center justify-center bg-[#fafafa] px-6 text-center text-[13px] text-[#999]">
+            {text}
+        </div>
+    );
+}
+
 function PlaceholderWindow({ title, icon, onMinimize, onClose }) {
     const isReactIcon = typeof icon === 'function' || (icon && typeof icon === 'object');
     const IconComponent = isReactIcon ? icon : null;
@@ -390,10 +426,9 @@ function PlaceholderWindow({ title, icon, onMinimize, onClose }) {
     );
 }
 
-function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, runningTaskCount = 0, onOpenTransfer, onOpenTransferHistory }) {
+function RemoteHostGroup({ connected, isConnecting = false, currentServer, onClick, onRequestDisconnect, onOpenServerConfig, onCloseServerConfig, serverConfigOpened = false }) {
     const dotClass = isConnecting ? 'bg-yellow-400 shadow-[0_0_8px_rgba(250,204,21,0.9)]' : connected ? 'bg-green-400 shadow-[0_0_8px_rgba(74,222,128,0.9)]' : 'bg-gray-400';
     const statusText = isConnecting ? '连接中...' : connected ? (currentServer ? `${currentServer.username || ''}@${currentServer.host || ''}` : '已连接') : '未连接';
-    const formatCount = (num) => (num > 99 ? '99+' : num);
     const isHostHighlighted = isConnecting || connected;
     const hostBtnClass = isHostHighlighted ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset]';
     const hostHoverCls = isHostHighlighted ? '' : 'hover:-translate-y-0.5';
@@ -412,25 +447,45 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                     <span className="text-sm font-medium tracking-wide text-center">远程主机</span>
                     <span className={`text-[10px] leading-tight tracking-wide text-center truncate max-w-full px-1 ${isConnecting ? 'text-yellow-200/90' : connected ? 'text-green-200/90' : 'text-white/55'}`} title={statusText}>{statusText}</span>
                 </button>
-                
-                <button type="button" onClick={onOpenTransfer} title={runningTaskCount > 0 ? `文件传输（${runningTaskCount} 个进行中）` : '文件传输'} className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
-                    {runningTaskCount > 0 && <span className="absolute top-1.5 left-1.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold leading-none bg-blue-500 text-white shadow-[0_2px_6px_rgba(0,0,0,0.3)]" style={{ lineHeight: '18px' }}>{formatCount(runningTaskCount)}</span>}
+
+                <button
+                    type="button"
+                    onClick={onOpenServerConfig}
+                    title="服务器配置 / Slurm 信息"
+                    className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${serverConfigOpened ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5'}`}
+                >
+                    {serverConfigOpened && (
+                        <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(event) => { event.stopPropagation(); onCloseServerConfig?.(); }}
+                            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onCloseServerConfig?.(); } }}
+                            className="absolute top-1.5 right-1.5 w-5 h-5 flex items-center justify-center rounded-full text-white/70 hover:text-white bg-black/20 hover:bg-red-500/80 transition-colors cursor-pointer z-10"
+                            title="关闭服务器配置"
+                        >
+                            <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
+                        </span>
+                    )}
                     <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
-                        <FileTransferIcon className="w-7 h-7" />
+                        <ServerConfigIcon className="w-7 h-7" />
                     </span>
-                    <span className="text-sm font-medium tracking-wide text-center">文件传输</span>
-                    <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">{runningTaskCount > 0 ? `${runningTaskCount} 个进行中` : '暂无任务'}</span>
-                </button>
-                
-                <button type="button" onClick={onOpenTransferHistory} title="查看/管理传输历史记录（可真正删除）" className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
-                    <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
-                        <FileTransferHistoryIcon className="w-7 h-7" />
-                    </span>
-                    <span className="text-sm font-medium tracking-wide text-center">传输历史</span>
-                    <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">记录管理</span>
+                    <span className="text-sm font-medium tracking-wide text-center">服务器配置</span>
+                    <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">{connected ? 'Slurm · 使用信息' : '登录后可用'}</span>
                 </button>
             </div>
         </div>
+    );
+}
+
+function FileTransferCard({ onClick, runningTaskCount = 0 }) {
+    return (
+        <button type="button" data-toggle-target="transfer" onClick={onClick} title={runningTaskCount > 0 ? `文件传输（${runningTaskCount} 个进行中）` : '文件传输'} className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5`}>
+            {runningTaskCount > 0 && <span className="absolute top-1.5 left-1.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-semibold leading-none bg-blue-500 text-white shadow-[0_2px_6px_rgba(0,0,0,0.3)]" style={{ lineHeight: '18px' }}>{formatCount(runningTaskCount)}</span>}
+            <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
+                <FileTransferIcon className="w-7 h-7" />
+            </span>
+            <span className="text-sm font-medium tracking-wide text-center">文件传输</span>
+        </button>
     );
 }
 
@@ -452,7 +507,7 @@ function DisconnectConfirm({ server, onConfirm, onCancel }) {
     );
 }
 
-function NavGroup({ group, onItemClick, onItemClose, isWindowOpened, isWindowMinimized, isWindowActive }) {
+function NavGroup({ group, onItemClick, onItemClose, isWindowOpened, isWindowMinimized, isWindowActive, trailing = null }) {
     const hasItems = Array.isArray(group.items) && group.items.length > 0;
     return (
         <div className="flex flex-col gap-3">
@@ -467,6 +522,7 @@ function NavGroup({ group, onItemClick, onItemClose, isWindowOpened, isWindowMin
                         const minimized = isWindowMinimized(item.type);
                         return <NavItem key={item.id} item={item} highlight={opened} showClose={opened && minimized} onClick={() => onItemClick(item)} onClose={() => onItemClose(item)} />;
                     })}
+                    {trailing}
                 </div>
             )}
         </div>

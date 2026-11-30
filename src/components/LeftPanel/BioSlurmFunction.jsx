@@ -9,6 +9,7 @@ import {
     RunIcon,
     RemoteHostIcon,
     RemoteHostConnectedIcon,
+    ServerConfigIcon,
 } from '../icons/Navigate';
 
 const WINDOW_ICONS = {
@@ -18,6 +19,7 @@ const WINDOW_ICONS = {
     'analysis-flow': SoftwareWorkspaceIcon,
     'soft-interface': SoftwareInterfaceIcon,
     'run': RunIcon,
+    'server-config': ServerConfigIcon,
 };
 
 const WINDOW_LABELS = {
@@ -27,9 +29,10 @@ const WINDOW_LABELS = {
     'analysis-flow': '命令流程',
     'soft-interface': '软件接口',
     'run': '运行',
+    'server-config': '服务器配置',
 };
 
-const WINDOW_ORDER = ['cmd-script', 'analysis-flow', 'soft-interface', 'run', 'code-editor', 'ace-code-editor'];
+const WINDOW_ORDER = ['cmd-script', 'analysis-flow', 'soft-interface', 'run', 'server-config', 'code-editor', 'ace-code-editor'];
 const WINDOW_SHORT_LABELS = {
     'code-editor': 'Monaco',
     'ace-code-editor': 'ACE',
@@ -37,25 +40,42 @@ const WINDOW_SHORT_LABELS = {
     'analysis-flow': '命令流程',
     'soft-interface': '软件接口',
     'run': '运行',
+    'server-config': '服务器配置',
 };
 const LAYOUT_LS_KEY = 'bioslurm_left_rail_collapsed';
+const RAIL_HIDDEN_LS_KEY = 'bioslurm_left_rail_hidden';
 const RAIL_MODE_LS_KEY = 'bioslurm_left_rail_mode';
+const RAIL_ICON_SCOPE_LS_KEY = 'bioslurm_left_rail_icon_scope';
+const RAIL_ALL_TYPES = ['code-editor', 'ace-code-editor', 'cmd-script', 'soft-interface', 'run', 'server-config'];
 
 function readCollapsed() {
     try { return localStorage.getItem(LAYOUT_LS_KEY) === '1'; } catch { return false; }
+}
+
+function readRailHidden() {
+    try { return localStorage.getItem(RAIL_HIDDEN_LS_KEY) === '1'; } catch { return false; }
 }
 
 function readRailMode() {
     try { return localStorage.getItem(RAIL_MODE_LS_KEY) === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
 }
 
-function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false }) {
+function readRailIconScope() {
+    try { return localStorage.getItem(RAIL_ICON_SCOPE_LS_KEY) === 'open' ? 'open' : 'all'; } catch { return 'all'; }
+}
+
+function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false, onDisconnect, onOpenServerManager }) {
     const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
+    const [isHidden, setIsHidden] = useState(readRailHidden);
     const [railMode, setRailMode] = useState(readRailMode);
+    const [railIconScope, setRailIconScope] = useState(readRailIconScope);
     const [openWindows, setOpenWindows] = useState([]);
     const [activeId, setActiveId] = useState(null);
     const [pageVisible, setPageVisible] = useState(false);
     const [railMenu, setRailMenu] = useState(null);
+    const [layoutMenu, setLayoutMenu] = useState(null);
+    const [railServerMenu, setRailServerMenu] = useState(null);
+    const [hideRailConfirm, setHideRailConfirm] = useState(false);
 
     const applyCollapsed = (value) => {
         setIsCollapsed(value);
@@ -65,19 +85,39 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
         } catch { /* ignore */ }
     };
 
+    const applyRailHidden = (value) => {
+        setIsHidden(value);
+        try {
+            if (value) localStorage.setItem(RAIL_HIDDEN_LS_KEY, '1');
+            else localStorage.removeItem(RAIL_HIDDEN_LS_KEY);
+        } catch { /* ignore */ }
+        if (!value) applyCollapsed(false);
+    };
+
     const applyRailMode = (value) => {
         const next = value === 'labeled' ? 'labeled' : 'compact';
         setRailMode(next);
         try { localStorage.setItem(RAIL_MODE_LS_KEY, next); } catch { /* ignore */ }
     };
 
+    const applyRailIconScope = (value) => {
+        const next = value === 'all' ? 'all' : 'open';
+        setRailIconScope(next);
+        try { localStorage.setItem(RAIL_ICON_SCOPE_LS_KEY, next); } catch { /* ignore */ }
+    };
+
     useEffect(() => {
         const reset = () => {
             applyCollapsed(false);
+            applyRailHidden(false);
             applyRailMode('compact');
+            applyRailIconScope('all');
         };
         const applyMode = (event) => {
             if (event?.detail?.railMode) applyRailMode(event.detail.railMode);
+            if (event?.detail?.railIconScope) applyRailIconScope(event.detail.railIconScope);
+            if (event?.detail?.railCollapsed !== undefined) applyCollapsed(!!event.detail.railCollapsed);
+            if (event?.detail?.railHidden !== undefined) applyRailHidden(!!event.detail.railHidden);
         };
         window.addEventListener('bioslurm-reset-layout', reset);
         window.addEventListener('bioslurm-layout-changed', applyMode);
@@ -120,17 +160,27 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
         .filter((win) => WINDOW_ICONS[win.type])
         .sort((a, b) => WINDOW_ORDER.indexOf(a.type) - WINDOW_ORDER.indexOf(b.type));
 
+    const railItems = railIconScope === 'all'
+        ? RAIL_ALL_TYPES.map((type) => {
+            const open = openWindows.find((win) => win.type === type)
+                || (type === 'cmd-script' ? openWindows.find((win) => win.type === 'analysis-flow') : null);
+            return open
+                ? { ...open, type }
+                : { id: `closed:${type}`, type, title: WINDOW_LABELS[type] || type, closed: true };
+        })
+        : visibleWindows;
+
     useEffect(() => {
-        const hasContent = openWindows.some((win) => WINDOW_ICONS[win.type]);
-        const width = !hasContent || isCollapsed ? 0 : (railMode === 'labeled' ? 64 : 48);
+        const hasContent = railItems.length > 0;
+        const width = !hasContent || isCollapsed || isHidden ? 0 : (railMode === 'labeled' ? 64 : 48);
         document.documentElement.style.setProperty('--bioslurm-rail-width', `${width}px`);
-    }, [openWindows, isCollapsed, railMode]);
+    }, [railItems.length, isCollapsed, isHidden, railMode]);
 
     useEffect(() => () => {
         document.documentElement.style.setProperty('--bioslurm-rail-width', '0px');
     }, []);
 
-    if (visibleWindows.length === 0) return null;
+    if (isHidden || railItems.length === 0) return null;
 
     if (isCollapsed) {
         return (
@@ -150,8 +200,13 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
         <div className={`group relative ${railMode === 'labeled' ? 'w-16' : 'w-12'} bg-[#1a1a1a] border-r border-[#2d2d2d] flex flex-col items-center py-0 gap-0 flex-shrink-0`}>
             <button
                 onClick={() => applyCollapsed(true)}
+                onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setLayoutMenu({ x: event.clientX, y: event.clientY });
+                }}
                 className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-4 h-8 flex items-center justify-center rounded-r bg-[#242424] text-gray-500 opacity-0 group-hover:opacity-100 hover:text-gray-200 hover:bg-[#333333] transition-opacity"
-                title="折叠"
+                title="折叠（右键布局设置）"
             >
                 <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6.5,1.5 3,5 6.5,8.5" /></svg>
             </button>
@@ -172,9 +227,15 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
             <button
                 type="button"
                 onClick={() => onToggleServerManager?.()}
+                onContextMenu={(event) => {
+                    if (!connected) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setRailServerMenu({ x: event.clientX, y: event.clientY });
+                }}
                 title="远程主机"
-                style={{ order: 2 }}
-                className={`mb-1 border-b border-[#2d2d2d] ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${serverManagerActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
+                style={{ order: 20 }}
+                className={`mb-1 ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${serverManagerActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
             >
                 {connected
                     ? <RemoteHostConnectedIcon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />
@@ -183,24 +244,30 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                     <span className="text-[10px] leading-none whitespace-nowrap">远程</span>
                 )}
             </button>
-            {visibleWindows.map((win) => {
+            <div style={{ order: 15 }} className="w-8 border-t border-[#3a3a3a] my-1 flex-shrink-0" />
+            {railItems.map((win) => {
                 const Icon = WINDOW_ICONS[win.type];
-                const active = pageVisible && win.id === activeId;
+                const active = !win.closed && pageVisible && win.id === activeId;
                 return (
                     <button
                         key={win.id}
                         type="button"
                         onClick={() => {
+                            if (win.closed) {
+                                window.dispatchEvent(new CustomEvent('bioslurm-navigate-open-type', { detail: { type: win.type } }));
+                                return;
+                            }
                             window.dispatchEvent(new CustomEvent('bioslurm-navigate-activate', { detail: { id: win.id } }));
                             window.dispatchEvent(new CustomEvent('bioslurm-navigate-open-window', { detail: { id: win.id } }));
                         }}
                         onContextMenu={(e) => {
+                            if (win.closed) return;
                             e.preventDefault();
                             e.stopPropagation();
                             setRailMenu({ x: e.clientX, y: e.clientY, win });
                         }}
                         className={`${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${active ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
-                        style={{ order: (win.type === 'code-editor' || win.type === 'ace-code-editor') ? 1 : 3 }}
+                        style={{ order: win.type === 'server-config' ? 20 : (win.type === 'code-editor' || win.type === 'ace-code-editor') ? 10 : 30 }}
                         title={WINDOW_LABELS[win.type] || win.title || '窗口'}
                     >
                         <Icon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />
@@ -210,6 +277,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                     </button>
                 );
             })}
+            <div style={{ order: 25 }} className="w-8 border-t border-[#3a3a3a] my-1 flex-shrink-0" />
             {railMenu && createPortal(
                 <div
                     data-rail-menu
@@ -239,6 +307,114 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                         }}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
                     >关闭</button>
+                </div>,
+                document.body
+            )}
+            {railServerMenu && createPortal(
+                <div
+                    className="fixed inset-0 z-[2147483604]"
+                    onMouseDown={() => setRailServerMenu(null)}
+                    onContextMenu={(event) => { event.preventDefault(); setRailServerMenu(null); }}
+                >
+                    <div
+                        className="absolute min-w-[90px] bg-[#f5f5f5] border border-[#d0d0d0] shadow-2xl select-none overflow-hidden"
+                        style={{
+                            left: Math.max(4, Math.min(railServerMenu.x, window.innerWidth - 104)),
+                            top: Math.max(4, Math.min(railServerMenu.y, window.innerHeight - 70)),
+                        }}
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onContextMenu={(event) => event.preventDefault()}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => { setRailServerMenu(null); onDisconnect?.(); }}
+                            className="w-full block px-1 py-1 text-sm text-center text-[#333333] hover:bg-[#e0e0e0] transition-colors cursor-pointer"
+                        >断开连接</button>
+                        <button
+                            type="button"
+                            onClick={() => { setRailServerMenu(null); onOpenServerManager?.(); }}
+                            className="w-full block px-1 py-1 text-sm text-center text-[#333333] hover:bg-[#e0e0e0] transition-colors cursor-pointer"
+                        >信息查看</button>
+                    </div>
+                </div>,
+                document.body
+            )}
+            {layoutMenu && createPortal(
+                <div
+                    className="fixed inset-0 z-[2147483604]"
+                    onMouseDown={() => setLayoutMenu(null)}
+                >
+                    <div
+                        className="absolute w-[220px] rounded-lg border border-[#4a4a4a] bg-[#252526] shadow-2xl p-2"
+                        style={{
+                            left: Math.max(4, Math.min(layoutMenu.x, window.innerWidth - 228)),
+                            top: Math.max(4, Math.min(layoutMenu.y, window.innerHeight - 172)),
+                        }}
+                        onMouseDown={(event) => event.stopPropagation()}
+                    >
+                        <div className="px-1 pb-1.5 text-[10px] text-gray-500">布局</div>
+                        <div className="grid grid-cols-2 gap-1">
+                            <button
+                                type="button"
+                                onClick={() => { applyRailHidden(false); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${!isHidden ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                            >显示左侧栏</button>
+                            <button
+                                type="button"
+                                onClick={() => { setLayoutMenu(null); setHideRailConfirm(true); }}
+                                className="h-7 px-1.5 rounded border border-[#4a4a4a] bg-[#333333] text-[11px] text-gray-300 hover:bg-[#3d3d3d]"
+                            >隐藏左侧栏</button>
+                            <button
+                                type="button"
+                                onClick={() => { applyRailMode('compact'); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railMode === 'compact' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                            >紧凑图标</button>
+                            <button
+                                type="button"
+                                onClick={() => { applyRailMode('labeled'); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railMode === 'labeled' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                            >大图标 + 名称</button>
+                            <button
+                                type="button"
+                                onClick={() => { applyRailIconScope('open'); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railIconScope === 'open' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                            >仅当前打开</button>
+                            <button
+                                type="button"
+                                onClick={() => { applyRailIconScope('all'); setLayoutMenu(null); }}
+                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railIconScope === 'all' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                            >显示所有图标</button>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
+            {hideRailConfirm && createPortal(
+                <div
+                    className="fixed inset-0 z-[2147483605] flex items-center justify-center bg-black/50"
+                    onMouseDown={() => setHideRailConfirm(false)}
+                >
+                    <div
+                        className="w-[360px] rounded-lg border border-[#4a4a4a] bg-[#2d2d30] p-4 shadow-2xl"
+                        onMouseDown={(event) => event.stopPropagation()}
+                    >
+                        <h3 className="text-sm font-semibold text-gray-200">隐藏左侧栏</h3>
+                        <p className="mt-2 text-[12px] leading-5 text-gray-400">
+                            隐藏后，您可以在标题栏 → 设置 → 布局中重新显示左侧栏。
+                        </p>
+                        <div className="mt-4 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setHideRailConfirm(false)}
+                                className="px-3 h-7 rounded border border-[#4a4a4a] bg-[#333333] text-[12px] text-gray-300 hover:bg-[#3d3d3d]"
+                            >取消</button>
+                            <button
+                                type="button"
+                                onClick={() => { setHideRailConfirm(false); applyRailHidden(true); }}
+                                className="px-3 h-7 rounded bg-[#4a90d9] text-[12px] text-white hover:bg-[#3a7bc8]"
+                            >隐藏左侧栏</button>
+                        </div>
+                    </div>
                 </div>,
                 document.body
             )}
