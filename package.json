@@ -1,7 +1,7 @@
 {
     "name": "BioSlurm",
     "private": true,
-    "version": "0.0.0",
+    "version": "1.0.0",
     "description": "BioSlurm - 生物信息学远程工作平台",
     "author": "JZXBio",
     "license": "Apache-2.0",
