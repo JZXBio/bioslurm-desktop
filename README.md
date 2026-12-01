@@ -2,12 +2,6 @@
 
 生物信息学远程工作平台，Electron + React + Vite。通过 SSH 连接 Linux 集群，在桌面式界面里使用文件管理、终端、代码编辑、Slurm 任务和文件传输。
 
-## 社区网站
-
-```text
-http://101.43.54.196:3001/
-```
-
 ## 下载安装（Windows）
 
 适用于 **Windows 10 / Windows 11 64 位**。
@@ -75,16 +69,14 @@ public/         图标与壁纸资源
 - `bioslurm.db` 使用 WAL，运行中不要直接复制 `.db` 做备份；先退出所有实例。
 - 不要把共享数据库放到 SMB/NFS/OneDrive 同步目录。
 - 远端 agent 按客户端实例隔离在 `~/.bioslurm/instances/<clientId>/`。
+- 安全问题请参阅 [SECURITY.md](SECURITY.md)，不要公开提交漏洞细节。
 
-## 许可证
+## 命令流程样例共享
 
-Copyright 2026 JZXBio
+示例站点：
 
-本项目使用 [Apache License 2.0](LICENSE) 授权。
+```text
+http://101.43.54.196:3001/
+```
 
-- 允许使用、修改、分发和商业使用；
-- 需要保留版权、许可证和 NOTICE 声明；
-- 需要保留第三方组件的许可证声明，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
-- BioSlurm 名称、Logo 和相关品牌素材归 JZXBio 所有，Apache-2.0 不授予商标使用权。
-
-安全问题请参阅 [SECURITY.md](SECURITY.md)，不要公开提交漏洞细节。
+命令流程可以导出为文件实现用户间分享，也可以公开上传到该网站。
