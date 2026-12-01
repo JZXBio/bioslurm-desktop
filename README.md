@@ -2,6 +2,12 @@
 
 生物信息学远程工作平台，Electron + React + Vite。通过 SSH 连接 Linux 集群，在桌面式界面里使用文件管理、终端、代码编辑、Slurm 任务和文件传输。
 
+## 社区网站
+
+```text
+http://101.43.54.196:3001/
+```
+
 ## 下载安装（Windows）
 
 适用于 **Windows 10 / Windows 11 64 位**。
