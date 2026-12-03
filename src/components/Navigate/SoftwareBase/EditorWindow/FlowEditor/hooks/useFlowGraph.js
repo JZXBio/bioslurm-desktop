@@ -214,8 +214,11 @@ export default function useFlowGraph() {
                 if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow' && sourceNode?.node_type !== 'input') return prev;
             }
             if (sourceNode?.node_type === 'extractor' && targetNode?.node_type === 'extractor') return prev;
+            const directRouteEdge = sourceNode?.snapshot?.branchKind === 'route_split'
+                && targetNode?.snapshot?.branchKind === 'route_merge';
             if ((sourceNode?.node_type === 'branch' || sourceNode?.snapshot?.kind === 'branch')
-                && (targetNode?.node_type === 'branch' || targetNode?.snapshot?.kind === 'branch')) return prev;
+                && (targetNode?.node_type === 'branch' || targetNode?.snapshot?.kind === 'branch')
+                && !directRouteEdge) return prev;
             if ((sourceNode?.snapshot?.branchKind === 'route_split')
                 && (targetNode?.node_type === 'command' || targetNode?.node_type === 'flow')
                 && prev.some((edge) => {

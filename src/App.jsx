@@ -482,6 +482,22 @@ function App() {
         };
     }, []);
 
+    useEffect(() => {
+        const openRemoteFileManager = (event) => {
+            if (!connected) return;
+            const cwd = String(event?.detail?.cwd || '');
+            setActiveButton('server');
+            setServerVisible(false);
+            window.setTimeout(() => {
+                window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', {
+                    detail: { cwd },
+                }));
+            }, 0);
+        };
+        window.addEventListener('bioslurm-run-open-remote-filemanager', openRemoteFileManager);
+        return () => window.removeEventListener('bioslurm-run-open-remote-filemanager', openRemoteFileManager);
+    }, [connected]);
+
     const desktopNode = useMemo(() => {
         if (!connected) return null;
         return (

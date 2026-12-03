@@ -1,7 +1,7 @@
 // src/components/Navigate/LocalCodeManager/Editor/LocalCodeDiffDialog.jsx
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { monaco, initMonaco, extToLanguage } from '../../../../services/monacoService';
+import { monaco, initMonaco, extToLanguage, fixMonacoAria } from '../../../../services/monacoService';
 import { formatTimeWithTimezoneSync } from '../../../../services/timezoneService';
 import { useTimezone } from '../../../../hooks/useTimezone';
 import SoftwarePanelIcon from '../../../icons/System/software_scanner/SoftwarePanelIcon';
@@ -31,6 +31,7 @@ function LocalCodeDiffDialog({
         if (!containerRef.current) return;
 
         const language = extToLanguage(file?.name || '');
+        let ariaObserver = null;
 
         try {
             const originalModel = monaco.editor.createModel(
@@ -68,12 +69,14 @@ function LocalCodeDiffDialog({
             });
 
             diffRef.current = diff;
+            ariaObserver = fixMonacoAria(containerRef.current);
         } catch (e) {
             console.error('❌ [LocalCodeDiffDialog] Monaco DiffEditor 初始化失败:', e);
             setError(e.message || 'DiffEditor 初始化失败');
         }
 
         return () => {
+            if (ariaObserver) ariaObserver.disconnect();
             try {
                 if (diffRef.current) {
                     diffRef.current.dispose();

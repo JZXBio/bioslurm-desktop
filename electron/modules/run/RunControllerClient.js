@@ -23,12 +23,25 @@ export async function getRemoteRunMeta(runRoot) {
     return readRemoteJson(path.posix.join(runRoot, 'run.json'), null);
 }
 
-export async function waitForController(runRoot, timeoutMs = 12000, expectedRunId = '') {
+export async function waitForController(runRoot, timeoutMs = 12000, expectedRunId = '', onProgress = null) {
     const started = Date.now();
+    let attempt = 0;
     while (Date.now() - started < timeoutMs) {
-        const status = await getControllerStatus(runRoot);
+        attempt += 1;
+        const status = await Promise.race([
+            getControllerStatus(runRoot),
+            new Promise((_, reject) => {
+                const timer = setTimeout(() => reject(new Error('读取 Controller 状态超时')), 4000);
+                timer.unref?.();
+            }),
+        ]).catch(() => ({ state: null, heartbeat: null }));
         const matches = !expectedRunId || status.state?.runId === expectedRunId;
-        if (status.state && matches) return status;
+        const stateStatus = String(status.state?.status || '');
+        const heartbeatFresh = Number(status.heartbeat?.updatedAt) > 0
+            && Date.now() - Number(status.heartbeat.updatedAt) < 15000;
+        const startedLike = ['running', 'starting', 'preparing', 'completed', 'failed', 'canceled'].includes(stateStatus);
+        if (status.state && matches && (startedLike || heartbeatFresh)) return status;
+        try { onProgress?.(attempt, Date.now() - started, status); } catch { /* ignore */ }
         await new Promise((resolve) => setTimeout(resolve, 700));
     }
     const bootLog = await tailRemoteFile(path.posix.join(runRoot, 'controller.boot.log'), 30).catch(() => '');

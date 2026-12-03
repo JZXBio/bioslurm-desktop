@@ -7,6 +7,10 @@ import {
 import { normalizeDefaultValue } from './index';
 
 export function normalizeTag(t) {
+    if (t && t.type === 'executor') {
+        // Main commands are independent from text positions.
+        return { ...t, start: -1, end: -1, manual: true };
+    }
     if (!t || t.type !== 'param_var') return t;
     const { referenceValues, referenceValue, notes, ...rest } = t;
     return {

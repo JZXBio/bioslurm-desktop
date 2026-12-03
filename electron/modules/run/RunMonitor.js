@@ -343,6 +343,13 @@ export async function refreshRun(id) {
         last_heartbeat_at: heartbeat?.updatedAt || session.last_heartbeat_at,
         error: state.error || session.error,
     };
+    const latestSession = await getRunSession(id);
+    if (latestSession && TERMINAL.has(latestSession.status) && !TERMINAL.has(nextSession.status)) {
+        return latestSession;
+    }
+    if (session.status !== 'pending' && nextSession.status === 'pending') {
+        return session;
+    }
     if (TERMINAL.has(nextSession.status)) nextSession.finished_at = state.finishedAt || Date.now();
     const updated = await updateRunSession(id, nextSession);
     if (session.status !== updated.status) {

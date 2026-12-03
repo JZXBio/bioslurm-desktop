@@ -4,6 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { createPortal } from 'react-dom';
 import { formatRelativeTime } from '../SoftwareBase/utils/time';
 import { formatContentSize } from '../SoftwareBase/utils/size';
+import InlineClearButton from '../SoftwareBase/shared/InlineClearButton';
 import SoftwareCard from './components/SoftwareCard';
 import SoftwareList from './components/SoftwareList';
 import SoftwareContextMenu from './components/SoftwareContextMenu';
@@ -41,6 +42,36 @@ function clearAfterStep(draft, step) {
     return next;
 }
 
+const INTERFACE_HISTORY_LS_KEY = 'bioslurm_software_interface_history';
+const INTERFACE_HISTORY_LS_VERSION = 1;
+const INTERFACE_HISTORY_MAX = 10;
+
+function loadInterfaceHistory() {
+    try {
+        const raw = localStorage.getItem(INTERFACE_HISTORY_LS_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!parsed || parsed._v !== INTERFACE_HISTORY_LS_VERSION) return [];
+        if (!Array.isArray(parsed.items)) return [];
+        return parsed.items
+            .filter((item) => item && item.id)
+            .slice(0, INTERFACE_HISTORY_MAX);
+    } catch {
+        return [];
+    }
+}
+
+function saveInterfaceHistory(items) {
+    try {
+        localStorage.setItem(INTERFACE_HISTORY_LS_KEY, JSON.stringify({
+            _v: INTERFACE_HISTORY_LS_VERSION,
+            items: (items || []).slice(0, INTERFACE_HISTORY_MAX),
+        }));
+    } catch {
+        /* ignore */
+    }
+}
+
 export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const userUuid = (() => {
         try { return localStorage.getItem('bioslurm_user_uuid') || ''; } catch { return ''; }
@@ -61,7 +92,9 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const [keyword, setKeyword] = useState('');
     const [software, setSoftware] = useState([]);
     const [windows, setWindows] = useState([]);
-    const [history, setHistory] = useState([]);
+    const [history, setHistory] = useState(() => loadInterfaceHistory());
+    const [hoverHistory, setHoverHistory] = useState(false);
+    const effectiveHistory = connected ? history : [];
     const [flowPickerOpen, setFlowPickerOpen] = useState(false);
     const [flowPickerMode, setFlowPickerMode] = useState('pending');
     const [deepFlow, setDeepFlow] = useState(null);
@@ -78,6 +111,10 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const [deepDetect, setDeepDetect] = useState({ loading: false, error: '', note: '', logs: [], progress: null });
     const deepCancelRef = useRef(false);
     const deepSessionRef = useRef(0);
+
+    useEffect(() => {
+        saveInterfaceHistory(history);
+    }, [history]);
     const engineSessionRef = useRef(0);
     const [registerOpen, setRegisterOpen] = useState(false);
     const [registerCloseConfirm, setRegisterCloseConfirm] = useState(false);
@@ -2261,14 +2298,14 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         type="button"
                         onClick={() => openEditor('software', null)}
                         disabled={!connected}
-                        className={`flex-1 py-1.5 rounded text-[12px] text-white transition-colors whitespace-nowrap shadow-sm ${connected ? 'bg-[#4a90d9] hover:bg-[#3a7bc8]' : 'bg-[#c8c8c8] cursor-not-allowed'}`}
+                        className={`flex-1 h-[30px] inline-flex items-center justify-center rounded text-[12px] text-white transition-colors whitespace-nowrap shadow-sm ${connected ? 'bg-[#4a90d9] hover:bg-[#3a7bc8]' : 'bg-[#c8c8c8] cursor-not-allowed'}`}
                         title={connected ? '新建软件接口' : '请先连接远程服务器'}
                     >＋ 软件接口</button>
                     <button
                         type="button"
                         onClick={openRegisterModal}
                         disabled={!connected}
-                        className={`shrink-0 px-2 py-1.5 rounded text-[12px] border whitespace-nowrap transition-colors ${connected ? 'text-[#3f7fbf] border-[#a9c7e4] bg-white hover:bg-[#eef5ff]' : 'bg-[#c8c8c8] border-[#c8c8c8] text-[#f5f5f5] cursor-not-allowed'}`}
+                        className={`shrink-0 h-[30px] inline-flex items-center justify-center px-2 rounded text-[12px] border whitespace-nowrap transition-colors ${connected ? 'text-[#3f7fbf] border-[#a9c7e4] bg-white hover:bg-[#eef5ff]' : 'bg-[#c8c8c8] border-[#c8c8c8] text-[#f5f5f5] cursor-not-allowed'}`}
                         title={connected ? '自动检测' : '请先连接远程服务器'}
                     >自动检测</button>
                 </div>
@@ -2294,29 +2331,32 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 </div>
 
                 <div ref={sidebarSplitRef} className="flex-1 min-h-0 flex flex-col">
-                <div style={{ flex: `${sidebarSplitPct} 1 0%` }} className="border-t border-[#d0d0d0] min-h-0 flex flex-col">
-                    <div className="px-2 py-1.5 flex items-center justify-between flex-shrink-0">
-                        <span className="text-[12px] text-[#666] font-medium">历史编辑</span>
-                        <div className="flex items-center gap-2">
-                            <span className="text-[11px] text-[#999]">{history.length}/10</span>
-                            {history.length > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => setHistory([])}
-                                    className="text-[11px] text-[#888] hover:text-[#b03030]"
-                                    title="清空历史编辑"
-                                >清空</button>
-                            )}
+                <div
+                    style={{ flex: `${sidebarSplitPct} 1 0%` }}
+                    className="border-t border-[#d0d0d0] min-h-0 flex flex-col"
+                    onMouseEnter={() => setHoverHistory(true)}
+                    onMouseLeave={() => setHoverHistory(false)}
+                >
+                    <div className="px-3 pt-2 pb-1 flex items-center justify-between flex-shrink-0 select-none">
+                        <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">历史编辑</span>
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-[#aaaaaa]">{effectiveHistory.length}/10</span>
+                            <InlineClearButton
+                                visible={hoverHistory && effectiveHistory.length > 0}
+                                label="清空历史"
+                                confirmLabel="确认清空？"
+                                onClear={() => setHistory([])}
+                            />
                         </div>
                     </div>
                     <div className="flex-1 overflow-y-auto thin-scrollbar px-1 pb-1">
-                        {history.length === 0 && (
+                        {effectiveHistory.length === 0 && (
                             <div className="flex flex-col items-center justify-center h-full text-gray-400 select-none py-8">
-                                <div className="text-[12px]">还没有编辑历史</div>
-                                <div className="text-[12px] mt-1 text-center px-4">保存软件接口后会记录在这里</div>
+                                <div className="text-[12px]">{!connected ? '请先连接远程服务器' : '还没有编辑历史'}</div>
+                                {connected && <div className="text-[12px] mt-1 text-center px-4">保存软件接口后会记录在这里</div>}
                             </div>
                         )}
-                        {history.map((h) => (
+                        {effectiveHistory.map((h) => (
                             <div
                                 key={h.id}
                                 role="button"

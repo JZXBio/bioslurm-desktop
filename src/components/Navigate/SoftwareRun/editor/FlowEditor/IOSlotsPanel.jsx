@@ -211,6 +211,13 @@ export default function IOSlotsPanel({
     onPlaceholderOverride,
     extractorSourceNode,
     branchSelect,
+    directRoute = false,
+    directFromSlots = [],
+    directToSlots = [],
+    directFromLabel = 'A',
+    directToLabel = 'B',
+    directFromIsInput = false,
+    directToIsOutput = false,
     onExtractorChange,
     onCreateExtractorOutput,
     onDeleteExtractorOutput,
@@ -227,14 +234,19 @@ export default function IOSlotsPanel({
 
     const aNode = mode === 'edge' ? fromNode : node;
     const bNode = mode === 'edge' ? toNode : node;
-    const aSlots = slotsOf(aNode);
-    const bSlots = slotsOf(bNode);
+    const isDirectRoute = mode === 'edge' && directRoute;
+    const aSlots = isDirectRoute
+        ? (directFromIsInput ? { inputs: directFromSlots, outputs: [] } : { inputs: [], outputs: directFromSlots })
+        : slotsOf(aNode);
+    const bSlots = isDirectRoute
+        ? (directToIsOutput ? { inputs: [], outputs: directToSlots } : { inputs: directToSlots, outputs: [] })
+        : slotsOf(bNode);
 
     const isInputSource = mode === 'input-source';
     const isOutputSource = mode === 'output-source';
 
-    const aIsInputNode = aNode?.node_type === 'input';
-    const bIsOutputNode = bNode?.node_type === 'output';
+    const aIsInputNode = isDirectRoute ? directFromIsInput : (aNode?.node_type === 'input');
+    const bIsOutputNode = isDirectRoute ? directToIsOutput : (bNode?.node_type === 'output');
     const listA = mode === 'output' ? []
         : (mode === 'edge'
             ? (aIsInputNode ? aSlots.inputs : aSlots.outputs)
@@ -679,15 +691,15 @@ export default function IOSlotsPanel({
         </span>
     ) : mode === 'edge' ? (
         <>
-            <span className="truncate min-w-0">{aIsInputNode ? '输入(整个流程)' : (fromNode?.snapshot?.name || 'A')}</span>
+            <span className="truncate min-w-0">{isDirectRoute ? directFromLabel : (aIsInputNode ? '输入(整个流程)' : (fromNode?.snapshot?.name || 'A'))}</span>
             <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
             {viaNode && (
                 <>
-                    <span className="truncate min-w-0">{viaNode?.snapshot?.name || '分歧'}</span>
+                    <span className="truncate min-w-0">{isDirectRoute ? '分歧（透传）' : (viaNode?.snapshot?.name || '分歧')}</span>
                     <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
                 </>
             )}
-            <span className="truncate min-w-0">{bIsOutputNode ? '输出(整个流程)' : (toNode?.snapshot?.name || 'B')}</span>
+            <span className="truncate min-w-0">{isDirectRoute ? directToLabel : (bIsOutputNode ? '输出(整个流程)' : (toNode?.snapshot?.name || 'B'))}</span>
         </>
     ) : isInputSource ? (
         <span className="truncate min-w-0">输入(整个流程)</span>
@@ -1012,8 +1024,7 @@ export default function IOSlotsPanel({
                             className="self-end px-2 py-1 text-[11px] rounded border border-[#e6c8c8] bg-[#f7e6e6] text-[#b03030] hover:bg-[#f0d6d6]"
                         >删除连线</button>
                     </div>
-                )}
-                {(listA.length > 0 || mode === 'edge') && !isInputSource && !isOutputSource && (
+                )}                {(listA.length > 0 || mode === 'edge') && !isInputSource && !isOutputSource && (
                     <div className="absolute text-[11px] font-semibold text-[#777]" style={{ left: LEFT_X, top: 12 }}>
                         {mode === 'edge' ? (aIsInputNode ? 'A · 输入' : 'A · 输出') : '输入'}
                     </div>

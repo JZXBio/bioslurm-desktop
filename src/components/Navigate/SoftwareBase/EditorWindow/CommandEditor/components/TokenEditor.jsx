@@ -606,6 +606,21 @@ export default function TokenEditor({
             }
             return;
         }
+        if (e.key === 'Enter' && !e.isComposing && !e.nativeEvent?.isComposing) {
+            e.preventDefault();
+            const root = rootRef.current;
+            const sel = window.getSelection();
+            if (!root || !sel || sel.rangeCount === 0) return;
+            const range = sel.getRangeAt(0);
+            const start = rawOffsetAt(root, range.startContainer, range.startOffset);
+            const end = rawOffsetAt(root, range.endContainer, range.endOffset);
+            if (start == null || end == null) return;
+            const next = rawValue.slice(0, start) + '\n' + rawValue.slice(end);
+            pendingCaretRef.current = start + 1;
+            skipBuildRef.current = false;
+            emitChange?.(next);
+            return;
+        }
         if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
             const sel = window.getSelection();
             if (sel && sel.rangeCount > 0) {
@@ -793,7 +808,7 @@ export default function TokenEditor({
 
     const handlePaste = (e) => {
         e.preventDefault();
-        const text = e.clipboardData?.getData('text/plain') || '';
+        const text = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n');
         if (!text) return;
         const sel = window.getSelection();
         if (!sel || sel.rangeCount === 0) return;
@@ -1042,13 +1057,12 @@ export default function TokenEditor({
                 contentEditable
                 suppressContentEditableWarning
                 spellCheck={false}
-                className={`token-editor-input absolute inset-0 outline-none font-mono text-[#333] ${compact ? 'px-1 py-0 text-[11px] overflow-x-auto overflow-y-hidden' : 'overflow-auto px-3 py-3 text-sm'}`}
+                className={`token-editor-input bioslurm-text-cursor absolute inset-0 outline-none font-mono text-[#333] ${compact ? 'px-1 py-0 text-[11px] overflow-x-auto overflow-y-hidden' : 'overflow-auto px-3 py-3 text-sm'}`}
                 style={{
                     ...(compact
                         ? { whiteSpace: 'pre', wordBreak: 'normal', lineHeight: '24px', fontFamily: 'Consolas, "Courier New", monospace' }
                         : { whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 3, fontFamily: 'Consolas, "Courier New", monospace' }),
                     zIndex: 2,
-                    cursor: 'text',
                     caretColor: '#333',
                 }}
                 onInput={emit}

@@ -724,3 +724,24 @@ export function makeModelUri(filePath) {
 }
 
 export { monaco };
+
+// Monaco 的 IME 隐藏 textarea 默认带 aria-hidden，但聚焦时会触发 Chrome 的
+// “aria-hidden on focused element” 警告。移除该属性并补上可访问名称。
+export function fixMonacoAria(container) {
+    if (!container?.querySelectorAll) return null;
+    const apply = () => {
+        container.querySelectorAll('.ime-text-area, textarea[aria-hidden="true"]').forEach((el) => {
+            el.removeAttribute('aria-hidden');
+            el.setAttribute('aria-label', '代码编辑器输入');
+        });
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(container, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['aria-hidden'],
+    });
+    return observer;
+}

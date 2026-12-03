@@ -592,6 +592,16 @@ export default function CommandEditor({
     const handleAddExecutorByText = useCallback((text) => {
         const trimmed = (text || '').trim();
         if (!trimmed) return;
+        const placeholderNames = new Set((formData.placeholders || []).map((p) => p.name));
+        const tokens = trimmed.match(/\[([A-Za-z0-9_]+)\]/g) || [];
+        if (tokens.some((token) => placeholderNames.has(token.slice(1, -1)))) {
+            setFormError('主命令不能包含占位符');
+            return;
+        }
+        if (/\{\{(CPU|RAM|GPU)\}\}/.test(trimmed)) {
+            setFormError('主命令不能包含资源标签');
+            return;
+        }
         const exists = formData.tags.some(t => t.type === 'executor' && (t.text || '').trim() === trimmed);
         if (exists) {
             setFormError(`"${trimmed}" 已存在`);
@@ -848,7 +858,7 @@ export default function CommandEditor({
         }
 
         setFormError(dropped.length > 0
-            ? `✅ 已保存，自动清理了 ${dropped.length} 个未使用的全局占位符`
+            ? `✅ 已保存，自动清理了 ${dropped.length} 个未使用的占位符`
             : '✅ 已保存');
         markClean();
         onSaved?.({ id: newId, name: formData.name, content_json: newSnapshot });
@@ -1059,7 +1069,7 @@ export default function CommandEditor({
 
                         {/* 列 2 */}
                         <div className={`flex flex-col min-w-0 ${colWidths.col2 === null ? 'flex-1' : ''}`} style={{ width: colWidths.col2 !== null ? colWidths.col2 : undefined }} data-col-key="col2">
-                            <SectionBox title="全局占位符" count={(formData.placeholders || []).length} onAdd={mutations.addPlaceholder} addTitle="添加全局占位字符" className="flex-1 min-h-0 px-2 pt-2">
+                            <SectionBox title="占位符" count={(formData.placeholders || []).length} onAdd={mutations.addPlaceholder} addTitle="添加占位符" className="flex-1 min-h-0 px-2 pt-2">
                                 <div className="h-full overflow-y-auto pr-1 thin-scrollbar">
                                     <PlaceholderList
                                         placeholders={sortedPlaceholders}

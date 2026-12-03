@@ -1,13 +1,9 @@
 // electron/ipc/fileSelector.js
-import { ipcMain, dialog } from 'electron';
+import { ipcMain, dialog, app, BrowserWindow } from 'electron';
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
 
-/**
- * 系统文件选择对话框 IPC 处理器
- * 用于让用户在本地文件系统中选择文件
- */
 export function registerFileSelectorIpc() {
 
     // 选择私钥文件（默认打开 ~/.ssh/）
@@ -32,12 +28,52 @@ export function registerFileSelectorIpc() {
         return { success: false, canceled: true };
     });
 
-    // 🆕 未来可扩展：选择文件
-    // ipcMain.handle('dialog:select-file', async () => { ... });
+    // 保存流程文件
+    ipcMain.handle('dialog:save-flow-file', async (event, payload = {}) => {
+        try {
+            const { defaultName = 'bioslurm-flows.bsflow', content = '' } = payload;
+            const win = BrowserWindow.getFocusedWindow();
+            const options = {
+                title: '导出流程文件',
+                defaultPath: path.join(app.getPath('documents'), defaultName),
+                filters: [
+                    { name: 'BioSlurm 流程文件', extensions: ['bsflow'] },
+                ],
+            };
+            const result = win
+                ? await dialog.showSaveDialog(win, options)
+                : await dialog.showSaveDialog(options);
+            if (result.canceled || !result.filePath) return { success: false, canceled: true };
+            const targetPath = result.filePath.toLowerCase().endsWith('.bsflow')
+                ? result.filePath
+                : `${result.filePath}.bsflow`;
+            await fs.promises.writeFile(targetPath, content, 'utf8');
+            return { success: true, path: targetPath };
+        } catch (error) {
+            return { success: false, error: error.message || '保存流程文件失败' };
+        }
+    });
 
-    // 🆕 未来可扩展：选择文件夹
-    // ipcMain.handle('dialog:select-folder', async () => { ... });
-
-    // 🆕 未来可扩展：保存文件
-    // ipcMain.handle('dialog:save-file', async () => { ... });
+    // 打开流程文件
+    ipcMain.handle('dialog:open-flow-file', async () => {
+        try {
+            const result = await dialog.showOpenDialog({
+                title: '导入流程文件',
+                properties: ['openFile'],
+                filters: [
+                    { name: 'BioSlurm 流程文件', extensions: ['bsflow'] },
+                ],
+            });            if (result.canceled || result.filePaths.length === 0) {
+                return { success: false, canceled: true };
+            }
+            const filePath = result.filePaths[0];
+            if (!filePath.toLowerCase().endsWith('.bsflow')) {
+                return { success: false, error: '请选择 .bsflow 流程文件' };
+            }
+            const content = await fs.promises.readFile(filePath, 'utf8');
+            return { success: true, path: filePath, content };
+        } catch (error) {
+            return { success: false, error: error.message || '读取流程文件失败' };
+        }
+    });
 }

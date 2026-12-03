@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/FlowEditor/utils/snapshot.js
 import { hashSnapshot } from './hash.js';
+import { makeEdgeKey, edgeKeyFrom, edgeKeyTo } from './edgeKey.js';
 
 export function generateNodeId() {
     return `node_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -70,7 +71,32 @@ export function reidentifyContent(content, copySourceId) {
         }))
         : content.edges;
 
-    return { ...content, nodes, edges };
+    // edge_meta 的 key 由两端节点 id 组成，节点重新编号后必须同步重写，
+    // 否则载入画布时会被当成失效边元数据丢弃（连线映射、分支条件等会丢失）。
+    let edgeMeta = content.edge_meta;
+    if (edgeMeta && typeof edgeMeta === 'object') {
+        edgeMeta = Object.fromEntries(
+            Object.entries(edgeMeta).map(([key, meta]) => {
+                const nextKey = makeEdgeKey(
+                    idMap.get(edgeKeyFrom(key)) || edgeKeyFrom(key),
+                    idMap.get(edgeKeyTo(key)) || edgeKeyTo(key)
+                );
+                let nextMeta = meta;
+                // route merge 的 branchKey 形如 "<branch node id>:<port>"，节点换 id 后必须跟着换。
+                if (meta && typeof meta === 'object' && typeof meta.branchKey === 'string') {
+                    const sep = meta.branchKey.indexOf(':');
+                    const oldNodeId = sep >= 0 ? meta.branchKey.slice(0, sep) : meta.branchKey;
+                    const suffix = sep >= 0 ? meta.branchKey.slice(sep) : '';
+                    if (idMap.has(oldNodeId)) {
+                        nextMeta = { ...meta, branchKey: `${idMap.get(oldNodeId)}${suffix}` };
+                    }
+                }
+                return [nextKey, nextMeta];
+            })
+        );
+    }
+
+    return { ...content, nodes, edges, edge_meta: edgeMeta };
 }
 
 export async function createNodeSnapshot(source, pos = { x: 0, y: 0 }) {

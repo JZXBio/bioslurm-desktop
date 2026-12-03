@@ -1,5 +1,7 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ScriptListEditor.jsx
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import ScriptCodeEditor from '../../../../../ScriptCodeEditor';
 
 /**
  * 附属脚本列表
@@ -45,9 +47,17 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
 
     const [openScript, setOpenScript] = useState(null);
     const [draft, setDraft] = useState({ name: '', content: '' });
+    const [codeEditor, setCodeEditor] = useState(null);
+    const [overlayTarget, setOverlayTarget] = useState(null);
+    const rootRef = useRef(null);
 
     const openEditor = (s) => {
         setOpenScript(s);
+        setCodeEditor(null);
+        const host = rootRef.current?.closest?.('[data-editor-content]')
+            || rootRef.current?.closest?.('[data-editor-window]')
+            || document.body;
+        setOverlayTarget(host);
         setDraft({ name: s.name, content: s.content || '' });
     };
 
@@ -65,11 +75,12 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
             }
         }
         setOpenScript(null);
+        setCodeEditor(null);
         setDraft({ name: '', content: '' });
     };
 
     return (
-        <div className="flex flex-col gap-1">
+        <div ref={rootRef} className="flex flex-col gap-1">
             {scripts.length === 0 ? (
                 <div className="text-[10px] text-gray-400 px-1 py-1">空</div>
             ) : (
@@ -140,9 +151,9 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
                 })
             )}
 
-            {openScript && (
+            {openScript && overlayTarget && createPortal(
                 <div
-                    className="fixed inset-0 z-[200000] bg-black/40 flex items-center justify-center"
+                    className="absolute inset-0 z-[200000] bg-black/40 flex items-center justify-center"
                     onMouseDown={(e) => {
                         if (e.target === e.currentTarget) closeEditor(false);
                     }}
@@ -175,6 +186,18 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
                             <span className="text-[10px] text-[#999999]">
                                 {(draft.content || '').length} 字符
                             </span>
+                            <button
+                                type="button"
+                                onClick={() => setCodeEditor('ace')}
+                                className="ml-2 px-1.5 py-0.5 text-[10px] rounded border border-[#c8c8c8] bg-white text-[#2f7d4a] hover:bg-[#eef7f1]"
+                                title="用 ACE 编辑脚本"
+                            >ACE</button>
+                            <button
+                                type="button"
+                                onClick={() => setCodeEditor('monaco')}
+                                className="px-1.5 py-0.5 text-[10px] rounded border border-[#c8c8c8] bg-white text-[#4a90d9] hover:bg-[#eef5ff]"
+                                title="用 Monaco 编辑脚本"
+                            >Monaco</button>
                             <span className="flex-1" />
                             <button
                                 onClick={() => closeEditor(false)}
@@ -210,7 +233,23 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
                             </button>
                         </div>
                     </div>
-                </div>
+                </div>,
+                overlayTarget
+            )}
+
+            {codeEditor && openScript && overlayTarget && createPortal(
+                <ScriptCodeEditor
+                    engine={codeEditor}
+                    scoped
+                    fileName={draft.name || openScript.name || 'script.py'}
+                    value={draft.content}
+                    onComplete={(content) => {
+                        setDraft((d) => ({ ...d, content }));
+                        setCodeEditor(null);
+                    }}
+                    onCancel={() => setCodeEditor(null)}
+                />,
+                overlayTarget
             )}
         </div>
     );

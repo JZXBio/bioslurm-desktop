@@ -153,3 +153,35 @@ select,
         box-shadow: 0 0 1px rgba(74, 144, 217, 0.2);
     }
 }
+
+/* 命令流程编辑器固定黑色 I-beam 光标，避免 Windows/Chromium 偶发缓存成白色 */
+.bioslurm-text-cursor {
+    cursor: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABJSURBVFhH7Y4xCgAgDMT6hf7/sbqcWykKtSgkcOORGMA3uPs4mW51RJJsut2lVRZBAAEEEEAAAQQQ0BqwZLvTrY5Ikk03gNcxm1DjZGma2VjJAAAAAElFTkSuQmCC") 16 16, text;
+}
+/* 流程画布右键菜单：悬停时图标统一变白，避免蓝色图标在蓝色背景上不可见 */
+.flow-menu-item:hover .flow-menu-icon svg path,
+.flow-menu-item:hover .flow-menu-icon svg {
+    fill: #fff !important;
+}
+/* 脚本编辑器设置滑块：与 CodeManager / ACE 设置面板保持一致 */
+.script-editor-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #4a90d9;
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 0 1px #4a90d9;
+    cursor: pointer;
+}
+
+.script-editor-slider::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #4a90d9;
+    border: 2px solid #ffffff;
+    box-shadow: 0 0 0 1px #4a90d9;
+    cursor: pointer;
+}

@@ -51,10 +51,17 @@ function runCommand({ command, cwd, stdoutPath, stderrPath, env, onChild }) {
             if (watchdog) { try { watchdog.kill(); } catch { /* ignore */ } }
             resolve({ exitCode: -1, error: error.message });
         });
-        child.on('close', (code) => {
+        child.on('close', (code, signal) => {
             try { stdout.end(); stderr.end(); } catch { /* ignore */ }
             if (watchdog) { try { watchdog.kill(); } catch { /* ignore */ } }
-            resolve({ exitCode: code == null ? -1 : code, error: code === 0 ? null : `exit ${code}` });
+            const error = code === 0
+                ? null
+                : (signal ? `signal ${signal}` : `exit ${code == null ? 'null' : code}`);
+            resolve({
+                exitCode: code == null ? -1 : code,
+                signal: signal || null,
+                error,
+            });
         });
     });
 }

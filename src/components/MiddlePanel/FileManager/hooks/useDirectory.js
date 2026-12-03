@@ -8,6 +8,10 @@ export function useDirectory(sshConnected, onBeforeLoad, initialCwd = '') {
     const [history, setHistory] = useState([]);
     const [historyIndex, setHistoryIndex] = useState(-1);
     const [homeDir, setHomeDir] = useState('');
+    const homeDirRef = useRef('');
+    useEffect(() => {
+        homeDirRef.current = homeDir;
+    }, [homeDir]);
     const [isInitialized, setIsInitialized] = useState(false);
     const [showHiddenFiles, setShowHiddenFilesState] = useState(false);
     const isInitializingRef = useRef(false);
@@ -68,7 +72,19 @@ export function useDirectory(sshConnected, onBeforeLoad, initialCwd = '') {
         setLoading(true);
         setFiles([]);
         try {
-            const result = await window.electronAPI.sshListFiles(path);
+            let targetPath = path;
+            let result = await window.electronAPI.sshListFiles(targetPath);
+            if (!result?.success && /no such file/i.test(String(result?.message || result?.error || ''))) {
+                const fallback = homeDirRef.current || await getHomeDirectory();
+                if (fallback && fallback !== targetPath) {
+                    console.warn('⚠️ 目录不存在，回退到 home:', targetPath);
+                    targetPath = fallback;
+                    setCurrentPath(fallback);
+                    setHistory([fallback]);
+                    setHistoryIndex(0);
+                    result = await window.electronAPI.sshListFiles(fallback);
+                }
+            }
             if (result && result.success) {
                 const fileList = Array.isArray(result.files) ? result.files : [];
                 let filtered = fileList;
@@ -79,7 +95,7 @@ export function useDirectory(sshConnected, onBeforeLoad, initialCwd = '') {
                 const sorted = filtered
                     .map(f => ({
                         ...f,
-                        id: f.path || (path === '/' ? `/${f.name}` : `${path}/${f.name}`),
+                        id: f.path || (targetPath === '/' ? `/${f.name}` : `${targetPath}/${f.name}`),
                     }))
                     .sort((a, b) => {
                         if (a.isDirectory && !b.isDirectory) return -1;
@@ -88,7 +104,7 @@ export function useDirectory(sshConnected, onBeforeLoad, initialCwd = '') {
                     });
                 setFiles(sorted);
             } else {
-                console.error('❌ 加载失败:', result?.error);
+                console.error('❌ 加载失败:', result?.message || result?.error);
                 setFiles([]);
             }
         } catch (error) {
@@ -96,7 +112,7 @@ export function useDirectory(sshConnected, onBeforeLoad, initialCwd = '') {
             setFiles([]);
         }
         setLoading(false);
-    }, [sshConnected, onBeforeLoad, clearContextMenu]);
+    }, [sshConnected, onBeforeLoad, clearContextMenu, getHomeDirectory]);
 
     const navigateTo = useCallback((path) => {
         if (onBeforeLoad) {

@@ -1,7 +1,7 @@
 // src/components/MiddlePanel/CodeManager/Editor/MonacoEditorPane.jsx
 import { useEffect, useRef, memo, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { monaco, initMonaco } from '../../../../services/monacoService';
+import { monaco, initMonaco, fixMonacoAria } from '../../../../services/monacoService';
 import useCodeEditorStore from '../../../../store/codeManager/codeEditorStore';
 import useEditorAppearanceStore from '../../../../store/codeManager/editorAppearanceStore';
 import {
@@ -200,6 +200,7 @@ function MonacoEditorPane() {
         });
         editorRef.current = editor;
         setEditorInstance(editor);
+        const ariaObserver = fixMonacoAria(containerRef.current);
 
         // ============================================================
         // 🔥 折叠箭头（展开状态）平时隐约可见
@@ -329,6 +330,7 @@ function MonacoEditorPane() {
                 capture: true,
             });
 
+            if (ariaObserver) ariaObserver.disconnect();
             if (foldArrowObserver) foldArrowObserver.disconnect();
             if (root && onFoldArrowMouseMove) {
                 root.removeEventListener('mousemove', onFoldArrowMouseMove);

@@ -249,6 +249,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // 对话框
     // ============================================================
     selectPrivateKey: () => ipcRenderer.invoke('dialog:select-private-key'),
+    dialogSaveFlowFile: (payload) => ipcRenderer.invoke('dialog:save-flow-file', payload),
+    dialogOpenFlowFile: () => ipcRenderer.invoke('dialog:open-flow-file'),
 
     // ============================================================
     // 命令历史
@@ -316,13 +318,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     runList: (userUuid) => ipcRenderer.invoke('run:list', userUuid),
     runGet: (id) => ipcRenderer.invoke('run:get', id),
     runStart: (id) => ipcRenderer.invoke('run:start', id),
-    runPause: (id) => ipcRenderer.invoke('run:pause', id),
-    runResume: (id) => ipcRenderer.invoke('run:resume', id),
     runCancel: (id) => ipcRenderer.invoke('run:cancel', id),
     runCancelSample: (id, sampleKey) => ipcRenderer.invoke('run:cancel-sample', id, sampleKey),
     runRetrySample: (id, sampleKey) => ipcRenderer.invoke('run:retry-sample', id, sampleKey),
     runRefresh: (id) => ipcRenderer.invoke('run:refresh', id),
     runLogs: (runId, taskId) => ipcRenderer.invoke('run:logs', runId, taskId),
+    onRunStage: (callback) => {
+        const handler = (_event, payload) => callback?.(payload);
+        ipcRenderer.on('run:stage', handler);
+        return () => ipcRenderer.removeListener('run:stage', handler);
+    },
     softwareInterfaceList: (search, userUuid) => ipcRenderer.invoke('software-interface:list', search, userUuid),
     softwareInterfaceGet: (id) => ipcRenderer.invoke('software-interface:get', id),
     softwareInterfaceSave: (data) => ipcRenderer.invoke('software-interface:save', data),

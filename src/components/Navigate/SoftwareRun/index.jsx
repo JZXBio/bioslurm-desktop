@@ -12,6 +12,7 @@ import RunFlowViewer from './RunFlowViewer';
 import RunModeConfig from './run/RunModeConfig';
 import RunProgressModal from './run/RunProgressModal';
 import ConfirmDialog from '../SoftwareBase/shared/ConfirmDialog';
+import InlineClearButton from '../SoftwareBase/shared/InlineClearButton';
 import useSoftwareOptions from './useSoftwareOptions';
 import useRunList from './useRunList';
 import { getCurrentUserUuid, onUserChange } from '../../../services/userService';
@@ -21,6 +22,49 @@ import {
     isFlowRecord, absolutizePath, shellQuotePath, getUserId, formatTime,
 } from './runModel';
 
+
+const RUN_HISTORY_LS_KEY = 'bioslurm_software_run_history';
+const RUN_HISTORY_LS_VERSION = 1;
+const RUN_HISTORY_MAX = 10;
+
+function loadRunHistory() {
+    try {
+        const raw = localStorage.getItem(RUN_HISTORY_LS_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!parsed || parsed._v !== RUN_HISTORY_LS_VERSION) return [];
+        if (!Array.isArray(parsed.items)) return [];
+        return parsed.items
+            .filter((item) => item && item.id)
+            .slice(0, RUN_HISTORY_MAX);
+    } catch {
+        return [];
+    }
+}
+
+function saveRunHistory(items) {
+    try {
+        localStorage.setItem(RUN_HISTORY_LS_KEY, JSON.stringify({
+            _v: RUN_HISTORY_LS_VERSION,
+            items: (items || []).slice(0, RUN_HISTORY_MAX).map((item) => ({
+                id: item.id,
+                name: item.name,
+                action: item.action,
+                at: item.at,
+            })),
+        }));
+    } catch {
+        /* ignore */
+    }
+}
+
+const ACTIVE_RUN_STATUSES = new Set([
+    'preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown',
+]);
+
+function isActiveRun(run) {
+    return !!run && ACTIVE_RUN_STATUSES.has(run.status);
+}
 
 function FileIcon({ className = 'w-4 h-4' }) {
     return (
@@ -35,9 +79,13 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const [viewMode, setViewMode] = useState('card');
     const [tab, setTab] = useState('all');
     const [search, setSearch] = useState('');
-    const [runHistory, setRunHistory] = useState([]);
+    const [runHistory, setRunHistory] = useState(() => loadRunHistory());
     const [flowViewerOpen, setFlowViewerOpen] = useState(false);
     const [flowViewerPath, setFlowViewerPath] = useState([]);
+    const [flowViewerKey, setFlowViewerKey] = useState(0);
+    const [runSplitPct, setRunSplitPct] = useState(50);
+    const [hoverRunHistory, setHoverRunHistory] = useState(false);
+    const runSplitRef = useRef(null);
     const [selectedRunIds, setSelectedRunIds] = useState([]);
     const [lastRunId, setLastRunId] = useState(null);
     const [runSelectionBox, setRunSelectionBox] = useState(null);
@@ -45,6 +93,10 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const runDragRef = useRef(null);
     const suppressRunClickRef = useRef(false);
     const [userUuid, setUserUuid] = useState(() => getUserId() || getCurrentUserUuid());
+
+    useEffect(() => {
+        saveRunHistory(runHistory);
+    }, [runHistory]);
 
     useEffect(() => {
         const unsubscribe = onUserChange(({ uuid }) => {
@@ -59,6 +111,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         if (currentUuid) setUserUuid(currentUuid);
     }, [visible]);
     const {
+        runs,
         loading,
         error,
         setError,
@@ -66,7 +119,12 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         load,
         visibleRuns,
     } = useRunList({ visible, userUuid, tab });
+    const runningRuns = useMemo(
+        () => (connected ? runs.filter(isActiveRun) : []),
+        [runs, connected]
+    );
     const displayRuns = useMemo(() => {
+        if (!connected) return [];
         const keyword = search.trim().toLowerCase();
         if (!keyword) return visibleRuns;
         return visibleRuns.filter((run) => [
@@ -75,11 +133,61 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             run.status,
             run.error_message,
         ].some((value) => String(value || '').toLowerCase().includes(keyword)));
-    }, [visibleRuns, search]);
+    }, [visibleRuns, search, connected]);
+    const effectiveHistory = connected ? runHistory : [];
+    const displayLoading = connected && loading;
     const [createOpen, setCreateOpen] = useState(false);
     const [editorWin, setEditorWin] = useState({ x: 120, y: 80, w: 620, h: 430, maximized: false, minimized: false });
+    const editorRestoreRef = useRef(null);
     const [titleBarSlot, setTitleBarSlot] = useState(null);
     const runRootRef = useRef(null);
+    const [runStage, setRunStage] = useState(null);
+
+    useEffect(() => {
+        const unsubscribe = window.electronAPI?.onRunStage?.((payload) => {
+            if (!payload?.stage) return;
+            setRunStage({
+                stage: payload.stage,
+                detail: payload.detail || '',
+                kind: payload.kind || 'prepare',
+                sourceRunId: payload.sourceRunId || '',
+                sessionId: payload.sessionId || '',
+            });
+            if (['终止完成', '终止失败', '运行已启动'].includes(payload.stage)) {
+                window.dispatchEvent(new CustomEvent('bioslurm-run-stage-refresh'));
+            }
+        });
+        return () => { unsubscribe?.(); };
+    }, []);
+
+    useEffect(() => {
+        const clearPrepareStage = () => {
+            setRunStage((previous) => (previous && previous.kind !== 'cancel' ? null : previous));
+        };
+        window.addEventListener('bioslurm-run-stage-active', clearPrepareStage);
+        return () => window.removeEventListener('bioslurm-run-stage-active', clearPrepareStage);
+    }, []);
+
+    useEffect(() => {
+        if (!runStage) return undefined;
+        if (!['运行已启动', '终止完成', '终止失败', '启动失败'].includes(runStage.stage)) {
+            return undefined;
+        }
+        const timer = setTimeout(() => setRunStage(null), 4000);
+        return () => clearTimeout(timer);
+    }, [runStage]);
+
+    useEffect(() => {
+        if (!error) return undefined;
+        const timer = setTimeout(() => setError(''), 4500);
+        return () => clearTimeout(timer);
+    }, [error, setError]);
+
+    const openRunFlowViewer = useCallback((path = []) => {
+        setFlowViewerPath(path);
+        setFlowViewerKey((key) => key + 1);
+        setFlowViewerOpen(true);
+    }, []);
 
     const selectRun = (run, event) => {
         if (suppressRunClickRef.current) {
@@ -120,6 +228,13 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const deleteRuns = async (ids) => {
         const unique = [...new Set(ids || [])].filter(Boolean);
         if (unique.length === 0) return;
+        const hasActive = unique.some((id) => isActiveRun(runs.find((run) => run.id === id)));
+        if (hasActive) {
+            setDeleteRunsConfirm(null);
+            setRunMenu(null);
+            setError('运行中的作业不能删除');
+            return;
+        }
         setDeleteRunsConfirm(null);
         setRunMenu(null);
         const results = await Promise.all(unique.map(async (id) => {
@@ -264,6 +379,11 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const [blankRunMenu, setBlankRunMenu] = useState(null);
     const [deleteRunsConfirm, setDeleteRunsConfirm] = useState(null);
     const [draftId, setDraftId] = useState('');
+    const editorActiveRun = useMemo(() => (
+        draftId
+            ? runs.find((run) => run.id === draftId && run.session?.id && isActiveRun(run)) || null
+            : null
+    ), [runs, draftId]);
     const [flowPickerOpen, setFlowPickerOpen] = useState(false);
     const [flowSearch, setFlowSearch] = useState('');
     const [selectedFlowRecord, setSelectedFlowRecord] = useState(null);
@@ -390,9 +510,12 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                             .map((field) => [field.name, preSelections[field.key]])
                             .filter(([, value]) => value !== undefined && value !== '')
                     ),
-                    max_parallel_samples: Math.max(1, Number(draft.maxParallelSamples) || 1),
+                    max_parallel_samples: Math.min(
+                        Math.max(1, Number(totalSamples) || 1),
+                        Math.max(1, Number(draft.maxParallelSamples) || 1)
+                    ),
                     direct: {
-                        cpusPerSample: Math.max(0, Number(draft.directCpusPerSample) || 0),
+                        cpusPerSample: 0,
                     },
                     slurm: {
                         partition: draft.slurmPartition || '',
@@ -1147,19 +1270,42 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     };
 
     const startEditorDrag = (event) => {
-        if (editorWin.maximized || event.target.closest('button,input')) return;
+        if (event.target.closest('button,input')) return;
         event.preventDefault();
+        const bounds = runRootRef.current?.getBoundingClientRect();
+        const hostWidth = bounds?.width || 800;
+        const hostHeight = bounds?.height || 600;
         const startX = event.clientX;
         const startY = event.clientY;
-        const start = { x: editorWin.x, y: editorWin.y };
-        const bounds = runRootRef.current?.getBoundingClientRect();
-        const maxX = Math.max(0, (bounds?.width || 800) - editorWin.w);
-        const maxY = Math.max(0, (bounds?.height || 600) - editorWin.h);
+        let base = { x: editorWin.x, y: editorWin.y, w: editorWin.w, h: editorWin.h };
+
+        if (editorWin.maximized) {
+            const restore = editorRestoreRef.current || { ...base };
+            const width = Math.max(360, Math.min(restore.w, hostWidth));
+            const height = Math.max(220, Math.min(restore.h, hostHeight));
+            const rx = (event.clientX - (bounds?.left || 0)) / Math.max(1, hostWidth);
+            const ry = (event.clientY - (bounds?.top || 0)) / Math.max(1, hostHeight);
+            base = {
+                x: Math.max(0, Math.min(hostWidth - width, event.clientX - (bounds?.left || 0) - rx * width)),
+                y: Math.max(0, Math.min(hostHeight - height, event.clientY - (bounds?.top || 0) - ry * height)),
+                w: width,
+                h: height,
+            };
+        }
+        let pendingRestore = editorWin.maximized;
+
+        const maxX = Math.max(0, hostWidth - base.w);
+        const maxY = Math.max(0, hostHeight - base.h);
         const onMove = (ev) => {
+            const dx = ev.clientX - startX;
+            const dy = ev.clientY - startY;
+            if (pendingRestore && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+            pendingRestore = false;
             setEditorWin((prev) => ({
                 ...prev,
-                x: Math.max(0, Math.min(maxX, start.x + ev.clientX - startX)),
-                y: Math.max(0, Math.min(maxY, start.y + ev.clientY - startY)),
+                x: Math.max(0, Math.min(maxX, base.x + dx)),
+                y: Math.max(0, Math.min(maxY, base.y + dy)),
+                maximized: false,
             }));
         };
         const onUp = () => {
@@ -1196,7 +1342,39 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     };
 
     const toggleEditorMaximized = () => {
-        setEditorWin((prev) => ({ ...prev, maximized: !prev.maximized }));
+        setEditorWin((prev) => {
+            if (!prev.maximized) {
+                editorRestoreRef.current = { x: prev.x, y: prev.y, w: prev.w, h: prev.h };
+                return { ...prev, maximized: true };
+            }
+            return {
+                ...prev,
+                ...(editorRestoreRef.current || {}),
+                maximized: false,
+            };
+        });
+    };
+
+    const startRunSplitDrag = (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        const container = runSplitRef.current;
+        if (!container) return;
+        const rect = container.getBoundingClientRect();
+        const onMove = (moveEvent) => {
+            const pct = ((moveEvent.clientY - rect.top) / Math.max(1, rect.height)) * 100;
+            setRunSplitPct(Math.min(80, Math.max(30, pct)));
+        };
+        const onUp = () => {
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+        };
+        document.body.style.cursor = 'row-resize';
+        document.body.style.userSelect = 'none';
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
     };
 
     const [intermediateDir, intermediateBase] = splitRunPath(draft.intermediate);
@@ -1229,49 +1407,44 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const allComplete = [1, 2, 3, 4, 5].every(stepComplete);
     const canExecute = allComplete;
 
-    if (!connected) {
-        return (
-            <div className="relative h-full w-full flex min-h-0 overflow-hidden bg-[#fafafa]">
-                <aside className="w-64 shrink-0 border-r border-[#d0d0d0] bg-[#f0f0f0] flex flex-col min-h-0">
-                    <div className="p-2 pb-1 flex gap-1 flex-shrink-0">
-                        <button
-                            type="button"
-                            disabled
-                            className="flex-1 py-1.5 rounded text-[12px] text-[#f5f5f5] whitespace-nowrap shadow-sm bg-[#c8c8c8] cursor-not-allowed"
-                        >+ 新作业</button>
-                    </div>
-                </aside>
-                <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col">
-                    <div className="h-9 px-3 flex items-center gap-2 border-b border-[#e0e0e0] bg-[#f8f8f8] flex-shrink-0">
-                        <div className="flex items-center gap-0.5 bg-[#e8e8e8] p-0.5 rounded select-none">
-                            {RUN_TABS.map((item) => (
-                                <button
-                                    key={item.value}
-                                    type="button"
-                                    onClick={() => setTab(item.value)}
-                                    className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${tab === item.value ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333] hover:bg-white/50'}`}
-                                >{item.label}</button>
-                            ))}
-                        </div>
-                        <span className="text-[11px] text-gray-500">0 项</span>
-                        <div className="ml-auto flex items-center bg-[#e8e8e8] p-0.5 rounded select-none">
-                            <button
-                                type="button"
-                                onClick={() => setViewMode('card')}
-                                className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'card' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
-                            >卡片</button>
-                            <button
-                                type="button"
-                                onClick={() => setViewMode('list')}
-                                className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'list' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
-                            >列表</button>
-                        </div>
-                    </div>
-                    <div className="flex-1 min-h-0 flex items-center justify-center px-6 text-center text-[13px] text-[#888]">请先连接远程服务器再使用运行功能</div>
-                </div>
-            </div>
-        );
-    }
+    const openRunCard = (run) => {
+        if (!run) return;
+        if (run.session?.id) {
+            setProgressRunId(run.session.id);
+            return;
+        }
+        openRunEditor(run);
+    };
+
+    const openRunEditorFromProgress = async (sourceRunId) => {
+        if (!sourceRunId) return;
+        try {
+            const res = await window.electronAPI.softwareRunGet(sourceRunId);
+            if (!res?.success || !res.record) throw new Error(res?.error || '作业不存在');
+            setProgressRunId('');
+            await openRunEditor(res.record);
+        } catch (e) {
+            setError(e.message || '打开作业失败');
+        }
+    };
+
+    const startRunFromProgress = async (sourceRunId) => {
+        if (!sourceRunId) return;
+        setRunStage({ stage: '正在启动运行...', detail: '' });
+        try {
+            const res = await window.electronAPI.runStart(sourceRunId);
+            if (!res?.success) throw new Error(res?.error || '启动运行失败');
+            setProgressRunId(res.session?.id || '');
+            await load();
+        } catch (e) {
+            setRunStage({ stage: '启动失败', detail: e.message || '启动运行失败', kind: 'prepare' });
+            setError(e.message || '启动运行失败');
+        }
+    };
+
+    const runMenuHasActive = runMenu
+        ? (runMenu.ids || []).some((id) => isActiveRun(runs.find((run) => run.id === id)))
+        : false;
 
     return (
         <div ref={runRootRef} className="relative h-full w-full flex min-h-0 overflow-hidden bg-[#fafafa]">
@@ -1279,8 +1452,11 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                 <div className="p-2 pb-1 flex gap-1 flex-shrink-0">
                     <button
                         type="button"
-                        onClick={openCreate}
-                        className="flex-1 py-1.5 rounded text-[12px] text-white transition-colors whitespace-nowrap shadow-sm bg-[#4a90d9] hover:bg-[#3a7bc8]"
+                        onClick={connected ? openCreate : undefined}
+                        disabled={!connected}
+                        className={`flex-1 py-1.5 rounded text-[12px] transition-colors whitespace-nowrap shadow-sm ${connected
+                            ? 'text-white bg-[#4a90d9] hover:bg-[#3a7bc8]'
+                            : 'text-[#f5f5f5] bg-[#c8c8c8] cursor-not-allowed'}`}
                     >+ 新作业</button>
                 </div>
                 <div className="px-2 pb-2 flex-shrink-0">
@@ -1301,29 +1477,33 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         )}
                     </div>
                 </div>
-                <div className="border-t border-[#d0d0d0] flex-1 min-h-0 flex flex-col">
-                    <div className="px-2 py-1.5 flex items-center justify-between flex-shrink-0">
-                        <span className="text-[12px] text-[#666] font-medium">历史编辑</span>
-                        <div className="flex items-center gap-2">
-                            <span className="text-[11px] text-[#999]">{runHistory.length}/10</span>
-                            {runHistory.length > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => setRunHistory([])}
-                                    className="text-[11px] text-[#888] hover:text-[#b03030]"
-                                    title="清空历史编辑"
-                                >清空</button>
-                            )}
+                <div ref={runSplitRef} className="flex-1 min-h-0 flex flex-col">
+                    <div
+                        style={{ flex: `${runSplitPct} 1 0%` }}
+                        className="border-t border-[#d0d0d0] min-h-0 flex flex-col"
+                        onMouseEnter={() => setHoverRunHistory(true)}
+                        onMouseLeave={() => setHoverRunHistory(false)}
+                    >
+                        <div className="px-3 pt-2 pb-1 flex items-center justify-between flex-shrink-0 select-none">
+                            <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">历史编辑</span>
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-[#aaaaaa]">{effectiveHistory.length}/10</span>
+                            <InlineClearButton
+                                visible={hoverRunHistory && effectiveHistory.length > 0}
+                                label="清空历史"
+                                confirmLabel="确认清空？"
+                                onClear={() => setRunHistory([])}
+                            />
                         </div>
                     </div>
                     <div className="flex-1 overflow-y-auto thin-scrollbar px-1 pb-1">
-                        {runHistory.length === 0 && (
+                        {effectiveHistory.length === 0 && (
                             <div className="flex flex-col items-center justify-center h-full text-gray-400 select-none py-8">
                                 <div className="text-[12px]">还没有编辑历史</div>
                                 <div className="text-[12px] mt-1 text-center px-4">保存作业后会记录在这里</div>
                             </div>
                         )}
-                        {runHistory.map((entry) => (
+                        {effectiveHistory.map((entry) => (
                             <div
                                 key={entry.id}
                                 role="button"
@@ -1361,6 +1541,53 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                             </div>
                         ))}
                     </div>
+                    </div>
+
+                    <div
+                        onMouseDown={startRunSplitDrag}
+                        className="group/divider relative h-1 flex-shrink-0 cursor-row-resize"
+                        title="拖动调整高度"
+                    >
+                        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-px bg-[#d0d0d0] group-hover/divider:bg-[#4a90d9]/50 transition-colors" />
+                    </div>
+
+                    <div style={{ flex: `${100 - runSplitPct} 1 0%` }} className="min-h-[110px] flex flex-col">
+                        <div className="px-3 pt-2 pb-1 flex items-center justify-between flex-shrink-0 select-none">
+                            <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">正在运行</span>
+                            <span className="text-[10px] text-[#aaaaaa]">{runningRuns.length}</span>
+                        </div>
+                        <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar px-1 pb-1">
+                            {runningRuns.length === 0 && (
+                                <div className="px-2 py-3 text-[11px] text-[#aaa] text-center">
+                                    暂无正在运行的作业
+                                </div>
+                            )}
+                            {runningRuns.map((run) => (
+                                <div
+                                    key={run.id}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => openRunCard(run)}
+                                    onKeyDown={(event) => {
+                                        if (event.key === 'Enter' || event.key === ' ') {
+                                            event.preventDefault();
+                                            event.currentTarget.click();
+                                        }
+                                    }}
+                                    className="px-2 py-1.5 flex items-center gap-2 hover:bg-black/5 cursor-pointer transition-colors"
+                                    title={`运行中 · ${run.name || '未命名作业'}`}
+                                >
+                                    <StatusBadge status={run.status} />
+                                    <span className="min-w-0 flex-1 text-[11px] text-[#333] truncate">
+                                        {run.name || '未命名作业'}
+                                    </span>
+                                    <span className="shrink-0 text-[10px] font-mono text-[#999]">
+                                        {run.progress?.completedSamples || 0}/{run.progress?.totalSamples || run.session?.total_samples || 0}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
                 </div>
             </aside>
 
@@ -1376,7 +1603,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                             >{item.label}</button>
                         ))}
                     </div>
-                    <span className="text-[11px] text-gray-500">{loading ? '加载中...' : `${displayRuns.length} 项`}</span>
+                    <span className="text-[11px] text-gray-500">{displayLoading ? '加载中...' : `${displayRuns.length} 项`}</span>
                     <div className="ml-auto flex items-center bg-[#e8e8e8] p-0.5 rounded select-none">
                         <button
                             type="button"
@@ -1391,15 +1618,44 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     </div>
                 </div>
 
-                {error && <div className="px-3 py-2 text-[11px] text-[#b03030]">{error}</div>}
+                {error && (
+                    <div className="absolute top-2 left-1/2 -translate-x-1/2 z-[300] max-w-[80%] flex items-center gap-2 rounded-md border border-[#f0c8c8] bg-white px-3 py-2 text-[12px] text-[#b03030] shadow-xl">
+                        <span className="shrink-0">⚠</span>
+                        <span className="min-w-0 break-words">{error}</span>
+                        <button
+                            type="button"
+                            onClick={() => setError('')}
+                            className="shrink-0 w-4 h-4 flex items-center justify-center rounded text-[#999] hover:bg-[#f5f5f5] hover:text-[#333]"
+                            title="关闭"
+                        >✕</button>
+                    </div>
+                )}
+
+                {runStage && (
+                    <div className="absolute bottom-2 left-2 z-[320] max-w-[min(420px,80%)] rounded-md border border-[#d8d8d8] bg-white px-3 py-2 text-[#222] shadow-[0_6px_24px_rgba(0,0,0,0.16)]">
+                        <div className="flex items-center gap-2 text-[12px] font-medium leading-5">
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${['终止失败', '启动失败'].includes(runStage.stage) ? 'bg-[#d9534f]' : ['运行已启动', '终止完成'].includes(runStage.stage) ? 'bg-[#34c46a]' : 'bg-[#4a90d9] animate-pulse'}`} />
+                            <span className="min-w-0">
+                                {runStage.stage === '运行已启动'
+                                    ? '启动完成'
+                                    : ['终止完成', '终止失败', '启动失败'].includes(runStage.stage)
+                                        ? runStage.stage
+                                        : `${runStage.kind === 'cancel' ? '终止中' : '准备中'}：${runStage.stage}`}
+                            </span>
+                        </div>
+                        {runStage.detail && (
+                            <div className="mt-0.5 pl-4 text-[11px] leading-4 text-[#888] break-all">{runStage.detail}</div>
+                        )}
+                    </div>
+                )}
 
                 <div ref={runListRef} onMouseDown={handleRunAreaMouseDown} onContextMenu={openBlankRunMenu} className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-3">
-                    {!loading && displayRuns.length === 0 ? (
-                        <div className="h-full min-h-[180px] flex items-center justify-center text-[13px] text-[#999]">{search.trim() ? '没有匹配的作业' : '暂无作业'}</div>
+                    {!displayLoading && displayRuns.length === 0 ? (
+                        <div className="h-full min-h-[180px] flex items-center justify-center text-[13px] text-[#999]">{!connected ? '请先连接远程服务器' : (search.trim() ? '没有匹配的作业' : '暂无作业')}</div>
                     ) : viewMode === 'card' ? (
                         <div className="flex flex-wrap gap-2">
                             {displayRuns.map((run) => (
-                                <RunCard key={run.id} run={run} selected={selectedRunIds.includes(run.id)} lastSelected={lastRunId === run.id} onSelect={selectRun} onOpen={openRunEditor} onContextMenu={openRunMenu} />
+                                <RunCard key={run.id} run={run} selected={selectedRunIds.includes(run.id)} lastSelected={lastRunId === run.id} onSelect={selectRun} onOpen={openRunCard} onContextMenu={openRunMenu} />
                             ))}
                         </div>
                     ) : (
@@ -1467,7 +1723,14 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         onMouseDown={startEditorDrag}
                         onDoubleClick={toggleEditorMaximized}
                     >
-                        <span className="text-[12px] font-semibold text-[#555]">{draftId ? '编辑作业' : '新作业'}</span>
+                        <div className="min-w-0 flex items-center gap-2">
+                            <span className="shrink-0 text-[12px] font-semibold text-[#555]">{draftId ? '编辑作业' : '新作业'}</span>
+                            {draft.name?.trim() && (
+                                <span className="max-w-[260px] truncate text-[12px] text-[#2f6fd0]" title={draft.name}>
+                                    [{draft.name}]
+                                </span>
+                            )}
+                        </div>
                         <div className="flex items-center gap-1" onMouseDown={(event) => event.stopPropagation()}>
                             <button type="button" onClick={() => setEditorWin((prev) => ({ ...prev, minimized: true }))} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title="最小化">
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg>
@@ -1560,7 +1823,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                                 <button type="button" onClick={clearRunFlow} className="absolute top-0.5 right-0.5 w-4 h-4 flex items-center justify-center rounded text-[#999] hover:text-[#b03030] hover:bg-[#fdecec]" title="清除">✕</button>
                                             </div>
                                             {flowSnapshot && (
-                                                <button type="button" onClick={() => { setFlowViewerPath([]); setFlowViewerOpen(true); }} className="shrink-0 px-2 h-[26px] text-[11px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] hover:bg-[#eef5ff]">流程视图</button>
+                                                <button type="button" onClick={() => openRunFlowViewer([])} className="shrink-0 px-2 h-[26px] text-[11px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] hover:bg-[#eef5ff]">流程视图</button>
                                             )}
                                         </div>
                                         <CommandConfigTable
@@ -1601,8 +1864,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 preSelections={preSelections}
                                 setPreSelections={setPreSelections}
                                 onOpenHierarchy={(field) => {
-                                    setFlowViewerPath(field.parentIds || []);
-                                    setFlowViewerOpen(true);
+                                    openRunFlowViewer(field.parentIds || []);
                                     window.dispatchEvent(new CustomEvent('bioslurm-run-flow-open-path', {
                                         detail: { path: field.parentIds || [] },
                                     }));
@@ -1654,8 +1916,20 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                             disabled={saving}
                             className="px-3 py-1.5 text-[12px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-50"
                         >{saving ? '保存中...' : '保存'}</button>
-                        {allComplete && (
-                            <button type="button" onClick={() => saveRun(true, true)} disabled={saving || !canExecute} className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50">执行</button>
+                        {(allComplete || editorActiveRun) && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (editorActiveRun?.session?.id) {
+                                        setCreateOpen(false);
+                                        setProgressRunId(editorActiveRun.session.id);
+                                        return;
+                                    }
+                                    saveRun(true, true);
+                                }}
+                                disabled={saving || (!editorActiveRun && !canExecute)}
+                                className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50"
+                            >{editorActiveRun ? '执行进度' : '执行'}</button>
                         )}
                         <button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
                     </div>
@@ -1680,35 +1954,26 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                 >
                     <button
                         type="button"
-                        onClick={async () => {
-                            const run = runMenu.run;
-                            setRunMenu(null);
-                            try {
-                                const started = await window.electronAPI.runStart(run.id);
-                                if (!started?.success) throw new Error(started?.error || '启动运行失败');
-                                setProgressRunId(started.session?.id || '');
-                            } catch (e) {
-                                setError(e.message || '启动运行失败');
-                            }
-                        }}
-                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#2f7d4a] hover:bg-[#eef9f2]"
-                    >开始运行</button>
-                    <button
-                        type="button"
-                        onClick={() => { setProgressRunId(runMenu.run.id); setRunMenu(null); }}
+                        onClick={() => { openRunEditor(runMenu.run); setRunMenu(null); }}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                    >运行进度</button>
+                    >编辑作业</button>
+                    {runMenu.run?.session?.id && (
+                        <>
+                            <div className="h-px bg-[#eee]" />
+                            <button
+                                type="button"
+                                onClick={() => { setProgressRunId(runMenu.run.session.id); setRunMenu(null); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
+                            >执行进度</button>
+                        </>
+                    )}
                     <div className="h-px bg-[#eee]" />
                     <button
                         type="button"
-                        onClick={() => openRunEditor(runMenu.run)}
-                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                    >编辑</button>
-                    <div className="h-px bg-[#eee]" />
-                    <button
-                        type="button"
-                        onClick={() => setDeleteRunsConfirm(runMenu.ids)}
-                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#c0392b] hover:bg-[#fdf0ee]"
+                        disabled={runMenuHasActive}
+                        onClick={() => { if (!runMenuHasActive) setDeleteRunsConfirm(runMenu.ids); }}
+                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#c0392b] hover:bg-[#fdf0ee] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                        title={runMenuHasActive ? '运行中的作业不能删除' : ''}
                     >删除{runMenu.ids?.length > 1 ? `选中（${runMenu.ids.length}）` : ''}</button>
                 </div>
             )}
@@ -1739,7 +2004,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             )}
 
             {progressRunId && (
-                <RunProgressModal runId={progressRunId} onClose={() => setProgressRunId('')} />
+                <RunProgressModal runId={progressRunId} containerRef={runRootRef} onEditRun={openRunEditorFromProgress} onStartRun={startRunFromProgress} onClose={() => setProgressRunId('')} />
             )}
 
             {commandMenu && createPortal(
@@ -1884,6 +2149,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
             {flowViewerOpen && (
             <RunFlowViewer
+                key={flowViewerKey}
                 open={flowViewerOpen}
                 content={flowSnapshot || activeFlow?.content_json}
                 name={draft.flowName}

@@ -163,7 +163,7 @@ function ListItemCard({
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={handleOpenInsertMenu}
                     className="flex-shrink-0 w-5 h-5 mt-[1px] flex items-center justify-center rounded border border-dashed border-[#b8cfe8] text-[#4a90d9] hover:bg-[#e8f0fe] hover:border-[#4a90d9] text-[11px] leading-none font-bold transition-colors"
-                    title="插入全局占位符"
+                    title="插入占位符"
                 >
                     +p
                 </button>

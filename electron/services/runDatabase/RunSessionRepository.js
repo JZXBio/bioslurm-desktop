@@ -46,7 +46,8 @@ export async function createRunSession(data) {
 }
 
 export async function updateRunSession(id, patch = {}) {
-    const values = Object.entries({ ...patch, updated_at: patch.updated_at || Date.now() });
+    const row = encode({ ...patch, updated_at: patch.updated_at || Date.now() });
+    const values = Object.entries(row);
     if (values.length === 0) return getRunSession(id);
     await execute(
         `UPDATE run_session SET ${values.map(([key]) => `${key} = ?`).join(', ')} WHERE id = ?`,

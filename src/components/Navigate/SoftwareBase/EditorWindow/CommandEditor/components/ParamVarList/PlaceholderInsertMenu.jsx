@@ -93,7 +93,7 @@ function PlaceholderInsertMenu({ placeholders, anchorRect, onPick, onClose }) {
                 <div className="px-3 py-3 text-[11px] text-gray-300 leading-relaxed flex-1 flex flex-col justify-center">
                     <div className="mb-1 text-[#4a90d9] font-medium">还没有任何占位符</div>
                     <div className="text-gray-500 text-[10px]">
-                        请先在左侧 <span className="text-[#4a90d9] font-semibold">「全局占位字符」</span> 里添加一个占位符，再回来插入。
+                        请先在左侧 <span className="text-[#4a90d9] font-semibold">「占位符」</span> 里添加一个占位符，再回来插入。
                     </div>
                 </div>
             ) : (

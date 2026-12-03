@@ -3,8 +3,17 @@ import fs from 'fs';
 import path from 'path';
 import { app } from 'electron';
 import { ensureRemoteDir, readRemoteJson, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
+import { getServerConnectId, getSshClient } from '../../services/ssh/SSHConnectionPool.js';
 
-export const CONTROLLER_VERSION = '1.10.0';
+export const CONTROLLER_VERSION = '1.11.18';
+
+let remoteHomeCache = { key: '', home: '' };
+let remoteNodeCache = { key: '', nodeBin: '' };
+let deployState = { key: '', promise: null };
+
+function sshCacheKey() {
+    return String(getServerConnectId() || '');
+}
 
 function controllerSourceRoot() {
     return app.isPackaged
@@ -22,11 +31,22 @@ function listFiles(dir, base = dir, out = []) {
 }
 
 async function remoteHome() {
+    const key = sshCacheKey();
+    if (key && remoteHomeCache.key === key && remoteHomeCache.home) {
+        return remoteHomeCache.home;
+    }
     const result = await runRemote('printf %s "$HOME"');
-    return String(result?.stdout || '').trim();
+    const home = String(result?.stdout || '').trim();
+    if (home) remoteHomeCache = { key, home };
+    return home;
 }
 
-export async function resolveRemoteNode() {    const result = await runRemote(
+export async function resolveRemoteNode() {
+    const key = sshCacheKey();
+    if (key && remoteNodeCache.key === key && remoteNodeCache.nodeBin) {
+        return remoteNodeCache.nodeBin;
+    }
+    const result = await runRemote(
         `bash -lc 'found=$(ls -1 "$HOME/.bioslurm/runtime"/node-*/node 2>/dev/null | head -n 1); if [ -n "$found" ]; then printf %s "$found"; else command -v node 2>/dev/null || command -v nodejs 2>/dev/null || true; fi'`
     );
     let nodeBin = String(result?.stdout || '').trim().split(/\r?\n/).pop();
@@ -39,24 +59,104 @@ export async function resolveRemoteNode() {    const result = await runRemote(
     if (!nodeBin) {
         throw new Error('远端未找到 node；Agent 运行时目录中也没有可用的 node');
     }
+    remoteNodeCache = { key, nodeBin };
     return nodeBin;
 }
 
-export async function deployController() {
+async function deployControllerOnce() {
     const source = controllerSourceRoot();
     if (!fs.existsSync(source)) throw new Error(`Controller 源目录不存在: ${source}`);
     const home = await remoteHome();
     if (!home) throw new Error('无法获取远端 HOME');
     const target = `${home}/.bioslurm/run-controller/${CONTROLLER_VERSION}`;
+    const marker = `${target}/.deployed`;
+    const deployed = await runRemote(
+        `test -f ${shQuote(marker)} && test -f ${shQuote(`${target}/controller.cjs`)} && echo deployed || true`
+    ).catch(() => null);
+    if (String(deployed?.stdout || '').includes('deployed')) {
+        return target;
+    }
     await ensureRemoteDir(target);
     for (const relative of listFiles(source)) {
         const content = fs.readFileSync(path.join(source, relative), 'utf8');
         await uploadRemoteFile(`${target}/${relative}`, content);
     }
+    await runRemote(`printf '1' > ${shQuote(marker)}`).catch(() => {});
     return target;
 }
 
-export async function launchRunController({ runRoot, plan, runMeta, controllerDir, sampleCpus = 0 }) {
+export async function deployController() {
+    const key = sshCacheKey();
+    if (key && deployState.key === key && deployState.promise) {
+        return deployState.promise;
+    }
+    const promise = deployControllerOnce().catch((error) => {
+        if (deployState.key === key) deployState = { key: '', promise: null };
+        throw error;
+    });
+    if (key) deployState = { key, promise };
+    return promise;
+}
+
+async function clearStaleController(root, controllerDir) {
+    const lockPath = path.posix.join(root, 'controller.lock');
+    const lock = await readRemoteJson(lockPath, null).catch(() => null);
+    const pid = Number(lock?.pid);
+    if (!pid) {
+        await runRemote(`rm -f ${shQuote(lockPath)}`).catch(() => {});
+        return;
+    }
+    const controllerPath = `${controllerDir}/controller.cjs`;
+    const script = [
+        `pid=${pid}`,
+        'if kill -0 "$pid" 2>/dev/null; then',
+        '  cmd=$(tr \'\\0\' \' \' < /proc/$pid/cmdline 2>/dev/null || true)',
+        `  if printf %s "$cmd" | grep -Fq ${shQuote(controllerPath)} && printf %s "$cmd" | grep -Fq ${shQuote(root)}; then`,
+        '    kill -TERM "$pid" 2>/dev/null || true',
+        '    sleep 1',
+        '    kill -KILL "$pid" 2>/dev/null || true',
+        '  fi',
+        'fi',
+        `rm -f ${shQuote(lockPath)}`,
+    ].join('\n');
+    await runRemote(script).catch(() => {});
+}
+
+async function launchDetached(command) {
+    const client = getSshClient();
+    if (!client) throw new Error('SSH 未连接，无法启动 Controller');
+    const escaped = String(command).replace(/'/g, "'\\''");
+    const detached = `nohup bash --norc -c '${escaped}' > /dev/null 2>&1 & echo $!`;
+    return new Promise((resolve, reject) => {
+        client.exec(detached, (error, stream) => {
+            if (error) {
+                reject(error);
+                return;
+            }
+            let output = '';
+            let settled = false;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                resolve(output.trim());
+            };
+            stream.on('data', (chunk) => { output += chunk.toString(); });
+            stream.on('close', finish);
+            stream.on('error', finish);
+            const timer = setTimeout(() => {
+                try { stream.close?.(); } catch { /* ignore */ }
+                try { stream.destroy?.(); } catch { /* ignore */ }
+                finish();
+            }, 1500);
+            timer.unref?.();
+        });
+    });
+}
+
+export async function launchRunController({ runRoot, plan, runMeta, controllerDir, sampleCpus = 0, onStage = null }) {
+    const stage = (name, detail = '') => {
+        try { onStage?.(name, detail); } catch { /* ignore */ }
+    };
     const home = await remoteHome();
     const expanded = String(runRoot || '');
     const resolvedRoot = expanded === '~'
@@ -65,6 +165,9 @@ export async function launchRunController({ runRoot, plan, runMeta, controllerDi
             ? `${home}/${expanded.slice(2)}`
             : expanded;
     const root = await ensureRemoteDir(resolvedRoot || `${home}/.bioslurm/run`);
+    stage('准备运行目录', root);
+    await clearStaleController(root, controllerDir);
+    stage('写入运行计划', `${(plan.samples || []).length} 个样本`);
     await writeRemoteJson(`${root}/plan.json`, plan);
     await writeRemoteJson(`${root}/run.json`, {
         ...runMeta,
@@ -73,12 +176,15 @@ export async function launchRunController({ runRoot, plan, runMeta, controllerDi
         sampleCpus: Number(sampleCpus) || 0,
     });
     await writeRemoteJson(`${root}/control.json`, { action: '', revision: 0 });
+    stage('查找远程 Node');
     const nodeBin = await resolveRemoteNode();
+    stage('启动远程 Controller', root);
     const cpuArg = Number(sampleCpus) > 0 ? ` --sample-cpus ${Number(sampleCpus)}` : '';
     const command = `cd ${shQuote(root)} && setsid nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)}${cpuArg} > ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null & echo $!`;
     try {
-        const result = await runRemote(command);
-        const pid = Number(String(result?.stdout || '').trim().split(/\s+/).pop()) || null;
+        const output = await launchDetached(command);
+        const pid = Number(String(output || '').trim().split(/\s+/).pop()) || null;
+        stage('远程 Controller 已启动', pid ? `PID ${pid}` : root);
         return { root, pid };
     } catch (error) {
         // Agent 可能会等到后台进程的 stdio 关闭才返回。只要目标 run 的状态文件

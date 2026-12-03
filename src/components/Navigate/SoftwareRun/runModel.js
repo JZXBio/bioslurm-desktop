@@ -1,6 +1,12 @@
 export const STATUS_META = {
     pending: { label: '未开始', cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' },
+    preparing: { label: '准备中', cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' },
     running: { label: '运行中', cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' },
+    pausing: { label: '暂停中', cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' },
+    paused: { label: '已暂停', cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' },
+    resuming: { label: '恢复中', cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' },
+    canceling: { label: '取消中', cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' },
+    unknown: { label: '连接中断', cls: 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]' },
     completed: { label: '完成', cls: 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]' },
     terminated: { label: '终止', cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' },
     canceled: { label: '已取消', cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' },

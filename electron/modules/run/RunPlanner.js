@@ -46,8 +46,57 @@ function buildEdgeMap(flow) {
     return map;
 }
 
-function collectFlowGraph(content, nodes = new Map(), edgeMap = new Map()) {
-    if (!content || typeof content !== 'object') return { nodes, edgeMap };
+function inferMissingEdgeMappings(flow, nodes, edgeMap) {
+    const hasMapping = (fromNodeId, toNodeId) => (
+        (edgeMap.get(toNodeId) || []).some((mapping) => mapping.fromNodeId === fromNodeId)
+    );
+    for (const edge of flow?.edges || []) {
+        const fromId = edge?.from_node_id;
+        const toId = edge?.to_node_id;
+        if (!fromId || !toId || hasMapping(fromId, toId)) continue;
+
+        const fromNode = nodes.get(fromId);
+        const toNode = nodes.get(toId);
+        if (!fromNode || !toNode) continue;
+
+        const toInputs = (toNode.snapshot?.inputList || [])
+            .map((input) => input?.slotId)
+            .filter(Boolean);
+        const candidates = [];
+
+        if (isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_merge') {
+            for (const mapping of edgeMap.get(fromId) || []) {
+                if (mapping.toSlotId) candidates.push(mapping.toSlotId);
+            }
+        } else if (isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_split') {
+            const extractor = fromNode.snapshot?.extractor || {};
+            const sourceKey = extractor.sourceKey
+                || extractor.branches?.[0]?.sourceKey
+                || fromNode.snapshot?.sourceKey
+                || '';
+            const matched = String(sourceKey).match(/^in:(.+)$/);
+            if (matched) candidates.push(matched[1]);
+        }
+
+        const uniqueCandidates = [...new Set(candidates)];
+        for (const fromSlotId of uniqueCandidates) {
+            const toSlotId = toInputs.includes(fromSlotId)
+                ? fromSlotId
+                : (uniqueCandidates.length === 1 && toInputs.length === 1 ? toInputs[0] : '');
+            if (!toSlotId) continue;
+            if (!edgeMap.has(toId)) edgeMap.set(toId, []);
+            edgeMap.get(toId).push({
+                fromNodeId: fromId,
+                fromSlotId,
+                toSlotId,
+                branchNo: 0,
+                branchKey: '',
+            });
+        }
+    }
+}
+
+function collectFlowGraph(content, nodes = new Map(), edgeMap = new Map()) {    if (!content || typeof content !== 'object') return { nodes, edgeMap };
     for (const [key, meta] of Object.entries(content.edge_meta || {})) {
         const [fromNodeId, toNodeId] = String(key).split('|');
         for (const item of meta?.mapping || []) {
@@ -83,38 +132,74 @@ function branchKindOf(node) {
         || (node?.snapshot?.branchMode === 'merger' ? 'branch_merge' : 'branch_split');
 }
 
-function collectBranchSpecs(flow, entries, seqByNode, edgeMap) {
+function collectBranchSpecs(flow, entries, seqByNode, edgeMap, nodeById) {
     const branchNodes = (flow?.nodes || []).filter((node) => isBranchNode(node) && branchKindOf(node) === 'route_split');
     return branchNodes.map((node, index) => {
-        const incoming = (edgeMap.get(node.id) || []).find((mapping) => seqByNode.has(mapping.fromNodeId));
+        const incoming = (edgeMap.get(node.id) || [])[0] || null;
+        const extractorConfig = node.snapshot?.extractor || {};
+        const configuredSourceKey = String(
+            extractorConfig.sourceKey
+            || extractorConfig.branches?.[0]?.sourceKey
+            || node.snapshot?.sourceKey
+            || ''
+        );
+        const configuredInputSlot = configuredSourceKey.startsWith('in:')
+            ? configuredSourceKey.slice(3)
+            : '';
         const outgoing = [];
         for (const [targetNodeId, mappings] of edgeMap) {
             for (const mapping of mappings) {
                 if (mapping.fromNodeId !== node.id) continue;
-                if (!seqByNode.has(targetNodeId)) continue;
-                outgoing.push({ targetNodeId, branchNo: Number(mapping.branchNo) || 0 });
+                const targetNode = nodeById.get(targetNodeId);
+                const targetIsMerge = isBranchNode(targetNode) && branchKindOf(targetNode) === 'route_merge';
+                if (!seqByNode.has(targetNodeId) && !targetIsMerge) continue;
+                outgoing.push({
+                    targetNodeId,
+                    targetIsMerge,
+                    branchNo: Number(mapping.branchNo) || 0,
+                    fromSlotId: mapping.fromSlotId,
+                    toSlotId: mapping.toSlotId,
+                });
             }
         }
         return {
             nodeId: node.id,
             seq: entries.length + index,
             sourceNodeId: incoming?.fromNodeId || '',
+            sourceSlotId: incoming?.fromSlotId || configuredInputSlot || '',
             outgoing,
-            config: node.snapshot?.extractor || {},
+            config: extractorConfig,
         };
     });
 }
 
-function collectMergeSpecs(flow, entries, branchSpecs, seqByNode, edgeMap) {
+function collectMergeSpecs(flow, entries, branchSpecs, seqByNode, edgeMap, nodeById) {
     const mergeNodes = (flow?.nodes || []).filter((node) => isBranchNode(node) && branchKindOf(node) === 'route_merge');
     return mergeNodes.map((node, index) => {
-        const incoming = (edgeMap.get(node.id) || []).filter((mapping) => seqByNode.has(mapping.fromNodeId));
-        const mergeKey = incoming.find((mapping) => mapping.branchKey)?.branchKey || '';
+        const incoming = (edgeMap.get(node.id) || []);
+        const mergeKeys = incoming.map((mapping) => String(mapping.branchKey || '')).filter(Boolean);
+        const mergeKey = mergeKeys[0] || '';
         return {
             nodeId: node.id,
             seq: entries.length + branchSpecs.length + index,
             incoming: incoming.map((mapping) => mapping.fromNodeId),
+            incomingIsBranch: incoming.map((mapping) => {
+                const source = nodeById.get(mapping.fromNodeId);
+                return isBranchNode(source) && branchKindOf(source) === 'route_split';
+            }),
             mergeKey,
+            mergeKeys,
+            directIncoming: incoming
+                .map((mapping) => {
+                    const source = nodeById.get(mapping.fromNodeId);
+                    if (!(isBranchNode(source) && branchKindOf(source) === 'route_split')) return null;
+                    return {
+                        sourceNodeId: source.id,
+                        branchNo: Number(String(mapping.branchKey || '').split(':').pop()) || 0,
+                        branchKey: mapping.branchKey || '',
+                    };
+                })
+                .filter(Boolean),
         };
     });
 }
@@ -189,28 +274,67 @@ function escapeRegExp(value) {
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function extractPlaceholderValues(template, value) {
-    const text = String(template || '');
-    const rawValue = String(value ?? '');
+function extractPlaceholderValues(template, value, placeholders = []) {
+    const text = String(template || '').trim();
+    const rawValue = String(value ?? '').trim();
     const tokens = [...text.matchAll(/\[([A-Za-z0-9_]+)\]/g)];
     if (tokens.length === 0) return {};
 
-    let pattern = '^';
-    let last = 0;
-    let first = true;
-    for (const token of tokens) {
-        pattern += escapeRegExp(text.slice(last, token.index));
-        pattern += first ? '(.*)' : '(.*?)';
-        first = false;
-        last = token.index + token[0].length;
-    }
-    pattern += escapeRegExp(text.slice(last)) + '$';
+    const meta = new Map((placeholders || []).map((item) => [item?.name, item]));
+    const autoNames = [...new Set(tokens
+        .map((token) => token[1])
+        .filter((name) => name.startsWith('a_') || meta.get(name)?.mode === 'auto_match'))];
 
+    const buildPattern = (fixed) => {
+        let pattern = '^';
+        let last = 0;
+        const groups = [];
+        for (const token of tokens) {
+            pattern += escapeRegExp(text.slice(last, token.index));
+            const name = token[1];
+            if (fixed.has(name)) {
+                pattern += escapeRegExp(fixed.get(name));
+            } else {
+                pattern += groups.length === 0 ? '(.*)' : '(.*?)';
+                groups.push(name);
+            }
+            last = token.index + token[0].length;
+        }
+        pattern += escapeRegExp(text.slice(last)) + '$';
+        return { pattern, groups };
+    };
+
+    const locked = new Map();
+    for (const name of autoNames) {
+        const item = meta.get(name);
+        const rawChoices = Array.isArray(item?.choices) ? item.choices : [];
+        const choices = rawChoices
+            .filter((choice) => choice !== '__UNSELECTED__')
+            .map((choice) => (choice === '__EMPTY__' ? '' : String(choice)));
+        const ordered = [
+            ...choices.filter((choice) => choice !== ''),
+            ...choices.filter((choice) => choice === ''),
+        ];
+        let matched = null;
+        for (const choice of ordered) {
+            const trial = new Map(locked);
+            trial.set(name, choice);
+            const { pattern } = buildPattern(trial);
+            if (new RegExp(pattern).test(rawValue)) {
+                matched = choice;
+                break;
+            }
+        }
+        locked.set(name, matched === null ? '' : matched);
+    }
+
+    const { pattern, groups } = buildPattern(locked);
     const match = rawValue.match(new RegExp(pattern));
-    if (!match) return {};
-    const values = {};
-    tokens.forEach((token, index) => {
-        values[token[1]] = match[index + 1] ?? '';
+    if (!match) return Object.fromEntries(locked);
+
+    const values = Object.fromEntries(locked);
+    groups.forEach((name, index) => {
+        values[name] = match[index + 1] ?? '';
     });
     return values;
 }
@@ -279,7 +403,7 @@ function normalizeLocalOutputDirs(text) {
     );
 }
 
-function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot) {
+function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot, extractorTokens = new Map(), referenceInfo = null, sampleIndex = 0) {
     const cache = new Map();
 
     function resolveNode(nodeId, stack = []) {
@@ -287,6 +411,74 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot) {
         if (stack.includes(nodeId)) return { values: {}, outputs: {}, links: [] };
         const node = nodeById.get(nodeId);
         if (!node) return { values: {}, outputs: {}, links: [] };
+
+        const reference = sampleIndex > 0 ? referenceInfo?.get(nodeId) : null;
+        if (reference) {
+            const outputs = {};
+            const linkTargets = {};
+            for (const [slotId, value] of Object.entries(reference.outputs || {})) {
+                const name = path.posix.basename(String(value || '').replace(/\\/g, '/'));
+                if (!name) continue;
+                const relative = `samples/${reference.sampleDirName}/tasks/${reference.taskDirName}/${name}`;
+                outputs[slotId] = relative;
+                linkTargets[slotId] = relative;
+            }
+            const referenceResult = { values: {}, outputs, links: [], linkTargets, command: '', unresolved: [] };
+            cache.set(nodeId, referenceResult);
+            return referenceResult;
+        }
+
+        const nodeType = String(node.node_type || node.snapshot?.kind || '');
+        const branchKind = node.snapshot?.branchKind
+            || (node.snapshot?.branchMode === 'merger' ? 'branch_merge' : 'branch_split');
+        if (nodeType === 'branch' && branchKind === 'route_split') {
+            const outputs = {};
+            const linkTargets = {};
+            const extractorConfig = node.snapshot?.extractor || {};
+            const sourceKey = extractorConfig.sourceKey
+                || extractorConfig.branches?.[0]?.sourceKey
+                || node.snapshot?.sourceKey
+                || '';
+            const sourceMatch = String(sourceKey).match(/^in:(.+)$/);
+            if (sourceMatch && globalInputs.has(sourceMatch[1])) {
+                const value = globalInputs.get(sourceMatch[1]);
+                if (value !== undefined && value !== null && value !== '') {
+                    outputs[sourceMatch[1]] = value;
+                    linkTargets[sourceMatch[1]] = String(value);
+                }
+            }
+            for (const mapping of edgeMap.get(nodeId) || []) {
+                if (globalInputs.has(mapping.fromSlotId)) {
+                    const value = globalInputs.get(mapping.fromSlotId);
+                    if (value !== undefined && value !== null && value !== '') {
+                        outputs[mapping.fromSlotId] = value;
+                        linkTargets[mapping.fromSlotId] = String(value);
+                    }
+                    continue;
+                }
+                const upstream = resolveNode(mapping.fromNodeId, [...stack, nodeId]);
+                const value = upstream.outputs?.[mapping.fromSlotId];
+                if (value !== undefined && value !== null && value !== '') {
+                    outputs[mapping.fromSlotId] = value;
+                    linkTargets[mapping.fromSlotId] = upstream.linkTargets?.[mapping.fromSlotId] || String(value);
+                }
+            }
+            const branchResult = { values: {}, outputs, links: [], linkTargets, command: '', unresolved: [] };
+            cache.set(nodeId, branchResult);
+            return branchResult;
+        }
+        if (nodeType === 'extractor') {
+            const outputs = {};
+            const tokenMap = extractorTokens.get(nodeId) || new Map();
+            for (const output of node.snapshot?.outputList || []) {
+                if (!output.slotId) continue;
+                const token = tokenMap.get(output.slotId);
+                if (token) outputs[output.slotId] = token;
+            }
+            const extractorResult = { values: {}, outputs, links: [], command: '', unresolved: [] };
+            cache.set(nodeId, extractorResult);
+            return extractorResult;
+        }
 
         const snapshot = node.snapshot || {};
         const values = {};
@@ -299,21 +491,34 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot) {
 
             let sourceValue;
             let sourceNodeId = '';
+            let sourceLinkTarget = '';
             if (globalInputs.has(mapping.fromSlotId)) {
                 sourceValue = globalInputs.get(mapping.fromSlotId);
             } else {
                 const upstream = resolveNode(mapping.fromNodeId, [...stack, nodeId]);
                 sourceValue = upstream.outputs[mapping.fromSlotId];
                 sourceNodeId = mapping.fromNodeId;
+                sourceLinkTarget = upstream.linkTargets?.[mapping.fromSlotId] || '';
             }
             if (sourceValue === undefined || sourceValue === null || sourceValue === '') continue;
+
+            if (String(sourceValue).startsWith('[__EXTRACTOR_')) {
+                for (const match of String(input.value?.text || '').matchAll(/\[([A-Za-z0-9_]+)\]/g)) {
+                    values[match[1]] = String(sourceValue);
+                }
+                continue;
+            }
 
             const sourceBase = basenameOf(sourceValue);
             if (!sourceBase || /\[[A-Za-z0-9_]+\]/.test(sourceBase)) continue;
             const needsLocalPath = !!sourceNodeId
                 || /[\\/]/.test(String(sourceValue))
                 || String(sourceValue).startsWith('.');
-            const localValues = extractPlaceholderValues(input.value?.text || '', sourceBase);
+            const localValues = extractPlaceholderValues(
+                input.value?.text || '',
+                sourceBase,
+                snapshot.placeholders || []
+            );
             if (needsLocalPath) {
                 for (const [name, value] of Object.entries(localValues)) {
                     if (
@@ -329,9 +534,11 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot) {
             Object.assign(values, localValues);
 
             const linkName = sourceBase;
-            const link = sourceNodeId
-                ? { name: linkName, sourceNodeId, sourceName: String(sourceValue) }
-                : { name: linkName, target: String(sourceValue) };
+            const link = sourceLinkTarget
+                ? { name: linkName, target: sourceLinkTarget }
+                : (sourceNodeId
+                    ? { name: linkName, sourceNodeId, sourceName: String(sourceValue) }
+                    : { name: linkName, target: String(sourceValue) });
             const existing = links.get(linkName);
             if (!existing) links.set(linkName, link);
         }
@@ -365,7 +572,7 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot) {
             const outputValue = normalizeRunRootPaths(
                 renderTemplate(output.value?.text || '', values),
                 runRoot
-            );
+            ).trim();
             if (/\[[A-Za-z0-9_]+\]/.test(outputValue)) continue;
             outputs[output.slotId] = outputValue;
         }
@@ -397,6 +604,9 @@ function makeTask(runId, sampleIndex, seq, entry, resolved, config, dependsOn = 
         unresolved: resolved.unresolved,
         links: resolved.links || [],
         placeholders: resolved.values || {},
+        scripts: (entry.snapshot?.scripts || [])
+            .filter((script) => script?.name)
+            .map((script) => ({ name: String(script.name), content: String(script.content || '') })),
         dependsOn,
         cpu: Math.max(1, Number(cpu) || 1),
         status: 'pending',
@@ -439,9 +649,37 @@ function orderCommandEntries(entries, flow) {
     );
 }
 
+function isExtractorNode(node) {
+    return node?.node_type === 'extractor';
+}
+
+function safeTokenPart(value) {
+    return String(value || '').replace(/[^A-Za-z0-9_]/g, '_');
+}
+
+function buildExtractorTokens(flow) {
+    const tokens = new Map();
+    for (const node of flow?.nodes || []) {
+        if (!isExtractorNode(node) || !node.id) continue;
+        const bySlot = new Map();
+        for (const output of node.snapshot?.outputList || []) {
+            if (!output?.slotId) continue;
+            bySlot.set(output.slotId, `[__EXTRACTOR_${safeTokenPart(node.id)}_${safeTokenPart(output.slotId)}__]`);
+        }
+        tokens.set(node.id, bySlot);
+    }
+    return tokens;
+}
+
+function extractorSourceItem(node, edgeMap) {
+    const incoming = edgeMap.get(node?.id) || [];
+    if (incoming.length === 0) return null;
+    return incoming[0];
+}
+
 export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const flow = snapshot.flow || config.flow_snapshot || {};
-    const supportedNodeTypes = new Set(['command', 'input', 'output', 'flow', 'branch']);
+    const supportedNodeTypes = new Set(['command', 'input', 'output', 'flow', 'branch', 'extractor']);
     const unsupportedNodes = (flow?.nodes || []).filter((node) => {
         if (!node?.node_type) return false;
         if (node.node_type === 'branch') return !['route_split', 'route_merge'].includes(branchKindOf(node));
@@ -455,12 +693,25 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const graph = collectFlowGraph(flow);
     const nodeById = graph.nodes;
     const edgeMap = graph.edgeMap;
+    inferMissingEdgeMappings(flow, nodeById, edgeMap);
+    const referenceNodeIds = new Set(
+        entries
+            .map((entry) => nodeById.get(entry.nodeId))
+            .filter((node) => node?.is_reference
+                && !isBranchNode(node)
+                && ['command', 'flow'].includes(String(node.node_type || node.snapshot?.kind || '')))
+            .map((node) => node.id)
+    );
     const commandNodeIds = new Set(entries.map((entry) => entry.nodeId));
     const nodeDependencies = buildNodeDependencies(flow, commandNodeIds, edgeMap);
     const seqByNode = new Map(entries.map((entry, seq) => [entry.nodeId, seq]));
-    const branchSpecs = collectBranchSpecs(flow, entries, seqByNode, edgeMap);
-    const mergeSpecs = collectMergeSpecs(flow, entries, branchSpecs, seqByNode, edgeMap);
+    const branchSpecs = collectBranchSpecs(flow, entries, seqByNode, edgeMap, nodeById);
+    const mergeSpecs = collectMergeSpecs(flow, entries, branchSpecs, seqByNode, edgeMap, nodeById);
+    const extractorTokens = buildExtractorTokens(flow);
+    const extractorNodes = (flow?.nodes || []).filter((node) => isExtractorNode(node) && node.id);
+    const extractorBaseSeq = entries.length + branchSpecs.length + mergeSpecs.length;
     const sampleInputs = buildSampleInputs(config);
+    const referenceInfoByNode = new Map();
 
     const samples = sampleInputs.map((sample, sampleIndex) => {
         const branchGates = new Map();
@@ -489,9 +740,125 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
             nodeById,
             edgeMap,
             globalInputs,
-            config.intermediate_dir || ''
+            config.intermediate_dir || '',
+            extractorTokens,
+            referenceInfoByNode,
+            sampleIndex
         );
+        const extractorTaskKeyByNode = new Map(
+            extractorNodes.map((node, index) => [node.id, `${sampleIndex}:${node.id}:${extractorBaseSeq + index}`])
+        );
+        const extractorTasks = extractorNodes.map((node, index) => {
+            const mapping = extractorSourceItem(node, edgeMap);
+            const sourceNodeId = mapping?.fromNodeId || '';
+            let sourceValue = '';
+            let sourceFromGlobal = false;
+            if (mapping) {
+                if (globalInputs.has(mapping.fromSlotId)) {
+                    sourceValue = globalInputs.get(mapping.fromSlotId);
+                    sourceFromGlobal = true;
+                } else {
+                    const upstream = resolveNode(sourceNodeId, [node.id]);
+                    sourceValue = upstream.outputs?.[mapping.fromSlotId] || '';
+                }
+            }
+            const dependsOn = [];
+            if (sourceNodeId && seqByNode.has(sourceNodeId)) {
+                dependsOn.push(`${sampleIndex}:${sourceNodeId}:${seqByNode.get(sourceNodeId)}`);
+            }
+            const sourceTaskKey = sourceNodeId ? extractorTaskKeyByNode.get(sourceNodeId) || (seqByNode.has(sourceNodeId) ? `${sampleIndex}:${sourceNodeId}:${seqByNode.get(sourceNodeId)}` : '') : '';
+            if (sourceTaskKey && !dependsOn.includes(sourceTaskKey) && extractorTaskKeyByNode.has(sourceNodeId)) {
+                dependsOn.push(sourceTaskKey);
+            }
+            return {
+                id: `task_${runId}_${sampleIndex}_${extractorBaseSeq + index}`,
+                taskKey: extractorTaskKeyByNode.get(node.id),
+                seq: extractorBaseSeq + index,
+                nodeId: node.id,
+                logicalPath: `参数解析器 / ${node.snapshot?.name || node.id}`,
+                dirName: taskDirName(extractorBaseSeq + index, node.id),
+                kind: 'extractor',
+                command: '',
+                unresolved: [],
+                links: [],
+                placeholders: {},
+                dependsOn,
+                cpu: 1,
+                extractorConfig: node.snapshot?.extractor || {},
+                inputList: node.snapshot?.inputList || [],
+                outputList: node.snapshot?.outputList || [],
+                sourceTaskKey: sourceTaskKey || '',
+                sourceNodeId,
+                sourceValue: sourceValue == null ? '' : String(sourceValue),
+                sourceFromGlobal,
+                fileMode: String(node.snapshot?.extractor?.fileMode || 'content'),
+                status: 'pending',
+            };
+        });
+        const mergeIncomingByNode = new Map();
+        for (const spec of mergeSpecs || []) {
+            const details = (edgeMap.get(spec.nodeId) || []).map((mapping) => {
+                const sourceNode = nodeById.get(mapping.fromNodeId);
+                const sourceIsBranch = isBranchNode(sourceNode) && branchKindOf(sourceNode) === 'route_split';
+                if (sourceIsBranch) {
+                    const splitInput = (edgeMap.get(sourceNode.id) || [])[0];
+                    let sourceValue = '';
+                    if (splitInput) {
+                        if (seqByNode.has(splitInput.fromNodeId)) {
+                            sourceValue = resolveNode(splitInput.fromNodeId).outputs?.[splitInput.fromSlotId] || '';
+                        } else {
+                            sourceValue = globalInputs.get(splitInput.fromSlotId) || '';
+                        }
+                    }
+                    return {
+                        branchKey: String(mapping.branchKey || ''),
+                        sourceTaskKey: branchTaskKeys.get(sourceNode.id) || '',
+                        sourceValue: sourceValue == null ? '' : String(sourceValue),
+                        outputKey: mapping.toSlotId || '',
+                        direct: true,
+                    };
+                }
+                const sourceTaskKey = seqByNode.has(mapping.fromNodeId)
+                    ? `${sampleIndex}:${mapping.fromNodeId}:${seqByNode.get(mapping.fromNodeId)}`
+                    : '';
+                let sourceValue = '';
+                if (seqByNode.has(mapping.fromNodeId)) {
+                    sourceValue = resolveNode(mapping.fromNodeId).outputs?.[mapping.fromSlotId] || '';
+                } else if (globalInputs.has(mapping.fromSlotId)) {
+                    sourceValue = globalInputs.get(mapping.fromSlotId) || '';
+                }
+                return {
+                    branchKey: String(mapping.branchKey || ''),
+                    sourceTaskKey,
+                    sourceValue: sourceValue == null ? '' : String(sourceValue),
+                    outputKey: mapping.toSlotId || '',
+                    direct: false,
+                };
+            }).filter((item) => item.outputKey);
+            mergeIncomingByNode.set(spec.nodeId, details);
+        }
         const tasks = entries.map((entry, seq) => {
+            if (sampleIndex > 0 && referenceNodeIds.has(entry.nodeId)) {
+                const nodeId = String(entry.nodeId);
+                return {
+                    id: `task_${runId}_${sampleIndex}_${seq}`,
+                    taskKey: `${sampleIndex}:${nodeId}:${seqByNode.get(nodeId)}`,
+                    seq,
+                    nodeId,
+                    logicalPath: entry.logicalPath,
+                    dirName: taskDirName(seq, nodeId),
+                    kind: 'reference',
+                    referenceSampleKey: sampleInputs[0]?.sampleKey || 'sample_1',
+                    referenceTaskKey: `0:${nodeId}:${seqByNode.get(nodeId)}`,
+                    command: '',
+                    unresolved: [],
+                    links: [],
+                    placeholders: {},
+                    dependsOn: [],
+                    cpu: 1,
+                    status: 'pending',
+                };
+            }
             const resolved = resolveNode(entry.nodeId);
             const dependsOn = [...(nodeDependencies.get(entry.nodeId) || [])]
                 .map((nodeId) => `${sampleIndex}:${nodeId}:${seqByNode.get(nodeId)}`)
@@ -506,6 +873,56 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 dependsOn,
                 entry.snapshot?.resources?.cpu || 1
             );
+            const dynamicValues = {};
+            const dynamicLinks = [];
+            for (const mapping of edgeMap.get(entry.nodeId) || []) {
+                const mergeTaskKey = mergeTaskKeys?.get(mapping.fromNodeId);
+                if (mergeTaskKey) {
+                    const input = (entry.snapshot?.inputList || []).find((item) => item.slotId === mapping.toSlotId);
+                    const template = String(input?.value?.text || '');
+                    for (const match of template.matchAll(/\[([A-Za-z0-9_]+)\]/g)) {
+                        const placeholder = (entry.snapshot?.placeholders || []).find((item) => item.name === match[1]);
+                        dynamicValues[match[1]] = {
+                            extractorTaskKey: mergeTaskKey,
+                            outputKey: mapping.toSlotId,
+                            token: '',
+                            inputTemplate: template,
+                            placeholderMode: placeholder?.mode || '',
+                            placeholderChoices: Array.isArray(placeholder?.choices) ? placeholder.choices : [],
+                        };
+                    }
+                    dynamicLinks.push({ extractorTaskKey: mergeTaskKey, outputKey: mapping.toSlotId });
+                    if (!task.dependsOn.includes(mergeTaskKey)) task.dependsOn.push(mergeTaskKey);
+                    continue;
+                }
+                const extractorTaskKey = extractorTaskKeyByNode.get(mapping.fromNodeId);
+                if (!extractorTaskKey) continue;
+                const input = (entry.snapshot?.inputList || []).find((item) => item.slotId === mapping.toSlotId);
+                const template = String(input?.value?.text || '');
+                for (const match of template.matchAll(/\[([A-Za-z0-9_]+)\]/g)) {
+                    const placeholder = (entry.snapshot?.placeholders || []).find((item) => item.name === match[1]);
+                    dynamicValues[match[1]] = {
+                        extractorTaskKey,
+                        outputKey: mapping.fromSlotId,
+                        token: extractorTokens.get(mapping.fromNodeId)?.get(mapping.fromSlotId) || '',
+                        inputTemplate: template,
+                        placeholderMode: placeholder?.mode || '',
+                        placeholderChoices: Array.isArray(placeholder?.choices) ? placeholder.choices : [],
+                    };
+                }
+                dynamicLinks.push({ extractorTaskKey, outputKey: mapping.fromSlotId });
+                if (!task.dependsOn.includes(extractorTaskKey)) task.dependsOn.push(extractorTaskKey);
+            }
+            if (Object.keys(dynamicValues).length > 0) {
+                task.dynamicValues = dynamicValues;
+                task.dynamicTokens = Object.values(dynamicValues)
+                    .map((ref) => String(ref.token || '').replace(/^\[|\]$/g, ''))
+                    .filter(Boolean);
+            }
+            if (dynamicLinks.length > 0) {
+                task.dynamicLinks = dynamicLinks;
+                task.links = (task.links || []).filter((link) => !String(link.target || '').includes('__EXTRACTOR_'));
+            }
             const gates = branchGates.get(entry.nodeId);
             if (gates?.length) {
                 task.gate = gates[0];
@@ -525,9 +942,23 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
         });
         for (const spec of branchSpecs) {
             const branchTaskKey = branchTaskKeys.get(spec.nodeId);
-            const sourceTaskKey = spec.sourceNodeId
+            const sourceTaskKey = spec.sourceNodeId && seqByNode.has(spec.sourceNodeId)
                 ? `${sampleIndex}:${spec.sourceNodeId}:${seqByNode.get(spec.sourceNodeId)}`
                 : '';
+            let sourceValue = '';
+            if (spec.sourceNodeId && seqByNode.has(spec.sourceNodeId)) {
+                const sourceResolved = resolveNode(spec.sourceNodeId, [spec.nodeId]);
+                sourceValue = sourceResolved?.outputs?.[spec.sourceSlotId] || '';
+            } else if (globalInputs.has(spec.sourceSlotId)) {
+                sourceValue = globalInputs.get(spec.sourceSlotId) || '';
+            }
+            const sourceFileMode = String(spec.config?.branches?.[0]?.fileMode || spec.config?.fileMode || '');
+            const directOutputs = {};
+            for (const outgoing of spec.outgoing || []) {
+                if (outgoing.targetIsMerge && outgoing.toSlotId) {
+                    directOutputs[outgoing.toSlotId] = sourceValue == null ? '' : String(sourceValue);
+                }
+            }
             tasks.push({
                 id: `task_${runId}_${sampleIndex}_${spec.seq}`,
                 taskKey: branchTaskKey,
@@ -544,14 +975,22 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 cpu: 1,
                 branchConfig: spec.config,
                 sourceTaskKey,
+                sourceValue: sourceValue == null ? '' : String(sourceValue),
+                sourceSlotId: spec.sourceSlotId,
+                fileMode: sourceFileMode,
+                directOutputs,
                 status: 'pending',
             });
         }
         for (const spec of mergeSpecs) {
             const mergeTaskKey = mergeTaskKeys.get(spec.nodeId);
             const dependsOn = spec.incoming
-                .filter((nodeId) => seqByNode.has(nodeId))
-                .map((nodeId) => `${sampleIndex}:${nodeId}:${seqByNode.get(nodeId)}`);
+                .map((nodeId) => {
+                    if (seqByNode.has(nodeId)) return `${sampleIndex}:${nodeId}:${seqByNode.get(nodeId)}`;
+                    if (branchTaskKeys.has(nodeId)) return branchTaskKeys.get(nodeId);
+                    return '';
+                })
+                .filter(Boolean);
             tasks.push({
                 id: `task_${runId}_${sampleIndex}_${spec.seq}`,
                 taskKey: mergeTaskKey,
@@ -567,8 +1006,23 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 dependsOn,
                 cpu: 1,
                 mergeKey: spec.mergeKey,
+                mergeKeys: spec.mergeKeys || [],
+                mergeIncoming: mergeIncomingByNode.get(spec.nodeId) || [],
                 status: 'pending',
             });
+        }
+        tasks.push(...extractorTasks);
+        if (sampleIndex === 0 && referenceNodeIds.size > 0) {
+            for (const nodeId of referenceNodeIds) {
+                const task = tasks.find((item) => item.nodeId === nodeId && item.kind !== 'reference');
+                if (!task) continue;
+                const resolved = resolveNode(nodeId);
+                referenceInfoByNode.set(nodeId, {
+                    sampleDirName: sampleDirName(0),
+                    taskDirName: task.dirName,
+                    outputs: resolved.outputs || {},
+                });
+            }
         }
         return {
             sampleIndex,
@@ -583,7 +1037,10 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
         version: 1,
         runId,
         mode: config.run_mode || 'direct',
-        maxParallelSamples: Math.max(1, Number(config.max_parallel_samples) || 1),
+        maxParallelSamples: Math.min(
+            Math.max(1, samples.length),
+            Math.max(1, Number(config.max_parallel_samples) || 1)
+        ),
         sampleCpus: Math.max(0, Number(config.direct?.cpusPerSample) || 0),
         samples,
     };

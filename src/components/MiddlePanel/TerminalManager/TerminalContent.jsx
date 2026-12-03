@@ -1167,6 +1167,13 @@ const TerminalContent = forwardRef(({
                 t.loadAddon(fit);
                 t.loadAddon(new WebLinksAddon());
                 t.open(el);
+                // xterm 的隐藏输入 textarea 默认带 aria-hidden，但它需要获得焦点，
+                // Chrome 会因此报 aria-hidden 焦点警告；移除并补上可访问名称。
+                const helperTextarea = el.querySelector('.xterm-helper-textarea');
+                if (helperTextarea) {
+                    helperTextarea.removeAttribute('aria-hidden');
+                    helperTextarea.setAttribute('aria-label', '终端输入');
+                }
             } catch (err) {
                 console.error(`❌ [TerminalContent ${terminalId}] xterm 初始化失败:`, err);
                 try { t?.dispose(); } catch (e) {}

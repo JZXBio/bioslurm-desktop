@@ -105,11 +105,13 @@ export default function MainCommandList({
                                 : group.text
                         }
                     >
-                        <span
-                            className="font-mono text-[12px] text-[#333] flex-1 truncate min-w-[80px]"
-                            title={group.text}
-                        >
-                            {group.text}
+                        <span className="flex-1 min-w-[80px] min-w-0">
+                            <span
+                                className="inline-block max-w-full truncate rounded-md bg-[#2b2b2b] px-2 py-1 font-mono text-[12px] text-white"
+                                title={group.text}
+                            >
+                                {group.text}
+                            </span>
                         </span>
 
                         <button

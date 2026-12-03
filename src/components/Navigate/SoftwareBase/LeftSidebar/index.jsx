@@ -18,6 +18,7 @@ export default function LeftSidebar({
     onDepthChange,
     onCreateCommand,
     onCreateFlow,
+    onOpenFlowTransfer,
     historyGroups,
     onHistorySelect,
     onHistorySelectSegment,
@@ -88,9 +89,9 @@ export default function LeftSidebar({
         : 0;
 
     return (
-        <div className="w-64 bg-[#f0f0f0] border-r border-[#d0d0d0] flex flex-col flex-shrink-0 min-h-0">
+        <div data-sb-sidebar="1" className="w-64 bg-[#f0f0f0] border-r border-[#d0d0d0] flex flex-col flex-shrink-0 min-h-0">
             {/* 1. 新建按钮并列 */}
-            <CreateButtons onCreateCommand={onCreateCommand} onCreateFlow={onCreateFlow} />
+            <CreateButtons onCreateCommand={onCreateCommand} onCreateFlow={onCreateFlow} onOpenFlowTransfer={onOpenFlowTransfer} />
 
             {/* 2. 搜索框 + 浅/深滑块 */}
             <SearchBar

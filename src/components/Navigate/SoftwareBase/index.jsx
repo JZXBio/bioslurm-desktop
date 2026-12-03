@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import LeftSidebar from './LeftSidebar/index';
 import MainPanel from './MainPanel/index';
 import EditorWindow from './EditorWindow/index';
+import FlowFileWindow from './FlowFileWindow';
 import Toast from './shared/Toast';
 import ConfirmDialog from './shared/ConfirmDialog';
 import ContextMenu from './shared/ContextMenu';
@@ -39,6 +40,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
 
     // ---- Toast ----
     const [toast, setToast] = useState(null);
+    const [flowFileOpen, setFlowFileOpen] = useState(false);
     const toastTimerRef = useRef(null);
     const showToast = useCallback((message, type = 'error') => {
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -463,6 +465,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                 onDepthChange={setDepthMode}
                 onCreateCommand={createCommand}
                 onCreateFlow={createFlow}
+                onOpenFlowTransfer={() => setFlowFileOpen(true)}
                 historyGroups={historyGroups}
                 onHistorySelect={openHistoryRecord}
                 onHistorySelectSegment={openHistorySegment}
@@ -513,6 +516,12 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                     onTabDraftChange={updateTabDraft}
                 />
             )}
+
+            <FlowFileWindow
+                open={flowFileOpen && pageVisible && pageActive}
+                hostRef={rootRef}
+                onClose={() => setFlowFileOpen(false)}
+            />
 
             {minimizedPill && (
                 titleBarSlot

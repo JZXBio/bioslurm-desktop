@@ -5,8 +5,6 @@ import {
     getRunDetail,
     listRunDetails,
     refreshRun,
-    pauseRun,
-    resumeRun,
     cancelRun,
     cancelSampleRun,
     retrySample,
@@ -30,12 +28,6 @@ export function registerRunControlIpc() {
     });
     ipcMain.handle('run:start', async (_event, id) => {
         try { return ok({ session: await startRun(id) }); } catch (error) { return fail(error); }
-    });
-    ipcMain.handle('run:pause', async (_event, id) => {
-        try { return ok({ session: await pauseRun(id) }); } catch (error) { return fail(error); }
-    });
-    ipcMain.handle('run:resume', async (_event, id) => {
-        try { return ok({ session: await resumeRun(id) }); } catch (error) { return fail(error); }
     });
     ipcMain.handle('run:cancel', async (_event, id) => {
         try { return ok({ session: await cancelRun(id) }); } catch (error) { return fail(error); }

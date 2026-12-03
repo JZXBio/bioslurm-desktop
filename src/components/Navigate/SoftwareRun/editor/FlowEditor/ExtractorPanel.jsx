@@ -8,7 +8,7 @@ const uid = (prefix) => `${prefix}_${Date.now().toString(36)}_${(seq += 1).toStr
 
 const SOURCE_NONE = 'none';
 const FILE_NONE = 'none';
-const FILE_CONTENT = 'content';
+const FILE_CONTENT = 'content'; // legacy value; label reads name
 const FILE_READ = 'read';
 const METHOD_NONE = '';
 const JUDGE_NONE = '';
@@ -47,9 +47,13 @@ function sourceLabel(key, sourceItems) {
 }
 
 function fileModeLabel(mode) {
-    if (mode === FILE_CONTENT) return '内容传递';
+    if (mode === FILE_CONTENT) return '名称读取';
     if (mode === FILE_READ) return '文件读取';
     return '';
+}
+
+function isNameReadMode(branch, fileMode) {
+    return String(branch?.fileMode || fileMode || '') === 'content';
 }
 
 function SourceSep() {
@@ -396,7 +400,7 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                             className="h-[24px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white"
                         >
                             <option value={FILE_NONE}>未选择</option>
-                            <option value={FILE_CONTENT}>内容传递</option>
+                            <option value={FILE_CONTENT}>名称读取</option>
                             <option value={FILE_READ}>文件读取</option>
                         </select>
                     </>
@@ -503,7 +507,7 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                                                     <option value="comma">逗号</option>
                                                     <option value="tab">tab</option>
                                                 </select>
-                                                <input value={ex.row} onChange={(e) => updateExtraction(branch.id, ex.id, { row: e.target.value })} placeholder="行" className="w-10 h-[20px] text-[10px] border rounded px-1" />
+                                                <input value={isNameReadMode(branch, fileMode) ? 1 : ex.row} disabled={isNameReadMode(branch, fileMode)} onChange={(e) => updateExtraction(branch.id, ex.id, { row: e.target.value })} placeholder="行" className="w-10 h-[20px] text-[10px] border rounded px-1 disabled:bg-[#f0f0f0] disabled:text-[#999] disabled:cursor-not-allowed" />
                                                 <span className="text-[10px] text-[#999]">行</span>
                                                 <input value={ex.col} onChange={(e) => updateExtraction(branch.id, ex.id, { col: e.target.value })} placeholder="列" className="w-10 h-[20px] text-[10px] border rounded px-1" />
                                                 <span className="text-[10px] text-[#999]">列</span>
@@ -557,7 +561,9 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                                                                     <option value={JUDGE_NONE}>未选择</option>
                                                                     <option value="exists">有值</option>
                                                                     <option value="empty">无值</option>
-                                                                    <option value="mismatch">匹配失败</option>
+                                                                    <option value="contains">包含</option>
+                                                                    <option value="notContains">不包含</option>
+                                                                    {ex.method === 'regex' && <option value="mismatch">匹配失败</option>}
                                                                     <option value="formula">公式</option>
                                                                 </>
                                                             )}
@@ -574,6 +580,23 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                                                             className="ml-10 h-[22px] text-[10px] border rounded px-1 font-mono"
                                                         />
                                                     )}
+                                                    {(jd.mode === 'contains' || jd.mode === 'notContains') && (
+    <div className="ml-10 flex items-center gap-1">
+        <input
+            value={jd.value || ''}
+            onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { value: e.target.value })}
+            placeholder="包含文本"
+            className="h-[22px] min-w-0 flex-1 text-[10px] border rounded px-1"
+        />
+        <button
+    type="button"
+    aria-pressed={jd.caseSensitive !== false}
+    onClick={() => updateJudgment(branch.id, ex.id, jd.id, { caseSensitive: jd.caseSensitive === false })}
+    title={jd.caseSensitive === false ? '不区分大小写' : '区分大小写'}
+    className="shrink-0 h-[22px] px-1 rounded border border-[#d8d8d8] bg-white text-[10px] font-semibold leading-none text-black inline-flex items-center gap-0.5"
+><span className="text-[12px] font-semibold leading-none"><span className={jd.caseSensitive === false ? 'text-[#333]' : 'text-[#4a90d9]'}>A</span><span className={jd.caseSensitive === false ? 'text-[#333]' : 'text-[#e67e22]'}>a</span></span></button>
+    </div>
+)}
                                                 </div>
 
                                                 <div className="flex-1 min-w-0 border-l-2 border-[#d5e3f7] pl-2">

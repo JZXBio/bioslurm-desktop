@@ -1,7 +1,7 @@
 // src/components/Navigate/LocalCodeManager/Editor/LocalMonacoEditorPane.jsx
 import { useEffect, useRef, memo, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { monaco, initMonaco } from '../../../../services/monacoService';
+import { monaco, initMonaco, fixMonacoAria } from '../../../../services/monacoService';
 import useLocalCodeEditorStore from '../../../../store/localCodeManager/localCodeEditorStore';
 import useLocalEditorAppearanceStore from '../../../../store/localCodeManager/localEditorAppearanceStore';
 import {
@@ -213,6 +213,7 @@ function LocalMonacoEditorPane() {
         });
         editorRef.current = editor;
         setEditorInstance(editor);
+        const ariaObserver = fixMonacoAria(containerRef.current);
 
         // ============================================================
         // 🔥 折叠箭头（展开状态）平时隐约可见
@@ -342,6 +343,7 @@ function LocalMonacoEditorPane() {
                 capture: true,
             });
 
+            if (ariaObserver) ariaObserver.disconnect();
             if (foldArrowObserver) foldArrowObserver.disconnect();
             if (root && onFoldArrowMouseMove) {
                 root.removeEventListener('mousemove', onFoldArrowMouseMove);

@@ -6,12 +6,13 @@ export function registerSshSftpIpc() {
 
     // 列出目录文件
     ipcMain.handle('ssh:list-files', async (event, path) => {
+        const targetPath = path || '/home';
         try {
-            const result = await listFiles(path || '/home');
+            const result = await listFiles(targetPath);
             return result;
         } catch (error) {
-            console.error('❌ SFTP 读取目录失败:', error);
-            return { success: false, message: error.message };
+            console.error(`❌ SFTP 读取目录失败: ${targetPath} - ${error.message} (code=${error.code || '-'})`);
+            return { success: false, message: error.message, path: targetPath };
         }
     });
 

@@ -26,7 +26,7 @@ export default function EditorContent({
     onTabDraftChange,
 }) {
     return (
-        <div className="flex-1 relative overflow-hidden min-h-0">
+        <div data-editor-content="1" className="flex-1 relative overflow-hidden min-h-0">
             {tabs.map(tab => {
                 const isActive = activeTabId === tab.id;
                 const handleDirty = (dirty) => onTabDirtyChange?.(tab.id, dirty);

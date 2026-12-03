@@ -75,6 +75,10 @@ export function useTagOperations({
         setFormData(prev => {
             const updatedTags = [];
             for (const tag of prev.tags) {
+                if (tag.type === 'executor') {
+                    updatedTags.push({ ...tag, start: -1, end: -1 });
+                    continue;
+                }
                 const r = updateTagRange(tag, diff);
                 if (r && r.end > r.start) {
                     updatedTags.push({
@@ -151,6 +155,50 @@ export function useTagOperations({
 
     // 🔥 标记主命令（executor）
     const createNormalTag = useCallback((type) => {
+        if (type === 'executor') {
+            const textarea = textareaRef.current;
+            if (!textarea) return;
+            const currentText = formData[textKey] || '';
+            const text = currentText.slice(textarea.selectionStart, textarea.selectionEnd).trim();
+            if (!text) {
+                showToast?.('请先在命令输入区选中要添加的文字');
+                return;
+            }
+            const placeholderNames = new Set((formData.placeholders || []).map((p) => p.name));
+            const selectedTokens = text.match(/\[([A-Za-z0-9_]+)\]/g) || [];
+            if (selectedTokens.some((token) => placeholderNames.has(token.slice(1, -1)))) {
+                showToast?.('主命令不能包含占位符');
+                return;
+            }
+            if (/\{\{(CPU|RAM|GPU)\}\}/.test(text)) {
+                showToast?.('主命令不能包含资源标签');
+                return;
+            }
+            if (formData.tags.some(t => t.type === 'executor' && (t.text || '').trim() === text)) {
+                showToast?.(`"${text}" 已存在`);
+                return;
+            }
+            pushHistory(formData);
+            setFormData(prev => ({
+                ...prev,
+                tags: [
+                    ...prev.tags,
+                    {
+                        id: `tag_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                        type: 'executor',
+                        start: -1,
+                        end: -1,
+                        text,
+                        var_name: '',
+                        note: '',
+                        versionRequirement: { mode: 'any', value: '' },
+                        manual: true,
+                    },
+                ],
+            }));
+            textarea.focus();
+            return;
+        }
         const textarea = textareaRef.current;
         if (!textarea) return;
         const currentText = formData[textKey] || '';

@@ -112,10 +112,10 @@ export default function FlowMetaPanel({
         >
             <div style={{ height: effPhH }} className="flex-shrink-0 min-h-0 px-2 pt-2 flex flex-col">
                 <SectionBox
-                    title="全局占位符"
+                    title="占位符"
                     count={placeholders.length}
                     onAdd={onAddPlaceholder}
-                    addTitle="添加全局占位字符"
+                    addTitle="添加占位符"
                     className="flex-1 min-h-0"
                 >
                     <PlaceholderList

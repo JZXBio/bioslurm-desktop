@@ -11,6 +11,16 @@ function readControl(file) {
     return readJson(file, { action: '', revision: 0 });
 }
 
+let schedulerWake = null;
+let wakeRequested = false;
+function wakeScheduler() {
+    wakeRequested = true;
+    if (!schedulerWake) return;
+    const resolve = schedulerWake;
+    schedulerWake = null;
+    resolve();
+}
+
 function killTaskGroup(child) {
     if (!child?.pid) return;
     try {
@@ -69,8 +79,23 @@ function pathExists(target) {
 }
 
 function ensureSymlink(linkPath, target) {
-    if (pathExists(linkPath)) return;
-    fs.symlinkSync(target, linkPath);
+    const absoluteTarget = path.isAbsolute(target) ? target : path.resolve(target);
+    try {
+        const stat = fs.lstatSync(linkPath);
+        if (stat.isSymbolicLink()) {
+            const current = fs.readlinkSync(linkPath);
+            const currentAbsolute = path.isAbsolute(current)
+                ? current
+                : path.resolve(path.dirname(linkPath), current);
+            if (currentAbsolute === absoluteTarget) return;
+            fs.unlinkSync(linkPath);
+        } else {
+            return;
+        }
+    } catch {
+        /* link does not exist */
+    }
+    fs.symlinkSync(absoluteTarget, linkPath);
 }
 
 function linkSourcePath(ctx, sample, task, taskByNodeId, link) {
@@ -90,11 +115,18 @@ function linkSourcePath(ctx, sample, task, taskByNodeId, link) {
 function prepareTaskFiles(ctx, sample, task, taskByNodeId) {
     const paths = taskPaths(ctx.runRoot, sample, task);
     fs.mkdirSync(paths.dir, { recursive: true });
+    for (const script of task.scripts || []) {
+        const name = path.basename(String(script?.name || '')).trim();
+        if (!name || name === '.' || name === '..') continue;
+        fs.writeFileSync(path.join(paths.dir, name), String(script?.content || ''), { mode: 0o755 });
+    }
     for (const link of task.links || []) {
-        const target = linkSourcePath(ctx, sample, task, taskByNodeId, link);
-        if (!target) {
+        const rawTarget = linkSourcePath(ctx, sample, task, taskByNodeId, link);
+        if (!rawTarget) {
             throw new Error(`任务 ${task.taskKey} 的输入链接 ${link.name} 找不到来源`);
         }
+        // 相对 target 必须相对运行根目录解析，不能相对任务目录，否则链接会指向错误位置
+        const target = path.isAbsolute(rawTarget) ? rawTarget : path.join(ctx.runRoot, rawTarget);
         if (pathExists(target)) {
             ensureSymlink(path.join(paths.dir, link.name), target);
             continue;
@@ -123,16 +155,26 @@ function readBranchValue(ctx, sample, task) {
     const extraction = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
     const sourceKey = String(branch?.sourceKey || config.sourceKey || 'stdout');
     const sourceDir = source ? path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', source.dirName) : '';
-    const fileName = sourceKey === 'stderr' ? 'stderr.log' : 'stdout.log';
-    const file = sourceDir ? path.join(sourceDir, fileName) : '';
-    let text = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-    if (sourceKey === 'directory' && sourceDir && fs.existsSync(sourceDir)) {
+    let text = '';
+    if (sourceKey === 'stdout' || sourceKey === 'stderr') {
+        const fileName = sourceKey === 'stderr' ? 'stderr.log' : 'stdout.log';
+        const file = sourceDir ? path.join(sourceDir, fileName) : '';
+        text = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    } else if (sourceKey === 'directory' && sourceDir && fs.existsSync(sourceDir)) {
         text = fs.readdirSync(sourceDir).join('\n');
+    } else if (task.sourceValue) {
+        let target = String(task.sourceValue);
+        if (!path.isAbsolute(target) && sourceDir) target = path.join(sourceDir, target);
+        if (fs.existsSync(target)) {
+            const mode = String(branch?.fileMode || task.fileMode || 'content');
+            text = mode === 'read' ? fs.readFileSync(target, 'utf8') : path.basename(target);
+        }
     }
     if (!extraction) return text.trim();
     const method = String(extraction.method || 'all');
     if (method === 'rowcol') {
-        const row = Math.max(1, Number(extraction.row) || 1) - 1;
+        const nameMode = String(branch?.fileMode || task.fileMode || '') === 'content';
+        const row = nameMode ? 0 : (Math.max(1, Number(extraction.row) || 1) - 1);
         const col = Math.max(1, Number(extraction.col) || 1) - 1;
         const separator = extraction.separator === 'comma' ? ',' : extraction.separator === 'tab' ? '\t' : /\s+/;
         const line = String(text).split(/\r?\n/)[row] || '';
@@ -154,6 +196,13 @@ function branchJudgment(value, judgment, directoryCount) {
     if (mode === 'exists') return value !== '';
     if (mode === 'empty') return value === '';
     if (mode === 'mismatch') return value === '';
+    if (mode === 'contains' || mode === 'notContains') {
+        const needle = String(judgment?.value || judgment?.expr || '');
+        const caseSensitive = judgment?.caseSensitive !== false;
+        const source = caseSensitive ? value : value.toLowerCase();
+        const target = caseSensitive ? needle : needle.toLowerCase();
+        return mode === 'contains' ? source.includes(target) : !source.includes(target);
+    }
     if (mode === 'count0') return directoryCount === 0;
     if (mode === 'count1') return directoryCount === 1;
     if (mode === 'formula') {
@@ -176,6 +225,284 @@ function branchJudgment(value, judgment, directoryCount) {
     return false;
 }
 
+function extractorSourceText(ctx, sample, task, taskByNodeId) {
+    const config = task.extractorConfig || {};
+    const sourceTask = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
+    const sourceDir = sourceTask
+        ? path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName)
+        : '';
+    const sourceKey = String(config.sourceKey || 'stdout');
+    const fileName = sourceKey === 'stderr' ? 'stderr.log' : 'stdout.log';
+
+    if (sourceKey === 'stdout' || sourceKey === 'stderr') {
+        const file = sourceDir ? path.join(sourceDir, fileName) : '';
+        return file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    }
+    if (sourceKey === 'directory') {
+        return sourceDir && fs.existsSync(sourceDir) ? fs.readdirSync(sourceDir).join('\n') : '';
+    }
+
+    let target = String(task.sourceValue || '');
+    if (!target) return '';
+    if (!path.isAbsolute(target) && sourceDir) target = path.join(sourceDir, target);
+    if (!fs.existsSync(target)) return '';
+    let mode = String(task.fileMode || 'content');
+    const branch = Array.isArray(config.branches) ? config.branches[0] : null;
+    if (branch?.fileMode) mode = String(branch.fileMode);
+    if (mode === 'read') {
+        try {
+            return fs.readFileSync(target, 'utf8');
+        } catch {
+            return '';
+        }
+    }
+    return path.basename(target);
+}
+
+function extractorValue(text, extraction, nameMode = false) {
+    const content = String(text || '');
+    const method = String(extraction?.method || 'all');
+    if (method === 'rowcol') {
+        const row = nameMode ? 0 : (Math.max(1, Number(extraction.row) || 1) - 1);
+        const col = Math.max(1, Number(extraction.col) || 1) - 1;
+        const separator = extraction.separator === 'comma' ? ',' : extraction.separator === 'tab' ? '\t' : /\s+/;
+        const line = content.split(/\r?\n/)[row] || '';
+        const cells = line.split(separator);
+        return String(cells[col] || '').trim();
+    }
+    if (method === 'regex') {
+        try {
+            return String(new RegExp(String(extraction.pattern || '')).exec(content)?.[0] || '').trim();
+        } catch {
+            return '';
+        }
+    }
+    return content.trim();
+}
+
+function extractorOutputs(task, text) {
+    const config = task.extractorConfig || {};
+    const branches = Array.isArray(config.branches) ? config.branches : [];
+    const outputList = Array.isArray(task.outputList) ? task.outputList : [];
+    const outputs = {};
+    for (const branch of branches) {
+        const branchText = text;
+        const extractions = Array.isArray(branch.extractions) ? branch.extractions : [];
+        for (const extraction of extractions) {
+            const nameMode = String(branch.fileMode || '') === 'content';
+            const parsed = extractorValue(branchText, extraction, nameMode);
+            const judgments = Array.isArray(extraction.judgments) ? extraction.judgments : [];
+            const matchingJudgments = judgments.filter((judgment) => String(judgment.mode || ''));
+            if (matchingJudgments.length > 0 && !matchingJudgments.some((judgment) => branchJudgment(parsed, judgment, 0))) {
+                continue;
+            }
+            for (const judgment of judgments) {
+                const key = String(judgment.outputParamId || '');
+                if (!key) continue;
+                const param = outputList.find((item) => String(item.slotId || item.name) === key);
+                if (!param || outputs[key] !== undefined) continue;
+                const mode = String(judgment.content || 'parsed');
+                if (mode === 'empty') outputs[key] = '';
+                else if (mode === 'manual') outputs[key] = String(judgment.manualValue || '');
+                else outputs[key] = parsed;
+            }
+        }
+    }
+    for (const param of outputList) {
+        const key = String(param.slotId || param.name || '');
+        if (!key) continue;
+        if (outputs[key] === undefined) outputs[key] = '';
+        if (param.name && outputs[param.name] === undefined) outputs[param.name] = outputs[key];
+    }
+    return outputs;
+}
+
+function extractorOutputsFile(ctx, sample, task) {
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    return path.join(paths.dir, 'outputs.json');
+}
+
+function readExtractorOutputs(ctx, sample, taskKey) {
+    const task = (sample.tasks || []).find((item) => item.taskKey === taskKey);
+    if (!task) return {};
+    const file = extractorOutputsFile(ctx, sample, task);
+    try {
+        return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+    } catch {
+        return {};
+    }
+}
+
+function escapeRegExp(value) {
+    return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function readTextTail(filePath, maxBytes = 2000) {
+    try {
+        const stat = fs.statSync(filePath);
+        const size = Math.min(Number(stat.size) || 0, Math.max(1, maxBytes));
+        if (size <= 0) return '';
+        const fd = fs.openSync(filePath, 'r');
+        try {
+            const buffer = Buffer.alloc(size);
+            fs.readSync(fd, buffer, 0, size, Math.max(0, stat.size - size));
+            return buffer.toString('utf8').trim();
+        } finally {
+            fs.closeSync(fd);
+        }
+    } catch {
+        return '';
+    }
+}
+
+function splitDynamicValue(template, rawValue, refs) {
+    const text = String(template || '').trim();
+    const value = String(rawValue ?? '').trim();
+    const tokens = [...text.matchAll(/\[([A-Za-z0-9_]+)\]/g)];
+    if (tokens.length === 0) return null;
+    const meta = new Map(Object.entries(refs || {}).map(([name, ref]) => [name, ref]));
+    const autoNames = [...new Set(tokens
+        .map((token) => token[1])
+        .filter((name) => name.startsWith('a_') || refs?.[name]?.placeholderMode === 'auto_match'))];
+
+    const buildPattern = (fixed) => {
+        let pattern = '^';
+        let last = 0;
+        const groups = [];
+        for (const token of tokens) {
+            pattern += escapeRegExp(text.slice(last, token.index));
+            const name = token[1];
+            if (fixed.has(name)) {
+                pattern += escapeRegExp(fixed.get(name));
+            } else {
+                pattern += groups.length === 0 ? '(.*)' : '(.*?)';
+                groups.push(name);
+            }
+            last = token.index + token[0].length;
+        }
+        pattern += escapeRegExp(text.slice(last)) + '$';
+        return { pattern, groups };
+    };
+
+    const locked = new Map();
+    for (const name of autoNames) {
+        const rawChoices = Array.isArray(meta.get(name)?.placeholderChoices) ? meta.get(name).placeholderChoices : [];
+        const choices = rawChoices
+            .filter((choice) => choice !== '__UNSELECTED__')
+            .map((choice) => (choice === '__EMPTY__' ? '' : String(choice)));
+        const ordered = [
+            ...choices.filter((choice) => choice !== ''),
+            ...choices.filter((choice) => choice === ''),
+        ];
+        let matched = null;
+        for (const choice of ordered) {
+            const trial = new Map(locked);
+            trial.set(name, choice);
+            if (new RegExp(buildPattern(trial).pattern).test(value)) {
+                matched = choice;
+                break;
+            }
+        }
+        locked.set(name, matched === null ? '' : matched);
+    }
+
+    const { pattern, groups } = buildPattern(locked);
+    const match = value.match(new RegExp(pattern));
+    if (!match) return Object.fromEntries(locked);
+    const values = Object.fromEntries(locked);
+    groups.forEach((name, index) => {
+        values[name] = match[index + 1] ?? '';
+    });
+    return values;
+}
+
+function applyDynamicInputs(ctx, sample, task, taskByNodeId) {
+    if (!task.dynamicValues && !task.dynamicLinks) return;
+    const cache = new Map();
+    const outputsOf = (taskKey) => {
+        if (!cache.has(taskKey)) cache.set(taskKey, readExtractorOutputs(ctx, sample, taskKey));
+        return cache.get(taskKey);
+    };
+    let command = String(task.command || '');
+    const splitCache = new Map();
+    for (const [name, ref] of Object.entries(task.dynamicValues || {})) {
+        const outputs = outputsOf(ref.extractorTaskKey);
+        let value = outputs[ref.outputKey] !== undefined ? outputs[ref.outputKey] : (outputs[name] ?? '');
+        if (ref.inputTemplate) {
+            const cacheKey = `${ref.extractorTaskKey}|${ref.outputKey}|${ref.inputTemplate}`;
+            if (!splitCache.has(cacheKey)) {
+                const group = Object.fromEntries(Object.entries(task.dynamicValues || {})
+                    .filter(([, item]) => item.extractorTaskKey === ref.extractorTaskKey
+                        && item.outputKey === ref.outputKey
+                        && item.inputTemplate === ref.inputTemplate));
+                splitCache.set(cacheKey, splitDynamicValue(ref.inputTemplate, value, group));
+            }
+            const split = splitCache.get(cacheKey);
+            if (split && Object.prototype.hasOwnProperty.call(split, name)) {
+                value = split[name];
+            }
+        }
+        if (ref.token) command = command.split(String(ref.token)).join(String(value));
+        command = command.split(`[${name}]`).join(String(value));
+    }
+    task.command = command;
+    // 防御性修复：模板里已经带扩展名，占位符值又自带同名扩展名时，避免 .gtf.gtf 这类重复后缀
+    task.command = task.command.replace(
+        /(\.(?:gtf|gff3?|fasta?|fa|fna|bam|sam))(?:\1)+/gi,
+        '$1'
+    );
+
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    for (const ref of task.dynamicLinks || []) {
+        const outputs = outputsOf(ref.extractorTaskKey);
+        const value = outputs[ref.outputKey];
+        if (!value) continue;
+        let target = String(value);
+        if (!path.isAbsolute(target)) {
+            const sourceTask = (sample.tasks || []).find((item) => item.taskKey === ref.extractorTaskKey);
+            if (sourceTask) target = path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName, target);
+        }
+        if (!fs.existsSync(target)) continue;
+        try { ensureSymlink(path.join(paths.dir, path.basename(target)), target); } catch { /* ignore */ }
+    }
+}
+
+async function executeExtractorTask(ctx, sample, task, taskState, taskByNodeId) {
+    const text = extractorSourceText(ctx, sample, task, taskByNodeId);
+    const outputs = extractorOutputs(task, text);
+    const sourceTask = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
+    const sourceDir = sourceTask
+        ? path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName)
+        : '';
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    const branch = Array.isArray(task.extractorConfig?.branches) ? task.extractorConfig.branches[0] : null;
+    const fileMode = String(branch?.fileMode || task.fileMode || 'content');
+    for (const [key, rawValue] of Object.entries(outputs)) {
+        const value = String(rawValue || '');
+        if (!value) continue;
+        const candidate = path.isAbsolute(value) ? value : (sourceDir ? path.join(sourceDir, value) : '');
+        if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            if (fileMode === 'read') {
+                outputs[key] = candidate;
+            } else {
+                try { ensureSymlink(path.join(paths.dir, path.basename(value)), candidate); } catch { /* ignore */ }
+            }
+        }
+    }
+    writeJsonAtomic(path.join(paths.dir, 'outputs.json'), outputs);
+    taskState.status = 'completed';
+    taskState.startedAt = Date.now();
+    taskState.finishedAt = Date.now();
+    taskState.error = null;
+    taskState.outputs = outputs;
+    taskState.branchValue = text.trim();
+    saveState(ctx.stateFile, ctx.state);
+    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `extractor completed ${sample.sampleKey}/${task.taskKey}`);
+    return 'completed';
+}
+
 async function executeBranchTask(ctx, sample, task, taskState) {
     const value = readBranchValue(ctx, sample, task);
     const config = task.branchConfig || {};
@@ -186,9 +513,31 @@ async function executeBranchTask(ctx, sample, task, taskState) {
     let branchNo = 1;
     const index = judgments.findIndex((judgment) => branchJudgment(value, judgment, directoryCount));
     if (index >= 0) branchNo = index + 1;
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    const outputs = {};
+    for (const [key, rawValue] of Object.entries(task.directOutputs || {})) {
+        const outputValue = String(rawValue || '');
+        if (!outputValue) {
+            outputs[key] = '';
+            continue;
+        }
+        let target = outputValue;
+        if (!path.isAbsolute(target) && task.sourceTaskKey) {
+            const sourceTask = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
+            if (sourceTask) {
+                const sourceDir = path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName);
+                const candidate = path.join(sourceDir, target);
+                if (fs.existsSync(candidate)) target = candidate;
+            }
+        }
+        outputs[key] = target;
+    }
+    writeJsonAtomic(path.join(paths.dir, 'outputs.json'), outputs);
     taskState.status = 'completed';
     taskState.branchNo = branchNo;
     taskState.branchValue = value;
+    taskState.outputs = outputs;
     taskState.startedAt = Date.now();
     taskState.finishedAt = Date.now();
     taskState.error = null;
@@ -198,27 +547,103 @@ async function executeBranchTask(ctx, sample, task, taskState) {
 }
 
 async function executeMergeTask(ctx, sample, task, taskState) {
-    const mergeKey = String(task.mergeKey || '');
+    const mergeKeys = (Array.isArray(task.mergeKeys) && task.mergeKeys.length > 0)
+        ? task.mergeKeys
+        : (task.mergeKey ? [task.mergeKey] : []);
     let active = true;
-    if (mergeKey) {
-        const [splitNodeId, branchNo] = mergeKey.split(':');
-        const branchTask = (sample.tasks || []).find((item) => item.kind === 'branch' && item.nodeId === splitNodeId);
-        const branchState = branchTask ? ctx.state.samples?.[sample.sampleKey]?.tasks?.[branchTask.taskKey] : null;
-        active = !!branchState && Number(branchState.branchNo) === Number(branchNo);
+    if (mergeKeys.length > 0) {
+        active = mergeKeys.some((key) => {
+            const [splitNodeId, branchNo] = String(key).split(':');
+            const branchTask = (sample.tasks || []).find((item) => item.kind === 'branch' && item.nodeId === splitNodeId);
+            const branchState = branchTask ? ctx.state.samples?.[sample.sampleKey]?.tasks?.[branchTask.taskKey] : null;
+            return !!branchState && Number(branchState.branchNo) === Number(branchNo);
+        });
     }
     taskState.status = active ? 'completed' : 'skipped';
     taskState.startedAt = Date.now();
     taskState.finishedAt = Date.now();
     taskState.error = active ? null : '分支未选中，汇合跳过';
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    const outputs = {};
+    if (active) {
+        for (const detail of task.mergeIncoming || []) {
+            const [splitNodeId, branchNo] = String(detail.branchKey || '').split(':');
+            const branchTask = (sample.tasks || []).find((item) => item.kind === 'branch' && item.nodeId === splitNodeId);
+            const branchState = branchTask ? ctx.state.samples?.[sample.sampleKey]?.tasks?.[branchTask.taskKey] : null;
+            if (!branchState || Number(branchState.branchNo) !== Number(branchNo)) continue;
+            let value = String(detail.sourceValue || '');
+            if (value && !path.isAbsolute(value) && detail.sourceTaskKey) {
+                const sourceTask = (sample.tasks || []).find((item) => item.taskKey === detail.sourceTaskKey);
+                if (sourceTask) {
+                    const candidate = path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName, value);
+                    if (fs.existsSync(candidate)) value = candidate;
+                }
+            }
+            if (detail.outputKey) outputs[detail.outputKey] = value;
+        }
+    }
+    writeJsonAtomic(path.join(paths.dir, 'outputs.json'), outputs);
+    taskState.outputs = outputs;
     saveState(ctx.stateFile, ctx.state);
     appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `merge ${active ? 'completed' : 'skipped'} ${sample.sampleKey}/${task.taskKey}`);
     return taskState.status;
 }
 
 async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
+    if (task.kind === 'reference') {
+        const referenceSampleKey = String(task.referenceSampleKey || '');
+        const referenceTaskKey = String(task.referenceTaskKey || '');
+        if (!referenceSampleKey || !referenceTaskKey) {
+            taskState.status = 'failed';
+            taskState.finishedAt = Date.now();
+            taskState.error = '参考步骤信息缺失';
+            saveState(ctx.stateFile, ctx.state);
+            return 'failed';
+        }
+        taskState.status = 'running';
+        taskState.startedAt = Date.now();
+        taskState.error = null;
+        saveState(ctx.stateFile, ctx.state);
+        while (true) {
+            if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) {
+                taskState.status = 'canceled';
+                taskState.finishedAt = Date.now();
+                taskState.error = '已取消';
+                saveState(ctx.stateFile, ctx.state);
+                return 'canceled';
+            }
+            const referenceTask = ctx.state.samples?.[referenceSampleKey]?.tasks?.[referenceTaskKey];
+            const referenceStatus = referenceTask?.status;
+            if (referenceStatus === 'completed' || referenceStatus === 'skipped') {
+                taskState.status = 'completed';
+                taskState.finishedAt = Date.now();
+                taskState.error = null;
+                saveState(ctx.stateFile, ctx.state);
+                appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task reference ready ${sample.sampleKey}/${task.taskKey}`);
+                return 'completed';
+            }
+            if (referenceStatus === 'failed' || referenceStatus === 'canceled') {
+                taskState.status = 'failed';
+                taskState.finishedAt = Date.now();
+                taskState.error = `参考步骤 ${referenceSampleKey}/${referenceTaskKey} 未完成`;
+                saveState(ctx.stateFile, ctx.state);
+                return 'failed';
+            }
+            await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+    }
     if (task.kind === 'merge') return executeMergeTask(ctx, sample, task, taskState);
     if (task.kind === 'branch') return executeBranchTask(ctx, sample, task, taskState);
+    if (task.kind === 'extractor') return executeExtractorTask(ctx, sample, task, taskState, taskByNodeId);
     if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) return 'canceled';
+    const taskDir = taskPaths(ctx.runRoot, sample, task).dir;
+    const samplesRoot = path.join(ctx.runRoot, 'samples');
+    if (taskDir.startsWith(`${samplesRoot}${path.sep}`)) {
+        fs.rmSync(taskDir, { recursive: true, force: true });
+        fs.mkdirSync(taskDir, { recursive: true });
+    }
+    applyDynamicInputs(ctx, sample, task, taskByNodeId);
     const paths = prepareTaskFiles(ctx, sample, task, taskByNodeId);
     writeTaskScript(paths.dir, task.command);
     appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);
@@ -244,6 +669,7 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
         onChild: (child) => {
             ctx.children.set(task.taskKey, child);
             taskState.pid = child.pid || null;
+            writeJsonAtomic(paths.status, taskState);
             saveState(ctx.stateFile, ctx.state);
         },
     });
@@ -259,6 +685,10 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
     taskState.exitCode = result.exitCode;
     taskState.finishedAt = Date.now();
     taskState.error = result.error;
+    if (taskState.error && result.exitCode !== 0) {
+        const stderrTail = readTextTail(paths.stderr);
+        if (stderrTail) taskState.error = `${taskState.error}\n${stderrTail}`.slice(0, 4000);
+    }
     taskState.status = result.exitCode === 0 ? 'completed' : 'failed';
     writeJsonAtomic(paths.status, taskState);
     saveState(ctx.stateFile, ctx.state);
@@ -403,7 +833,6 @@ async function runScheduler(ctx) {
         .filter(([, sample]) => sample.status === 'pending')
         .map(([key]) => key);
     const running = new Map();
-    let paused = false;
 
     const cancelWatcher = setInterval(() => {
         try {
@@ -423,6 +852,38 @@ async function runScheduler(ctx) {
                 if (revision && revision <= (ctx.lastSampleCancelRevision || 0)) return;
                 ctx.lastSampleCancelRevision = revision;
                 cancelSampleTasks(ctx, control.sampleKey);
+            }
+            if (control.action === 'retry-sample' && control.sampleKey) {
+                const revision = Number(control.revision) || 0;
+                if (revision && revision <= (ctx.lastSampleRetryRevision || 0)) return;
+                ctx.lastSampleRetryRevision = revision;
+                if (control.scriptsByNode && typeof control.scriptsByNode === 'object') {
+                    for (const sample of ctx.plan.samples || []) {
+                        for (const task of sample.tasks || []) {
+                            const scripts = control.scriptsByNode[task.nodeId];
+                            if (Array.isArray(scripts)) task.scripts = scripts;
+                        }
+                    }
+                }
+                const sampleState = ctx.state.samples?.[control.sampleKey];
+                if (sampleState && ['failed', 'canceled'].includes(sampleState.status)) {
+                    sampleState.status = 'pending';
+                    sampleState.startedAt = null;
+                    sampleState.finishedAt = null;
+                    sampleState.error = null;
+                    for (const taskState of Object.values(sampleState.tasks || {})) {
+                        if (taskState.status === 'completed') continue;
+                        taskState.status = 'pending';
+                        taskState.pid = null;
+                        taskState.exitCode = null;
+                        taskState.startedAt = null;
+                        taskState.finishedAt = null;
+                        taskState.error = null;
+                    }
+                    saveState(ctx.stateFile, ctx.state);
+                    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `sample retry requested ${control.sampleKey}`);
+                    wakeScheduler();
+                }
             }
         } catch { /* ignore */ }
     }, 300);
@@ -446,36 +907,26 @@ async function runScheduler(ctx) {
                 saveState(ctx.stateFile, ctx.state);
                 return;
             }
-            if (control.action === 'pause') paused = true;
-            if (control.action === 'resume') paused = false;
 
-            if (paused && running.size === 0) {
-                ctx.state.status = 'paused';
+            ctx.state.status = 'running';
+            while (running.size < maxParallel) {
+                const key = pending()[0];
+                if (!key) break;
+                const sample = ctx.plan.samples.find((item) => item.sampleKey === key);
+                if (!sample) break;
+                ctx.state.samples[key].status = 'starting';
                 saveState(ctx.stateFile, ctx.state);
-                await new Promise((resolve) => setTimeout(resolve, 1000));
-                continue;
-            }
-            if (!paused) {
-                ctx.state.status = 'running';
-                while (running.size < maxParallel) {
-                    const key = pending()[0];
-                    if (!key) break;
-                    const sample = ctx.plan.samples.find((item) => item.sampleKey === key);
-                    if (!sample) break;
-                    ctx.state.samples[key].status = 'starting';
-                    saveState(ctx.stateFile, ctx.state);
-                    const taskByNodeId = new Map((sample.tasks || []).map((task) => [task.nodeId, task]));
-                    const promise = runSample(ctx, sample, taskByNodeId)
-                        .catch((error) => {
-                            const state = ctx.state.samples[key];
-                            state.status = 'failed';
-                            state.finishedAt = Date.now();
-                            state.error = error.message;
-                            saveState(ctx.stateFile, ctx.state);
-                        })
-                        .finally(() => running.delete(key));
-                    running.set(key, promise);
-                }
+                const taskByNodeId = new Map((sample.tasks || []).map((task) => [task.nodeId, task]));
+                const promise = runSample(ctx, sample, taskByNodeId)
+                    .catch((error) => {
+                        const state = ctx.state.samples[key];
+                        state.status = 'failed';
+                        state.finishedAt = Date.now();
+                        state.error = error.message;
+                        saveState(ctx.stateFile, ctx.state);
+                    })
+                    .finally(() => running.delete(key));
+                running.set(key, promise);
             }
 
             if (running.size === 0) {
@@ -488,10 +939,18 @@ async function runScheduler(ctx) {
                     return;
                 }
             }
+            if (wakeRequested) {
+                wakeRequested = false;
+                continue;
+            }
             if (running.size > 0) {
-                await Promise.race(running.values());
+                await Promise.race([
+                    ...running.values(),
+                    new Promise((resolve) => { schedulerWake = resolve; }),
+                ]);
+                schedulerWake = null;
             } else {
-                await new Promise((resolve) => setTimeout(resolve, 500));
+                await new Promise((resolve) => setImmediate(resolve));
             }
         }
     } finally {
