@@ -71,6 +71,25 @@ function CommandHistory({
 
     const { commands: rawCommands, listLoading, error, reloadList } = listData;
 
+    // 终端命令结束后自动刷新，重新执行的命令也能立即出现在记录里
+    useEffect(() => {
+        let timer = null;
+        const scheduleReload = () => {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => {
+                reloadTree();
+                reloadList();
+            }, 350);
+        };
+        const off = window.electronAPI?.onShellCommandEnd?.(scheduleReload);
+        window.addEventListener('focus', scheduleReload);
+        return () => {
+            if (timer) clearTimeout(timer);
+            window.removeEventListener('focus', scheduleReload);
+            off?.();
+        };
+    }, [reloadTree, reloadList]);
+
     const isSessionView = !!treeState.selectedSessionId;
 
     // ============================================================

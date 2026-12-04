@@ -7,6 +7,7 @@ const ServerList = forwardRef(function ServerList({
     onDelete, 
     onDuplicate, 
     connectedServerId,
+    connectingServerId,
     onScrollSave,
     onScrollRestore,
 }, ref) {
@@ -211,6 +212,7 @@ const ServerList = forwardRef(function ServerList({
                 ) : (
                     servers.map((server) => {
                         const isConnected = connectedServerId === server.id;
+                        const isConnecting = String(connectingServerId) === String(server.id);
                         const isTargetServer = isTarget(server.id);
                         const lastTime = formatLastConnect(server.lastConnectTime);
                         
@@ -222,7 +224,7 @@ const ServerList = forwardRef(function ServerList({
                                     selectedId === server.id
                                         ? 'bg-[#37597b] text-white'
                                         : 'text-gray-300'
-                                } ${isConnected ? 'border-l-2 border-green-500' : ''} ${
+                                } ${isConnecting ? 'border-l-2 border-orange-400' : ''} ${isConnected ? 'border-l-2 border-green-500' : ''} ${
                                     isTargetServer ? 'border-l-2 border-blue-500' : ''
                                 }`}
                                 onClick={() => {
@@ -239,6 +241,11 @@ const ServerList = forwardRef(function ServerList({
                                         <span className="truncate">{server.name}</span>
                                     </div>
                                     <div className="flex items-center gap-2 flex-shrink-0 ml-2">
+                                        {isConnecting && (
+                                            <span className="text-xs text-orange-300">
+                                                ● 连接中
+                                            </span>
+                                        )}
                                         {isConnected && (
                                             <span className="text-xs text-green-400">
                                                 ● 已连接

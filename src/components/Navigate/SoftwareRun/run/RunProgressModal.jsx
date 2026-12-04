@@ -128,7 +128,7 @@ function shellQuoteValue(value) {
     return `'${String(value ?? '').replace(/'/g, `'\\''`)}'`;
 }
 
-export default function RunProgressModal({ runId, containerRef, onEditRun, onStartRun, onClose }) {
+export default function RunProgressModal({ runId, containerRef, onEditRun, onStartRun, onClean, onClose }) {
     const [detail, setDetail] = useState(null);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState('');
@@ -146,11 +146,15 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     const [eventsOpen, setEventsOpen] = useState(false);
     const [sampleMenu, setSampleMenu] = useState(null);
     const sampleMenuRef = useRef(null);
+    const [taskMenu, setTaskMenu] = useState(null);
+    const taskMenuRef = useRef(null);
     const [contentMenu, setContentMenu] = useState(null);
     const contentMenuRef = useRef(null);
     const previewRef = useRef(null);
     const [confirmTerminate, setConfirmTerminate] = useState(false);
     const [confirmTerminateSample, setConfirmTerminateSample] = useState(null);
+    const [confirmRerunSample, setConfirmRerunSample] = useState(null);
+    const [confirmRerunTask, setConfirmRerunTask] = useState(null);
     const [starting, setStarting] = useState(false);
     const [dirBrowse, setDirBrowse] = useState(null);
     const missingDirRef = useRef(new Map());
@@ -302,6 +306,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     const hasRunningWork = running > 0 || tasks.some((task) => ['running', 'starting'].includes(task.status));
     const canTerminate = !!active || hasRunningWork;
     const startBlocked = !!active || starting || hasRunningWork;
+    const isCompleted = session?.status === 'completed';
     const current = useMemo(() => {
         const task = tasks.find((item) => item.status === 'running');
         if (task) return { label: task.logical_path || task.node_id, sample: samples.find((item) => item.id === task.sample_id) };
@@ -354,6 +359,38 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         }
     };
 
+    const rerunSampleAction = async (sample) => {
+        const targetId = detail?.session?.id || runId;
+        if (!targetId || !sample?.sample_key) return;
+        setBusy('rerun-sample');
+        setError('');
+        try {
+            const res = await window.electronAPI.runRerunSample(targetId, sample.sample_key);
+            if (!res?.success) throw new Error(res?.error || '重新运行样本失败');
+            await load();
+        } catch (e) {
+            setError(e.message || '重新运行样本失败');
+        } finally {
+            setBusy('');
+        }
+    };
+
+    const rerunTaskAction = async (sample, task) => {
+        const targetId = detail?.session?.id || runId;
+        if (!targetId || !sample?.sample_key || !task?.task_key) return;
+        setBusy('rerun-task');
+        setError('');
+        try {
+            const res = await window.electronAPI.runRerunTask(targetId, sample.sample_key, task.task_key);
+            if (!res?.success) throw new Error(res?.error || '重新运行步骤失败');
+            await load();
+        } catch (e) {
+            setError(e.message || '重新运行步骤失败');
+        } finally {
+            setBusy('');
+        }
+    };
+
     useEffect(() => {
         if (!sampleMenu) return undefined;
         const close = (event) => {
@@ -363,6 +400,16 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         document.addEventListener('mousedown', close, true);
         return () => document.removeEventListener('mousedown', close, true);
     }, [sampleMenu]);
+
+    useEffect(() => {
+        if (!taskMenu) return undefined;
+        const close = (event) => {
+            if (taskMenuRef.current?.contains(event.target)) return;
+            setTaskMenu(null);
+        };
+        document.addEventListener('mousedown', close, true);
+        return () => document.removeEventListener('mousedown', close, true);
+    }, [taskMenu]);
 
     useEffect(() => {
         if (!contentMenu) return undefined;
@@ -673,6 +720,13 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                             className="h-6 px-2 text-[11px] rounded border border-[#c8c8c8] bg-white text-[#555] hover:bg-[#e5e5e5] disabled:opacity-40 disabled:cursor-not-allowed"
                             title="编辑作业定义"
                         >编辑作业</button>
+                        <button
+                            type="button"
+                            disabled={!session?.source_run_id || !onClean || canTerminate}
+                            onClick={() => onClean?.(session?.source_run_id, session?.id)}
+                            className="h-6 px-2 text-[11px] rounded border border-[#e3c98f] bg-[#fff9ee] text-[#8a5a12] hover:bg-[#fff1d6] disabled:opacity-40 disabled:cursor-not-allowed"
+                            title={canTerminate ? '当前仍有运行中的任务，全部结束或终止后才能清空' : '停止当前运行并清空远端任务文件夹，不会自动启动'}
+                        >清空任务文件夹</button>
                         <button type="button" onClick={toggleMaximize} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title={win.maximized ? '还原' : '最大化'}>
                             {win.maximized ? (
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg>
@@ -695,7 +749,8 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                             <div className="p-1.5 border-b border-[#eee] flex items-center gap-1 flex-shrink-0">
                                 <button
                                     type="button"
-                                    disabled={!!busy || !session?.source_run_id || startBlocked}
+                                    disabled={!!busy || !session?.source_run_id || startBlocked || isCompleted}
+                                    title={isCompleted ? '本次运行已完成；如需重新运行请先点“清空任务文件夹”' : '开始执行：失败/取消时继续未完成任务；需要全量重跑请先点“清空任务文件夹”'}
                                     onClick={async () => {
                                         if (startBlocked) return;
                                         setStarting(true);
@@ -707,11 +762,13 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                     }}
                                     className="flex-1 h-[24px] text-[11px] rounded border border-[#8fc5a8] bg-[#eef9f2] text-[#2f7d4a] hover:bg-[#e2f4e9] disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
-                                    {startBlocked
-                                        ? ((starting || session?.status === 'preparing')
-                                            ? '准备中...'
-                                            : (['pausing', 'paused', 'canceling'].includes(session?.status) ? '处理中...' : '执行中...'))
-                                        : '开始执行'}
+                                    {isCompleted
+                                        ? '已完成'
+                                        : startBlocked
+                                            ? ((starting || session?.status === 'preparing')
+                                                ? '准备中...'
+                                                : (['pausing', 'paused', 'canceling'].includes(session?.status) ? '处理中...' : '执行中...'))
+                                            : '开始执行'}
                                 </button>
                                 <button
                                     type="button"
@@ -783,6 +840,11 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                             key={task.id}
                                             type="button"
                                             onClick={() => selectTask(task)}
+                                            onContextMenu={(event) => {
+                                                event.preventDefault();
+                                                event.stopPropagation();
+                                                setTaskMenu({ x: event.clientX, y: event.clientY, task, sample: selectedSample });
+                                            }}
                                             className={`w-full px-2 py-1.5 text-left border-b border-[#f4f4f4] transition-colors ${active ? 'bg-[#eef5ff]' : 'hover:bg-[#f8fbff]'}`}
                                             title={task.logical_path || task.node_id}
                                         >
@@ -1044,6 +1106,14 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                             style={{ left: Math.min(sampleMenu.x, window.innerWidth - 140), top: Math.min(sampleMenu.y, window.innerHeight - 50) }}
                             onMouseDown={(event) => event.stopPropagation()}
                         >
+                            {sample.status === 'completed' && (
+                                <button
+                                    type="button"
+                                    disabled={!!busy}
+                                    onClick={() => { setSampleMenu(null); setConfirmRerunSample(sample); }}
+                                    className="w-full text-left px-3 py-1.5 text-[12px] text-[#a66a12] hover:bg-[#fff7e8] disabled:opacity-40 disabled:cursor-not-allowed"
+                                >重新运行该样本</button>
+                            )}
                             {['failed', 'canceled'].includes(sample.status) && (
                                 <button
                                     type="button"
@@ -1061,6 +1131,63 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                         </div>
                     );
                 })()}
+
+                {taskMenu && (
+                    <div
+                        ref={taskMenuRef}
+                        className="fixed z-[230] w-[160px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0"
+                        style={{ left: Math.min(taskMenu.x, window.innerWidth - 170), top: Math.min(taskMenu.y, window.innerHeight - 50) }}
+                        onMouseDown={(event) => event.stopPropagation()}
+                    >
+                        {taskMenu.task?.status === 'completed'
+                            && taskMenu.task?.kind !== 'reference'
+                            && ['completed', 'running', 'starting'].includes(taskMenu.sample?.status) && (
+                            <button
+                                type="button"
+                                disabled={!!busy}
+                                onClick={() => { setTaskMenu(null); setConfirmRerunTask(taskMenu); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#a66a12] hover:bg-[#fff7e8] disabled:opacity-40 disabled:cursor-not-allowed"
+                            >重新运行该步骤</button>
+                        )}
+                        {!(taskMenu.task?.status === 'completed'
+                            && taskMenu.task?.kind !== 'reference'
+                            && ['completed', 'running', 'starting'].includes(taskMenu.sample?.status)) && (
+                            <div className="px-3 py-1.5 text-[11px] text-[#aaa]">
+                                {taskMenu.task?.kind === 'reference' ? '引用步骤无需重跑' : '该步骤暂不能重跑'}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {confirmRerunSample && (
+                    <ConfirmDialog
+                        title="重新运行样本"
+                        message={`将删除样本 ${confirmRerunSample.sample_key} 的全部生成文件，并重新运行该样本的所有步骤。确定继续吗？`}
+                        confirmText="重新运行"
+                        danger
+                        onCancel={() => setConfirmRerunSample(null)}
+                        onConfirm={() => {
+                            const sample = confirmRerunSample;
+                            setConfirmRerunSample(null);
+                            void rerunSampleAction(sample);
+                        }}
+                    />
+                )}
+
+                {confirmRerunTask && (
+                    <ConfirmDialog
+                        title="重新运行步骤"
+                        message={`将删除步骤「${confirmRerunTask.task?.logical_path || confirmRerunTask.task?.node_id || ''}」以及依赖它的后续步骤生成的文件，并重新运行。确定继续吗？`}
+                        confirmText="重新运行"
+                        danger
+                        onCancel={() => setConfirmRerunTask(null)}
+                        onConfirm={() => {
+                            const target = confirmRerunTask;
+                            setConfirmRerunTask(null);
+                            void rerunTaskAction(target.sample, target.task);
+                        }}
+                    />
+                )}
 
                 {confirmTerminateSample && (
                     <ConfirmDialog

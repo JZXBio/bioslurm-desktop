@@ -64,6 +64,7 @@ export function makeDefaultDraft() {
         runMode: 'direct',
         maxParallelSamples: 1,
         directCpusPerSample: 0,
+        globalCpuBudget: 0,
         slurmPartition: '',
         slurmCpusPerSample: 8,
         slurmMemory: '',

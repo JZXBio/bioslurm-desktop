@@ -1,5 +1,6 @@
 // src/components/ServerSelect/ServerManager.jsx
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import useServerStore from '../../store/serverStore';
 import ServerList from './ServerList';
 import ServerEditor from './ServerEditor';
@@ -13,7 +14,10 @@ function ServerManager({
     onDisconnect,
     onConnectingChange,      // 🔥 新增
     connectedServer,
-    onClose
+    onClose,
+    quickStartRequest,
+    quickStartConnecting = false,
+    connectionOverlayVisible = true,
 }) {
     const { servers, selectedId, addServer, deleteServer, duplicateServer, selectServer } = useServerStore();
     const [leftWidth, setLeftWidth] = useState(240);
@@ -30,6 +34,11 @@ function ServerManager({
     const pendingConnectServerRef = useRef(null);
 
     const abortControllerRef = useRef(null);
+    const [connectionPortalTarget, setConnectionPortalTarget] = useState(null);
+
+    useEffect(() => {
+        setConnectionPortalTarget(document.getElementById('bioslurm-connection-overlay-root'));
+    }, []);
 
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [deleteTargetId, setDeleteTargetId] = useState(null);
@@ -254,7 +263,13 @@ function ServerManager({
         }
     };
 
-    // 🔥 连接入口：防重入
+    // 快速启动由 App 层负责连接；这里只负责选中对应服务器并展示连接状态
+    useEffect(() => {
+        if (!visible || !quickStartRequest?.server?.id) return;
+        selectServer(quickStartRequest.server.id);
+    }, [visible, quickStartRequest, selectServer]);
+
+    // 连接入口：防重入
     const handleConnect = async (server) => {
         // ① 已经在连接中 → 直接忽略
         if (connectionStatus === 'connecting') {
@@ -412,6 +427,9 @@ function ServerManager({
                             }
                         }}
                         connectedServerId={connectedServerId}
+                        connectingServerId={connectionStatus === 'connecting'
+                            ? pendingServer?.id
+                            : (quickStartConnecting ? quickStartRequest?.server?.id : null)}
                         onScrollSave={saveScrollPosition}
                         onScrollRestore={restoreScrollPosition}
                     />
@@ -430,17 +448,22 @@ function ServerManager({
                         onDisconnect={onDisconnect}
                         connectedServer={connectedServer}
                         isVisible={visible}
-                        isConnecting={connectionStatus === 'connecting'}   // 🔥 新增
+                        isConnecting={connectionStatus === 'connecting' || quickStartConnecting}   // 🔥 新增
                     />
                 </div>
             </div>
 
-            <ConnectionModal
-                status={connectionStatus}
-                error={connectionError}
-                onCancel={handleCloseModal}
-                onDone={handleConnectionDone}
-            />
+            {connectionPortalTarget && createPortal(
+                <ConnectionModal
+                    contained
+                    visible={connectionOverlayVisible}
+                    status={connectionStatus}
+                    error={connectionError}
+                    onCancel={handleCloseModal}
+                    onDone={handleConnectionDone}
+                />,
+                connectionPortalTarget
+            )}
 
             {showConfirm && (
                 <ConfirmDialog

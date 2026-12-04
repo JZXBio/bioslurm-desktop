@@ -31,10 +31,12 @@ function App() {
     const [isDragOver, setIsDragOver] = useState(false);
     const [userUuid, setUserUuid] = useState(null);
     const [disconnectBanner, setDisconnectBanner] = useState(null);
+    const [quickStartRequest, setQuickStartRequest] = useState(null);
     const [quickConnection, setQuickConnection] = useState({ status: 'idle', error: '' });
 
     const isConnectingRef = useRef(false);
     const isConnectedRef = useRef(false);
+    const quickStartSeqRef = useRef(0);
     const quickConnectionRef = useRef({ server: null, result: null, token: 0 });
     const quickConnectionTokenRef = useRef(0);
     const quickConnectionDoneRef = useRef(0);
@@ -320,7 +322,9 @@ function App() {
     }, [cleanupConnectionState]);
 
     const handleQuickStart = useCallback(async (server) => {
-        if (!server) return;
+        if (!server || quickConnection.status === 'connecting' || isConnecting) return;
+        quickStartSeqRef.current += 1;
+        setQuickStartRequest({ server, requestId: quickStartSeqRef.current });
         const token = quickConnectionTokenRef.current + 1;
         quickConnectionTokenRef.current = token;
         quickConnectionDoneRef.current = 0;
@@ -336,34 +340,24 @@ function App() {
                 password: server.password,
                 privateKeyPath: server.privateKeyPath,
             });
-
             if (token !== quickConnectionTokenRef.current) {
-                if (result?.success) {
-                    window.electronAPI?.sshDisconnect();
-                }
+                if (result?.success) window.electronAPI?.sshDisconnect();
                 return;
             }
-
             if (result?.success) {
                 quickConnectionRef.current.result = result;
                 setQuickConnection({ status: 'success', error: '' });
             } else {
                 setIsConnecting(false);
-                setQuickConnection({
-                    status: 'error',
-                    error: result?.error || '连接失败',
-                });
+                setQuickConnection({ status: 'error', error: result?.error || '连接失败' });
             }
         } catch (error) {
             if (token !== quickConnectionTokenRef.current) return;
             console.error('快速启动连接失败:', error);
             setIsConnecting(false);
-            setQuickConnection({
-                status: 'error',
-                error: error?.message || '连接失败',
-            });
+            setQuickConnection({ status: 'error', error: error?.message || '连接失败' });
         }
-    }, []);
+    }, [quickConnection.status, isConnecting]);
 
     const handleQuickConnectionDone = useCallback(() => {
         const { server, result, token } = quickConnectionRef.current;
@@ -371,6 +365,7 @@ function App() {
         if (quickConnectionDoneRef.current === token) return;
         quickConnectionDoneRef.current = token;
         setQuickConnection({ status: 'idle', error: '' });
+        setQuickStartRequest(null);
         setIsConnecting(false);
         if (server) handleConnected(server, result);
     }, [handleConnected]);
@@ -385,6 +380,7 @@ function App() {
         quickConnectionTokenRef.current += 1;
         quickConnectionRef.current = { server: null, result: null, token: quickConnectionTokenRef.current };
         setQuickConnection({ status: 'idle', error: '' });
+        setQuickStartRequest(null);
         setIsConnecting(false);
         window.electronAPI?.sshDisconnect();
     }, []);
@@ -573,6 +569,16 @@ function App() {
                 <div className="flex-1 flex flex-col min-h-0 bg-[#fafafa] overflow-hidden relative">
                     {connected ? desktopNode : emptyDesktopNode}
 
+                    <ConnectionModal
+                        contained
+                        visible={!connected && activeButton === 'server'}
+                        status={quickConnection.status}
+                        error={quickConnection.error}
+                        onCancel={handleQuickConnectionCancel}
+                        onDone={handleQuickConnectionDone}
+                    />
+                    <div id="bioslurm-connection-overlay-root" className="absolute inset-0 z-[10001] pointer-events-none" />
+
                     <NavigatePanel
                         visible={navigateVisible}
                         toggleSignal={navigateSignal}
@@ -603,14 +609,9 @@ function App() {
                 onConnectingChange={handleConnectingChange}
                 connectedServer={currentServer}
                 onClose={handleCloseServerManager}
-            />
-
-            <ConnectionModal
-                status={quickConnection.status}
-                error={quickConnection.error}
-                onCancel={handleQuickConnectionCancel}
-                onDone={handleQuickConnectionDone}
-                layerClassName="z-[9997]"
+                quickStartRequest={quickStartRequest}
+                quickStartConnecting={quickConnection.status === 'connecting'}
+                connectionOverlayVisible={!connected && activeButton === 'server'}
             />
 
             {isDragOver && (

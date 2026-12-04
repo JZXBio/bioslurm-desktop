@@ -98,7 +98,7 @@ function getCodeEditorStore() {
     return codeEditorStorePromise;
 }
 
-const MAX_TERMINALS = 5;
+const MAX_TERMINALS = 20;
 const MAX_FILE_MANAGERS = 50;
 const MAX_FILE_VIEWERS = 50;
 

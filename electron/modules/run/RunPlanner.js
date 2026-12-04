@@ -591,7 +591,7 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot, extrac
     return resolveNode;
 }
 
-function makeTask(runId, sampleIndex, seq, entry, resolved, config, dependsOn = [], cpu = 1) {
+function makeTask(runId, sampleIndex, seq, entry, resolved, config, dependsOn = [], cpu = 1, resources = {}) {
     const nodeId = String(entry.nodeId);
     return {
         id: `task_${runId}_${sampleIndex}_${seq}`,
@@ -609,6 +609,8 @@ function makeTask(runId, sampleIndex, seq, entry, resolved, config, dependsOn = 
             .map((script) => ({ name: String(script.name), content: String(script.content || '') })),
         dependsOn,
         cpu: Math.max(1, Number(cpu) || 1),
+        gpu: Math.max(0, Number(resources.gpu) || 0),
+        memoryGb: Math.max(0, Number(resources.memoryGb) || 0),
         status: 'pending',
     };
 }
@@ -871,7 +873,8 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 resolved,
                 config,
                 dependsOn,
-                entry.snapshot?.resources?.cpu || 1
+                entry.snapshot?.resources?.cpu || 1,
+                entry.snapshot?.resources || {}
             );
             const dynamicValues = {};
             const dynamicLinks = [];

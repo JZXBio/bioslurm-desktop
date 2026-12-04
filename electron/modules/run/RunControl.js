@@ -4,7 +4,7 @@ import { sendControllerAction } from './RunControllerClient.js';
 import { refreshRun } from './RunMonitor.js';
 import { cancelSlurmJob, submitSampleJob, waitForSlurmJobEnd } from './RunSlurm.js';
 import { readRemoteJson, writeRemoteJson, runRemote, shQuote } from './RunSsh.js';
-import { resolveRemoteNode } from './RunLauncher.js';
+import { resolveRemoteNode, CONTROLLER_VERSION } from './RunLauncher.js';
 import { reportRunStage } from './RunStage.js';
 import { getSoftwareRun } from '../../services/database/repositories/SoftwareRunRepository.js';
 
@@ -80,6 +80,16 @@ async function forceCancelRun(id) {
     }
     const sourceRunId = session.source_run_id;
     const root = session.remote_root || session.config_json?.intermediate_dir || '';
+    if (session.mode === 'slurm' && root) {
+        const jobs = await readRemoteJson(`${root}/slurm/jobs.json`, {}).catch(() => ({}));
+        for (const job of Object.values(jobs || {})) {
+            if (job?.jobId) await runRemote(`scancel ${shQuote(String(job.jobId))}`).catch(() => {});
+        }
+        const gpuJobs = await readRemoteJson(`${root}/slurm/gpu-jobs.json`, {}).catch(() => ({}));
+        for (const job of Object.values(gpuJobs || {})) {
+            if (job?.jobId) await runRemote(`scancel ${shQuote(String(job.jobId))}`).catch(() => {});
+        }
+    }
     const pids = new Set();
     if (Number(session.controller_pid) > 0) pids.add(Number(session.controller_pid));
     let state = null;
@@ -180,10 +190,21 @@ async function watchCancellation(id) {
 
 async function forceCancelSample(id, sampleKey) {
     const session = await getRunSession(id);
-    if (!session || session.mode === 'slurm') return;
+    if (!session || (session.mode === 'slurm' && session.controller_instance !== 'orchestrator')) return;
     const sourceRunId = session.source_run_id || '';
     const root = session.remote_root || session.config_json?.intermediate_dir || '';
     if (!root) return;
+    if (session.mode === 'slurm') {
+        const jobs = await readRemoteJson(`${root}/slurm/jobs.json`, {}).catch(() => ({}));
+        const job = jobs?.[sampleKey] || Object.values(jobs || {}).find((item) => item?.sampleKey === sampleKey);
+        if (job?.jobId) await runRemote(`scancel ${shQuote(String(job.jobId))}`).catch(() => {});
+        const gpuJobs = await readRemoteJson(`${root}/slurm/gpu-jobs.json`, {}).catch(() => ({}));
+        for (const gpuJob of Object.values(gpuJobs || {})) {
+            if (gpuJob?.sampleKey === sampleKey && gpuJob?.jobId) {
+                await runRemote(`scancel ${shQuote(String(gpuJob.jobId))}`).catch(() => {});
+            }
+        }
+    }
     const now = Date.now();
     const statePath = `${root}/state.json`;
     const state = await readRemoteJson(statePath, null).catch(() => null);
@@ -231,7 +252,7 @@ async function forceCancelSample(id, sampleKey) {
 
 export async function cancelRun(id) {
     const session = await requireRun(id);
-    if (session.mode === 'slurm') {
+    if (session.mode === 'slurm' && session.controller_instance !== 'orchestrator') {
         const jobs = await listRunSlurmJobs(session.id);
         await Promise.all(jobs.map(async (job) => {
             if (['completed', 'failed', 'canceled'].includes(job.status)) return;
@@ -255,7 +276,7 @@ export async function cancelRun(id) {
 export async function cancelSampleRun(id, sampleKey) {
     const session = await requireRun(id);
     if (!sampleKey) throw new Error('缺少样本标识');
-    if (session.mode === 'slurm') {
+    if (session.mode === 'slurm' && session.controller_instance !== 'orchestrator') {
         const jobs = await listRunSlurmJobs(session.id);
         const job = jobs.find((item) => item.sample_key === sampleKey);
         if (job) {
@@ -284,6 +305,140 @@ export async function cancelSampleRun(id, sampleKey) {
     return getRunSession(id);
 }
 
+function rerunTaskKeys(sample, taskKey) {
+    const keys = new Set([taskKey]);
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (const task of sample.tasks || []) {
+            if (keys.has(task.taskKey)) continue;
+            if ((task.dependsOn || []).some((key) => keys.has(key))) {
+                keys.add(task.taskKey);
+                changed = true;
+            }
+        }
+    }
+    return keys;
+}
+
+async function removeRerunOutputs(session, sample, keys, wholeSample) {
+    const root = String(session.remote_root || session.config_json?.intermediate_dir || '').replace(/\/+$/, '');
+    if (!root || !sample) return;
+    if (wholeSample) {
+        await runRemote(`rm -rf -- ${shQuote(`${root}/samples/${sample.dirName}`)}`).catch(() => {});
+        return;
+    }
+    for (const task of sample.tasks || []) {
+        if (!keys.has(task.taskKey) || task.kind === 'reference') continue;
+        const dir = `${root}/samples/${sample.dirName}/tasks/${task.dirName}`;
+        await runRemote(`rm -rf -- ${shQuote(dir)}`).catch(() => {});
+    }
+}
+
+async function rerunTarget(id, sampleKey, taskKey = '') {
+    const session = await requireRun(id);
+    const root = session.remote_root || session.config_json?.intermediate_dir || '';
+    if (!root) throw new Error('该运行缺少远程目录，无法重新运行');
+    const plan = session.plan_json;
+    const sample = plan?.samples?.find((item) => item.sampleKey === sampleKey);
+    if (!sample) throw new Error('计划中找不到该样本');
+    const statePath = `${root}/state.json`;
+    const state = await readRemoteJson(statePath, null).catch(() => null);
+    const sampleState = state?.samples?.[sampleKey];
+    if (!state || !sampleState) throw new Error('运行状态文件不存在，请重新开始运行');
+    if (!taskKey && sampleState.status !== 'completed') throw new Error('只能重新运行已完成的样本');
+    if (taskKey && sampleState.tasks?.[taskKey]?.status !== 'completed') throw new Error('只能重新运行已完成的步骤');
+    if (taskKey && !(sample.tasks || []).some((task) => task.taskKey === taskKey)) {
+        throw new Error('计划中找不到该步骤');
+    }
+    const wasSampleCompleted = sampleState.status === 'completed';
+    const keys = taskKey ? rerunTaskKeys(sample, taskKey) : new Set((sample.tasks || []).map((task) => task.taskKey));
+
+    await removeRerunOutputs(session, sample, keys, !taskKey);
+
+    const dbSamples = await listRunSamples(id);
+    const dbSample = dbSamples.find((item) => item.sample_key === sampleKey);
+    const dbTasks = (await listRunTasks(id)).filter((task) => dbSample && task.sample_id === dbSample.id);
+    if (dbSample) {
+        await updateRunSample(dbSample.id, {
+            status: 'pending',
+            started_at: null,
+            finished_at: null,
+            error: null,
+        }).catch(() => {});
+    }
+    for (const task of dbTasks) {
+        if (!keys.has(task.task_key)) continue;
+        await updateRunTask(task.id, {
+            status: 'pending',
+            exit_code: null,
+            started_at: null,
+            finished_at: null,
+            error: null,
+        }).catch(() => {});
+    }
+
+    const action = taskKey ? 'rerun-task' : 'rerun-sample';
+    const activeRun = ['running', 'preparing'].includes(state.status)
+        && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(session.status);
+    if (activeRun) {
+        await sendControllerAction(root, action, {
+            sampleKey,
+            ...(taskKey ? { taskKey } : {}),
+            revision: Date.now(),
+        });
+        await addRunEvent({
+            runId: id,
+            type: taskKey ? 'task_rerun_requested' : 'sample_rerun_requested',
+            payload: { sampleKey, ...(taskKey ? { taskKey } : {}) },
+        }).catch(() => {});
+        return getRunSession(id);
+    }
+
+    sampleState.status = 'pending';
+    sampleState.startedAt = null;
+    sampleState.finishedAt = null;
+    sampleState.error = null;
+    for (const key of keys) {
+        const taskState = sampleState.tasks?.[key];
+        if (!taskState) continue;
+        taskState.status = 'pending';
+        taskState.pid = null;
+        taskState.exitCode = null;
+        taskState.startedAt = null;
+        taskState.finishedAt = null;
+        taskState.error = null;
+    }
+    state.status = 'running';
+    state.finishedAt = null;
+    state.error = null;
+    await writeRemoteJson(statePath, state);
+    await updateRunSession(id, {
+        status: 'preparing',
+        controller_instance: 'orchestrator',
+        controller_version: CONTROLLER_VERSION,
+        error: null,
+        finished_at: null,
+        completed_samples: wasSampleCompleted ? Math.max(0, Number(session.completed_samples || 0) - 1) : session.completed_samples,
+        last_heartbeat_at: Date.now(),
+    }).catch(() => {});
+    await addRunEvent({
+        runId: id,
+        type: taskKey ? 'task_rerun_requested' : 'sample_rerun_requested',
+        payload: { sampleKey, ...(taskKey ? { taskKey } : {}) },
+    }).catch(() => {});
+    const { restartRunController } = await import('./RunService.js');
+    return restartRunController(id);
+}
+
+export async function rerunSample(id, sampleKey) {
+    return rerunTarget(id, sampleKey, '');
+}
+
+export async function rerunTask(id, sampleKey, taskKey) {
+    return rerunTarget(id, sampleKey, taskKey);
+}
+
 export async function retrySample(id, sampleKey) {
     const session = await requireRun(id);
     if (!sampleKey) throw new Error('缺少样本标识');
@@ -292,7 +447,7 @@ export async function retrySample(id, sampleKey) {
         clearTimeout(sampleForceTimers.get(timerKey));
         sampleForceTimers.delete(timerKey);
     }
-    if (session.mode !== 'slurm') {
+    if (session.mode !== 'slurm' || session.controller_instance === 'orchestrator') {
         const root = session.remote_root || session.config_json?.intermediate_dir || '';
         if (!root) throw new Error('该运行缺少远程目录，无法重试');
         const active = ['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown'].includes(session.status);

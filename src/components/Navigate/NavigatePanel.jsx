@@ -52,7 +52,7 @@ const WINDOW_TITLE_MAP = {
     'analysis-flow':  '命令流程', // 🔥 兜底
     'r-plot-entry':   'R作图',
     'ace-code-editor': '本地ACE编辑器',
-    'server-config': '服务器配置',
+    'server-config': '服务器参数',
 };
 
 const CARD_SIZE_CLS = 'w-[200px] h-[120px]';
@@ -165,7 +165,7 @@ function NavigatePanel({
 
     const handleOpenTransfer = useCallback(() => window.dispatchEvent(new CustomEvent('bioslurm-toggle-transfer')), []);
     const handleOpenServerConfig = useCallback(() => {
-        openWindow({ type: 'server-config', label: '服务器配置', icon: ServerConfigIcon });
+        openWindow({ type: 'server-config', label: '服务器参数', icon: ServerConfigIcon });
     }, [openWindow]);
 
     useEffect(() => {
@@ -179,7 +179,7 @@ function NavigatePanel({
                 'cmd-script': { label: '命令流程', icon: SoftwareWorkspaceIcon },
                 'soft-interface': { label: '软件接口', icon: SoftwareInterfaceIcon },
                 'run': { label: '运行作业', icon: RunIcon },
-                'server-config': { label: '服务器配置', icon: ServerConfigIcon },            }[type];
+                'server-config': { label: '服务器参数', icon: ServerConfigIcon },            }[type];
             if (meta) openWindow({ type, label: meta.label, icon: meta.icon });
         };
         window.addEventListener('bioslurm-navigate-open-type', handler);
@@ -229,14 +229,14 @@ function NavigatePanel({
             case 'server-config':
                 return (
                     <WorkspaceWindow
-                        title="服务器配置"
+                        title="服务器参数"
                         icon={ServerConfigIcon}
                         onMinimize={minimizeActiveWindow}
                         onClose={() => closeWindow(w.id)}
                     >
                         {connected
                             ? <ServerConfigPanel key={currentServer?.id || 'none'} server={currentServer} />
-                            : <DisconnectedWindow text="请先连接远程服务器后再使用服务器配置功能" />}
+                            : <DisconnectedWindow text="请先连接远程服务器后再使用服务器参数功能" />}
                     </WorkspaceWindow>
                 );
             case 'r-plot-entry':
@@ -451,7 +451,7 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                 <button
                     type="button"
                     onClick={onOpenServerConfig}
-                    title="服务器配置 / Slurm 信息"
+                    title="服务器参数 / Slurm 信息"
                     className={`group relative rounded-xl px-3 py-4 border transition-all duration-200 flex flex-col items-center justify-center gap-2 ${CARD_SIZE_CLS} ${serverConfigOpened ? 'bg-white/25 border-white/55 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.15)_inset,0_10px_24px_-10px_rgba(0,0,0,0.6)]' : 'bg-white/10 hover:bg-white/20 border-white/15 hover:border-white/35 text-white/95 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:-translate-y-0.5'}`}
                 >
                     {serverConfigOpened && (
@@ -461,7 +461,7 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                             onClick={(event) => { event.stopPropagation(); onCloseServerConfig?.(); }}
                             onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onCloseServerConfig?.(); } }}
                             className="absolute top-1.5 right-1.5 w-5 h-5 flex items-center justify-center rounded-full text-white/70 hover:text-white bg-black/20 hover:bg-red-500/80 transition-colors cursor-pointer z-10"
-                            title="关闭服务器配置"
+                            title="关闭服务器参数"
                         >
                             <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
                         </span>
@@ -469,7 +469,7 @@ function RemoteHostGroup({ connected, isConnecting = false, currentServer, onCli
                     <span className="leading-none select-none transition-transform duration-200 group-hover:scale-110 flex items-center justify-center" style={{ width: 28, height: 28 }}>
                         <ServerConfigIcon className="w-7 h-7" />
                     </span>
-                    <span className="text-sm font-medium tracking-wide text-center">服务器配置</span>
+                    <span className="text-sm font-medium tracking-wide text-center">服务器参数</span>
                     <span className="text-[10px] leading-tight tracking-wide text-center text-white/55">{connected ? 'Slurm · 使用信息' : '登录后可用'}</span>
                 </button>
             </div>

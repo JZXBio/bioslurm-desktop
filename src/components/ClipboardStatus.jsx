@@ -112,7 +112,7 @@ function ClipboardStatus() {
             <button
                 ref={buttonRef}
                 onClick={() => setShowDropdown((v) => !v)}
-                title={hasContent ? (action === 'cut' ? `✂️ 已剪切 ${count} 项` : `📋 已复制 ${count} 项`) : '剪贴板'}
+                title={hasContent ? (action === 'cut' ? `✂️ 已剪切 ${count} 项` : `📋 已复制 ${count} 项`) : '文件剪切板'}
                 className={`relative w-7 h-7 flex items-center justify-center rounded hover:bg-[#2d2d2d] transition-colors focus:outline-none ${iconStyle.color} ${iconStyle.hoverColor}`}
             >
                 {iconStyle.icon}
@@ -137,7 +137,7 @@ function ClipboardStatus() {
                     {/* 标题栏 */}
                     <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#3d3d3d] bg-[#2d2d30] flex-shrink-0">
                         <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold text-gray-300">剪贴板</span>
+                            <span className="text-sm font-semibold text-gray-300">文件剪切板</span>
                             {hasContent && (
                                 <span className={`text-xs ${action === 'cut' ? 'text-yellow-400' : 'text-blue-400'}`}>
                                     ({files.length} 项)
@@ -243,7 +243,7 @@ function ClipboardStatus() {
                                 onClick={handleClear}
                                 className="flex-1 px-3 py-1.5 text-sm bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 rounded transition-colors"
                             >
-                                🗑️ 清空
+                                取消复制剪切状态
                             </button>
                         </div>
                     )}

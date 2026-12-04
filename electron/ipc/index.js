@@ -7,6 +7,7 @@ import { registerClipboardIpc } from './clipboard.js';
 import { registerServerConnectIpc } from './serverConnect/index.js';
 import { registerServerUserIpc } from './serverUser/index.js';
 import { registerServerUserFavoriteIpc } from './serverUserFavorite/index.js';
+import { registerSlurmPreferenceIpc } from './slurmPreference/index.js';
 import { registerCommandHistoryIpc } from './commandHistory/index.js';
 import { registerCommandHistory2Ipc } from './commandHistory2/index.js';
 import { registerSshIpc } from './ssh/index.js';
@@ -33,6 +34,7 @@ export function registerAllIpc() {
     registerServerConnectIpc();
     registerServerUserIpc();
     registerServerUserFavoriteIpc();
+    registerSlurmPreferenceIpc();
     registerCommandHistoryIpc();
     registerCommandHistory2Ipc();
     registerSshIpc();

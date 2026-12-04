@@ -20,8 +20,18 @@ export async function ensureRemoteDir(dir) {
 
 export async function uploadRemoteFile(filePath, content, mode = null) {
     const base64 = Buffer.from(String(content), 'utf8').toString('base64');
-    const chmod = mode ? ` && chmod ${mode} ${shQuote(filePath)}` : '';
-    await runRemote(`mkdir -p "$(dirname ${shQuote(filePath)})" && base64 -d > ${shQuote(filePath)}${chmod}`, { stdin: base64 });
+    const target = shQuote(filePath);
+    const chmod = mode ? `chmod ${mode} "$tmp" && ` : '';
+    // 原子写入：Orchestrator/Controller 会并发 watch 这些 JSON 文件。
+    // 如果直接重定向到目标文件，watch 可能读到半个 JSON 并把它当成坏命令删除。
+    const command = [
+        `target=${target}`,
+        'mkdir -p "$(dirname "$target")"',
+        'tmp="$target.tmp.$$"',
+        'base64 -d > "$tmp"',
+        `${chmod}mv -f "$tmp" "$target" || { rm -f "$tmp"; exit 1; }`,
+    ].join(' && ');
+    await runRemote(command, { stdin: base64 });
 }
 
 export async function readRemoteJson(filePath, fallback = null) {

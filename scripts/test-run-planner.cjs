@@ -38,24 +38,19 @@ const assert = require('assert');
     assert.strictEqual(byNode.get('c2').cpu, 2);
     assert.deepStrictEqual(byNode.get('c3').dependsOn, [byNode.get('c2').taskKey]);
 
-    let unsupported = false;
-    try {
-        buildRunPlan({
-            runId: 'planner-test-extractor',
-            config: { intermediate_dir: '/tmp/bioslurm-planner-test', inputs: {} },
-            snapshot: {
-                flow: {
-                    kind: 'flow',
-                    nodes: [{ id: 'x1', node_type: 'extractor', snapshot: { kind: 'extractor' } }],
-                    edges: [],
-                    edge_meta: {},
-                },
+    const extractorPlan = buildRunPlan({
+        runId: 'planner-test-extractor',
+        config: { intermediate_dir: '/tmp/bioslurm-planner-test', inputs: {} },
+        snapshot: {
+            flow: {
+                kind: 'flow',
+                nodes: [{ id: 'x1', node_type: 'extractor', snapshot: { kind: 'extractor' } }],
+                edges: [],
+                edge_meta: {},
             },
-        });
-    } catch (error) {
-        unsupported = /暂不支持/.test(error.message);
-    }
-    assert.ok(unsupported, 'extractor node should fail explicitly');
+        },
+    });
+    assert.ok(extractorPlan.samples[0].tasks.some((task) => task.kind === 'extractor'));
 
     const branchFlow = {
         kind: 'flow',

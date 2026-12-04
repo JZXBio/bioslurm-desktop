@@ -128,36 +128,26 @@ function CommandHistoryToolbar({
 
     return (
         <div className="flex items-center justify-between px-4 py-2 bg-[#f0f0f0] border-b border-[#d0d0d0] flex-shrink-0">
-            {/* 左：标题 + 刷新 */}
+            {/* 左：标题 */}
             <div className="flex items-center gap-2">
                 <CommandHistoryIcon className="w-5 h-5" />
                 <h3 className="text-base font-semibold text-[#333333]">命令记录</h3>
+            </div>
 
+            {/* 右：刷新 + 清理 + 关闭 */}
+            <div className="flex items-center gap-2">
                 <button
                     onClick={onReload}
                     disabled={loading}
-                    className={`ml-2 w-6 h-6 flex items-center justify-center rounded transition-colors ${
+                    className={`px-2.5 py-1 text-xs rounded transition-colors ${
                         loading
-                            ? 'text-[#bbbbbb] cursor-not-allowed'
-                            : 'text-[#666666] hover:text-[#333333] hover:bg-[#e0e0e0]'
+                            ? 'text-[#bbbbbb] cursor-not-allowed bg-[#e8e8e8]'
+                            : 'text-[#555555] hover:text-[#1a1a1a] hover:bg-[#e0e0e0]'
                     }`}
-                    title="刷新"
+                    title="刷新命令记录"
                 >
-                    <svg
-                        viewBox="0 0 16 16"
-                        className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                    >
-                        <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
-                        <path d="M13.5 2.5V5.5H10.5" />
-                    </svg>
+                    {loading ? '刷新中...' : '刷新'}
                 </button>
-            </div>
-
-            {/* 右：清理 + 关闭 */}
-            <div className="flex items-center gap-2">
                 <div className="relative">
                     <button
                         ref={triggerRef}

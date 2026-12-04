@@ -8,6 +8,9 @@ import {
     createRunSession,
     getRunSession,
     getRunSessionBySource,
+    listRunSessionsBySource,
+    deleteRunSession,
+    resetRunForClean,
     findReusableRunSession,
     updateRunSession,
     createRunSamples,
@@ -18,22 +21,18 @@ import {
     updateRunSample,
     updateRunTask,
     getRunTask,
-    upsertRunSlurmJob,
     listRunSlurmJobs,
     listRunEvents,
 } from '../../services/runDatabase/index.js';
 import { buildRunSnapshot } from './RunSnapshot.js';
 import { buildRunPlan } from './RunPlanner.js';
 import { validatePlan, validateRunRecord } from './RunValidation.js';
-import { deployController, launchRunController, resolveRemoteNode } from './RunLauncher.js';
-import { waitForController } from './RunControllerClient.js';
+import { ensureOrchestrator, startOrchestratorRun, cleanOrchestratorRun } from './OrchestratorClient.js';
 import { refreshRun } from './RunMonitor.js';
 import { readRemoteJson, runRemote, shQuote, tailRemoteFile, writeRemoteJson, ensureRemoteDir } from './RunSsh.js';
-import { submitSampleJob, cancelSlurmJob } from './RunSlurm.js';
 import { addRunEvent } from '../../services/runDatabase/RunEventRepository.js';
 import { reportRunStage } from './RunStage.js';
-
-let deployedControllerDir = '';
+import { getFirstSlurmResource } from '../../services/database/index.js';
 
 function makeRunId() {
     return `run_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
@@ -41,6 +40,28 @@ function makeRunId() {
 
 function makeSampleId(runId, index) {
     return `smp_${runId}_${index}`;
+}
+
+async function applySlurmPreferences(config = {}, userUuid = '') {
+    if ((config.run_mode || 'direct') !== 'slurm') return config;
+    const key = userUuid || getUserUuid() || '';
+    const [cpuResource, gpuResource] = await Promise.all([
+        getFirstSlurmResource(key, 'cpu').catch(() => null),
+        getFirstSlurmResource(key, 'gpu').catch(() => null),
+    ]);
+    if (!cpuResource && !gpuResource) return config;
+    return {
+        ...config,
+        slurm: {
+            ...(config.slurm || {}),
+            partition: cpuResource?.partition || config.slurm?.partition || '',
+            preferredPartition: cpuResource?.partition || '',
+            preferredNodes: cpuResource?.nodes || '',
+            gpuPartition: gpuResource?.partition || '',
+            gpuNodes: gpuResource?.nodes || '',
+            gpuPerNode: Number(gpuResource?.gpus_per_node) || 0,
+        },
+    };
 }
 
 function buildRunSignature(plan = {}, inputFingerprint = '') {
@@ -58,6 +79,8 @@ function buildRunSignature(plan = {}, inputFingerprint = '') {
                 placeholders: task.placeholders || {},
                 dependsOn: task.dependsOn || [],
                 cpu: task.cpu || 1,
+                gpu: task.gpu || 0,
+                memoryGb: task.memoryGb || 0,
             })),
         })),
     };
@@ -265,71 +288,163 @@ async function resumeRunSession(session) {
         error: null,
         finished_at: null,
     });
-    reportRunStage(session.source_run_id, session.id, '启动 Controller');
+    reportRunStage(session.source_run_id, session.id, '启动 Orchestrator');
     return restartRunController(session.id);
+}
+
+function assertCleanableRunRoot(root) {
+    const clean = String(root || '').trim().replace(/\/+$/, '');
+    const parts = clean.split('/').filter(Boolean);
+    if (!clean.startsWith('/') || parts.length < 3) {
+        throw new Error(`拒绝清理不安全的运行目录: ${root}`);
+    }
+    const last = parts[parts.length - 1];
+    if (last === '.bioslurm' || last === 'run' || last === 'home') {
+        throw new Error(`拒绝清理不安全的运行目录: ${root}`);
+    }
+    return clean;
+}
+
+async function killRemotePids(pids, signal = 'SIGTERM') {
+    const list = [...new Set(pids.map(Number).filter((pid) => pid > 0))];
+    if (list.length === 0) return;
+    const script = list.map((pid) => `kill -${signal} ${pid} 2>/dev/null || true`).join('\n');
+    await runRemote(script).catch(() => {});
+}
+
+async function stopLegacySession(session, root) {
+    if (session.controller_instance === 'orchestrator') {
+        await cleanOrchestratorRun(session.id).catch(() => null);
+        if (root) {
+            const state = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+            const pids = [];
+            for (const sample of Object.values(state?.samples || {})) {
+                for (const task of Object.values(sample?.tasks || {})) {
+                    const pid = Number(task?.pid);
+                    if (pid > 0) pids.push(pid);
+                }
+            }
+            if (pids.length > 0) {
+                await killRemotePids(pids, 'SIGTERM');
+                await new Promise((resolve) => setTimeout(resolve, 800));
+                await killRemotePids(pids, 'SIGKILL');
+            }
+        }
+        return;
+    }
+    const pids = new Set();
+    if (Number(session.controller_pid) > 0) pids.add(Number(session.controller_pid));
+    if (root) {
+        const lock = await readRemoteJson(`${root}/controller.lock`, null).catch(() => null);
+        if (Number(lock?.pid) > 0) pids.add(Number(lock.pid));
+        const state = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+        for (const sample of Object.values(state?.samples || {})) {
+            for (const task of Object.values(sample?.tasks || {})) {
+                const pid = Number(task?.pid);
+                if (pid > 0) pids.add(pid);
+            }
+        }
+        if (session.mode === 'slurm') {
+            const jobs = await readRemoteJson(`${root}/slurm/jobs.json`, {}).catch(() => ({}));
+            const jobIds = Object.values(jobs || {}).map((job) => String(job?.jobId || '')).filter(Boolean);
+            if (jobIds.length > 0) {
+                await runRemote(jobIds.map((jobId) => `scancel ${shQuote(jobId)} 2>/dev/null || true`).join('\n')).catch(() => {});
+            }
+        }
+    }
+    await killRemotePids([...pids], 'SIGTERM');
+    if (pids.size > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        await killRemotePids([...pids], 'SIGKILL');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+}
+
+export async function cleanRun(sourceRunId, keepRunId = '') {
+    const record = await getSoftwareRun(sourceRunId);
+    if (!record) throw new Error('作业记录不存在');
+    const sessions = await listRunSessionsBySource(sourceRunId);
+    const keepId = sessions.some((session) => session.id === keepRunId) ? keepRunId : '';
+    const roots = new Set();
+    for (const session of sessions) {
+        const root = session.remote_root || session.config_json?.intermediate_dir || record.config?.intermediate_dir || '';
+        reportRunStage(sourceRunId, session.id, '清理旧运行', root);
+        if (['preparing', 'running', 'unknown'].includes(session.status)) {
+            await updateRunSession(session.id, { status: 'canceling', error: '正在清理' }).catch(() => {});
+        }
+        try {
+            await stopLegacySession(session, root);
+            if (root) roots.add(root);
+        } catch (error) {
+            throw new Error(`停止旧运行失败: ${error.message}`);
+        }
+    }
+    if (record.config?.intermediate_dir) roots.add(record.config.intermediate_dir);
+    for (const root of roots) {
+        if (!root) continue;
+        const jobs = await readRemoteJson(`${root}/slurm/jobs.json`, {}).catch(() => ({}));
+        const gpuJobs = await readRemoteJson(`${root}/slurm/gpu-jobs.json`, {}).catch(() => ({}));
+        const jobIds = [
+            ...Object.values(jobs || {}),
+            ...Object.values(gpuJobs || {}),
+        ].map((job) => String(job?.jobId || '')).filter(Boolean);
+        if (jobIds.length > 0) {
+            await runRemote(jobIds.map((jobId) => `scancel ${shQuote(jobId)} 2>/dev/null || true`).join('\n')).catch(() => {});
+        }
+    }
+    for (const root of roots) {
+        const safeRoot = assertCleanableRunRoot(root);
+        reportRunStage(sourceRunId, '', '删除远端运行目录', safeRoot);
+        try {
+            await runRemote(`rm -rf -- ${shQuote(safeRoot)}`);
+        } catch (error) {
+            throw new Error(`删除远端运行目录失败 ${safeRoot}: ${error.message}`);
+        }
+    }
+    for (const session of sessions) {
+        if (session.id !== keepId) await deleteRunSession(session.id).catch(() => {});
+    }
+    let resetSession = null;
+    if (keepId) {
+        resetSession = await resetRunForClean(keepId);
+        await addRunEvent({
+            runId: keepId,
+            type: 'run_cleaned',
+            payload: { message: '已清理远端运行目录，等待开始执行' },
+        }).catch(() => {});
+        await updateRunSession(keepId, { status: 'failed', error: '已清理远端运行目录，点击开始执行重新运行' }).catch(() => {});
+    }
+    reportRunStage(sourceRunId, keepId, '清理完成', '点击开始执行重新运行');
+    return resetSession;
 }
 
 async function launchSlurmRun({ id, record, config, plan }) {
     const root = await ensureRemoteDir(config.intermediate_dir);
-    deployedControllerDir = await deployController();
-    const nodeBin = await resolveRemoteNode();
-    await updateRunSession(id, {
-        mode: 'slurm',
-        remote_root: root,
-        controller_instance: deployedControllerDir,
-        last_heartbeat_at: Date.now(),
-    });
-    const submitted = [];
-    const concurrency = Math.max(1, Number(config.max_parallel_samples) || 1);
-    for (const sample of plan.samples) {
-        const sampleId = makeSampleId(id, sample.sampleIndex);
-        await upsertRunSlurmJob({
-            id: `slurm_${id}_${sampleId}`,
-            run_id: id,
-            sample_id: sampleId,
-            sample_key: sample.sampleKey,
-            slurm_job_id: '',
-            status: 'queued',
-            partition: config.slurm?.partition || '',
-            cpus: Number(config.slurm?.cpusPerSample) || 1,
-            memory: config.slurm?.memory || '',
-            time_limit: config.slurm?.time || '',
-            submitted_at: Date.now(),
-        });
-    }
     try {
-        for (const sample of plan.samples.slice(0, concurrency)) {
-            const sampleId = makeSampleId(id, sample.sampleIndex);
-            const job = await submitSampleJob({
-                session: { id, name: record.name || '' },
-                sample,
-                sampleId,
-                plan,
-                config,
-                runRoot: root,
-                controllerDir: deployedControllerDir,
-                nodeBin,
-            });
-            await upsertRunSlurmJob({
-                ...job,
-                run_id: id,
-                sample_id: sampleId,
-                sample_key: sample.sampleKey,
-            });
-            submitted.push(job.slurm_job_id);
-            await addRunEvent({
-                runId: id,
-                sampleId,
-                type: 'slurm_job_submitted',
-                payload: { sampleKey: sample.sampleKey, slurmJobId: job.slurm_job_id },
-            });
-        }
+        await updateRunSession(id, {
+            mode: 'slurm',
+            remote_root: root,
+            controller_instance: 'orchestrator',
+            controller_version: '1.12.17',
+            last_heartbeat_at: Date.now(),
+        });
+        reportRunStage(record?.id || '', id, '启动 Orchestrator', 'Slurm 模式');
+        await startOrchestratorRun({
+            runId: id,
+            runRoot: root,
+            stateFile: path.posix.join(root, 'state.json'),
+            plan,
+            config,
+            mode: 'slurm',
+            sampleCpus: Math.max(1, Number(config.slurm?.cpusPerSample) || 1),
+            sourceRunId: record?.id || '',
+        });
         const updated = await updateRunSession(id, {
             status: 'running',
             mode: 'slurm',
             remote_root: root,
-            controller_instance: deployedControllerDir,
-            controller_version: '1.11.18',
+            controller_instance: 'orchestrator',
+            controller_version: '1.12.17',
             started_at: Date.now(),
             last_heartbeat_at: Date.now(),
         });
@@ -340,9 +455,9 @@ async function launchSlurmRun({ id, record, config, plan }) {
                 started_at: new Date().toISOString(),
             }).catch(() => {});
         }
+        await addRunEvent({ runId: id, type: 'run_started', payload: { engine: 'orchestrator', mode: 'slurm' } });
         return updated;
     } catch (error) {
-        await Promise.all(submitted.map((jobId) => cancelSlurmJob(jobId).catch(() => {})));
         await updateRunSession(id, {
             status: 'failed',
             error: error.message,
@@ -363,12 +478,30 @@ export async function startRun(recordOrId) {
     const sourceRunId = record?.id || '';
     const errors = validateRunRecord(record);
     if (errors.length > 0) throw new Error(errors.join('；'));
-    const config = record.config || {};
+    let config = record.config || {};
     const runMode = config.run_mode || 'direct';
+    config = await applySlurmPreferences(config, record.user_uuid || getUserUuid() || '');
     const previous = record.id ? await getRunSessionBySource(record.id) : null;
     if (previous && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(previous.status)) {
-        if (previous.status === 'unknown' && previous.mode !== 'slurm') return restartRunController(previous.id);
-        return previous;
+        if (previous.controller_instance !== 'orchestrator') {
+            // 旧版 controller 已经不再启动。历史 session 不能直接返回，否则“开始执行”
+            // 会一直停在旧记录上，看起来像卡死。Direct 旧 session 直接迁到 Orchestrator。
+            if (previous.mode !== 'slurm') {
+                reportRunStage(sourceRunId, previous.id, '迁移旧运行到 Orchestrator');
+                return restartRunController(previous.id);
+            }
+            await updateRunSession(previous.id, {
+                status: 'failed',
+                error: '旧版 Slurm 调度运行已失效，请重新创建运行',
+                finished_at: Date.now(),
+            }).catch(() => {});
+        } else {
+            if (previous.status === 'unknown' && (previous.mode !== 'slurm' || previous.controller_instance === 'orchestrator')) {
+                return restartRunController(previous.id);
+            }
+            await ensureOrchestrator().catch(() => null);
+            return previous;
+        }
     }
 
     const id = makeRunId();
@@ -391,12 +524,17 @@ export async function startRun(recordOrId) {
     reportRunStage(sourceRunId, '', '检查可复用运行');
     const reusable = record.id ? await findReusableRunSession(record.id, signature) : null;
     if (reusable) {
+        // 已完成的运行只展示历史；不要静默创建新 run。
+        // 需要重跑的用户先点“只清理”，把当前 session 重置后再开始执行。
         if (reusable.status === 'completed') return reusable;
         if (['failed', 'canceled', 'pending', 'queued'].includes(reusable.status) && reusable.mode !== 'slurm') {
             reportRunStage(sourceRunId, reusable.id, '恢复已有运行');
             return resumeRunSession(reusable);
         }
         if (['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(reusable.status)) {
+            if (reusable.controller_instance !== 'orchestrator' && reusable.mode !== 'slurm') {
+                return restartRunController(reusable.id);
+            }
             return reusable;
         }
     }
@@ -476,23 +614,29 @@ export async function startRun(recordOrId) {
 
     try {
         reportRunStage(sourceRunId, id, '准备远程目录', config.intermediate_dir || '');
-        reportRunStage(sourceRunId, id, '部署 Controller');
-        deployedControllerDir = await deployController();
-        reportRunStage(sourceRunId, id, '准备启动 Controller');
-        const launched = await launchRunController({
-            runRoot: config.intermediate_dir,
-            plan,
-            runMeta: { runId: id, name: record.name || '', mode: 'direct', totalSamples: plan.samples.length },
-            controllerDir: deployedControllerDir,
-            sampleCpus: Number(config.direct?.cpusPerSample) || 0,
-            onStage: (stage, detail) => reportRunStage(sourceRunId, id, stage, detail),
+        const root = await ensureRemoteDir(config.intermediate_dir);
+        await updateRunSession(id, {
+            controller_instance: 'orchestrator',
+            controller_version: '1.12.17',
+            remote_root: root,
         });
-        reportRunStage(sourceRunId, id, '等待 Controller 就绪', launched.root || '');
+        reportRunStage(sourceRunId, id, '启动 Orchestrator');
+        await startOrchestratorRun({
+            runId: id,
+            runRoot: root,
+            stateFile: path.posix.join(root, 'state.json'),
+            plan,
+            mode: 'direct',
+            sampleCpus: Number(config.direct?.cpusPerSample) || 0,
+            cpuBudgetTotal: Math.max(0, Number(config.direct?.globalCpuBudget) || 0),
+            sourceRunId: sourceRunId,
+        });
         const updated = await updateRunSession(id, {
             status: 'running',
-            remote_root: launched.root,
-            controller_pid: launched.pid,
-            controller_instance: deployedControllerDir,
+            remote_root: root,
+            controller_pid: null,
+            controller_instance: 'orchestrator',
+            controller_version: '1.12.17',
             started_at: now,
             last_heartbeat_at: now,
         });
@@ -503,19 +647,8 @@ export async function startRun(recordOrId) {
                 started_at: new Date(now).toISOString(),
             }).catch(() => {});
         }
-        await addRunEvent({ runId: id, type: 'run_started', payload: { pid: launched.pid } });
-        void waitForController(launched.root, 12000, id, (attempt, elapsed) => {
-            reportRunStage(sourceRunId, id, '等待 Controller 就绪', `第 ${attempt} 次检查，已等待 ${Math.round(elapsed / 1000)} 秒`);
-        }).then(() => {
-            reportRunStage(sourceRunId, id, '运行已启动');
-        }).catch(async (error) => {
-            reportRunStage(sourceRunId, id, '启动失败', error.message || 'Controller 未就绪');
-            await updateRunSession(id, { status: 'failed', error: error.message, finished_at: Date.now() }).catch(() => {});
-            if (record.id) {
-                await saveSoftwareRun({ id: record.id, status: 'failed', error_message: error.message }).catch(() => {});
-            }
-            await addRunEvent({ runId: id, type: 'run_failed', payload: { error: error.message } }).catch(() => {});
-        });
+        await addRunEvent({ runId: id, type: 'run_started', payload: { engine: 'orchestrator' } });
+        reportRunStage(sourceRunId, id, '运行已启动');
         return updated;
     } catch (error) {
         reportRunStage(sourceRunId, id, '启动失败', error.message || '未知错误');
@@ -564,39 +697,42 @@ export async function restartRunController(id) {
     const session = await getRunSession(id);
     if (!session) throw new Error('运行记录不存在');
     if (!session.remote_root || !session.plan_json) throw new Error('运行缺少恢复所需的计划信息');
-    deployedControllerDir = await deployController();
-    const launched = await launchRunController({
-        runRoot: session.remote_root,
-        plan: session.plan_json,
-        runMeta: {
+    if (session.mode !== 'slurm' || session.controller_instance === 'orchestrator') {
+        const root = await ensureRemoteDir(session.remote_root);
+        const mode = session.mode || 'direct';
+        const config = await applySlurmPreferences(session.config_json || {}, session.user_uuid || getUserUuid() || '');
+        reportRunStage(session.source_run_id, session.id, '启动 Orchestrator');
+        await startOrchestratorRun({
             runId: session.id,
-            name: session.name || '',
-            mode: session.mode || 'direct',
-            totalSamples: session.total_samples || 0,
-        },
-        controllerDir: deployedControllerDir,
-        sampleCpus: Number(session.plan_json?.sampleCpus) || Number(session.config_json?.direct?.cpusPerSample) || 0,
-        onStage: (stage, detail) => reportRunStage(session.source_run_id, session.id, stage, detail),
+            runRoot: root,
+            stateFile: path.posix.join(root, 'state.json'),
+            plan: session.plan_json,
+            config,
+            mode,
+            sampleCpus: mode === 'slurm'
+                ? Math.max(1, Number(config?.slurm?.cpusPerSample) || 1)
+                : Number(session.plan_json?.sampleCpus) || Number(config?.direct?.cpusPerSample) || 0,
+            cpuBudgetTotal: mode === 'direct'
+                ? Math.max(0, Number(config?.direct?.globalCpuBudget) || 0)
+                : 0,
+            sourceRunId: session.source_run_id,
+        });
+        return updateRunSession(id, {
+            status: 'running',
+            remote_root: root,
+            controller_pid: null,
+            controller_instance: 'orchestrator',
+            controller_version: '1.12.17',
+            config_json: config,
+            last_heartbeat_at: Date.now(),
+            error: '',
+        });
+    }
+    return updateRunSession(id, {
+        status: 'failed',
+        error: '旧版 Slurm 运行不再支持，请重新创建运行',
+        finished_at: Date.now(),
     });
-    reportRunStage(session.source_run_id, session.id, '等待 Controller 就绪', launched.root || '');
-    const updated = await updateRunSession(id, {
-        status: 'running',
-        remote_root: launched.root,
-        controller_pid: launched.pid,
-        controller_instance: deployedControllerDir,
-        last_heartbeat_at: Date.now(),
-        error: '',
-    });
-    void waitForController(launched.root, 12000, session.id, (attempt, elapsed) => {
-        reportRunStage(session.source_run_id, session.id, '等待 Controller 就绪', `第 ${attempt} 次检查，已等待 ${Math.round(elapsed / 1000)} 秒`);
-    }).then(() => {
-        reportRunStage(session.source_run_id, session.id, '运行已启动');
-    }).catch(async (error) => {
-        reportRunStage(session.source_run_id, session.id, '启动失败', error.message || 'Controller 未就绪');
-        await updateRunSession(id, { status: 'failed', error: error.message, finished_at: Date.now() }).catch(() => {});
-        await addRunEvent({ runId: id, type: 'run_failed', payload: { error: error.message } }).catch(() => {});
-    });
-    return updated;
 }
 
 export async function listRunDetails(userUuid = '') {

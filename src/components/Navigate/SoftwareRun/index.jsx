@@ -253,6 +253,21 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         if (failed.length > 0) setError(failed[0]);
     };
 
+    const cleanRunNow = async (run) => {
+        if (!run?.id) return;
+        setCleanRunTarget(null);
+        setRunMenu(null);
+        setError('');
+        try {
+            const res = await window.electronAPI?.softwareRunClean?.(run.id, run.session?.id || '');
+            if (!res?.success) throw new Error(res?.error || '清理失败');
+            await load();
+            if (res.session?.id) setProgressRunId(res.session.id);
+        } catch (e) {
+            setError(e.message || '清理失败');
+        }
+    };
+
     const openBlankRunMenu = (event) => {
         if (event.target.closest?.('[data-run-id]')) return;
         event.preventDefault();
@@ -378,6 +393,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const [runMenu, setRunMenu] = useState(null);
     const [blankRunMenu, setBlankRunMenu] = useState(null);
     const [deleteRunsConfirm, setDeleteRunsConfirm] = useState(null);
+    const [cleanRunTarget, setCleanRunTarget] = useState(null);
     const [draftId, setDraftId] = useState('');
     const editorActiveRun = useMemo(() => (
         draftId
@@ -516,6 +532,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     ),
                     direct: {
                         cpusPerSample: 0,
+                        globalCpuBudget: Math.max(0, Number(draft.globalCpuBudget) || 0),
                     },
                     slurm: {
                         partition: draft.slurmPartition || '',
@@ -618,6 +635,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             runMode: config.run_mode || 'direct',
             maxParallelSamples: Math.max(1, Number(config.max_parallel_samples) || 1),
             directCpusPerSample: Math.max(0, Number(config.direct?.cpusPerSample) || 0),
+            globalCpuBudget: Math.max(0, Number(config.direct?.globalCpuBudget) || 0),
             slurmPartition: config.slurm?.partition || '',
             slurmCpusPerSample: Math.max(1, Number(config.slurm?.cpusPerSample) || 8),
             slurmMemory: config.slurm?.memory || '',
@@ -2003,8 +2021,22 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                 />
             )}
 
+            {cleanRunTarget && (
+                <ConfirmDialog
+                    title="清空任务文件夹"
+                    message={`将停止作业「${cleanRunTarget.name || cleanRunTarget.id}」，清空远端任务文件夹和旧任务输出，并把该运行重置为待执行状态。不会自动启动；清空后点击“开始执行”重新运行。确定继续吗？`}
+                    confirmText="清空"
+                    danger
+                    onCancel={() => setCleanRunTarget(null)}
+                    onConfirm={() => cleanRunNow(cleanRunTarget)}
+                />
+            )}
+
             {progressRunId && (
-                <RunProgressModal runId={progressRunId} containerRef={runRootRef} onEditRun={openRunEditorFromProgress} onStartRun={startRunFromProgress} onClose={() => setProgressRunId('')} />
+                <RunProgressModal runId={progressRunId} containerRef={runRootRef} onEditRun={openRunEditorFromProgress} onStartRun={startRunFromProgress} onClean={(sourceRunId, runId) => {
+                    const run = runs.find((item) => item.id === sourceRunId);
+                    setCleanRunTarget(run ? { ...run, session: { ...(run.session || {}), id: runId || run.session?.id } } : { id: sourceRunId, name: progressRunId, session: { id: runId } });
+                }} onClose={() => setProgressRunId('')} />
             )}
 
             {commandMenu && createPortal(

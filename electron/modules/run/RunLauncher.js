@@ -5,7 +5,7 @@ import { app } from 'electron';
 import { ensureRemoteDir, readRemoteJson, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
 import { getServerConnectId, getSshClient } from '../../services/ssh/SSHConnectionPool.js';
 
-export const CONTROLLER_VERSION = '1.11.18';
+export const CONTROLLER_VERSION = '1.12.17';
 
 let remoteHomeCache = { key: '', home: '' };
 let remoteNodeCache = { key: '', nodeBin: '' };
@@ -71,7 +71,7 @@ async function deployControllerOnce() {
     const target = `${home}/.bioslurm/run-controller/${CONTROLLER_VERSION}`;
     const marker = `${target}/.deployed`;
     const deployed = await runRemote(
-        `test -f ${shQuote(marker)} && test -f ${shQuote(`${target}/controller.cjs`)} && echo deployed || true`
+        `test -f ${shQuote(marker)} && test -f ${shQuote(`${target}/controller.cjs`)} && test -f ${shQuote(`${target}/orchestrator.cjs`)} && test -f ${shQuote(`${target}/sample-worker.cjs`)} && echo deployed || true`
     ).catch(() => null);
     if (String(deployed?.stdout || '').includes('deployed')) {
         return target;
@@ -122,7 +122,7 @@ async function clearStaleController(root, controllerDir) {
     await runRemote(script).catch(() => {});
 }
 
-async function launchDetached(command) {
+export async function launchDetached(command) {
     const client = getSshClient();
     if (!client) throw new Error('SSH 未连接，无法启动 Controller');
     const escaped = String(command).replace(/'/g, "'\\''");

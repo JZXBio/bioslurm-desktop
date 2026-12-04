@@ -8,6 +8,8 @@ import {
     cancelRun,
     cancelSampleRun,
     retrySample,
+    rerunSample,
+    rerunTask,
     getTaskLogs,
 } from '../../modules/run/index.js';
 
@@ -37,6 +39,12 @@ export function registerRunControlIpc() {
     });
     ipcMain.handle('run:retry-sample', async (_event, id, sampleKey) => {
         try { return ok({ session: await retrySample(id, sampleKey) }); } catch (error) { return fail(error); }
+    });
+    ipcMain.handle('run:rerun-sample', async (_event, id, sampleKey) => {
+        try { return ok({ session: await rerunSample(id, sampleKey) }); } catch (error) { return fail(error); }
+    });
+    ipcMain.handle('run:rerun-task', async (_event, id, sampleKey, taskKey) => {
+        try { return ok({ session: await rerunTask(id, sampleKey, taskKey) }); } catch (error) { return fail(error); }
     });
     ipcMain.handle('run:refresh', async (_event, id) => {
         try { return ok({ session: await refreshRun(id) }); } catch (error) { return fail(error); }

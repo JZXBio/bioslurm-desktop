@@ -29,7 +29,7 @@ const WINDOW_LABELS = {
     'analysis-flow': '命令流程',
     'soft-interface': '软件接口',
     'run': '运行作业',
-    'server-config': '服务器配置',
+    'server-config': '服务器参数',
 };
 
 const WINDOW_ORDER = ['cmd-script', 'analysis-flow', 'soft-interface', 'run', 'server-config', 'code-editor', 'ace-code-editor'];
@@ -40,7 +40,7 @@ const WINDOW_SHORT_LABELS = {
     'analysis-flow': '命令流程',
     'soft-interface': '软件接口',
     'run': '运行作业',
-    'server-config': '服务器配置',
+    'server-config': '服务器参数',
 };
 const LAYOUT_LS_KEY = 'bioslurm_left_rail_collapsed';
 const RAIL_HIDDEN_LS_KEY = 'bioslurm_left_rail_hidden';
@@ -62,6 +62,56 @@ function readRailMode() {
 
 function readRailIconScope() {
     try { return localStorage.getItem(RAIL_ICON_SCOPE_LS_KEY) === 'open' ? 'open' : 'all'; } catch { return 'all'; }
+}
+
+function LayoutMenuPortal({ menu, isHidden, railMode, railIconScope, onClose, onShow, onHide, onMode, onScope }) {
+    return createPortal(
+        <div className="fixed inset-0 z-[2147483604]" onMouseDown={onClose}>
+            <div
+                className="absolute w-[220px] rounded-lg border border-[#4a4a4a] bg-[#252526] shadow-2xl p-2"
+                style={{
+                    left: Math.max(4, Math.min(menu.x, window.innerWidth - 228)),
+                    top: Math.max(4, Math.min(menu.y, window.innerHeight - 172)),
+                }}
+                onMouseDown={(event) => event.stopPropagation()}
+            >
+                <div className="px-1 pb-1.5 text-[10px] text-gray-500">布局</div>
+                <div className="grid grid-cols-2 gap-1">
+                    <button
+                        type="button"
+                        onClick={() => { onShow(); onClose(); }}
+                        className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${!isHidden ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                    >显示左侧栏</button>
+                    <button
+                        type="button"
+                        onClick={() => { onHide(); onClose(); }}
+                        className="h-7 px-1.5 rounded border border-[#4a4a4a] bg-[#333333] text-[11px] text-gray-300 hover:bg-[#3d3d3d]"
+                    >隐藏左侧栏</button>
+                    <button
+                        type="button"
+                        onClick={() => { onMode('compact'); onClose(); }}
+                        className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railMode === 'compact' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                    >紧凑图标</button>
+                    <button
+                        type="button"
+                        onClick={() => { onMode('labeled'); onClose(); }}
+                        className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railMode === 'labeled' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                    >大图标 + 名称</button>
+                    <button
+                        type="button"
+                        onClick={() => { onScope('open'); onClose(); }}
+                        className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railIconScope === 'open' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                    >仅当前打开</button>
+                    <button
+                        type="button"
+                        onClick={() => { onScope('all'); onClose(); }}
+                        className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railIconScope === 'all' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
+                    >显示所有图标</button>
+                </div>
+            </div>
+        </div>,
+        document.body
+    );
 }
 
 function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false, onDisconnect, onOpenServerManager }) {
@@ -187,11 +237,29 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
             <div className="relative w-0 flex-shrink-0">
                 <button
                     onClick={() => applyCollapsed(false)}
+                    onContextMenu={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setLayoutMenu({ x: event.clientX, y: event.clientY });
+                    }}
                     className="absolute left-0 top-1/2 -translate-y-1/2 z-[9999] pointer-events-auto w-4 h-8 flex items-center justify-center rounded-r bg-[#242424] text-gray-500 opacity-20 hover:opacity-100 hover:text-gray-200 hover:bg-[#333333] transition-opacity"
-                    title="展开"
+                    title="展开（右键布局设置）"
                 >
                     <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3.5,1.5 7,5 3.5,8.5" /></svg>
                 </button>
+                {layoutMenu && (
+                    <LayoutMenuPortal
+                        menu={layoutMenu}
+                        isHidden={isHidden}
+                        railMode={railMode}
+                        railIconScope={railIconScope}
+                        onClose={() => setLayoutMenu(null)}
+                        onShow={() => applyRailHidden(false)}
+                        onHide={() => applyRailHidden(true)}
+                        onMode={applyRailMode}
+                        onScope={applyRailIconScope}
+                    />
+                )}
             </div>
         );
     }
@@ -339,56 +407,20 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                 </div>,
                 document.body
             )}
-            {layoutMenu && createPortal(
-                <div
-                    className="fixed inset-0 z-[2147483604]"
-                    onMouseDown={() => setLayoutMenu(null)}
-                >
-                    <div
-                        className="absolute w-[220px] rounded-lg border border-[#4a4a4a] bg-[#252526] shadow-2xl p-2"
-                        style={{
-                            left: Math.max(4, Math.min(layoutMenu.x, window.innerWidth - 228)),
-                            top: Math.max(4, Math.min(layoutMenu.y, window.innerHeight - 172)),
-                        }}
-                        onMouseDown={(event) => event.stopPropagation()}
-                    >
-                        <div className="px-1 pb-1.5 text-[10px] text-gray-500">布局</div>
-                        <div className="grid grid-cols-2 gap-1">
-                            <button
-                                type="button"
-                                onClick={() => { applyRailHidden(false); setLayoutMenu(null); }}
-                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${!isHidden ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                            >显示左侧栏</button>
-                            <button
-                                type="button"
-                                onClick={() => { setLayoutMenu(null); setHideRailConfirm(true); }}
-                                className="h-7 px-1.5 rounded border border-[#4a4a4a] bg-[#333333] text-[11px] text-gray-300 hover:bg-[#3d3d3d]"
-                            >隐藏左侧栏</button>
-                            <button
-                                type="button"
-                                onClick={() => { applyRailMode('compact'); setLayoutMenu(null); }}
-                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railMode === 'compact' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                            >紧凑图标</button>
-                            <button
-                                type="button"
-                                onClick={() => { applyRailMode('labeled'); setLayoutMenu(null); }}
-                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railMode === 'labeled' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                            >大图标 + 名称</button>
-                            <button
-                                type="button"
-                                onClick={() => { applyRailIconScope('open'); setLayoutMenu(null); }}
-                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railIconScope === 'open' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                            >仅当前打开</button>
-                            <button
-                                type="button"
-                                onClick={() => { applyRailIconScope('all'); setLayoutMenu(null); }}
-                                className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railIconScope === 'all' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                            >显示所有图标</button>
-                        </div>
-                    </div>
-                </div>,
-                document.body
+            {layoutMenu && (
+                <LayoutMenuPortal
+                    menu={layoutMenu}
+                    isHidden={isHidden}
+                    railMode={railMode}
+                    railIconScope={railIconScope}
+                    onClose={() => setLayoutMenu(null)}
+                    onShow={() => applyRailHidden(false)}
+                    onHide={() => { setLayoutMenu(null); setHideRailConfirm(true); }}
+                    onMode={applyRailMode}
+                    onScope={applyRailIconScope}
+                />
             )}
+
             {hideRailConfirm && createPortal(
                 <div
                     className="fixed inset-0 z-[2147483605] flex items-center justify-center bg-black/50"

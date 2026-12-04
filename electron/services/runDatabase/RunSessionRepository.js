@@ -67,6 +67,14 @@ export async function getRunSessionBySource(sourceRunId) {
     ));
 }
 
+export async function listRunSessionsBySource(sourceRunId) {
+    if (!sourceRunId) return [];
+    return (await queryAll(
+        'SELECT * FROM run_session WHERE source_run_id = ? ORDER BY created_at DESC',
+        [sourceRunId]
+    )).map(decode);
+}
+
 export async function findReusableRunSession(sourceRunId, signature) {
     if (!sourceRunId || !signature) return null;
     return decode(await queryOne(
@@ -95,4 +103,27 @@ export async function getActiveRunSessions() {
 
 export async function deleteRunSession(id) {
     await execute('DELETE FROM run_session WHERE id = ?', [id]);
+}
+
+export async function resetRunForClean(id, message = '已清理远端运行目录，点击开始执行重新运行') {
+    await execute('DELETE FROM run_job_attempt WHERE run_id = ?', [id]);
+    await execute('DELETE FROM run_slurm_job WHERE run_id = ?', [id]);
+    await execute('DELETE FROM run_event WHERE run_id = ?', [id]);
+    await execute(
+        "UPDATE run_task SET status = 'pending', exit_code = NULL, started_at = NULL, finished_at = NULL, error = NULL WHERE run_id = ?",
+        [id]
+    );
+    await execute(
+        "UPDATE run_sample SET status = 'pending', started_at = NULL, finished_at = NULL, error = NULL WHERE run_id = ?",
+        [id]
+    );
+    await execute(
+        `UPDATE run_session
+         SET status = 'failed', controller_instance = NULL, controller_pid = NULL, controller_version = NULL,
+             started_at = NULL, finished_at = ?, last_heartbeat_at = NULL,
+             completed_samples = 0, failed_samples = 0, error = ?, updated_at = ?
+         WHERE id = ?`,
+        [Date.now(), message, Date.now(), id]
+    );
+    return getRunSession(id);
 }

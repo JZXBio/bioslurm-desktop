@@ -729,12 +729,28 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
         isPastingRef.current = true;
         try {
+            let targetFiles = [];
+            try {
+                if (targetPath === directory.currentPath) {
+                    targetFiles = directory.files || [];
+                } else {
+                    const listRes = await window.electronAPI.sshListFiles(targetPath);
+                    targetFiles = listRes?.success ? (listRes.files || []) : [];
+                }
+            } catch { /* 获取目标大小时失败不影响冲突检测 */ }
+            const targetSizeByName = new Map(
+                targetFiles.map((item) => [item.name, item.size])
+            );
             const conflicts = [];
             for (const file of files) {
                 const destPath = targetPath === '/' ? `/${file.name}` : `${targetPath}/${file.name}`;
                 const exists = await pathExists(destPath);
                 if (exists) {
-                    conflicts.push(file.name);
+                    conflicts.push({
+                        name: file.name,
+                        oldSize: targetSizeByName.has(file.name) ? targetSizeByName.get(file.name) : null,
+                        newSize: Number.isFinite(Number(file.size)) ? Number(file.size) : null,
+                    });
                 }
             }
 

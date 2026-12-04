@@ -160,6 +160,20 @@ export default function RunModeConfig({ draft, patchDraft, totalSamples = 1, dis
                             <div className="text-[13px] font-mono text-[#333]">{parallel}</div>
                         </div>
                     </div>
+                    <label className="flex items-center justify-between gap-2 text-[10px] text-[#777]">
+                        <span>
+                            全局 CPU 预算
+                            <span className="ml-1 text-[#aaa]">0 = 不限制</span>
+                        </span>
+                        <input
+                            type="number"
+                            min={0}
+                            max={256}
+                            value={Number(draft.globalCpuBudget) || 0}
+                            onChange={(event) => patchDraft({ globalCpuBudget: Math.max(0, Math.min(256, Number(event.target.value) || 0)) })}
+                            className="w-[72px] h-[26px] px-2 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
+                        />
+                    </label>
                     <button
                         type="button"
                         onClick={() => setAdvancedOpen((value) => !value)}

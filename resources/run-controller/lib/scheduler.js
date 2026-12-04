@@ -11,13 +11,12 @@ function readControl(file) {
     return readJson(file, { action: '', revision: 0 });
 }
 
-let schedulerWake = null;
-let wakeRequested = false;
-function wakeScheduler() {
-    wakeRequested = true;
-    if (!schedulerWake) return;
-    const resolve = schedulerWake;
-    schedulerWake = null;
+function wakeScheduler(ctx) {
+    if (!ctx) return;
+    ctx.wakeRequested = true;
+    if (!ctx.schedulerWake) return;
+    const resolve = ctx.schedulerWake;
+    ctx.schedulerWake = null;
     resolve();
 }
 
@@ -34,6 +33,7 @@ function cancelChildren(ctx) {
     for (const child of ctx.children.values()) {
         killTaskGroup(child);
     }
+    if (ctx.slurmManager) void ctx.slurmManager.shutdown().catch(() => {});
 }
 
 function cancelSampleTasks(ctx, sampleKey) {
@@ -55,6 +55,7 @@ function cancelSampleTasks(ctx, sampleKey) {
     sampleState.finishedAt = Date.now();
     saveState(ctx.stateFile, ctx.state);
     appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `cancel sample ${sampleKey}`);
+    if (ctx.slurmManager) void ctx.slurmManager.cancelSample(sampleKey).catch(() => {});
 }
 
 function taskPaths(runRoot, sample, task) {
@@ -656,24 +657,34 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
     writeJsonAtomic(paths.status, taskState);
     saveState(ctx.stateFile, ctx.state);
     appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task start ${sample.sampleKey}/${task.taskKey}`);
-    const result = await runCommand({
-        command: task.command,
-        cwd: paths.dir,
-        stdoutPath: paths.stdout,
-        stderrPath: paths.stderr,
-        env: {
-            BIOSLURM_RUN_ID: ctx.plan.runId,
-            BIOSLURM_SAMPLE: sample.dirName,
-            BIOSLURM_TASK: task.taskKey,
-        },
-        onChild: (child) => {
-            ctx.children.set(task.taskKey, child);
-            taskState.pid = child.pid || null;
-            writeJsonAtomic(paths.status, taskState);
-            saveState(ctx.stateFile, ctx.state);
-        },
-    });
-    ctx.children.delete(task.taskKey);
+    let result;
+    if (ctx.slurmManager) {
+        result = Number(task.gpu) > 0
+            ? await ctx.slurmManager.runGpuTask(ctx, sample, task, taskState, paths)
+            : await ctx.slurmManager.runTask(ctx, sample, task, taskState, paths);
+        taskState.pid = result.pid || null;
+        writeJsonAtomic(paths.status, taskState);
+        saveState(ctx.stateFile, ctx.state);
+    } else {
+        result = await runCommand({
+            command: task.command,
+            cwd: paths.dir,
+            stdoutPath: paths.stdout,
+            stderrPath: paths.stderr,
+            env: {
+                BIOSLURM_RUN_ID: ctx.plan.runId,
+                BIOSLURM_SAMPLE: sample.dirName,
+                BIOSLURM_TASK: task.taskKey,
+            },
+            onChild: (child) => {
+                ctx.children.set(task.taskKey, child);
+                taskState.pid = child.pid || null;
+                writeJsonAtomic(paths.status, taskState);
+                saveState(ctx.stateFile, ctx.state);
+            },
+        });
+        ctx.children.delete(task.taskKey);
+    }
     if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) {
         taskState.status = 'canceled';
         taskState.finishedAt = Date.now();
@@ -732,6 +743,16 @@ async function runSample(ctx, sample, taskByNodeId) {
     };
 
     while (true) {
+        let budgetBlocked = false;
+        if (running.size === 0 && ctx.restartSamples?.has(sample.sampleKey)) {
+            ctx.restartSamples.delete(sample.sampleKey);
+            sampleState.status = 'pending';
+            sampleState.startedAt = null;
+            sampleState.finishedAt = null;
+            sampleState.error = null;
+            saveState(ctx.stateFile, ctx.state);
+            return;
+        }
         if (ctx.cancelledSamples?.has(sample.sampleKey) || ctx.cancelled) {
             sampleState.status = 'canceled';
             sampleState.finishedAt = Date.now();
@@ -768,6 +789,13 @@ async function runSample(ctx, sample, taskByNodeId) {
                 }
                 const cpu = Math.max(1, Number(task.cpu) || 1);
                 if (running.size > 0 && usedCpu + cpu > cpuLimit) continue;
+                const budget = ctx.runCpuBudget;
+                const oversizeAlone = budget && budget.used === 0 && cpu > budget.total;
+                if (budget && !oversizeAlone && budget.used + cpu > budget.total) {
+                    budgetBlocked = true;
+                    continue;
+                }
+                if (budget) budget.used += cpu;
                 running.set(task.taskKey, executeTask(ctx, sample, task, taskState, taskByNodeId)
                     .then((status) => {
                         if (status === 'completed') completed.add(task.taskKey);
@@ -784,10 +812,16 @@ async function runSample(ctx, sample, taskByNodeId) {
                     })
                     .finally(() => {
                         usedCpu -= cpu;
+                        if (budget) budget.used -= cpu;
                         running.delete(task.taskKey);
                     }));
                 usedCpu += cpu;
             }
+        }
+
+        if (running.size === 0 && budgetBlocked) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            continue;
         }
 
         if (running.size === 0) {
@@ -827,7 +861,39 @@ async function runSample(ctx, sample, taskByNodeId) {
     }
 }
 
+function resetPendingTask(taskState, pending) {
+    if (!pending) return;
+    taskState.status = 'pending';
+    taskState.pid = null;
+    taskState.exitCode = null;
+    taskState.startedAt = null;
+    taskState.finishedAt = null;
+    taskState.error = null;
+}
+
+function downstreamTaskKeys(sample, startKey) {
+    const keys = new Set([startKey]);
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (const task of sample.tasks || []) {
+            if (keys.has(task.taskKey)) continue;
+            if ((task.dependsOn || []).some((key) => keys.has(key))) {
+                keys.add(task.taskKey);
+                changed = true;
+            }
+        }
+    }
+    return keys;
+}
+
 async function runScheduler(ctx) {
+    ctx.schedulerWake = null;
+    ctx.wakeRequested = false;
+    ctx.lastRerunRevision = 0;
+    ctx.restartSamples = new Set();
+    const budgetTotal = Math.max(0, Number(ctx.cpuBudgetTotal) || 0);
+    ctx.runCpuBudget = budgetTotal > 0 ? { total: budgetTotal, used: 0 } : null;
     const maxParallel = Math.max(1, Number(ctx.plan.maxParallelSamples) || 1);
     const pending = () => Object.entries(ctx.state.samples)
         .filter(([, sample]) => sample.status === 'pending')
@@ -882,7 +948,62 @@ async function runScheduler(ctx) {
                     }
                     saveState(ctx.stateFile, ctx.state);
                     appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `sample retry requested ${control.sampleKey}`);
-                    wakeScheduler();
+                    wakeScheduler(ctx);
+                }
+            }
+            if (control.action === 'rerun-sample' && control.sampleKey) {
+                const revision = Number(control.revision) || 0;
+                if (revision && revision <= (ctx.lastRerunRevision || 0)) return;
+                ctx.lastRerunRevision = revision;
+                const sampleState = ctx.state.samples?.[control.sampleKey];
+                if (sampleState && sampleState.status === 'completed') {
+                    sampleState.status = 'pending';
+                    sampleState.startedAt = null;
+                    sampleState.finishedAt = null;
+                    sampleState.error = null;
+                    for (const taskState of Object.values(sampleState.tasks || {})) {
+                        resetPendingTask(taskState, true);
+                    }
+                    ctx.state.status = 'running';
+                    ctx.state.finishedAt = null;
+                    ctx.state.error = null;
+                    saveState(ctx.stateFile, ctx.state);
+                    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `sample rerun requested ${control.sampleKey}`);
+                    wakeScheduler(ctx);
+                }
+            }
+            if (control.action === 'rerun-task' && control.sampleKey && control.taskKey) {
+                const revision = Number(control.revision) || 0;
+                if (revision && revision <= (ctx.lastRerunRevision || 0)) return;
+                ctx.lastRerunRevision = revision;
+                const sample = (ctx.plan.samples || []).find((item) => item.sampleKey === control.sampleKey);
+                const sampleState = ctx.state.samples?.[control.sampleKey];
+                if (sample && sampleState && ['completed', 'running', 'starting'].includes(sampleState.status)) {
+                    const wasRunning = ['running', 'starting'].includes(sampleState.status);
+                    const keys = downstreamTaskKeys(sample, control.taskKey);
+                    for (const key of keys) {
+                        const child = ctx.children.get(key);
+                        if (child) {
+                            killTaskGroup(child);
+                            ctx.children.delete(key);
+                        }
+                        const planTask = (sample.tasks || []).find((task) => task.taskKey === key);
+                        if (planTask?.gpu > 0 && ctx.slurmManager) {
+                            void ctx.slurmManager.cancelGpuTask(sample.sampleKey, key).catch(() => {});
+                        }
+                        resetPendingTask(sampleState.tasks?.[key], true);
+                    }
+                    sampleState.status = 'pending';
+                    sampleState.startedAt = null;
+                    sampleState.finishedAt = null;
+                    sampleState.error = null;
+                    ctx.state.status = 'running';
+                    ctx.state.finishedAt = null;
+                    ctx.state.error = null;
+                    if (wasRunning) ctx.restartSamples.add(control.sampleKey);
+                    saveState(ctx.stateFile, ctx.state);
+                    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task rerun requested ${control.sampleKey}/${control.taskKey}`);
+                    wakeScheduler(ctx);
                 }
             }
         } catch { /* ignore */ }
@@ -920,12 +1041,20 @@ async function runScheduler(ctx) {
                 const promise = runSample(ctx, sample, taskByNodeId)
                     .catch((error) => {
                         const state = ctx.state.samples[key];
-                        state.status = 'failed';
+                        if (ctx.cancelled || ctx.cancelledSamples?.has(key)) {
+                            state.status = 'canceled';
+                            state.error = '已取消';
+                        } else {
+                            state.status = 'failed';
+                            state.error = error.message;
+                        }
                         state.finishedAt = Date.now();
-                        state.error = error.message;
                         saveState(ctx.stateFile, ctx.state);
                     })
-                    .finally(() => running.delete(key));
+                    .finally(() => {
+                        running.delete(key);
+                        if (ctx.slurmManager) void ctx.slurmManager.stopSample(key).catch(() => {});
+                    });
                 running.set(key, promise);
             }
 
@@ -939,16 +1068,16 @@ async function runScheduler(ctx) {
                     return;
                 }
             }
-            if (wakeRequested) {
-                wakeRequested = false;
+            if (ctx.wakeRequested) {
+                ctx.wakeRequested = false;
                 continue;
             }
             if (running.size > 0) {
                 await Promise.race([
                     ...running.values(),
-                    new Promise((resolve) => { schedulerWake = resolve; }),
+                    new Promise((resolve) => { ctx.schedulerWake = resolve; }),
                 ]);
-                schedulerWake = null;
+                ctx.schedulerWake = null;
             } else {
                 await new Promise((resolve) => setImmediate(resolve));
             }

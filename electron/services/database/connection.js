@@ -62,6 +62,50 @@ export function createTables(db) {
     });
 
     // ============================================================
+    // server_user_slurm_preference
+    // ============================================================
+    db.run(`
+        CREATE TABLE IF NOT EXISTS server_user_slurm_preference (
+            id                TEXT PRIMARY KEY,
+            server_user_uuid  TEXT NOT NULL UNIQUE,
+            preferred_nodes   TEXT DEFAULT '',
+            gpu_nodes         TEXT DEFAULT '',
+            use_gpu_nodes     INTEGER DEFAULT 1,
+            created_at        TEXT NOT NULL,
+            updated_at        TEXT NOT NULL,
+            FOREIGN KEY(server_user_uuid) REFERENCES server_user(uuid) ON DELETE CASCADE
+        )
+    `, (err) => {
+        if (err) console.error('❌ 创建 server_user_slurm_preference 表失败:', err.message);
+        else console.log('✅ server_user_slurm_preference 表已就绪');
+    });
+
+    // ============================================================
+    // server_user_slurm_resource
+    // ============================================================
+    db.run(`
+        CREATE TABLE IF NOT EXISTS server_user_slurm_resource (
+            id                TEXT PRIMARY KEY,
+            server_user_uuid  TEXT NOT NULL,
+            resource_type     TEXT NOT NULL,
+            partition         TEXT NOT NULL,
+            nodes             TEXT NOT NULL,
+            gpus_per_node     INTEGER DEFAULT 0,
+            sort_order        INTEGER DEFAULT 0,
+            created_at        TEXT NOT NULL,
+            updated_at        TEXT NOT NULL,
+            UNIQUE(server_user_uuid, resource_type, partition, nodes),
+            FOREIGN KEY(server_user_uuid) REFERENCES server_user(uuid) ON DELETE CASCADE
+        )
+    `, (err) => {
+        if (err) console.error('❌ 创建 server_user_slurm_resource 表失败:', err.message);
+        else console.log('✅ server_user_slurm_resource 表已就绪');
+    });
+    db.run(`CREATE INDEX IF NOT EXISTS idx_server_user_slurm_resource_user
+            ON server_user_slurm_resource(server_user_uuid, resource_type, sort_order)`,
+        (err) => { if (err) console.warn('⚠️ idx_server_user_slurm_resource_user:', err.message); });
+
+    // ============================================================
     // server_user_session
     // ============================================================
     db.run(`

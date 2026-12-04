@@ -11,10 +11,12 @@ export {
     updateRunSession,
     getRunSession,
     getRunSessionBySource,
+    listRunSessionsBySource,
     findReusableRunSession,
     listRunSessions,
     getActiveRunSessions,
     deleteRunSession,
+    resetRunForClean,
 } from './RunSessionRepository.js';
 
 export {

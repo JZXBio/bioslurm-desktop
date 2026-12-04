@@ -12,6 +12,7 @@
         "build": "vite build",
         "lint": "eslint .",
         "test:planner": "node scripts/test-run-planner.cjs",
+        "test:orchestrator": "node scripts/test-run-orchestrator.cjs",
         "test:slurm-state": "node scripts/test-slurm-state.cjs",
         "test:slurm-smoke": "electron scripts/slurm-smoke.cjs",
         "preview": "vite preview",

@@ -33,7 +33,7 @@ function getFriendlyError(error) {
     return '❌ ' + error;
 }
 
-function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-[10000]' }) {
+function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-[10000]', contained = false, visible = true }) {
     const [currentStep, setCurrentStep] = useState(0);
     const [elapsed, setElapsed] = useState(0);
     const [showError, setShowError] = useState(false);
@@ -154,7 +154,7 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
         };
     }, []);
 
-    if (status === 'idle') return null;
+    if (status === 'idle' || !visible) return null;
 
     const isConnecting = status === 'connecting';
     const isSuccess = status === 'success';
@@ -245,8 +245,10 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
 
     return (
         <div
-            className={`fixed right-0 bottom-0 bg-black/70 flex items-center justify-center ${layerClassName}`}
-            style={{
+            className={contained
+                ? `absolute inset-0 bg-black/70 flex items-center justify-center pointer-events-auto ${layerClassName}`
+                : `fixed right-0 bottom-0 bg-black/70 flex items-center justify-center ${layerClassName}`}
+            style={contained ? undefined : {
                 left: 'var(--bioslurm-rail-width, 0px)',
                 top: 'calc(2.5rem + var(--app-banner-offset, 0px))',
             }}

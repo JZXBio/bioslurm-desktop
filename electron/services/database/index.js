@@ -120,6 +120,19 @@ export {
     reorderFavorites,
 } from './repositories/ServerUserFavoriteRepository.js';
 
+export {
+    getSlurmPreference,
+    saveSlurmPreference,
+} from './repositories/ServerUserSlurmPreferenceRepository.js';
+
+export {
+    listSlurmResources,
+    getFirstSlurmResource,
+    addSlurmResource,
+    removeSlurmResource,
+    reorderSlurmResources,
+} from './repositories/ServerUserSlurmResourceRepository.js';
+
 // ============================================================
 // 🔥 远程代码文件历史版本（内容表 + 事件表）
 // ============================================================

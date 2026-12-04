@@ -6,13 +6,55 @@ import { readRemoteJson } from './RunSsh.js';
 import { querySlurmJob, submitSampleJob } from './RunSlurm.js';
 import { cancelSlurmJob } from './RunSlurm.js';
 import { resolveRemoteNode } from './RunLauncher.js';
+import { ensureOrchestrator, startOrchestratorRun } from './OrchestratorClient.js';
 
 const TERMINAL = new Set(['completed', 'failed', 'canceled']);
 const ACTIVE = new Set(['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown']);
+const recoveryAttempts = new Map();
 
 function heartbeatAlive(heartbeat) {
     if (!heartbeat?.updatedAt) return false;
     return Date.now() - Number(heartbeat.updatedAt) < 30000;
+}
+
+async function mirrorOrchestratorSlurmJobs(session, samples, state) {
+    if (session.mode !== 'slurm' || session.controller_instance !== 'orchestrator' || !session.remote_root) return;
+    const jobs = await readRemoteJson(`${session.remote_root}/slurm/jobs.json`, {}).catch(() => ({}));
+    const jobsByKey = new Map(Object.values(jobs || {}).filter(Boolean).map((job) => [job.sampleKey, job]));
+    for (const sample of samples) {
+        const sampleState = state.samples?.[sample.sample_key];
+        const remote = jobsByKey.get(sample.sample_key);
+        const status = sampleState?.status === 'completed'
+            ? 'completed'
+            : sampleState?.status === 'failed'
+                ? 'failed'
+                : sampleState?.status === 'canceled'
+                    ? 'canceled'
+                    : remote?.ready
+                        ? 'running'
+                        : remote?.jobId
+                            ? 'submitted'
+                            : 'queued';
+        await upsertRunSlurmJob({
+            id: `slurm_${session.id}_${sample.id}`,
+            run_id: session.id,
+            sample_id: sample.id,
+            sample_key: sample.sample_key,
+            slurm_job_id: remote?.jobId || '',
+            script_file: remote?.dir ? `${remote.dir}/job.sh` : '',
+            partition: session.config_json?.slurm?.partition || '',
+            cpus: Number(session.config_json?.slurm?.cpusPerSample) || null,
+            memory: session.config_json?.slurm?.memory || '',
+            time_limit: session.config_json?.slurm?.time || '',
+            status,
+            submitted_at: remote?.submittedAt || sampleState?.startedAt || Date.now(),
+            started_at: remote?.ready ? (sampleState?.startedAt || remote?.submittedAt || null) : null,
+            finished_at: sampleState?.finishedAt || null,
+            exit_code: null,
+            error: sampleState?.error || '',
+            raw_json: { sampleKey: sample.sample_key, job: remote || null },
+        }).catch(() => {});
+    }
 }
 
 async function refreshSlurmRun(session) {
@@ -266,10 +308,40 @@ export async function refreshRun(id) {
     }
     if (!session || !session.remote_root) return session;
     if (!ACTIVE.has(session.status)) return session;
-    if (session.mode === 'slurm') return refreshSlurmRun(session);
+    if (session.mode === 'slurm' && session.controller_instance !== 'orchestrator') return refreshSlurmRun(session);
     let remote;
     try {
         remote = await getControllerStatus(session.remote_root);
+        const remoteTerminal = ['completed', 'failed', 'canceled'].includes(remote.state?.status);
+        if (session.controller_instance === 'orchestrator' && !heartbeatAlive(remote.heartbeat) && !remoteTerminal) {
+            await ensureOrchestrator().catch(() => null);
+            remote = await getControllerStatus(session.remote_root).catch(() => remote);
+            const canRecoverRuntime = remote.state
+                && !['canceling', 'canceled'].includes(session.status)
+                && !['completed', 'failed', 'canceled', 'canceling'].includes(remote.state.status)
+                && Date.now() - Number(recoveryAttempts.get(id) || 0) > 30000;
+            if (canRecoverRuntime && !heartbeatAlive(remote.heartbeat)) {
+                recoveryAttempts.set(id, Date.now());
+                const mode = session.mode || 'direct';
+                const config = session.config_json || {};
+                await startOrchestratorRun({
+                    runId: session.id,
+                    runRoot: session.remote_root,
+                    stateFile: `${session.remote_root}/state.json`,
+                    plan: session.plan_json,
+                    config,
+                    mode,
+                    sampleCpus: mode === 'slurm'
+                        ? Math.max(1, Number(config.slurm?.cpusPerSample) || 1)
+                        : Number(config.direct?.cpusPerSample) || 0,
+                    cpuBudgetTotal: mode === 'direct'
+                        ? Math.max(0, Number(config.direct?.globalCpuBudget) || 0)
+                        : 0,
+                    sourceRunId: session.source_run_id,
+                }).catch(() => null);
+                remote = await getControllerStatus(session.remote_root).catch(() => remote);
+            }
+        }
     } catch (error) {
         await updateRunSession(id, { error: `无法读取 Controller 状态: ${error.message}` });
         return getRunSession(id);
@@ -277,8 +349,18 @@ export async function refreshRun(id) {
     const state = remote.state;
     const heartbeat = remote.heartbeat;
     if (!state) {
-        if (!heartbeatAlive(heartbeat) && session.status === 'running') {
-            return updateRunSession(id, { status: 'unknown', error: 'Controller 无响应' });
+        if (!heartbeatAlive(heartbeat) && ['preparing', 'running'].includes(session.status)) {
+            const age = Date.now() - Number(session.updated_at || session.created_at || 0);
+            if (age > 20000) {
+                const isOrchestrator = session.controller_instance === 'orchestrator';
+                return updateRunSession(id, {
+                    status: isOrchestrator ? 'unknown' : 'failed',
+                    finished_at: isOrchestrator ? null : Date.now(),
+                    error: isOrchestrator
+                        ? 'Orchestrator 未产生状态文件，请重试或重新开始'
+                        : '旧版运行目录/Controller 已丢失，请重新开始',
+                });
+            }
         }
         return session;
     }
@@ -336,6 +418,8 @@ export async function refreshRun(id) {
         }
     }
 
+    await mirrorOrchestratorSlurmJobs(session, samples, state);
+
     const nextSession = {
         status: state.status || session.status,
         completed_samples: completed,
@@ -343,6 +427,10 @@ export async function refreshRun(id) {
         last_heartbeat_at: heartbeat?.updatedAt || session.last_heartbeat_at,
         error: state.error || session.error,
     };
+    if (heartbeat?.engine === 'orchestrator' && session.controller_instance !== 'orchestrator') {
+        nextSession.controller_instance = 'orchestrator';
+        nextSession.controller_pid = null;
+    }
     const latestSession = await getRunSession(id);
     if (latestSession && TERMINAL.has(latestSession.status) && !TERMINAL.has(nextSession.status)) {
         return latestSession;
@@ -350,7 +438,10 @@ export async function refreshRun(id) {
     if (session.status !== 'pending' && nextSession.status === 'pending') {
         return session;
     }
-    if (TERMINAL.has(nextSession.status)) nextSession.finished_at = state.finishedAt || Date.now();
+    if (TERMINAL.has(nextSession.status)) {
+        nextSession.finished_at = state.finishedAt || Date.now();
+        recoveryAttempts.delete(id);
+    }
     const updated = await updateRunSession(id, nextSession);
     if (session.status !== updated.status) {
         await addRunEvent({ runId: id, type: `run_${updated.status}` });

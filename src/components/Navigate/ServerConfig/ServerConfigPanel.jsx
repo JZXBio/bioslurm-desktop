@@ -1,18 +1,87 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { getCurrentUserUuid } from '../../../services/userService';
+import {
+    NETWORK_INFO_COMMAND,
+    STORAGE_INFO_COMMAND,
+    BASE_METRICS_COMMAND,
+    PROCESS_METRICS_COMMAND,
+    FIREWALL_METRICS_COMMAND,
+    SLURM_METRICS_COMMAND,
+    SLURM_STATS_COMMAND,
+    SQUEUE_COMMAND,
+    parseBaseMetrics,
+    parseProcessMetrics,
+    parseFirewallMetrics,
+    parseSlurmMetrics,
+    parseSlurmStats,
+    mergeMetrics,
+} from './metrics';
+import { SystemMetricsContent, NetworkMetricsContent, DiskMetricsContent, ProcessMetricsContent, FirewallMetricsContent, PartitionMetricsContent, SlurmDrainContent, GpuAllocationContent } from './ServerMetrics';
+import VirtualLogViewer from './VirtualLogViewer';
 
 const TABS = [
     { key: 'system', label: '系统' },
     { key: 'network', label: '网络' },
     { key: 'storage', label: '存储' },
+    { key: 'diskio', label: '磁盘 I/O' },
+    { key: 'processes', label: '进程' },
+    { key: 'firewall', label: '防火墙' },
     { key: 'slurm', label: 'Slurm' },
+    { key: 'queue', label: '当前队列' },
+    { key: 'slurm-config', label: '为本软件配置 Slurm' },
 ];
 
+const GROUP_TTL = {
+    sysinfo: 60000,
+    base: 1500,
+    network: 3000,
+    storage: 5000,
+    process: 2000,
+    firewall: 10000,
+    slurm: 3000,
+    slurmStats: 3000,
+    queue: 2000,
+    resources: 5000,
+};
+
+const POLL_INTERVAL_MS = 5000;
+const REALTIME_TABS = new Set(['system', 'network', 'diskio', 'processes', 'slurm', 'queue']);
+
+function groupsForTab(tab) {
+    switch (tab) {
+        case 'system': return ['sysinfo', 'base'];
+        case 'network': return ['base', 'network'];
+        case 'storage': return ['storage'];
+        case 'diskio': return ['base'];
+        case 'processes': return ['process'];
+        case 'firewall': return ['firewall'];
+        case 'slurm': return ['slurm'];
+        case 'queue': return ['queue', 'slurmStats'];
+        case 'slurm-config': return ['resources'];
+        default: return ['base'];
+    }
+}
+
 const NETWORK_TITLES = {
-    IP: '本机内网 IP',
+    IP: '本机 IP 地址',
     '接口': '网络接口（本机）',
     '路由': '路由表',
     DNS: 'DNS 配置',
 };
+
+function classifyIp(value) {
+    const ip = String(value || '').trim();
+    if (!ip) return { label: '', cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' };
+    if (ip.startsWith('127.')) return { label: '回环', cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' };
+    if (ip.startsWith('169.254.')) return { label: '链路本地', cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' };
+    const first = Number(ip.split('.')[0]);
+    const second = Number(ip.split('.')[1]);
+    if (first === 10 || first === 192 && second === 168 || first === 172 && second >= 16 && second <= 31) {
+        return { label: '内网', cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' };
+    }
+    return { label: '公网', cls: 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]' };
+}
 
 function LightText({ text, empty = '暂无输出' }) {
     if (!text) return <div className="text-[10px] text-[#999]">{empty}</div>;
@@ -21,22 +90,6 @@ function LightText({ text, empty = '暂无输出' }) {
             {text}
         </pre>
     );
-}
-
-function parseSystemText(text) {
-    const lines = String(text || '').split(/\r?\n/).filter(Boolean);
-    const result = { hostname: lines[0] || '', kernel: lines[1] || '', cores: lines[2] || '', memory: null, load: '', uptime: '' };
-    const memLine = lines.find((line) => line.startsWith('Mem:'));
-    if (memLine) {
-        const [total, used, free, shared, buffCache, available] = memLine.replace(/^Mem:\s*/, '').trim().split(/\s+/);
-        result.memory = { total, used, free, shared, buffCache, available };
-    }
-    const uptimeLine = lines.find((line) => line.includes('load average'));
-    if (uptimeLine) {
-        result.uptime = uptimeLine.replace(/\s*load average:.*$/, '').trim();
-        result.load = (uptimeLine.match(/load average:\s*(.+)$/) || [])[1] || '';
-    }
-    return result;
 }
 
 function parseNetworkText(text) {
@@ -49,7 +102,14 @@ function parseNetworkText(text) {
             sections[current] = [];
             return;
         }
-        if (current && line.trim()) sections[current].push(line.trim());
+        if (current && line.trim()) {
+            const value = line.trim();
+            if (current === 'IP') {
+                value.split(/\s+/).filter(Boolean).forEach((ip) => sections[current].push(ip));
+            } else {
+                sections[current].push(value);
+            }
+        }
     });
     return sections;
 }
@@ -90,30 +150,69 @@ function InfoRow({ label, value }) {
     );
 }
 
-function Section({ title, extra, children }) {
+function Section({ title, extra, children, className = '', bodyClassName = '' }) {
     return (
-        <div className="rounded-lg border border-[#e0e0e0] bg-white overflow-hidden">
+        <div className={`rounded-lg border border-[#e0e0e0] bg-white overflow-hidden ${className}`}>
             <div className="flex items-center justify-between px-3 py-2 bg-[#f7f7f7] border-b border-[#e8e8e8]">
                 <span className="text-[12px] font-semibold text-[#555]">{title}</span>
                 {extra}
             </div>
-            <div className="p-3">{children}</div>
+            <div className={`p-3 ${bodyClassName}`}>{children}</div>
         </div>
     );
 }
 
-function parseSlurmPartitions(text) {
+function parseJobs(text) {
     return String(text || '').split(/\r?\n/).filter(Boolean).map((line) => {
-        const [name, avail, nodes, cpus, memory] = line.split('|');
-        return { name, avail, nodes, cpus, memory };
+        const [
+            id,
+            name,
+            user,
+            state,
+            cpus,
+            nodes,
+            nodelist,
+            partition,
+            memory,
+            timeUsed,
+            timeLimit,
+            reason,
+            priority,
+            qos,
+        ] = line.split('|');
+        return {
+            id: id || '',
+            name: name || '',
+            user: user || '',
+            state: state || '',
+            cpus: cpus || '',
+            nodes: nodes || '',
+            nodelist: nodelist || '',
+            partition: partition || '',
+            memory: memory || '',
+            timeUsed: timeUsed || '',
+            timeLimit: timeLimit || '',
+            reason: reason || '',
+            priority: priority || '',
+            qos: qos || '',
+        };
     });
 }
 
-function parseJobs(text) {
-    return String(text || '').split(/\r?\n/).filter(Boolean).map((line) => {
-        const [name, state, cpus, partition, user] = line.split('|');
-        return { name, state, cpus, partition, user };
-    });
+function quoteShell(value) {
+    return `'${String(value || '').replace(/'/g, `'\\''`)}'`;
+}
+
+function parseJobLogPaths(text) {
+    const paths = new Map();
+    for (const line of String(text || '').split(/\r?\n/)) {
+        const match = line.trim().match(/^(StdOut|StdErr)=(.+)$/);
+        if (!match) continue;
+        const path = match[2].trim();
+        if (!path || path === '/dev/null') continue;
+        paths.set(path, { label: match[1], path });
+    }
+    return [...paths.values()];
 }
 
 export default function ServerConfigPanel({ server }) {
@@ -121,71 +220,558 @@ export default function ServerConfigPanel({ server }) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [sysInfo, setSysInfo] = useState(null);
-    const [systemText, setSystemText] = useState('');
     const [networkText, setNetworkText] = useState('');
     const [storageText, setStorageText] = useState('');
     const [slurmVersion, setSlurmVersion] = useState('');
-    const [partitions, setPartitions] = useState([]);
     const [jobs, setJobs] = useState([]);
+    const [slurmResources, setSlurmResources] = useState([]);
+    const [resourceForm, setResourceForm] = useState({ resourceType: 'cpu', partition: '', nodes: '' });
+    const [resourceSaving, setResourceSaving] = useState('');
+    const [resourceMessage, setResourceMessage] = useState('');
+    const [metrics, setMetrics] = useState(null);
+    const [cancelTarget, setCancelTarget] = useState(null);
+    const [cancelingJobId, setCancelingJobId] = useState('');
+    const [actionMessage, setActionMessage] = useState('');
+    const [queueOnlyMine, setQueueOnlyMine] = useState(false);
+    const [selectedQueueJobId, setSelectedQueueJobId] = useState('');
+    const [jobDetailTarget, setJobDetailTarget] = useState(null);
+    const [jobDetailText, setJobDetailText] = useState('');
+    const [jobDetailLoading, setJobDetailLoading] = useState(false);
+    const [jobDetailError, setJobDetailError] = useState('');
+    const [jobLogFiles, setJobLogFiles] = useState([]);
+    const [selectedJobLog, setSelectedJobLog] = useState(null);
+    const [jobLogText, setJobLogText] = useState('');
+    const [jobLogLoading, setJobLogLoading] = useState(false);
+    const [jobLogError, setJobLogError] = useState('');
+    const [jobLogTruncated, setJobLogTruncated] = useState(false);
+    const queueTabRef = useRef(null);
+    const queueTableRef = useRef(null);
+    const [queueTableMaxHeight, setQueueTableMaxHeight] = useState(0);
+    const loadInFlightRef = useRef(false);
+    const pendingGroupsRef = useRef([]);
+    const pendingForceRef = useRef(false);
+    const lastTabRef = useRef('system');
+    const autoRefreshTimerRef = useRef(null);
+    const lastSnapshotRef = useRef({});
+    const lastGroupLoadedRef = useRef({});
+    const loadGroupsRef = useRef(null);
+    const serverKeyRef = useRef('');
+    const rootRef = useRef(null);
+    const panelVisibleRef = useRef(true);
+    const pollTimerRef = useRef(null);
+    const startPollingRef = useRef(null);
+    const stopPollingRef = useRef(null);
 
-    const load = useCallback(async () => {
+    const loadGroups = useCallback(async (groups, force = false) => {
+        const requested = [...new Set((groups || []).filter((group) => GROUP_TTL[group]))];
+        if (requested.length === 0) return;
+
+        if (loadInFlightRef.current) {
+            pendingGroupsRef.current = [...new Set([...pendingGroupsRef.current, ...requested])];
+            if (force) pendingForceRef.current = true;
+            return;
+        }
+
+        const serverKey = String(server?.id || server?.uuid || `${server?.host || ''}:${server?.username || ''}`);
+        if (serverKeyRef.current !== serverKey) {
+            serverKeyRef.current = serverKey;
+            lastSnapshotRef.current = {};
+            lastGroupLoadedRef.current = {};
+        }
+
+        const activeGroups = force
+            ? requested
+            : requested.filter((group) => {
+                const ttl = GROUP_TTL[group] || 0;
+                return Date.now() - (lastGroupLoadedRef.current[group] || 0) >= ttl;
+            });
+        if (activeGroups.length === 0) return;
+
+        loadInFlightRef.current = true;
         setLoading(true);
         setError('');
+        const snapshot = lastSnapshotRef.current;
+        const exec = (command) => window.electronAPI.sshExec?.(command).catch(() => null);
+        const run = async (command) => {
+            const result = await exec(command);
+            if (!result || result.success === false) return null;
+            return String(result.stdout || '');
+        };
+        const tasks = {
+            sysinfo: async () => {
+                const cached = await window.electronAPI.sshGetSysInfoCached?.().catch(() => null);
+                if (cached?.success) return cached.sysInfo;
+                const fresh = await window.electronAPI.sshGetSysInfo?.().catch(() => null);
+                return fresh?.sysInfo || null;
+            },
+            base: () => run(BASE_METRICS_COMMAND),
+            network: () => run(NETWORK_INFO_COMMAND),
+            storage: () => run(STORAGE_INFO_COMMAND),
+            process: () => run(PROCESS_METRICS_COMMAND),
+            firewall: () => run(FIREWALL_METRICS_COMMAND),
+            slurm: () => run(SLURM_METRICS_COMMAND),
+            slurmStats: () => run(SLURM_STATS_COMMAND),
+            queue: () => run(SQUEUE_COMMAND),
+            resources: async () => {
+                const userUuid = getCurrentUserUuid() || '';
+                if (!userUuid || !window.electronAPI?.slurmResourceList) return null;
+                const result = await window.electronAPI.slurmResourceList(userUuid).catch(() => null);
+                if (!result?.success) return null;
+                return (result.resources || []).map((item) => ({
+                    ...item,
+                    resource_type: item.resource_type === 'gpu' ? 'gpu' : 'cpu',
+                    partition: item.partition || '',
+                    nodes: item.nodes || '',
+                    gpus_per_node: Number(item.gpus_per_node) || 0,
+                    sort_order: Number(item.sort_order) || 0,
+                }));
+            },
+        };
+
+        const results = {};
         try {
-            const exec = (command) => window.electronAPI.sshExec?.(command).catch(() => null);
-            const [cached, system, network, storage, slurmVer, partitionInfo, queueInfo] = await Promise.all([
-                window.electronAPI.sshGetSysInfoCached?.().catch(() => null),
-                exec("hostname; uname -sr; nproc; free -h | head -2; uptime"),
-                exec("echo 'IP:'; hostname -I 2>/dev/null; echo; echo '接口:'; ip -brief addr 2>/dev/null || ifconfig 2>/dev/null; echo; echo '路由:'; ip route 2>/dev/null | head -20; echo; echo 'DNS:'; cat /etc/resolv.conf 2>/dev/null | head -20"),
-                exec("df -hT 2>/dev/null; echo; echo '挂载点:'; mount 2>/dev/null | head -30"),
-                exec("sinfo -V 2>/dev/null || scontrol -V 2>/dev/null"),
-                exec("sinfo -h -o '%P|%a|%D|%c|%m' 2>/dev/null"),
-                exec("squeue -h -o '%j|%T|%C|%P|%u' 2>/dev/null"),
-            ]);
-            const info = cached?.success ? cached.sysInfo : (await window.electronAPI.sshGetSysInfo?.().catch(() => null))?.sysInfo;
-            setSysInfo(info || null);
-            setSystemText(String(system?.stdout || system?.stderr || '').trim());
-            setNetworkText(String(network?.stdout || network?.stderr || '').trim());
-            setStorageText(String(storage?.stdout || storage?.stderr || '').trim());
-            setSlurmVersion(String(slurmVer?.stdout || slurmVer?.stderr || '').trim());
-            setPartitions(parseSlurmPartitions(partitionInfo?.stdout || ''));
-            setJobs(parseJobs(queueInfo?.stdout || ''));
-            if (!info && !system?.stdout) setError('无法读取服务器信息');
-        } catch (e) {
-            setError(e.message || '读取服务器信息失败');
+            await Promise.all(activeGroups.map(async (group) => {
+                const task = tasks[group];
+                if (!task) return;
+                results[group] = await task();
+            }));
+
+            if (results.sysinfo !== undefined && results.sysinfo !== null) {
+                const infoJson = JSON.stringify(results.sysinfo);
+                if (infoJson !== snapshot.sysinfo) {
+                    snapshot.sysinfo = infoJson;
+                    setSysInfo(results.sysinfo);
+                }
+            }
+
+            if (typeof results.network === 'string') {
+                const networkNext = results.network.trim();
+                if (networkNext !== snapshot.network) {
+                    snapshot.network = networkNext;
+                    setNetworkText(networkNext);
+                }
+            }
+
+            if (typeof results.storage === 'string') {
+                const storageNext = results.storage.trim();
+                if (storageNext !== snapshot.storage) {
+                    snapshot.storage = storageNext;
+                    setStorageText(storageNext);
+                }
+            }
+
+            if (typeof results.base === 'string' && results.base !== snapshot.base) {
+                snapshot.base = results.base;
+                setMetrics((prev) => mergeMetrics(prev, parseBaseMetrics(results.base)));
+            }
+
+            if (typeof results.process === 'string' && results.process !== snapshot.process) {
+                snapshot.process = results.process;
+                setMetrics((prev) => mergeMetrics(prev, parseProcessMetrics(results.process)));
+            }
+
+            if (typeof results.firewall === 'string' && results.firewall !== snapshot.firewall) {
+                snapshot.firewall = results.firewall;
+                setMetrics((prev) => mergeMetrics(prev, parseFirewallMetrics(results.firewall)));
+            }
+
+            if (typeof results.slurm === 'string' && results.slurm !== snapshot.slurm) {
+                snapshot.slurm = results.slurm;
+                const parsed = parseSlurmMetrics(results.slurm);
+                setSlurmVersion(parsed.slurmVersion || '');
+                setMetrics((prev) => mergeMetrics(prev, {
+                    slurm: parsed.slurm,
+                    totalSlurmNodes: parsed.totalSlurmNodes,
+                }));
+            }
+
+            if (typeof results.slurmStats === 'string' && results.slurmStats !== snapshot.slurmStats) {
+                snapshot.slurmStats = results.slurmStats;
+                const parsed = parseSlurmStats(results.slurmStats);
+                setSlurmVersion(parsed.slurmVersion || '');
+                setMetrics((prev) => {
+                    const oldPartitions = prev?.slurm?.partitions || [];
+                    const partitions = parsed.slurm.partitions.map((part) => {
+                        const old = oldPartitions.find((item) => item.partition === part.partition);
+                        return old?.nodeList?.length
+                            ? { ...part, nodeList: old.nodeList, nodeStates: old.nodeStates, nodes: old.nodes }
+                            : part;
+                    });
+                    return mergeMetrics(prev, {
+                        slurm: { ...parsed.slurm, partitions },
+                        totalSlurmNodes: prev?.totalSlurmNodes || parsed.totalSlurmNodes,
+                    });
+                });
+            }
+
+            if (typeof results.queue === 'string' && results.queue !== snapshot.queue) {
+                snapshot.queue = results.queue;
+                setJobs(parseJobs(results.queue));
+            }
+
+            if (Array.isArray(results.resources)) {
+                const resourcesJson = JSON.stringify(results.resources);
+                if (resourcesJson !== snapshot.resources) {
+                    snapshot.resources = resourcesJson;
+                    setSlurmResources(results.resources);
+                }
+                setResourceMessage('');
+            }
+
+            const failed = activeGroups.filter((group) => results[group] === null);
+            if (failed.length > 0) setError('部分数据读取失败');
+
+            activeGroups.forEach((group) => {
+                if (results[group] !== null && results[group] !== undefined) {
+                    lastGroupLoadedRef.current[group] = Date.now();
+                }
+            });
+        } catch (error) {
+            setError(error.message || '读取服务器信息失败');
         } finally {
+            loadInFlightRef.current = false;
             setLoading(false);
+            const pending = [...new Set(pendingGroupsRef.current)];
+            const pendingForce = pendingForceRef.current;
+            pendingGroupsRef.current = [];
+            pendingForceRef.current = false;
+            const stillStale = pending.filter((group) => {
+                const ttl = GROUP_TTL[group] || 0;
+                return pendingForce || Date.now() - (lastGroupLoadedRef.current[group] || 0) >= ttl;
+            });
+            if (stillStale.length > 0) {
+                setTimeout(() => loadGroupsRef.current?.(stillStale, pendingForce), 50);
+            }
         }
     }, [server]);
 
-    useEffect(() => { load(); }, [load]);
+    loadGroupsRef.current = loadGroups;
 
-    const systemDetails = useMemo(() => parseSystemText(systemText), [systemText]);
+    useEffect(() => { loadGroups(['sysinfo', 'base']); }, [loadGroups]);
+
+    // 切换页面时按需刷新：只请求当前 Tab 需要的分组，并按 TTL 避免快速切换重复采集
+    useEffect(() => {
+        const previous = lastTabRef.current;
+        lastTabRef.current = tab;
+        if (previous === tab) return;
+        const groups = groupsForTab(tab);
+        const isStale = () => groups.some((group) => {
+            const ttl = GROUP_TTL[group] || 0;
+            return Date.now() - (lastGroupLoadedRef.current[group] || 0) >= ttl;
+        });
+        if (!isStale()) return;
+        if (autoRefreshTimerRef.current) clearTimeout(autoRefreshTimerRef.current);
+        autoRefreshTimerRef.current = setTimeout(() => {
+            if (isStale()) loadGroupsRef.current?.(groups, false);
+        }, 250);
+        return () => {
+            if (autoRefreshTimerRef.current) {
+                clearTimeout(autoRefreshTimerRef.current);
+                autoRefreshTimerRef.current = null;
+            }
+        };
+    }, [tab]);
+
+    // 实时页面每 5 秒轮询当前 Tab；页面不可见或窗口隐藏时停止
+    useEffect(() => {
+        let disposed = false;
+        const stopPolling = () => {
+            if (pollTimerRef.current) {
+                clearInterval(pollTimerRef.current);
+                pollTimerRef.current = null;
+            }
+        };
+        const startPolling = () => {
+            stopPolling();
+            if (disposed) return;
+            if (!REALTIME_TABS.has(tab)) return;
+            if (document.visibilityState !== 'visible' || !panelVisibleRef.current) return;
+            pollTimerRef.current = setInterval(() => {
+                if (disposed) return;
+                if (document.visibilityState !== 'visible' || !panelVisibleRef.current) return;
+                if (loadInFlightRef.current) return;
+                loadGroupsRef.current?.(groupsForTab(tab), true);
+            }, POLL_INTERVAL_MS);
+        };
+        startPollingRef.current = startPolling;
+        stopPollingRef.current = stopPolling;
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'visible') startPolling();
+            else stopPolling();
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        startPolling();
+        return () => {
+            disposed = true;
+            stopPolling();
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            if (startPollingRef.current === startPolling) startPollingRef.current = null;
+            if (stopPollingRef.current === stopPolling) stopPollingRef.current = null;
+        };
+    }, [tab]);
+
+    useEffect(() => {
+        const element = rootRef.current;
+        if (!element || typeof IntersectionObserver === 'undefined') return;
+        const observer = new IntersectionObserver((entries) => {
+            const visible = !!entries[0]?.isIntersecting;
+            panelVisibleRef.current = visible;
+            if (visible) startPollingRef.current?.();
+            else stopPollingRef.current?.();
+        }, { threshold: 0.01 });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, []);
+
     const networkSections = useMemo(() => parseNetworkText(networkText), [networkText]);
+    const networkEntries = useMemo(
+        () => Object.entries(networkSections).filter(([title]) => title !== '接口'),
+        [networkSections]
+    );
     const storageDetails = useMemo(() => parseStorageText(storageText), [storageText]);
+    const currentUsername = String(server?.username || '').trim();
+    const displayJobs = queueOnlyMine && currentUsername
+        ? jobs.filter((job) => String(job.user || '') === currentUsername)
+        : jobs;
+    const displayRunning = displayJobs.filter((job) => String(job.state || '').toUpperCase() === 'RUNNING').length;
+    const displayPending = displayJobs.filter((job) => String(job.state || '').toUpperCase() === 'PENDING').length;
+    const queueRowVirtualizer = useVirtualizer({
+        count: displayJobs.length,
+        getScrollElement: () => queueTableRef.current,
+        estimateSize: () => 25,
+        overscan: 12,
+    });
+    const virtualQueueRows = queueRowVirtualizer.getVirtualItems();
+
+    const reloadSlurmResources = async () => {
+        const userUuid = getCurrentUserUuid() || '';
+        if (!userUuid || !window.electronAPI?.slurmResourceList) return;
+        const res = await window.electronAPI.slurmResourceList(userUuid).catch(() => null);
+        if (res?.success) {
+            setSlurmResources(res.resources || []);
+            lastGroupLoadedRef.current.resources = Date.now();
+        }
+    };
+
+    const addSlurmResource = async () => {
+        const userUuid = getCurrentUserUuid() || '';
+        if (!userUuid) {
+            setResourceMessage('未识别当前用户');
+            return;
+        }
+        if (!resourceForm.partition.trim() || !resourceForm.nodes.trim()) {
+            setResourceMessage('请填写分区和节点');
+            return;
+        }
+        setResourceSaving('add');
+        setResourceMessage('');
+        try {
+            const res = await window.electronAPI.slurmResourceAdd(userUuid, resourceForm);
+            if (!res?.success) throw new Error(res?.error || '添加失败');
+            setResourceForm((prev) => ({ ...prev, partition: '', nodes: '' }));
+            await reloadSlurmResources();
+            setResourceMessage('已添加并通过校验');
+        } catch (error) {
+            setResourceMessage(error.message || '添加失败');
+        } finally {
+            setResourceSaving('');
+        }
+    };
+
+    const removeSlurmResource = async (id) => {
+        const userUuid = getCurrentUserUuid() || '';
+        if (!userUuid) return;
+        setResourceSaving(id);
+        try {
+            const res = await window.electronAPI.slurmResourceRemove(userUuid, id);
+            if (!res?.success) throw new Error(res?.error || '删除失败');
+            await reloadSlurmResources();
+            setResourceMessage('');
+        } catch (error) {
+            setResourceMessage(error.message || '删除失败');
+        } finally {
+            setResourceSaving('');
+        }
+    };
+
+    const moveSlurmResource = async (resourceType, index, direction) => {
+        const userUuid = getCurrentUserUuid() || '';
+        if (!userUuid) return;
+        const group = slurmResources.filter((item) => item.resource_type === resourceType);
+        const target = index + direction;
+        if (target < 0 || target >= group.length) return;
+        const reordered = [...group];
+        [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
+        setResourceSaving(`move-${resourceType}`);
+        try {
+            const res = await window.electronAPI.slurmResourceReorder(
+                userUuid,
+                resourceType,
+                reordered.map((item) => item.id)
+            );
+            if (!res?.success) throw new Error(res?.error || '排序失败');
+            setSlurmResources((prev) => {
+                const others = prev.filter((item) => item.resource_type !== resourceType);
+                return [...others, ...reordered].sort((a, b) => {
+                    if (a.resource_type !== b.resource_type) return a.resource_type === 'cpu' ? -1 : 1;
+                    return Number(a.sort_order) - Number(b.sort_order);
+                });
+            });
+            await reloadSlurmResources();
+        } catch (error) {
+            setResourceMessage(error.message || '排序失败');
+        } finally {
+            setResourceSaving('');
+        }
+    };
+
+
+    const openJobDetail = async (job) => {
+        if (!job?.id) return;
+        setJobDetailTarget(job);
+        setJobDetailText('');
+        setJobDetailError('');
+        setJobDetailLoading(true);
+        setJobLogFiles([]);
+        setSelectedJobLog(null);
+        setJobLogText('');
+        setJobLogError('');
+        setJobLogTruncated(false);
+        try {
+            const safeId = String(job.id).replace(/'/g, `'\\''`);
+            const res = await window.electronAPI.sshExec?.(`scontrol show job '${safeId}' 2>&1`);
+            const text = String(res?.stdout || res?.stderr || '').trim();
+            if (!text) throw new Error(res?.error || '未获取到作业详情');
+            setJobDetailText(text);
+
+            const logPaths = parseJobLogPaths(text);
+            if (logPaths.length > 0) {
+                const detected = await Promise.all(logPaths.map(async (entry) => {
+                    const stat = await window.electronAPI.sshExec?.(`stat -c '%s' ${quoteShell(entry.path)} 2>/dev/null`).catch(() => null);
+                    const size = Number(String(stat?.stdout || '').trim());
+                    if (!stat || stat.success === false || !Number.isFinite(size)) return null;
+                    return { ...entry, size };
+                }));
+                setJobLogFiles(detected.filter(Boolean));
+            }
+        } catch (error) {
+            setJobDetailError(error.message || '读取作业详情失败');
+        } finally {
+            setJobDetailLoading(false);
+        }
+    };
+
+    const openJobLog = async (entry) => {
+        if (!entry?.path) return;
+        setSelectedJobLog(entry);
+        setJobLogText('');
+        setJobLogError('');
+        setJobLogTruncated(false);
+        setJobLogLoading(true);
+        try {
+            const MAX_LOG_BYTES = 2 * 1024 * 1024;
+            const truncated = Number(entry.size) > MAX_LOG_BYTES;
+            const command = truncated
+                ? `tail -c ${MAX_LOG_BYTES} ${quoteShell(entry.path)}`
+                : `cat ${quoteShell(entry.path)}`;
+            const res = await window.electronAPI.sshExec?.(command);
+            if (!res || res.success === false) {
+                throw new Error(res?.stderr || res?.error || '读取日志失败');
+            }
+            setJobLogText(String(res.stdout || ''));
+            setJobLogTruncated(truncated);
+        } catch (error) {
+            setJobLogError(error.message || '读取日志失败');
+        } finally {
+            setJobLogLoading(false);
+        }
+    };
+
+    const confirmCancelJob = async () => {
+        const job = cancelTarget;
+        if (!job?.id) return;
+        setCancelingJobId(String(job.id));
+        setActionMessage('');
+        try {
+            const safeId = String(job.id).replace(/'/g, `'\\''`);
+            const res = await window.electronAPI.sshExec?.(`scancel '${safeId}'`);
+            if (!res || (res.code !== 0 && !res.success)) {
+                throw new Error(res?.stderr || res?.error || 'scancel 执行失败');
+            }
+            setActionMessage(`已终止作业 ${job.id}`);
+            setCancelTarget(null);
+            setTimeout(() => { loadGroups(['queue', 'slurm'], true); }, 1000);
+        } catch (error) {
+            setActionMessage(error.message || '终止失败');
+        } finally {
+            setCancelingJobId('');
+        }
+    };
+
+    useEffect(() => {
+        if (tab !== 'queue') return;
+        const updateHeight = () => {
+            const tabEl = queueTabRef.current;
+            const tableEl = queueTableRef.current;
+            if (!tabEl || !tableEl) return;
+            const rootEl = tabEl.parentElement;
+            const bottom = rootEl ? rootEl.getBoundingClientRect().bottom : window.innerHeight;
+            const top = tableEl.getBoundingClientRect().top;
+            setQueueTableMaxHeight(Math.max(140, Math.floor(bottom - top - 12)));
+        };
+        const frame = requestAnimationFrame(updateHeight);
+        const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateHeight) : null;
+        if (observer) {
+            if (queueTabRef.current) observer.observe(queueTabRef.current);
+            if (queueTabRef.current?.parentElement) observer.observe(queueTabRef.current.parentElement);
+            if (queueTableRef.current) observer.observe(queueTableRef.current);
+        }
+        window.addEventListener('resize', updateHeight);
+        return () => {
+            cancelAnimationFrame(frame);
+            observer?.disconnect();
+            window.removeEventListener('resize', updateHeight);
+        };
+    }, [tab, jobs.length, metrics, actionMessage]);
+
+    const resourceGroups = useMemo(() => ({
+        cpu: slurmResources.filter((item) => item.resource_type === 'cpu').sort((a, b) => Number(a.sort_order) - Number(b.sort_order)),
+        gpu: slurmResources.filter((item) => item.resource_type === 'gpu').sort((a, b) => Number(a.sort_order) - Number(b.sort_order)),
+    }), [slurmResources]);
 
     return (
-        <div className="h-full min-h-0 overflow-y-auto thin-scrollbar bg-[#f5f5f5] p-3 flex flex-col gap-3">
+        <div ref={rootRef} className="h-full min-h-0 overflow-y-auto thin-scrollbar bg-[#f5f5f5] p-3 flex flex-col gap-3">
             <div className="flex items-center gap-2">
-                <span className="text-[12px] font-semibold text-[#555]">服务器配置</span>
+                <span className="text-[12px] font-semibold text-[#555]">服务器参数</span>
                 <span className="text-[10px] text-[#999]">{server ? `${server.username || ''}@${server.host || ''}` : '当前服务器'}</span>
-                <button type="button" disabled={loading} onClick={load} className="ml-auto px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">
+                <button type="button" disabled={loading} onClick={() => loadGroups(groupsForTab(tab), true)} className="ml-auto px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">
                     {loading ? '刷新中...' : '刷新'}
                 </button>
             </div>
             {error && <div className="rounded border border-[#f0c8c8] bg-[#fdecec] px-2 py-1.5 text-[11px] text-[#b03030]">{error}</div>}
 
             <div className="flex flex-wrap items-center gap-1 pb-2">
-                {TABS.map((item) => (
-                    <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setTab(item.key)}
-                        className={`px-2.5 h-[26px] text-[11px] rounded transition-colors ${tab === item.key ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#666] border border-[#e0e0e0] hover:bg-[#f0f5fb]'}`}
-                    >
-                        {item.label}
-                    </button>
-                ))}
+                {TABS.map((item) => {
+                    const active = tab === item.key;
+                    const configTab = item.key === 'slurm-config';
+                    const className = active
+                        ? (configTab
+                            ? 'bg-[#dcecff] text-[#2f6fd0] border border-[#a9cdf5]'
+                            : 'bg-[#4a90d9] text-white')
+                        : (configTab
+                            ? 'bg-[#eef5ff] text-[#2f6fd0] border border-[#cfe3fb] hover:bg-[#e2efff]'
+                            : 'bg-white text-[#666] border border-[#e0e0e0] hover:bg-[#f0f5fb]');
+                    return (
+                        <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => setTab(item.key)}
+                            className={`px-2.5 h-[26px] text-[11px] rounded transition-colors ${configTab ? 'ml-2' : ''} ${className}`}
+                        >
+                            {item.label}
+                        </button>
+                    );
+                })}
             </div>
 
             {tab === 'system' && (
@@ -202,48 +788,22 @@ export default function ServerConfigPanel({ server }) {
                             <InfoRow label="时区" value={sysInfo?.timezone} />
                         </div>
                     </Section>
-                    <Section title="资源概况">
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                            <div className="rounded-lg bg-[#f7f9fc] border border-[#e8edf5] p-2.5">
-                                <div className="text-[10px] text-[#999]">CPU 核心</div>
-                                <div className="text-[18px] font-mono text-[#333]">{systemDetails.cores || sysInfo?.cores || '-'}</div>
-                            </div>
-                            <div className="rounded-lg bg-[#f7f9fc] border border-[#e8edf5] p-2.5">
-                                <div className="text-[10px] text-[#999]">内存</div>
-                                <div className="text-[18px] font-mono text-[#333]">{systemDetails.memory?.total || '-'}</div>
-                                <div className="text-[10px] text-[#999]">已用 {systemDetails.memory?.used || '-'} / 可用 {systemDetails.memory?.available || '-'}</div>
-                            </div>
-                            <div className="rounded-lg bg-[#f7f9fc] border border-[#e8edf5] p-2.5">
-                                <div className="text-[10px] text-[#999]">负载</div>
-                                <div className="text-[18px] font-mono text-[#333]">{systemDetails.load || '-'}</div>
-                                <div className="text-[10px] text-[#999]">1 / 5 / 15 分钟</div>
-                            </div>
-                            <div className="rounded-lg bg-[#f7f9fc] border border-[#e8edf5] p-2.5">
-                                <div className="text-[10px] text-[#999]">运行时间</div>
-                                <div className="text-[12px] font-mono text-[#333] leading-5">{systemDetails.uptime || '-'}</div>
-                            </div>
-                        </div>
-                        <div className="mt-3 grid grid-cols-2 gap-x-6">
-                            <InfoRow label="内核" value={systemDetails.kernel || sysInfo?.os?.kernel} />
-                            <InfoRow label="主机名" value={systemDetails.hostname || sysInfo?.hostname} />
-                        </div>
+                    <Section title="实时性能" extra={<span className="text-[10px] text-[#999]">/proc 采样</span>}>
+                        <SystemMetricsContent metrics={metrics} />
                     </Section>
                 </div>
             )}
 
             {tab === 'network' && (
                 <div className="flex flex-col gap-3">
-                    <Section title="连接地址">
-                        <InfoRow label="登录地址" value={server?.host} />
-                        <p className="mt-2 text-[10px] leading-5 text-[#999]">
-                            云服务器的公网 IP 通常由云平台通过 NAT 映射，不会直接出现在网卡上。10.x、172.16-31.x、192.168.x 属于内网地址。
-                        </p>
+                    <Section title="网卡实时状态" extra={<span className="text-[10px] text-[#999]">/proc/net/dev 采样 · 仅保留速率/错误/链路</span>}>
+                        <NetworkMetricsContent metrics={metrics} />
                     </Section>
-                    {Object.keys(networkSections).length === 0 ? (
+                    {networkEntries.length === 0 ? (
                         <Section title="网络"><LightText text={networkText} empty="未读取到网络信息；请确认远端存在 ip/ifconfig 命令" /></Section>
                     ) : (
                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                            {Object.entries(networkSections).map(([title, values]) => {
+                            {networkEntries.map(([title, values]) => {
                                 const visibleValues = title === 'DNS'
                                     ? values.filter((value) => {
                                         const line = String(value).trim();
@@ -252,7 +812,21 @@ export default function ServerConfigPanel({ server }) {
                                     : values;
                                 return (
                                 <Section key={title} title={NETWORK_TITLES[title] || title} extra={<span className="text-[10px] text-[#999]">{visibleValues.length}</span>}>
-                                    {visibleValues.length === 0 ? <div className="text-[10px] text-[#999]">无</div> : (
+                                    {visibleValues.length === 0 ? <div className="text-[10px] text-[#999]">无</div> : title === 'IP' ? (
+                                        <div className="flex flex-col gap-1">
+                                            {visibleValues.map((ip, index) => {
+                                                const meta = classifyIp(ip);
+                                                return (
+                                                    <div key={`${title}-${index}`} className="flex items-center justify-between gap-2 bg-[#fafafa] rounded px-2 py-1">
+                                                        <span className="text-[10px] font-mono text-[#555] break-all">{ip}</span>
+                                                        {meta.label && (
+                                                            <span className={`shrink-0 inline-flex px-1.5 py-[1px] rounded-full border text-[9px] leading-4 ${meta.cls}`}>{meta.label}</span>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : (
                                         <div className="flex flex-col gap-1">
                                             {visibleValues.map((value, index) => (
                                                 <div key={`${title}-${index}`} className="text-[10px] font-mono text-[#555] bg-[#fafafa] rounded px-2 py-1 break-all">{value}</div>
@@ -274,20 +848,33 @@ export default function ServerConfigPanel({ server }) {
                     <div className="flex flex-col gap-3">
                         <Section title="磁盘" extra={<span className="text-[10px] text-[#999]">{storageDetails.disks.length} 个</span>}>
                             <div className="overflow-x-auto">
-                                <div className="grid grid-cols-[minmax(0,1.5fr)_70px_70px_70px_70px_55px_minmax(0,1fr)] gap-2 px-2 py-1 bg-[#fafafa] text-[10px] text-[#888]">
-                                    <span>文件系统</span><span>类型</span><span>容量</span><span>已用</span><span>可用</span><span>使用率</span><span>挂载点</span>
+                                <div className="grid grid-cols-[minmax(0,1.5fr)_70px_70px_70px_70px_110px_55px_minmax(0,1fr)] gap-2 px-2 py-1 bg-[#fafafa] text-[10px] text-[#888]">
+                                    <span>文件系统</span><span>类型</span><span>容量</span><span>已用</span><span>可用</span><span>使用率</span><span>百分比</span><span>挂载点</span>
                                 </div>
-                                {storageDetails.disks.map((disk, index) => (
-                                    <div key={`${disk.filesystem}-${index}`} className="grid grid-cols-[minmax(0,1.5fr)_70px_70px_70px_70px_55px_minmax(0,1fr)] gap-2 px-2 py-1 text-[10px] text-[#555] border-t border-[#f0f0f0]">
-                                        <span className="truncate font-mono">{disk.filesystem}</span>
-                                        <span>{disk.type}</span>
-                                        <span>{disk.size}</span>
-                                        <span>{disk.used}</span>
-                                        <span>{disk.available}</span>
-                                        <span className={parseInt(disk.usePercent, 10) >= 90 ? 'text-[#b03030]' : ''}>{disk.usePercent}</span>
-                                        <span className="truncate">{disk.mount}</span>
-                                    </div>
-                                ))}
+                                {storageDetails.disks.map((disk, index) => {
+                                    const percent = Math.max(0, Math.min(100, parseInt(disk.usePercent, 10) || 0));
+                                    const danger = percent > 80;
+                                    return (
+                                        <div key={`${disk.filesystem}-${index}`} className="grid grid-cols-[minmax(0,1.5fr)_70px_70px_70px_70px_110px_55px_minmax(0,1fr)] gap-2 px-2 py-1 text-[10px] text-[#555] border-t border-[#f0f0f0] items-center">
+                                            <span className="truncate font-mono">{disk.filesystem}</span>
+                                            <span>{disk.type}</span>
+                                            <span>{disk.size}</span>
+                                            <span>{disk.used}</span>
+                                            <span>{disk.available}</span>
+                                            <div
+                                                className="h-1.5 rounded-full bg-[#ececec] overflow-hidden"
+                                                title={disk.usePercent}
+                                            >
+                                                <div
+                                                    className={`h-full rounded-full ${danger ? 'bg-[#d9534f]' : 'bg-[#4a90d9]'}`}
+                                                    style={{ width: `${percent}%` }}
+                                                />
+                                            </div>
+                                            <span className={danger ? 'text-[#b03030] font-medium' : ''}>{disk.usePercent}</span>
+                                            <span className="truncate">{disk.mount}</span>
+                                        </div>
+                                    );
+                                })}
                             </div>
                         </Section>
                         {storageDetails.mounts.length > 0 && (
@@ -302,40 +889,362 @@ export default function ServerConfigPanel({ server }) {
                     </div>
                 )
             )}
+            {tab === 'diskio' && (
+                <Section title="磁盘 I/O 性能" extra={<span className="text-[10px] text-[#999]">/proc/diskstats 采样</span>}>
+                    <DiskMetricsContent metrics={metrics} />
+                </Section>
+            )}
+
+            {tab === 'processes' && (
+                <Section title="进程列表" extra={<span className="text-[10px] text-[#999]">按 CPU 排序 · Top 40</span>}>
+                    <ProcessMetricsContent metrics={metrics} containerRef={rootRef} />
+                </Section>
+            )}
+
+            {tab === 'firewall' && (
+                <Section title="防火墙状态" extra={<span className="text-[10px] text-[#999]">本机防火墙规则</span>}>
+                    <FirewallMetricsContent metrics={metrics} />
+                </Section>
+            )}
 
             {tab === 'slurm' && (
                 <div className="flex flex-col gap-3">
-                    <Section title="Slurm 版本">
-                        <div className="text-[11px] text-[#555] font-mono">{slurmVersion || '未检测到 Slurm'}</div>
+                    <Section title="分区与节点">
+                        <div className="text-[10px] text-[#999] font-mono mb-2">
+                            Slurm {slurmVersion || '未检测到'}
+                        </div>
+                        <PartitionMetricsContent metrics={metrics} />
                     </Section>
-                    <Section title="分区" extra={<span className="text-[10px] text-[#999]">{partitions.length} 个</span>}>
-                        {partitions.length === 0 ? <div className="text-[10px] text-[#999]">未检测到分区信息</div> : (
-                            <div className="overflow-x-auto">
-                                <div className="grid grid-cols-[1fr_60px_60px_60px_80px] gap-2 px-2 py-1 bg-[#fafafa] text-[10px] text-[#888]">
-                                    <span>分区</span><span>可用</span><span>节点</span><span>CPU</span><span>内存</span>
+                    <Section title="异常节点" extra={<span className="text-[10px] text-[#999]">{metrics?.slurm?.drainNodes?.length || 0} 个</span>}>
+                        <SlurmDrainContent metrics={metrics} />
+                    </Section>
+                    <Section title="GPU 分配" extra={<span className="text-[10px] text-[#999]">{metrics?.slurm?.gpuSummary?.total || 0} 块</span>}>
+                        <GpuAllocationContent metrics={metrics} />
+                    </Section>
+                </div>
+            )}
+            {tab === 'queue' && (
+                <div
+                    ref={queueTabRef}
+                    className="flex flex-col gap-3"
+                    onClick={(event) => { if (!event.target.closest('[data-queue-row]')) setSelectedQueueJobId(''); }}
+                >
+                    <Section title="当前队列" extra={(
+                        <div className="flex items-center gap-1">
+                            <span className="text-[10px] text-[#999] mr-1">{displayJobs.length} 项</span>
+                            <button
+                                type="button"
+                                onClick={() => setQueueOnlyMine(false)}
+                                className={`px-1.5 py-[1px] text-[10px] rounded border ${queueOnlyMine ? 'bg-white text-[#777] border-[#d8d8d8]' : 'bg-[#4a90d9] text-white border-[#4a90d9]'}`}
+                            >全部用户</button>
+                            <button
+                                type="button"
+                                onClick={() => setQueueOnlyMine(true)}
+                                className={`px-1.5 py-[1px] text-[10px] rounded border ${queueOnlyMine ? 'bg-[#4a90d9] text-white border-[#4a90d9]' : 'bg-white text-[#777] border-[#d8d8d8]'}`}
+                            >仅自己</button>
+                        </div>
+                    )}>
+                        <div className="flex flex-nowrap items-center gap-3 text-[10px] text-[#888] mb-2 pb-2 border-b border-[#f0f0f0] overflow-x-auto thin-scrollbar whitespace-nowrap">
+                            <span>节点 <b className="font-mono text-[#333]">{metrics?.totalSlurmNodes ?? '-'}</b></span>
+                            <span>分区 <b className="font-mono text-[#333]">{metrics?.slurm?.partitions?.length ?? '-'}</b></span>
+                            <span>Running <b className="font-mono text-[#2f7d4a]">{displayRunning}</b></span>
+                            <span>Pending <b className="font-mono text-[#a66a12]">{displayPending}</b></span>
+                            {Object.entries(metrics?.slurm?.nodeStates || {}).map(([state, count]) => (
+                                <span key={state}>{state} <b className="font-mono text-[#333]">{count}</b></span>
+                            ))}
+                        </div>
+                        {actionMessage && <div className="mb-2 text-[10px] text-[#2f7d4a]">{actionMessage}</div>}
+                        {displayJobs.length === 0 ? <div className="text-[10px] text-[#999]">{jobs.length > 0 && queueOnlyMine ? '当前没有自己的作业' : '暂无作业'}</div> : (
+                            <div className="overflow-x-auto thin-scrollbar">
+                                <div className="min-w-0">
+                                    <div className="grid grid-cols-[54px_minmax(55px,1.3fr)_50px_60px_40px_34px_34px_minmax(70px,1fr)_46px_44px_56px_42px_38px_minmax(70px,1.1fr)_84px] gap-1 px-1 py-1 bg-[#fafafa] text-[10px] text-[#888]">
+                                        <span>作业 ID</span><span>任务名称</span><span>用户</span><span>状态</span><span>分区</span><span>CPU</span><span>节点</span><span>节点名</span><span>内存</span><span>已用</span><span>限制</span><span>优先级</span><span>QOS</span><span>原因</span><span>操作</span>
+                                    </div>
+                                    <div
+                                        ref={queueTableRef}
+                                        className="overflow-y-auto overflow-x-hidden thin-scrollbar"
+                                        style={queueTableMaxHeight ? { maxHeight: `${queueTableMaxHeight}px` } : undefined}
+                                    >
+                                        <div style={{ height: `${queueRowVirtualizer.getTotalSize()}px`, position: 'relative' }}>
+                                            {virtualQueueRows.map((virtualItem) => {
+                                                const job = displayJobs[virtualItem.index];
+                                                if (!job) return null;
+                                                const state = String(job.state || '').toUpperCase();
+                                                const stateClass = state === 'RUNNING'
+                                                    ? 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]'
+                                                    : state === 'PENDING'
+                                                        ? 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]'
+                                                        : /FAIL|ERROR|NODE_FAIL|TIMEOUT/.test(state)
+                                                            ? 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]'
+                                                            : /COMPLET/.test(state)
+                                                                ? 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]'
+                                                                : 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]';
+                                                const isBioslurm = /^bioslurm[-_]/i.test(String(job.name || ''));
+                                                const isMine = !!currentUsername && String(job.user || '') === currentUsername;
+                                                const reason = String(job.reason || '').trim();
+                                                const showReason = reason && reason !== 'None';
+                                                const cancellable = isMine && !/^(COMPLETED|FAILED|CANCELLED|TIMEOUT|NODE_FAIL|BOOT_FAIL|OUT_OF_MEMORY|PREEMPTED)$/.test(state);
+                                                const selected = String(selectedQueueJobId) === String(job.id);
+                                                return (
+                                                    <div
+                                                        key={`${job.id}-${virtualItem.index}`}
+                                                        data-queue-row="true"
+                                                        onClick={() => setSelectedQueueJobId(String(job.id))}
+                                                        className={`group absolute left-0 right-0 grid grid-cols-[54px_minmax(55px,1.3fr)_50px_60px_40px_34px_34px_minmax(70px,1fr)_46px_44px_56px_42px_38px_minmax(70px,1.1fr)_84px] gap-1 px-1 text-[10px] border-b border-[#f3f3f3] items-center cursor-pointer ${selected ? 'bg-[#cfe3fb]' : 'hover:bg-[#f5f8fc]'}`}
+                                                        style={{
+                                                            height: `${virtualItem.size}px`,
+                                                            transform: `translateY(${virtualItem.start}px)`,
+                                                        }}
+                                                    >
+                                                        <span className="truncate font-mono text-[#888]" title={job.id}>{job.id || '-'}</span>
+                                                        <span className="flex items-center gap-1 min-w-0">
+                                                            <span className="truncate font-mono text-[#555]" title={job.name}>{job.name || '-'}</span>
+                                                            {isBioslurm && (
+                                                                <span className="shrink-0 inline-flex px-1 py-[1px] rounded border text-[9px] leading-3 bg-[#eef5ff] text-[#2f6fd0] border-[#cfe3fb]">bioslurm</span>
+                                                            )}
+                                                        </span>
+                                                        <span className="truncate text-[#888]" title={job.user || ''}>{job.user || '-'}</span>
+                                                        <span>
+                                                            <span className={`inline-flex px-1.5 py-[1px] rounded-full border text-[10px] leading-4 ${stateClass}`}>{state || '-'}</span>
+                                                        </span>
+                                                        <span className="truncate text-[#888]" title={job.partition}>{job.partition || '-'}</span>
+                                                        <span className="text-[#888]">{job.cpus || '-'}</span>
+                                                        <span className="text-[#888]">{job.nodes || '-'}</span>
+                                                        <span className="truncate font-mono text-[#888]" title={job.nodelist}>{job.nodelist || '-'}</span>
+                                                        <span className="truncate text-[#888]" title={job.memory}>{job.memory || '-'}</span>
+                                                        <span className="truncate text-[#888]" title={job.timeUsed}>{job.timeUsed || '-'}</span>
+                                                        <span className="truncate text-[#888]" title={job.timeLimit}>{job.timeLimit || '-'}</span>
+                                                        <span className="truncate text-[#888]" title={job.priority}>{job.priority || '-'}</span>
+                                                        <span className="truncate text-[#888]" title={job.qos}>{job.qos || '-'}</span>
+                                                        <span className={`truncate ${showReason ? 'text-[#a66a12]' : 'text-[#aaa]'}`} title={reason || ''}>{showReason ? reason : '-'}</span>
+                                                        <span className="flex items-center justify-end gap-0.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={(event) => { event.stopPropagation(); openJobDetail(job); }}
+                                                                className="px-1.5 py-[1px] rounded border border-[#cfe3fb] text-[#2f6fd0] hover:bg-[#eef5ff]"
+                                                            >详情</button>
+                                                            {cancellable ? (
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={cancelingJobId === String(job.id)}
+                                                                    onClick={(event) => { event.stopPropagation(); setCancelTarget(job); }}
+                                                                    className="px-1.5 py-[1px] rounded border border-[#f0c8c8] text-[#b03030] hover:bg-[#fdf0ee] disabled:opacity-40"
+                                                                >终止</button>
+                                                            ) : null}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
                                 </div>
-                                {partitions.map((part) => (
-                                    <div key={part.name} className="grid grid-cols-[1fr_60px_60px_60px_80px] gap-2 px-2 py-1 text-[10px] text-[#555] border-t border-[#f0f0f0]">
-                                        <span className="font-mono">{part.name}</span><span>{part.avail}</span><span>{part.nodes}</span><span>{part.cpus}</span><span>{part.memory}</span>
-                                    </div>
-                                ))}
                             </div>
                         )}
                     </Section>
-                    <Section title="当前队列" extra={<span className="text-[10px] text-[#999]">{jobs.length} 项</span>}>
-                        {jobs.length === 0 ? <div className="text-[10px] text-[#999]">暂无作业</div> : (
-                            <div className="max-h-[220px] overflow-y-auto thin-scrollbar">
-                                {jobs.map((job, index) => (
-                                    <div key={`${job.name}-${index}`} className="grid grid-cols-[minmax(0,1fr)_70px_50px_80px] gap-2 px-1 py-1 text-[10px] border-b border-[#f3f3f3] last:border-b-0">
-                                        <span className="truncate font-mono text-[#555]">{job.name}</span>
-                                        <span className="text-[#888]">{job.state}</span>
-                                        <span className="text-[#888]">{job.cpus} CPU</span>
-                                        <span className="truncate text-[#888]">{job.partition}</span>
+                </div>
+            )}
+            {tab === 'slurm-config' && (
+                <div className="flex flex-col gap-3">
+                        <div className="flex flex-col gap-3">
+                            {['cpu', 'gpu'].map((resourceType) => {
+                                const group = resourceGroups[resourceType];
+                                const label = resourceType === 'cpu' ? 'CPU 资源' : 'GPU 资源';
+                                return (
+                                    <div key={resourceType} className="rounded border border-[#e8e8e8] overflow-hidden">
+                                        <div className="flex items-center justify-between px-2 py-1 bg-[#fafafa] text-[10px] text-[#777]">
+                                            <span>{label}</span>
+                                            <span className={group.length > 0 ? 'text-[#2f7d4a]' : 'text-[#aaa]'}>
+                                                {group.length > 0 ? `使用第 1 条` : '未配置'}
+                                            </span>
+                                        </div>
+                                        {group.length === 0 ? (
+                                            <div className="px-2 py-2 text-[10px] text-[#999]">未配置</div>
+                                        ) : group.map((item, index) => (
+                                            <div key={item.id} className="grid grid-cols-[38px_minmax(0,1fr)_minmax(0,1.3fr)_54px_76px] gap-2 items-center px-2 py-1 border-t border-[#f2f2f2] text-[10px]">
+                                                <span className={`${index === 0 ? 'text-[#2f7d4a] font-medium' : 'text-[#999]'}`}>{index === 0 ? '使用' : `#${index + 1}`}</span>
+                                                <span className="truncate font-mono text-[#555]" title={item.partition}>{item.partition}</span>
+                                                <span className="truncate font-mono text-[#888]" title={item.nodes}>{item.nodes}</span>
+                                                <span className="text-[#999]">{resourceType === 'gpu' ? `${item.gpus_per_node || '?'} GPU/节点` : ''}</span>
+                                                <span className="flex items-center justify-end gap-1">
+                                                    <button
+                                                        type="button"
+                                                        disabled={index === 0 || !!resourceSaving}
+                                                        onClick={() => moveSlurmResource(resourceType, index, -1)}
+                                                        className="w-5 h-5 rounded border border-[#d8d8d8] text-[#777] hover:bg-[#f0f0f0] disabled:opacity-30"
+                                                        title="上移"
+                                                    >↑</button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={index === group.length - 1 || !!resourceSaving}
+                                                        onClick={() => moveSlurmResource(resourceType, index, 1)}
+                                                        className="w-5 h-5 rounded border border-[#d8d8d8] text-[#777] hover:bg-[#f0f0f0] disabled:opacity-30"
+                                                        title="下移"
+                                                    >↓</button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={!!resourceSaving}
+                                                        onClick={() => removeSlurmResource(item.id)}
+                                                        className="w-5 h-5 rounded border border-[#f0c8c8] text-[#b03030] hover:bg-[#fdf0ee] disabled:opacity-30"
+                                                        title="删除"
+                                                    >×</button>
+                                                </span>
+                                            </div>
+                                        ))}
                                     </div>
-                                ))}
+                                );
+                            })}
+                            <div className="grid grid-cols-[86px_minmax(0,1fr)_minmax(0,1.3fr)_62px] gap-2 items-center">
+                                <select
+                                    value={resourceForm.resourceType}
+                                    onChange={(event) => setResourceForm((prev) => ({ ...prev, resourceType: event.target.value }))}
+                                    className="h-[26px] px-1 text-[11px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9] bg-white"
+                                >
+                                    <option value="cpu">CPU</option>
+                                    <option value="gpu">GPU</option>
+                                </select>
+                                <input
+                                    value={resourceForm.partition}
+                                    onChange={(event) => setResourceForm((prev) => ({ ...prev, partition: event.target.value }))}
+                                    placeholder="分区"
+                                    className="h-[26px] px-2 text-[11px] font-mono border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
+                                />
+                                <input
+                                    value={resourceForm.nodes}
+                                    onChange={(event) => setResourceForm((prev) => ({ ...prev, nodes: event.target.value }))}
+                                    placeholder="节点，如 node01,node02 或 node[01-04]"
+                                    className="h-[26px] px-2 text-[11px] font-mono border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
+                                />
+                                <button
+                                    type="button"
+                                    disabled={!!resourceSaving || !getCurrentUserUuid()}
+                                    onClick={addSlurmResource}
+                                    className="h-[26px] text-[10px] rounded border border-[#4a90d9] bg-white text-[#2f6fd0] hover:bg-[#eef5ff] disabled:opacity-40 disabled:cursor-not-allowed"
+                                >{resourceSaving === 'add' ? '校验中...' : '校验并添加'}</button>
+                            </div>
+                            <div className="text-[10px] text-[#999] leading-4">
+                                添加时会通过 sinfo/scontrol 校验分区、节点归属和 GPU 资源。提交时使用对应类型的第一条，写入 <span className="font-mono">--partition</span> 和 <span className="font-mono">--nodelist</span>；节点忙时作业等待，不自动回退到第二条。
+                            </div>
+                            {resourceMessage && (
+                                <div className={`text-[10px] ${resourceMessage.includes('已添加') ? 'text-[#2f7d4a]' : 'text-[#b03030]'}`}>{resourceMessage}</div>
+                            )}
+                        </div>
+                </div>
+            )}
+            {cancelTarget && (
+                <div className="fixed inset-0 z-[100000] bg-black/30 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget && !cancelingJobId) setCancelTarget(null); }}>
+                    <div className="w-[390px] rounded-lg bg-white border border-[#e0e0e0] shadow-2xl p-4" onMouseDown={(event) => event.stopPropagation()}>
+                        <div className="text-[13px] font-semibold text-[#333]">终止 Slurm 作业</div>
+                        <div className="mt-2 text-[11px] text-[#666] leading-5">
+                            作业 <span className="font-mono">{cancelTarget.id}</span>
+                            <br />
+                            {cancelTarget.name || '-'} · {cancelTarget.state}
+                            <br />
+                            确定要终止这个作业吗？
+                        </div>
+                        {/^bioslurm[-_]/i.test(String(cancelTarget.name || '')) && (
+                            <div className="mt-2 rounded bg-[#fff7e8] border border-[#f1d7ab] px-2 py-1.5 text-[10px] text-[#a66a12] leading-4">
+                                这是 BioSlurm 作业。终止后，对应运行会检测到作业结束并标记为失败，不会继续等待或卡住。
                             </div>
                         )}
-                    </Section>
+                        <div className="mt-4 flex justify-end gap-2">
+                            <button
+                                type="button"
+                                disabled={!!cancelingJobId}
+                                onClick={() => setCancelTarget(null)}
+                                className="px-3 h-[26px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:bg-[#f5f5f5] disabled:opacity-40"
+                            >取消</button>
+                            <button
+                                type="button"
+                                disabled={!!cancelingJobId}
+                                onClick={confirmCancelJob}
+                                className="px-3 h-[26px] text-[11px] rounded border border-[#d9534f] bg-[#d9534f] text-white hover:bg-[#c9302c] disabled:opacity-40"
+                            >{cancelingJobId ? '终止中...' : '确认终止'}</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {jobDetailTarget && (
+                <div className="fixed inset-0 z-[100000] bg-black/30 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget) setJobDetailTarget(null); }}>
+                    <div className="w-[1180px] max-w-[calc(100vw-32px)] h-[80vh] rounded-lg bg-white border border-[#e0e0e0] shadow-2xl flex flex-col overflow-hidden" onMouseDown={(event) => event.stopPropagation()}>
+                        <div className="h-9 px-3 flex items-center justify-between border-b border-[#eee] flex-shrink-0">
+                            <div className="min-w-0 flex items-center gap-2 text-[12px]">
+                                <span className="font-semibold text-[#333]">作业详情</span>
+                                <span className="truncate font-mono text-[#2f6fd0]">{jobDetailTarget.id}</span>
+                                <span className="truncate text-[#888]">{jobDetailTarget.name}</span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setJobDetailTarget(null)}
+                                className="w-6 h-6 rounded text-[#666] hover:bg-[#f0f0f0]"
+                                title="关闭"
+                            >×</button>
+                        </div>
+                        <div className="flex-1 min-h-0 flex">
+                            <div className="w-[46%] min-w-0 overflow-auto thin-scrollbar p-3 border-r border-[#eee] select-text cursor-text" style={{ userSelect: 'text' }}>
+                                {jobDetailLoading ? (
+                                    <div className="text-[11px] text-[#999]">读取中...</div>
+                                ) : jobDetailError ? (
+                                    <div className="text-[11px] text-[#b03030]">{jobDetailError}</div>
+                                ) : (
+                                    <div className="text-[12px] leading-5 font-mono text-[#444]">
+                                        {jobDetailText.split(/\r?\n/).map((line, index) => {
+                                            const match = line.match(/^(\s*)(StdOut|StdErr)=(.+)$/);
+                                            if (match) {
+                                                const path = match[3].trim();
+                                                const log = jobLogFiles.find((item) => item.path === path);
+                                                return (
+                                                    <div key={index} className="whitespace-pre-wrap break-words">
+                                                        {match[1]}{match[2]}=
+                                                        {log ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openJobLog(log)}
+                                                                className="text-[#1d4ed8] underline underline-offset-2 hover:text-[#1e40af]"
+                                                                title="点击查看日志"
+                                                            >{path}</button>
+                                                        ) : path}
+                                                    </div>
+                                                );
+                                            }
+                                            return <div key={index} className="whitespace-pre-wrap break-words">{line || '\u00a0'}</div>;
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                            <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#fafafa]">
+                                {selectedJobLog ? (
+                                    <>
+                                        <div className="h-8 px-2 flex items-center justify-between border-b border-[#e5e5e5] bg-white flex-shrink-0 text-[10px]">
+                                            <div className="min-w-0 flex items-center gap-2">
+                                                <span className="font-semibold text-[#555]">{selectedJobLog.label}</span>
+                                                <span className="truncate font-mono text-[#888]" title={selectedJobLog.path}>{selectedJobLog.path}</span>
+                                                {jobLogTruncated && <span className="shrink-0 text-[#a66a12]">仅显示最后 2MB</span>}
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedJobLog(null)}
+                                                className="w-6 h-6 rounded text-[#666] hover:bg-[#f0f0f0]"
+                                                title="关闭日志"
+                                            >×</button>
+                                        </div>
+                                        <div className="flex-1 min-h-0">
+                                            {jobLogLoading ? (
+                                                <div className="p-3 text-[11px] text-[#999]">读取日志中...</div>
+                                            ) : jobLogError ? (
+                                                <div className="p-3 text-[11px] text-[#b03030]">{jobLogError}</div>
+                                            ) : (
+                                                <VirtualLogViewer text={jobLogText} />
+                                            )}
+                                        </div>
+                                    </>
+                                ) : (
+                                    <div className="flex-1 flex items-center justify-center text-[11px] text-[#999] px-4 text-center">
+                                        点击左侧蓝色的 StdOut / StdErr 日志路径查看内容
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
                 </div>
             )}
         </div>
