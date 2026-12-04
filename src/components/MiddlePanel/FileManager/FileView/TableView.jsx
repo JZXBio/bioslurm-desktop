@@ -42,6 +42,7 @@ const TableView = memo(({
   onNavigate,
   onCalculateSize,
   isSearchMode = false,
+  selectionController,
 }) => {
   const [contextMenuColumn, setContextMenuColumn] = useState(null);
   const [focusedFile, setFocusedFile] = useState(null);
@@ -55,6 +56,8 @@ const TableView = memo(({
   const lastSelectedFileRef = useRef(null);
 
   const [selectionBox, setSelectionBox] = useState(null);
+  const selectionBoxRef = useRef(null);
+  const selectionRafRef = useRef(null);
   const isDragging = useRef(false);
   const dragStartPos = useRef({ x: 0, y: 0 });
   const isMouseDown = useRef(false);
@@ -76,6 +79,12 @@ const TableView = memo(({
   const visibleColumns = externalVisibleColumns || DEFAULT_VISIBLE_COLUMNS;
 
   const selectedSet = useMemo(() => new Set(selectedFiles), [selectedFiles]);
+  const selectedFilesRef = useRef(selectedFiles);
+  const columnMenuRef = useRef(columnMenu);
+  const selectionControllerRef = useRef(selectionController);
+  selectedFilesRef.current = selectedFiles;
+  columnMenuRef.current = columnMenu;
+  selectionControllerRef.current = selectionController;
 
   const columnWidthsRef = useRef(columnWidths);
   useEffect(() => {
@@ -262,61 +271,32 @@ const TableView = memo(({
     }
   }, [sortConfig, onSortChange, setColumnMenu]);
 
-  const handleRowClick = useCallback((fileId, event) => {
+  const handleRowClick = useCallback((fileId, event, options) => {
     if (!fileId || !setSelectedFiles) return;
     if (hasDragged.current) return;
 
-    if (event) {
-      event.stopPropagation();
-    }
+    if (event) event.stopPropagation();
 
     setFocusedFile(fileId);
     lastHoveredFileRef.current = fileId;
     lastSelectedFileRef.current = fileId;
 
-    const isCtrl = event?.ctrlKey || event?.metaKey;
-    const isShift = event?.shiftKey;
-
-    if (isCtrl) {
-      setSelectedFiles(prev => {
-        const newSelection = prev.includes(fileId)
-          ? prev.filter(id => id !== fileId)
-          : [...prev, fileId];
-        if (newSelection.length > 0) {
-          lastSelectedFileRef.current = newSelection[newSelection.length - 1];
-        } else {
-          lastSelectedFileRef.current = fileId;
-        }
-        return newSelection;
-      });
-    } else if (isShift && selectedFiles.length > 0) {
-      const allIds = files.map(f => f.id);
-      const lastSelected = selectedFiles[selectedFiles.length - 1];
-      const fromIndex = allIds.indexOf(lastSelected);
-      const toIndex = allIds.indexOf(fileId);
-      if (fromIndex !== -1 && toIndex !== -1) {
-        const start = Math.min(fromIndex, toIndex);
-        const end = Math.max(fromIndex, toIndex);
-        const range = allIds.slice(start, end + 1);
-        const combined = [...new Set([...selectedFiles, ...range])];
-        setSelectedFiles(combined);
-        lastSelectedFileRef.current = fileId;
-      }
+    if (selectionController?.handleSelect) {
+      selectionController.handleSelect(fileId, event, options);
     } else {
       setSelectedFiles([fileId]);
-      lastSelectedFileRef.current = fileId;
     }
 
-    if (columnMenu) {
+    if (columnMenuRef.current) {
       setColumnMenu(null);
     }
-  }, [selectedFiles, setSelectedFiles, files, columnMenu, setColumnMenu]);
+  }, [setSelectedFiles, columnMenu, setColumnMenu, selectionController]);
 
   const handleRowContextMenu = useCallback((e, file) => {
     e.preventDefault();
     e.stopPropagation();
 
-    if (columnMenu) {
+    if (columnMenuRef.current) {
       setColumnMenu(null);
     }
 
@@ -326,17 +306,16 @@ const TableView = memo(({
     lastHoveredFileRef.current = file.id;
     lastSelectedFileRef.current = file.id;
 
-    if (!selectedArray.includes(file.id)) {
+    if (selectionController?.selectForContextMenu) {
+      selectionController.selectForContextMenu(file.id, selectedArray.includes(file.id));
+    } else if (!selectedArray.includes(file.id)) {
       setSelectedFiles([file.id]);
-      if (onContextMenu) {
-        onContextMenu(e, file, 'file', [file.id]);
-      }
-    } else {
-      if (onContextMenu) {
-        onContextMenu(e, file, 'file', selectedArray);
-      }
     }
-  }, [selectedFiles, setSelectedFiles, onContextMenu, columnMenu, setColumnMenu]);
+
+    if (onContextMenu) {
+      onContextMenu(e, file, 'file', selectedArray.includes(file.id) ? selectedArray : [file.id]);
+    }
+  }, [selectedFiles, setSelectedFiles, onContextMenu, columnMenu, setColumnMenu, selectionController]);
 
   const getRowsInBox = useCallback((box) => {
     const container = containerRef.current;
@@ -393,7 +372,7 @@ const TableView = memo(({
       if (e.target.closest('.cursor-col-resize')) return;
       if (e.target.closest('button') || e.target.closest('input') || e.target.closest('a')) return;
 
-      if (columnMenu) {
+      if (columnMenuRef.current) {
         setColumnMenu(null);
       }
 
@@ -405,7 +384,7 @@ const TableView = memo(({
       isDragging.current = false;
       hasDragged.current = false;
 
-      dragStartSelection.current = [...selectedFiles];
+      dragStartSelection.current = [...selectedFilesRef.current];
 
       dragStartPos.current = {
         x: e.clientX - rect.left + scrollLeft,
@@ -445,7 +424,13 @@ const TableView = memo(({
         const height = Math.abs(currentY - dragStartPos.current.y);
 
         const box = { x, y, width, height };
-        setSelectionBox(box);
+        selectionBoxRef.current = box;
+        if (!selectionRafRef.current) {
+          selectionRafRef.current = requestAnimationFrame(() => {
+            selectionRafRef.current = null;
+            setSelectionBox(selectionBoxRef.current);
+          });
+        }
 
         const selected = getRowsInBox(box);
 
@@ -461,19 +446,14 @@ const TableView = memo(({
 
         if (isCtrl) {
           const base = dragStartSelection.current;
-          const toggled = [...base];
-          for (let i = 0; i < selected.length; i++) {
-            const id = selected[i];
-            const idx = toggled.indexOf(id);
-            if (idx >= 0) {
-              toggled.splice(idx, 1);
-            } else {
-              toggled.push(id);
-            }
-          }
-          result = toggled;
+          const boxSet = new Set(selected);
+          const baseSet = new Set(base);
+          result = [
+            ...base.filter((id) => !boxSet.has(id)),
+            ...selected.filter((id) => !baseSet.has(id)),
+          ];
         } else if (isShift) {
-          const current = Array.isArray(selectedFiles) ? selectedFiles : [];
+          const current = Array.isArray(selectedFilesRef.current) ? selectedFilesRef.current : [];
           result = [...new Set([...current, ...selected])];
         } else {
           result = selected;
@@ -489,34 +469,38 @@ const TableView = memo(({
     const onMouseUp = (e) => {
       if (!isMouseDown.current) return;
 
-      if (isDragging.current && selectionBox) {
-        const selected = getRowsInBox(selectionBox);
+      if (isDragging.current && (selectionBoxRef.current || selectionBox)) {
+        const activeBox = selectionBoxRef.current || selectionBox;
+        const selected = getRowsInBox(activeBox);
 
         const isCtrl = e.ctrlKey || e.metaKey;
         const isShift = e.shiftKey;
         let result = [];
 
-        if (isCtrl) {
+        if (selectionControllerRef.current?.applyBoxSelection) {
+          result = selectionControllerRef.current.applyBoxSelection(selected, {
+            shift: isShift,
+            additive: isCtrl,
+            baseSelection: dragStartSelection.current,
+          }) || [];
+        } else if (isCtrl) {
           const base = dragStartSelection.current;
-          const toggled = [...base];
-          for (let i = 0; i < selected.length; i++) {
-            const id = selected[i];
-            const idx = toggled.indexOf(id);
-            if (idx >= 0) {
-              toggled.splice(idx, 1);
-            } else {
-              toggled.push(id);
-            }
-          }
-          result = toggled;
+          const boxSet = new Set(selected);
+          const baseSet = new Set(base);
+          result = [
+            ...base.filter((id) => !boxSet.has(id)),
+            ...selected.filter((id) => !baseSet.has(id)),
+          ];
         } else if (isShift) {
-          const current = Array.isArray(selectedFiles) ? selectedFiles : [];
+          const current = Array.isArray(selectedFilesRef.current) ? selectedFilesRef.current : [];
           result = [...new Set([...current, ...selected])];
         } else {
           result = selected;
         }
 
-        setSelectedFiles(result);
+        if (!selectionController?.applyBoxSelection) {
+          setSelectedFiles(result);
+        }
 
         if (lastHoveredFileRef.current && result.includes(lastHoveredFileRef.current)) {
           setFocusedFile(lastHoveredFileRef.current);
@@ -533,6 +517,11 @@ const TableView = memo(({
 
       isMouseDown.current = false;
       isDragging.current = false;
+      if (selectionRafRef.current) {
+        cancelAnimationFrame(selectionRafRef.current);
+        selectionRafRef.current = null;
+      }
+      selectionBoxRef.current = null;
       setSelectionBox(null);
     };
 
@@ -541,11 +530,15 @@ const TableView = memo(({
     document.addEventListener('mouseup', onMouseUp);
 
     return () => {
+      if (selectionRafRef.current) {
+        cancelAnimationFrame(selectionRafRef.current);
+        selectionRafRef.current = null;
+      }
       container.removeEventListener('mousedown', onMouseDown);
       document.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mouseup', onMouseUp);
     };
-  }, [getRowsInBox, getRowAtPosition, setSelectedFiles, selectedFiles, columnMenu, setColumnMenu]);
+  }, [getRowsInBox, getRowAtPosition, setSelectedFiles, setColumnMenu]);
 
   const handleContainerContextMenu = useCallback((e) => {
     if (e.target.closest('.table-header') || e.target.closest('.table-row')) {
@@ -554,7 +547,7 @@ const TableView = memo(({
     e.preventDefault();
     e.stopPropagation();
 
-    if (columnMenu) {
+    if (columnMenuRef.current) {
       setColumnMenu(null);
     }
 
@@ -574,14 +567,18 @@ const TableView = memo(({
     if (e.target.closest('button') || e.target.closest('input') || e.target.closest('a')) {
       return;
     }
-    setSelectedFiles([]);
+    if (selectionController?.clearSelection) {
+      selectionController.clearSelection();
+    } else {
+      setSelectedFiles([]);
+    }
     if (lastSelectedFileRef.current) {
       setFocusedFile(lastSelectedFileRef.current);
     }
-    if (columnMenu) {
+    if (columnMenuRef.current) {
       setColumnMenu(null);
     }
-  }, [setSelectedFiles, columnMenu, setColumnMenu]);
+  }, [setSelectedFiles, columnMenu, setColumnMenu, selectionController]);
 
   if (!files || files.length === 0) {
     return (
@@ -708,9 +705,11 @@ const TableView = memo(({
                 checked={isAllSelected}
                 onChange={(e) => {
                   if (e.target.checked) {
-                    setSelectedFiles(files.map(f => f.id));
+                    if (selectionController?.selectAll) selectionController.selectAll();
+                    else setSelectedFiles(files.map(f => f.id));
                   } else {
-                    setSelectedFiles([]);
+                    if (selectionController?.clearSelection) selectionController.clearSelection();
+                    else setSelectedFiles([]);
                   }
                 }}
                 className="w-3 h-3 accent-[#4a90d9] cursor-pointer"

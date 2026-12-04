@@ -13,7 +13,7 @@ export default function VirtualLogViewer({ text }) {
     });
     const virtualItems = rowVirtualizer.getVirtualItems();
     return (
-        <div ref={parentRef} className="h-full overflow-auto thin-scrollbar bg-[#fafafa]">
+        <div ref={parentRef} className="h-full overflow-auto thin-scrollbar bg-[#fafafa] select-text cursor-text" style={{ userSelect: 'text' }}>
             <div
                 className="relative min-w-full"
                 style={{ height: `${rowVirtualizer.getTotalSize()}px` }}

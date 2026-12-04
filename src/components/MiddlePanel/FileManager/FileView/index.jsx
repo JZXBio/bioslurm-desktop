@@ -15,6 +15,7 @@ import DialogExtract from '../dialogs/DialogExtract';
 import DialogConflict from '../dialogs/DialogConflict';
 import DialogPermissions from '../dialogs/DialogPermissions';
 import { formatSize } from '../utils/fileHelpers';
+import { useFileSelectionController } from './useFileSelectionController';
 
 const FileView = memo(({
   files,
@@ -81,6 +82,11 @@ const FileView = memo(({
 }) => {
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
   const containerRef = useRef(null);
+  const selectionController = useFileSelectionController({
+    files,
+    selectedFiles,
+    setSelectedFiles,
+  });
 
   useEffect(() => {
     const outer = document.createElement('div');
@@ -243,6 +249,7 @@ const FileView = memo(({
             files={files}
             selectedFiles={selectedFiles}
             setSelectedFiles={setSelectedFiles}
+            selectionController={selectionController}
             onDoubleClick={onDoubleClick}
             onContextMenu={onContextMenu}
             displaySize={displaySize}
@@ -256,6 +263,7 @@ const FileView = memo(({
             files={files}
             selectedFiles={selectedFiles}
             setSelectedFiles={setSelectedFiles}
+            selectionController={selectionController}
             onDoubleClick={onDoubleClick}
             onContextMenu={onContextMenu}
             displaySize={displaySize}
@@ -269,6 +277,7 @@ const FileView = memo(({
             files={files}
             selectedFiles={selectedFiles}
             setSelectedFiles={setSelectedFiles}
+            selectionController={selectionController}
             onDoubleClick={onDoubleClick}
             onContextMenu={onContextMenu}
             displaySize={displaySize}
@@ -295,8 +304,8 @@ const FileView = memo(({
     }
   }, [
     loading, isSearching, isSearchMode, searchQuery, files,
-    viewMode, selectedFiles, setSelectedFiles, onDoubleClick,
-    onContextMenu, displaySize, renamingFile, onRename,
+    viewMode, selectedFiles, setSelectedFiles, onDoubleClick,    onContextMenu, displaySize, renamingFile, onRename,
+    selectionController,
     sortConfig, onSortChange, visibleColumns, onVisibleColumnsChange,
     columnMenu, setColumnMenu, currentPath, onNavigate,
     calculateSize

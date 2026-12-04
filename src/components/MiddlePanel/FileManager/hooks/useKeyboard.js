@@ -149,9 +149,12 @@ export function useKeyboard({
             if (!activeElement) return;
 
             if (
-                activeElement.tagName === 'INPUT' ||
-                activeElement.tagName === 'TEXTAREA' ||
-                activeElement.tagName === 'SELECT' ||
+                (
+                    activeElement.tagName === 'INPUT' ||
+                    activeElement.tagName === 'TEXTAREA' ||
+                    activeElement.tagName === 'SELECT'
+                ) &&
+                !(activeElement.tagName === 'INPUT' && ['checkbox', 'radio'].includes(activeElement.type)) ||
                 activeElement.isContentEditable
             ) {
                 return;
@@ -186,6 +189,16 @@ export function useKeyboard({
                         clipboardStore.cut(selectedFileObjects, state.currentPath);
                         console.log('✂️ Ctrl+X 剪切:', selectedFileObjects.length, '项');
                     }
+                }
+                return;
+            }
+
+            // Ctrl+D 取消复制/剪切状态
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+                e.preventDefault();
+                if (clipboardStore.hasContent()) {
+                    clipboardStore.clear();
+                    console.log('🧹 Ctrl+D 取消复制/剪切状态');
                 }
                 return;
             }

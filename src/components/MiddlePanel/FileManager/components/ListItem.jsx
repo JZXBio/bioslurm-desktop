@@ -205,6 +205,7 @@ function ListItem({
 
 export default React.memo(ListItem, (prev, next) => {
   if (prev.selected !== next.selected) return false;
+  if (prev.onSelect !== next.onSelect) return false;
   if (prev.focused !== next.focused) return false;
   if (prev.isRenaming !== next.isRenaming) return false;
   if (prev.isCut !== next.isCut) return false;

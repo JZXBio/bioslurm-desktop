@@ -689,7 +689,7 @@ function FileBreadcrumb({
           onFocus={() => setIsInputFocused(true)}
           onBlur={() => setIsInputFocused(false)}
           placeholder={getPlaceholder()}
-          className={`w-32 px-2 py-1 text-sm bg-[#fafafa] text-[#333333] border rounded focus:outline-none focus:border-[#4a90d9] transition-all focus:w-48 ${
+          className={`w-32 px-2 py-1 text-sm bg-[#fafafa] text-[#333333] border rounded focus:outline-none focus:border-[#4a90d9] transition-all focus:w-[19rem] ${
             isPathMode ? 'border-blue-400' : 'border-[#d0d0d0]'
           }`}
           spellCheck={false}

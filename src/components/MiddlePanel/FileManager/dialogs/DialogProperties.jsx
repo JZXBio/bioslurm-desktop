@@ -68,6 +68,7 @@ function DialogProperties({
     const [blankSubCalculated, setBlankSubCalculated] = useState(false);
 
     const calcCancelledRef = useRef(false);
+    const calcGenerationRef = useRef(0);
 
     const [blankFolderPaths, setBlankFolderPaths] = useState([]);
     const [singleDirPath, setSingleDirPath] = useState('');
@@ -86,13 +87,9 @@ function DialogProperties({
     };
 
     useEffect(() => {
-        if (!isOpen) return;
-        calcCancelledRef.current = false;
-    }, [isOpen, mode, file, selectedFiles, currentPath, files]);
-
-    useEffect(() => {
         return () => {
             calcCancelledRef.current = true;
+            calcGenerationRef.current += 1;
         };
     }, []);
 
@@ -149,6 +146,17 @@ function DialogProperties({
     const selectedFilesKey = (selectedFiles || [])
         .map((item) => `${item?.path || ''}\u0000${item?.name || ''}\u0000${item?.isDirectory ? 1 : 0}`)
         .join('|');
+
+    // 关闭、重新打开或切换属性目标时，立即结束上一次计算状态并作废旧请求
+    useEffect(() => {
+        calcGenerationRef.current += 1;
+        calcCancelledRef.current = !isOpen;
+        setIsCalculating(false);
+        setIsCalculatingSub(false);
+        setRefreshingSingle(false);
+        setRefreshingFileTotal(false);
+        setRefreshingFolderTotal(false);
+    }, [isOpen, mode, singleFileKey, selectedFilesKey, currentPath]);
 
     useEffect(() => {
         if (!isOpen || (mode !== 'single' && mode !== 'searchSingle') || !file) return;
@@ -230,35 +238,37 @@ function DialogProperties({
 
     const handleCalcSingleDir = async () => {
         if (isCalculating || !singleDirPath) return;
+        const generation = calcGenerationRef.current;
         setIsCalculating(true);
         try {
             const result = await onCalculateSize?.(singleDirPath, true, true);
-            if (calcCancelledRef.current) return;
+            if (generation !== calcGenerationRef.current || calcCancelledRef.current) return;
             if (result) {
                 setSize(result.size || 0);
                 setItemCount(result.count || 0);
             }
             setSingleDirCalculated(true);
         } finally {
-            if (!calcCancelledRef.current) setIsCalculating(false);
+            if (generation === calcGenerationRef.current && !calcCancelledRef.current) setIsCalculating(false);
         }
     };
 
     const handleRefreshSingleSize = async () => {
         if (!file || refreshingSingle || isCalculating) return;
+        const generation = calcGenerationRef.current;
         const isDir = file.isDirectory === true;
         const fullPath = file.path
             || (currentPath === '/' ? `/${file.name}` : `${currentPath}/${file.name}`);
         setRefreshingSingle(true);
         try {
             const result = await onCalculateSize?.(fullPath, isDir, isDir);
-            if (calcCancelledRef.current) return;
+            if (generation !== calcGenerationRef.current || calcCancelledRef.current) return;
             if (result) {
                 setSize(result.size || 0);
                 if (isDir) setItemCount(result.count || 0);
             }
         } finally {
-            if (!calcCancelledRef.current) setRefreshingSingle(false);
+            if (generation === calcGenerationRef.current && !calcCancelledRef.current) setRefreshingSingle(false);
         }
     };
 
@@ -267,6 +277,7 @@ function DialogProperties({
 
     const handleRefreshFileTotal = async () => {
         if (refreshingFileTotal || isCalculating) return;
+        const generation = calcGenerationRef.current;
         const paths = (selectedFiles || [])
             .filter((item) => !item.isDirectory)
             .map(selectedFullPath)
@@ -278,22 +289,25 @@ function DialogProperties({
         setRefreshingFileTotal(true);
         try {
             const result = await onCalculateSize?.(paths, false, false);
-            if (!calcCancelledRef.current && result) setSize(result.size || 0);
+            if (generation === calcGenerationRef.current && !calcCancelledRef.current && result) {
+                setSize(result.size || 0);
+            }
         } finally {
-            if (!calcCancelledRef.current) setRefreshingFileTotal(false);
+            if (generation === calcGenerationRef.current && !calcCancelledRef.current) setRefreshingFileTotal(false);
         }
     };
 
     const handleRefreshFolderTotal = async () => {
         if (refreshingFolderTotal || isCalculating || multipleFolderPaths.length === 0) return;
+        const generation = calcGenerationRef.current;
         setRefreshingFolderTotal(true);
         try {
             const result = await onCalculateSize?.(multipleFolderPaths, true, false);
-            if (calcCancelledRef.current) return;
+            if (generation !== calcGenerationRef.current || calcCancelledRef.current) return;
             if (result) setSubSize(result.size || 0);
             setMultipleFolderCalculated(true);
         } finally {
-            if (!calcCancelledRef.current) setRefreshingFolderTotal(false);
+            if (generation === calcGenerationRef.current && !calcCancelledRef.current) setRefreshingFolderTotal(false);
         }
     };
 
@@ -304,27 +318,29 @@ function DialogProperties({
 
     const handleCalcMultipleFolders = async () => {
         if (isCalculating || !multipleFolderPaths || multipleFolderPaths.length === 0) return;
+        const generation = calcGenerationRef.current;
         setIsCalculating(true);
         try {
             const result = await onCalculateSize?.(multipleFolderPaths, true, false);
-            if (calcCancelledRef.current) return;
+            if (generation !== calcGenerationRef.current || calcCancelledRef.current) return;
             if (result) setSubSize(result.size || 0);
             setMultipleFolderCalculated(true);
         } finally {
-            if (!calcCancelledRef.current) setIsCalculating(false);
+            if (generation === calcGenerationRef.current && !calcCancelledRef.current) setIsCalculating(false);
         }
     };
 
     const handleCalcBlankSub = async () => {
         if (isCalculatingSub || !blankFolderPaths || blankFolderPaths.length === 0) return;
+        const generation = calcGenerationRef.current;
         setIsCalculatingSub(true);
         try {
             const result = await onCalculateSize?.(blankFolderPaths, true, false);
-            if (calcCancelledRef.current) return;
+            if (generation !== calcGenerationRef.current || calcCancelledRef.current) return;
             if (result) setSubSize(result.size || 0);
             setBlankSubCalculated(true);
         } finally {
-            if (!calcCancelledRef.current) setIsCalculatingSub(false);
+            if (generation === calcGenerationRef.current && !calcCancelledRef.current) setIsCalculatingSub(false);
         }
     };
 

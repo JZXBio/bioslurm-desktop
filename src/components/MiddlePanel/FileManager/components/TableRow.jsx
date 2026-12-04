@@ -127,11 +127,6 @@ function TableRow({
     if (onContextMenu) onContextMenu(e, file);
   };
 
-  const handleCheckboxChange = (e) => {
-    e.stopPropagation();
-    if (onSelect) onSelect(file.id, e);
-  };
-
   const handleSizeClick = async (e) => {
     e.stopPropagation();
     if (!file.isDirectory) return;
@@ -341,8 +336,18 @@ function TableRow({
         <input
           type="checkbox"
           checked={selected}
-          onChange={handleCheckboxChange}
-          onClick={(e) => e.stopPropagation()}
+          onChange={() => {}}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (onSelect) onSelect(file.id, e, { fromCheckbox: true });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === ' ' || e.key === 'Enter') {
+              e.preventDefault();
+              e.stopPropagation();
+              if (onSelect) onSelect(file.id, e, { fromCheckbox: true });
+            }
+          }}
           className="w-3 h-3 accent-[#4a90d9] cursor-pointer"
         />
       </td>
@@ -414,6 +419,7 @@ function TableRow({
 
 export default React.memo(TableRow, (prevProps, nextProps) => {
   if (prevProps.selected !== nextProps.selected) return false;
+  if (prevProps.onSelect !== nextProps.onSelect) return false;
   if (prevProps.focused !== nextProps.focused) return false;
   if (prevProps.isRenaming !== nextProps.isRenaming) return false;
   if (prevProps.isCut !== nextProps.isCut) return false;

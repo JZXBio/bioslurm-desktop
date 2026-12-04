@@ -16,9 +16,12 @@ function ListView({
   displaySize,
   renamingFile,
   onRename,
+  selectionController,
 }) {
   const containerRef = useRef(null);
   const [selectionBox, setSelectionBox] = useState(null);
+  const selectionBoxRef = useRef(null);
+  const selectionRafRef = useRef(null);
   const [focusedFile, setFocusedFile] = useState(null);
 
   const isDragging = useRef(false);
@@ -45,6 +48,12 @@ function ListView({
 
   const selectedSet = useMemo(() => new Set(selectedFiles), [selectedFiles]);
   const fileIds = useMemo(() => files.map((f) => f.id), [files]);
+  const selectedFilesRef = useRef(selectedFiles);
+  const fileIdsRef = useRef(fileIds);
+  const selectionControllerRef = useRef(selectionController);
+  selectedFilesRef.current = selectedFiles;
+  fileIdsRef.current = fileIds;
+  selectionControllerRef.current = selectionController;
 
   const getFileAtPosition = useCallback((clientX, clientY) => {
     const container = containerRef.current;
@@ -90,71 +99,20 @@ function ListView({
     return selected;
   }, []);
 
-  const handleFileClick = useCallback((fileId, event) => {
+  const handleFileClick = useCallback((fileId, event, options) => {
     if (!fileId || !setSelectedFiles) return;
-
-    if (isDragging.current || hasDragged.current) {
-      return;
-    }
+    if (isDragging.current || hasDragged.current) return;
 
     setFocusedFile(fileId);
     lastHoveredFileRef.current = fileId;
     lastSelectedFileRef.current = fileId;
 
-    if (event?._isRightClick) {
-      if (!selectedSet.has(fileId)) {
-        setSelectedFiles([fileId]);
-        shiftAnchorRef.current = fileId;
-        preShiftSelectionRef.current = [fileId];
-      }
+    if (selectionController?.handleSelect) {
+      selectionController.handleSelect(fileId, event, options);
       return;
     }
-
-    const isCtrl = event?.ctrlKey || event?.metaKey;
-    const isShift = event?.shiftKey;
-
-    if (isShift) {
-      if (shiftAnchorRef.current) {
-        const fromIndex = fileIds.indexOf(shiftAnchorRef.current);
-        const toIndex = fileIds.indexOf(fileId);
-        if (fromIndex !== -1 && toIndex !== -1) {
-          const start = Math.min(fromIndex, toIndex);
-          const end = Math.max(fromIndex, toIndex);
-          const range = fileIds.slice(start, end + 1);
-          const combined = [...new Set([...preShiftSelectionRef.current, ...range])];
-          setSelectedFiles(combined);
-          lastSelectedFileRef.current = fileId;
-        }
-      } else {
-        setSelectedFiles([fileId]);
-        shiftAnchorRef.current = fileId;
-        preShiftSelectionRef.current = [fileId];
-        lastSelectedFileRef.current = fileId;
-      }
-      return;
-    }
-
-    if (isCtrl) {
-      setSelectedFiles(prev => {
-        const newSelection = prev.includes(fileId)
-          ? prev.filter(id => id !== fileId)
-          : [...prev, fileId];
-        if (newSelection.length > 0) {
-          lastSelectedFileRef.current = newSelection[newSelection.length - 1];
-        } else {
-          lastSelectedFileRef.current = fileId;
-        }
-        return newSelection;
-      });
-      shiftAnchorRef.current = fileId;
-      preShiftSelectionRef.current = Array.isArray(selectedFiles) ? [...selectedFiles] : [];
-      return;
-    }
-
     setSelectedFiles([fileId]);
-    shiftAnchorRef.current = fileId;
-    preShiftSelectionRef.current = [fileId];
-  }, [selectedFiles, setSelectedFiles, fileIds, selectedSet]);
+  }, [selectionController, setSelectedFiles]);
 
   const handleFileContextMenu = useCallback((e, file) => {
     e.preventDefault();
@@ -166,19 +124,18 @@ function ListView({
     lastHoveredFileRef.current = file.id;
     lastSelectedFileRef.current = file.id;
 
-    if (!selectedArray.includes(file.id)) {
+    if (selectionController?.selectForContextMenu) {
+      selectionController.selectForContextMenu(file.id, selectedArray.includes(file.id));
+    } else if (!selectedArray.includes(file.id)) {
       setSelectedFiles([file.id]);
       shiftAnchorRef.current = file.id;
       preShiftSelectionRef.current = [file.id];
-      if (onContextMenu) {
-        onContextMenu(e, file, 'file', [file.id]);
-      }
-    } else {
-      if (onContextMenu) {
-        onContextMenu(e, file, 'file', selectedArray);
-      }
     }
-  }, [selectedFiles, setSelectedFiles, onContextMenu]);
+
+    if (onContextMenu) {
+      onContextMenu(e, file, 'file', selectedArray.includes(file.id) ? selectedArray : [file.id]);
+    }
+  }, [selectedFiles, setSelectedFiles, onContextMenu, selectionController]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -196,7 +153,7 @@ function ListView({
       isDragging.current = false;
       hasDragged.current = false;
 
-      dragStartSelection.current = [...selectedFiles];
+      dragStartSelection.current = [...selectedFilesRef.current];
 
       dragStartPos.current = {
         x: e.clientX - rect.left + scrollLeft,
@@ -236,7 +193,13 @@ function ListView({
         const height = Math.abs(currentY - dragStartPos.current.y);
 
         const box = { x, y, width, height };
-        setSelectionBox(box);
+        selectionBoxRef.current = box;
+        if (!selectionRafRef.current) {
+          selectionRafRef.current = requestAnimationFrame(() => {
+            selectionRafRef.current = null;
+            setSelectionBox(selectionBoxRef.current);
+          });
+        }
 
         const selected = getFilesInBox(box);
 
@@ -252,27 +215,22 @@ function ListView({
 
         if (isCtrl) {
           const base = dragStartSelection.current;
-          const toggled = [...base];
-          for (let i = 0; i < selected.length; i++) {
-            const id = selected[i];
-            const idx = toggled.indexOf(id);
-            if (idx >= 0) {
-              toggled.splice(idx, 1);
-            } else {
-              toggled.push(id);
-            }
-          }
-          result = toggled;
+          const boxSet = new Set(selected);
+          const baseSet = new Set(base);
+          result = [
+            ...base.filter((id) => !boxSet.has(id)),
+            ...selected.filter((id) => !baseSet.has(id)),
+          ];
         } else if (isShift && shiftAnchorRef.current) {
-          const anchorIndex = fileIds.indexOf(shiftAnchorRef.current);
+          const anchorIndex = fileIdsRef.current.indexOf(shiftAnchorRef.current);
           if (anchorIndex !== -1) {
-            const selectedIndices = selected.map(id => fileIds.indexOf(id)).filter(idx => idx !== -1);
+            const selectedIndices = selected.map(id => fileIdsRef.current.indexOf(id)).filter(idx => idx !== -1);
             if (selectedIndices.length > 0) {
               const minSelected = Math.min(...selectedIndices);
               const maxSelected = Math.max(...selectedIndices);
               const start = Math.min(anchorIndex, minSelected);
               const end = Math.max(anchorIndex, maxSelected);
-              const range = fileIds.slice(start, end + 1);
+              const range = fileIdsRef.current.slice(start, end + 1);
               const combined = [...new Set([...preShiftSelectionRef.current, ...range])];
               result = combined;
             } else {
@@ -295,49 +253,53 @@ function ListView({
     const onMouseUp = (e) => {
       if (!isMouseDown.current) return;
 
-      if (isDragging.current && selectionBox) {
-        const selected = getFilesInBox(selectionBox);
+      if (isDragging.current && (selectionBoxRef.current || selectionBox)) {
+        const activeBox = selectionBoxRef.current || selectionBox;
+        const selected = getFilesInBox(activeBox);
 
         const isCtrl = e.ctrlKey || e.metaKey;
         const isShift = e.shiftKey;
         let result = [];
 
-        if (isCtrl) {
+        if (selectionControllerRef.current?.applyBoxSelection) {
+          result = selectionControllerRef.current.applyBoxSelection(selected, {
+            shift: isShift,
+            additive: isCtrl,
+            baseSelection: dragStartSelection.current,
+          }) || [];
+        } else {
+          if (isCtrl) {
           const base = dragStartSelection.current;
-          const toggled = [...base];
-          for (let i = 0; i < selected.length; i++) {
-            const id = selected[i];
-            const idx = toggled.indexOf(id);
-            if (idx >= 0) {
-              toggled.splice(idx, 1);
+          const boxSet = new Set(selected);
+          const baseSet = new Set(base);
+          result = [
+            ...base.filter((id) => !boxSet.has(id)),
+            ...selected.filter((id) => !baseSet.has(id)),
+          ];
+          } else if (isShift && shiftAnchorRef.current) {
+            const anchorIndex = fileIdsRef.current.indexOf(shiftAnchorRef.current);
+            if (anchorIndex !== -1) {
+              const selectedIndices = selected.map(id => fileIdsRef.current.indexOf(id)).filter(idx => idx !== -1);
+              if (selectedIndices.length > 0) {
+                const minSelected = Math.min(...selectedIndices);
+                const maxSelected = Math.max(...selectedIndices);
+                const start = Math.min(anchorIndex, minSelected);
+                const end = Math.max(anchorIndex, maxSelected);
+                const range = fileIdsRef.current.slice(start, end + 1);
+                const combined = [...new Set([...preShiftSelectionRef.current, ...range])];
+                result = combined;
+              } else {
+                result = preShiftSelectionRef.current;
+              }
             } else {
-              toggled.push(id);
-            }
-          }
-          result = toggled;
-        } else if (isShift && shiftAnchorRef.current) {
-          const anchorIndex = fileIds.indexOf(shiftAnchorRef.current);
-          if (anchorIndex !== -1) {
-            const selectedIndices = selected.map(id => fileIds.indexOf(id)).filter(idx => idx !== -1);
-            if (selectedIndices.length > 0) {
-              const minSelected = Math.min(...selectedIndices);
-              const maxSelected = Math.max(...selectedIndices);
-              const start = Math.min(anchorIndex, minSelected);
-              const end = Math.max(anchorIndex, maxSelected);
-              const range = fileIds.slice(start, end + 1);
-              const combined = [...new Set([...preShiftSelectionRef.current, ...range])];
-              result = combined;
-            } else {
-              result = preShiftSelectionRef.current;
+              result = selected;
             }
           } else {
             result = selected;
           }
-        } else {
-          result = selected;
-        }
 
-        setSelectedFiles(result);
+          setSelectedFiles(result);
+        }
 
         if (lastHoveredFileRef.current && result.includes(lastHoveredFileRef.current)) {
           setFocusedFile(lastHoveredFileRef.current);
@@ -359,6 +321,11 @@ function ListView({
 
       isMouseDown.current = false;
       isDragging.current = false;
+      if (selectionRafRef.current) {
+        cancelAnimationFrame(selectionRafRef.current);
+        selectionRafRef.current = null;
+      }
+      selectionBoxRef.current = null;
       setSelectionBox(null);
     };
 
@@ -367,11 +334,15 @@ function ListView({
     document.addEventListener('mouseup', onMouseUp);
 
     return () => {
+      if (selectionRafRef.current) {
+        cancelAnimationFrame(selectionRafRef.current);
+        selectionRafRef.current = null;
+      }
       container.removeEventListener('mousedown', onMouseDown);
       document.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mouseup', onMouseUp);
     };
-  }, [getFilesInBox, getFileAtPosition, setSelectedFiles, selectedFiles, fileIds]);
+  }, [getFilesInBox, getFileAtPosition, setSelectedFiles]);
 
   const handleContainerClick = useCallback((e) => {
     if (hasDragged.current) {
@@ -385,13 +356,17 @@ function ListView({
       return;
     }
 
-    setSelectedFiles([]);
-    shiftAnchorRef.current = null;
-    preShiftSelectionRef.current = [];
+    if (selectionController?.clearSelection) {
+      selectionController.clearSelection();
+    } else {
+      setSelectedFiles([]);
+      shiftAnchorRef.current = null;
+      preShiftSelectionRef.current = [];
+    }
     if (lastSelectedFileRef.current) {
       setFocusedFile(lastSelectedFileRef.current);
     }
-  }, [setSelectedFiles]);
+  }, [setSelectedFiles, selectionController]);
 
   if (!files || files.length === 0) {
     return (
