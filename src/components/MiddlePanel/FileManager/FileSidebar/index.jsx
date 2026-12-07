@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileManager/FileSidebar/index.jsx
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { getCurrentUserUuid } from '../../../../services/userService';
 import useFileManagerToastStore from '../../../../store/fileManagerToastStore';
 import { DialogRootContext } from '../dialogs/DialogPortal';   // 🔥 引入
@@ -17,6 +18,7 @@ function FileSidebar({
   isSearchMode = false,
   searchQuery = '',
 }) {
+  const { t, i18n } = useTranslation();
   const [userName, setUserName] = useState('');
   const [copied, setCopied] = useState(false);
   const [width, setWidth] = useState(150);
@@ -180,16 +182,18 @@ function FileSidebar({
   }, []);
 
   const quickPaths = [
-    { label: '家目录', sub: userName || '', path: homeDir },
-    { label: '根目录', sub: '/', path: '/' },
+    { label: t('fileSidebar.home'), sub: userName || '', path: homeDir },
+    { label: t('fileSidebar.root'), sub: '/', path: '/' },
   ];
 
   const isActive = (path) => currentPath === path;
 
   const formatNumber = (num) => {
-    if (num >= 10000) return (num / 10000).toFixed(1) + '万';
-    if (num >= 1000) return (num / 1000).toFixed(1) + '千';
-    return num.toString();
+    try {
+      return new Intl.NumberFormat(i18n.language, { notation: 'compact', maximumFractionDigits: 1 }).format(num);
+    } catch {
+      return String(num);
+    }
   };
 
   const searchResultCount = searchResults.length;
@@ -203,19 +207,19 @@ function FileSidebar({
 
   const handleAddFavorite = async () => {
     if (!userUuid) {
-      useFileManagerToastStore.getState().pushToast('未获取到用户信息，无法添加收藏', 'warning');
+      useFileManagerToastStore.getState().pushToast(t('fileSidebar.noUser'), 'warning');
       return;
     }
     if (!currentPath) return;
 
     if (currentPath === '/' || (homeDir && currentPath === homeDir)) {
-      useFileManagerToastStore.getState().pushToast('该目录已在快速访问中', 'warning');
+      useFileManagerToastStore.getState().pushToast(t('fileSidebar.alreadyQuick'), 'warning');
       return;
     }
 
     const exists = favorites.some((f) => f.path === currentPath);
     if (exists) {
-      useFileManagerToastStore.getState().pushToast(`"${getBaseName(currentPath)}" 已在收藏夹中`, 'warning');
+      useFileManagerToastStore.getState().pushToast(t('fileSidebar.alreadyFavorite', { name: getBaseName(currentPath) }), 'warning');
       return;
     }
 
@@ -228,14 +232,14 @@ function FileSidebar({
 
       if (res && res.success) {
         if (res.existed) {
-          useFileManagerToastStore.getState().pushToast(`"${getBaseName(currentPath)}" 已在收藏夹中`, 'warning');
+          useFileManagerToastStore.getState().pushToast(t('fileSidebar.alreadyFavorite', { name: getBaseName(currentPath) }), 'warning');
         }
         await loadFavorites();
       } else {
-        useFileManagerToastStore.getState().pushToast(res?.error || '添加收藏失败', 'error');
+        useFileManagerToastStore.getState().pushToast(res?.error || t('fileSidebar.addFailed'), 'error');
       }
     } catch (e) {
-      useFileManagerToastStore.getState().pushToast(e.message || '添加收藏异常', 'error');
+      useFileManagerToastStore.getState().pushToast(e.message || t('fileSidebar.addError'), 'error');
     }
   };
 
@@ -247,10 +251,10 @@ function FileSidebar({
       if (res && res.success) {
         setFavorites((prev) => prev.filter((f) => f.id !== fav.id));
       } else {
-        useFileManagerToastStore.getState().pushToast(res?.error || '移除收藏失败', 'error');
+        useFileManagerToastStore.getState().pushToast(res?.error || t('fileSidebar.removeFailed'), 'error');
       }
     } catch (e2) {
-      useFileManagerToastStore.getState().pushToast(e2.message || '移除收藏异常', 'error');
+      useFileManagerToastStore.getState().pushToast(e2.message || t('fileSidebar.removeError'), 'error');
     }
   };
 
@@ -323,7 +327,7 @@ const copyToastContent = copyToastVisible ? (
         animation: 'copyToastPop 0.2s ease-out',
       }}
     >
-      已复制路径
+      {t('fileSidebar.copiedPath')}
 
       <style>{`
         @keyframes copyToastPop {
@@ -343,14 +347,14 @@ const copyToastContent = copyToastVisible ? (
       onDoubleClick={handleDoubleClick}
     >
       <div className="px-3 py-2 text-xs font-semibold text-[#555555] uppercase tracking-wider border-b border-[#d0d0d0] flex-shrink-0 select-none">
-        位置
+        {t('fileSidebar.locations')}
       </div>
 
       {/* ===================== 快速访问 ===================== */}
       <div className="flex-shrink-0 pt-1.5">
         <div className="mb-1">
           <div className="px-3 py-1 text-xs text-[#777777] select-none">
-            快速访问
+            {t('fileSidebar.quickAccess')}
           </div>
           {quickPaths.map((item) => (
             <div
@@ -377,7 +381,7 @@ const copyToastContent = copyToastVisible ? (
       {/* ===================== 收藏夹 ===================== */}
       <div className="flex-shrink min-h-0 flex flex-col">
         <div className="flex-shrink-0 px-3 py-1 text-xs text-[#777777] select-none">
-          收藏夹
+          {t('fileSidebar.favorites')}
         </div>
 
         <div
@@ -388,19 +392,19 @@ const copyToastContent = copyToastVisible ? (
           }`}
           style={{ fontSize: `${Math.round(12 * scale)}px` }}
           onClick={handleAddFavorite}
-          title={currentPath ? `添加: ${currentPath}` : '添加当前文件夹'}
+          title={currentPath ? t('fileSidebar.addTitle', { path: currentPath }) : t('fileSidebar.addCurrent')}
         >
-          <span>添加当前文件夹</span>
+          <span>{t('fileSidebar.addCurrent')}</span>
         </div>
 
         <div className="flex-shrink min-h-0 overflow-y-auto" style={{ maxHeight: '100%' }}>
           {favLoading ? (
             <div className="px-3 py-1.5 text-xs text-[#aaaaaa] select-none">
-              加载中...
+              {t('fileSidebar.loading')}
             </div>
           ) : favorites.length === 0 ? (
             <div className="px-3 py-1.5 text-xs text-[#aaaaaa] select-none">
-              空
+              {t('fileSidebar.empty')}
             </div>
           ) : (
             favorites.map((fav, index) => {
@@ -440,7 +444,7 @@ const copyToastContent = copyToastVisible ? (
                   <span
                     className="ml-2 text-[#999999] hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
                     onClick={(e) => handleRemoveFavorite(e, fav)}
-                    title="移除收藏"
+                    title={t('fileSidebar.removeTitle')}
                   >
                     ✕
                   </span>
@@ -454,7 +458,7 @@ const copyToastContent = copyToastVisible ? (
       {/* ===================== 当前位置 ===================== */}
       <div className="flex-shrink-0 border-t border-[#d0d0d0]">
         <div className="px-3 py-1 text-xs text-[#777777] select-none">
-          当前位置
+          {t('fileSidebar.currentLocation')}
         </div>
 
         <div
@@ -462,7 +466,7 @@ const copyToastContent = copyToastVisible ? (
                      transition-colors hover:bg-[#e0e0e0] group relative leading-tight"
           style={{ fontSize: `${Math.round(12 * scale)}px` }}
           onClick={handleCopyPath}
-          title={`点击复制路径\n${currentPath}`}
+          title={t('fileSidebar.copyTitle', { path: currentPath })}
         >
           <span
             className="group-hover:text-[#4a90d9]"
@@ -480,7 +484,7 @@ const copyToastContent = copyToastVisible ? (
               className="text-[10px] text-[#4a90d9] opacity-0 group-hover:opacity-100
                          transition-opacity whitespace-nowrap ml-1"
             >
-              {copied ? '✅ 已复制' : '📋 复制'}
+              {copied ? t('fileSidebar.copied') : t('fileSidebar.copy')}
             </span>
           </span>
         </div>
@@ -489,7 +493,7 @@ const copyToastContent = copyToastVisible ? (
           className="px-3 py-1.5 text-xs text-[#888888] select-none leading-tight"
           style={{ fontSize: `${Math.round(12 * scale)}px` }}
         >
-          共 {formatNumber(totalCount)} 项
+          {t('fileSidebar.totalItems', { count: formatNumber(totalCount) })}
         </div>
 
         {isSearchMode && searchQuery.trim() !== '' && (
@@ -497,7 +501,7 @@ const copyToastContent = copyToastVisible ? (
             className="px-3 py-1 text-xs text-blue-400 select-none leading-tight pb-2"
             style={{ fontSize: `${Math.round(12 * scale)}px` }}
           >
-            🔍 搜索结果 {formatNumber(searchResultCount)} 项
+            {t('fileSidebar.searchResults', { count: formatNumber(searchResultCount) })}
           </div>
         )}
       </div>

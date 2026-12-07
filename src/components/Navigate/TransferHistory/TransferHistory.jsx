@@ -1,11 +1,14 @@
 // src/components/Navigate/TransferHistory/TransferHistory.jsx
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../i18n';
 import TransferHistoryToolbar from './TransferHistoryToolbar';
 import TransferHistoryList from './TransferHistoryList';
 import TransferHistoryToast from './TransferHistoryToast';
 import useTransferHistoryToastStore from '../../../store/transferHistoryToastStore';
 
 function TransferHistory({ visible, active, onClose, server }) {
+    const { t } = useTranslation();
     const [rows, setRows] = useState([]);              // 🔥 扁平行
     const [stats, setStats] = useState({});
     const [loading, setLoading] = useState(false);
@@ -23,10 +26,10 @@ function TransferHistory({ visible, active, onClose, server }) {
         return new Promise((resolve) => {
             confirmResolveRef.current = resolve;
             setConfirmState({
-                title: options.title || '确认操作',
+                title: options.title || t('transferHistory.confirmAction'),
                 message: options.message || '',
-                confirmText: options.confirmText || '确认',
-                cancelText: options.cancelText || '取消',
+                confirmText: options.confirmText || t('transferHistory.confirm'),
+                cancelText: options.cancelText || t('transferHistory.cancel'),
                 danger: !!options.danger,
             });
         });
@@ -50,10 +53,10 @@ function TransferHistory({ visible, active, onClose, server }) {
                 setRows(res.rows || []);
                 setStats(res.stats || {});
             } else {
-                toast.pushToast(res.error || '加载失败', 'error');
+                toast.pushToast(res.error || t('transferHistory.loadFailed'), 'error');
             }
         } catch (e) {
-            toast.pushToast(e.message || '加载异常', 'error');
+            toast.pushToast(e.message || t('transferHistory.loadError'), 'error');
         } finally {
             setLoading(false);
         }
@@ -98,10 +101,10 @@ function TransferHistory({ visible, active, onClose, server }) {
     // ============================================================
     const handleDelete = useCallback(async (taskId) => {
         const ok = await confirm({
-            title: '彻底删除记录',
-            message: '将从数据库中永久删除该任务及其全部文件记录，不可恢复。',
-            confirmText: '删除',
-            cancelText: '取消',
+            title: t('transferHistory.deleteForever'),
+            message: t('transferHistory.deleteForeverMsg'),
+            confirmText: t('transferHistory.delete'),
+            cancelText: t('transferHistory.cancel'),
             danger: true,
         });
         if (!ok) return;
@@ -114,9 +117,9 @@ function TransferHistory({ visible, active, onClose, server }) {
                 next.delete(taskId);
                 return next;
             });
-            toast.pushToast('已删除', 'success');
+            toast.pushToast(t('transferHistory.deleted'), 'success');
         } else {
-            toast.pushToast(res.error || '删除失败', 'error');
+            toast.pushToast(res.error || t('transferHistory.deleteFailed'), 'error');
         }
     }, [confirm, toast]);
 
@@ -128,10 +131,10 @@ function TransferHistory({ visible, active, onClose, server }) {
         if (ids.length === 0) return;
 
         const ok = await confirm({
-            title: '删除选中记录',
-            message: `将从数据库中永久删除 ${ids.length} 条任务记录，不可恢复。`,
-            confirmText: '删除',
-            cancelText: '取消',
+            title: t('transferHistory.deleteSelected'),
+            message: t('transferHistory.deleteSelectedMsg', { count: ids.length }),
+            confirmText: t('transferHistory.delete'),
+            cancelText: t('transferHistory.cancel'),
             danger: true,
         });
         if (!ok) return;
@@ -141,9 +144,9 @@ function TransferHistory({ visible, active, onClose, server }) {
             const idSet = new Set(ids);
             setRows((prev) => prev.filter((r) => !idSet.has(r.task_id)));
             setSelectedTaskIds(new Set());
-            toast.pushToast(`已删除 ${res.deleted} 条`, 'success');
+            toast.pushToast(t('transferHistory.deletedCount', { count: res.deleted }), 'success');
         } else {
-            toast.pushToast(res.error || '删除失败', 'error');
+            toast.pushToast(res.error || t('transferHistory.deleteFailed'), 'error');
         }
     }, [selectedTaskIds, confirm, toast]);
 
@@ -154,10 +157,10 @@ function TransferHistory({ visible, active, onClose, server }) {
         if (uniqueTaskIds.length === 0) return;
 
         const ok = await confirm({
-            title: '⚠️ 清空全部历史',
-            message: `将永久删除 ${uniqueTaskIds.length} 条任务及其全部文件记录，不可恢复。`,
-            confirmText: '全部删除',
-            cancelText: '取消',
+            title: t('transferHistory.clearAll'),
+            message: t('transferHistory.clearAllMsg', { count: uniqueTaskIds.length }),
+            confirmText: t('transferHistory.deleteAll'),
+            cancelText: t('transferHistory.cancel'),
             danger: true,
         });
         if (!ok) return;
@@ -167,9 +170,9 @@ function TransferHistory({ visible, active, onClose, server }) {
             setRows([]);
             setStats({});
             setSelectedTaskIds(new Set());
-            toast.pushToast(`已删除 ${res.deleted} 条记录`, 'success');
+            toast.pushToast(t('transferHistory.deletedRecords', { count: res.deleted }), 'success');
         } else {
-            toast.pushToast(res.error || '清空失败', 'error');
+            toast.pushToast(res.error || t('transferHistory.clearFailed'), 'error');
         }
     }, [uniqueTaskIds.length, confirm, toast]);
 
@@ -180,7 +183,7 @@ function TransferHistory({ visible, active, onClose, server }) {
 
     const serverLabel = server
         ? `${server.username || ''}@${server.host || ''}`
-        : '当前服务器';
+        : t('transferHistory.currentServer');
 
     return (
         <div className="flex-1 flex flex-col overflow-hidden h-full bg-[#fafafa] relative select-none">

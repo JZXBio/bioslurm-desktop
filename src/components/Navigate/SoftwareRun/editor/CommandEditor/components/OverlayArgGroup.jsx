@@ -7,6 +7,7 @@ import {
     ARG_GROUP_NOTE_ALWAYS_MAX_WIDTH,
     ARG_GROUP_NOTE_TOOLTIP_MAX_WIDTH,
 } from '../constants';
+import i18n from '../../../../../../i18n';
 
 export default function OverlayArgGroup({
     argGroups,
@@ -164,7 +165,7 @@ export default function OverlayArgGroup({
                             >
                                 {/* 第一排 */}
                                 <div className="flex items-center gap-1 text-[11px]">
-                                    <span className="text-gray-500 shrink-0">备注显示：</span>
+                                    <span className="text-gray-500 shrink-0">{i18n.t('commandEditorComponents.noteDisplay')}</span>
                                     <button
                                         onMouseDown={(e) => e.preventDefault()}
                                         onClick={() => updateTagField(g.id, 'noteMode', 'always')}
@@ -174,7 +175,7 @@ export default function OverlayArgGroup({
                                                 : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
                                         }`}
                                     >
-                                        常显
+                                        {i18n.t('finalUi.alwaysShow')}
                                     </button>
                                     <button
                                         onMouseDown={(e) => e.preventDefault()}
@@ -185,7 +186,7 @@ export default function OverlayArgGroup({
                                                 : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
                                         }`}
                                     >
-                                        悬停显示
+                                        {i18n.t('finalUi.hoverShow')}
                                     </button>
 
                                     <button
@@ -199,9 +200,9 @@ export default function OverlayArgGroup({
                                                    text-[#b03030] bg-transparent border border-transparent
                                                    hover:bg-[#f7e6e6] hover:border-[#e6c8c8] hover:text-[#8b1f1f]
                                                    transition-colors text-[10px] font-medium shrink-0"
-                                        title="删除此参数划线备注（不影响文字内容）"
+                                        title={i18n.t('commandEditorComponents.deleteNoteTitle')}
                                     >
-                                        删除
+                                        {i18n.t('finalUi.deleteLabel')}
                                     </button>
                                 </div>
 
@@ -229,7 +230,7 @@ export default function OverlayArgGroup({
                                                 commitArgGroupNote();
                                             }, 100);
                                         }}
-                                        placeholder="添加备注…"
+                                        placeholder={i18n.t('commandEditorComponents.addNotePlaceholder')}
                                         className="border border-[#006699] rounded px-1.5 py-0.5 text-[13px]
                                                    text-[#006699] bg-white focus:outline-none"
                                         style={{ width: 200 }}
@@ -243,7 +244,7 @@ export default function OverlayArgGroup({
                                         }}
                                         className="w-5 h-5 flex items-center justify-center rounded
                                                    bg-gray-200 hover:bg-gray-300 text-gray-600 text-[11px] font-bold shrink-0"
-                                        title="关闭编辑（保存备注）"
+                                        title={i18n.t('commandEditorComponents.closeSave')}
                                     >
                                         ✕
                                     </button>

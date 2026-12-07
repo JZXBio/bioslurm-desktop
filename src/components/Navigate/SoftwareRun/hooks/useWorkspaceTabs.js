@@ -1,5 +1,6 @@
 // src/components/Navigate/SoftwareBase/hooks/useWorkspaceTabs.js
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import useSoftwareCommandStore from '../../../../store/softwareCommandStore';
 import { findNodeById, findNodePathWithIds } from '../utils/tree';
 
@@ -85,6 +86,7 @@ export function useWorkspaceTabs({
     onHistoryRename,
     onToast,
 }) {
+    const { t } = useTranslation();
     const [editorTabs, setEditorTabs] = useState([]);
     const [activeTabId, setActiveTabId] = useState(null);
     const [highlightSaveTabId, setHighlightSaveTabId] = useState(null);
@@ -160,11 +162,11 @@ export function useWorkspaceTabs({
         } catch (_) { /* ignore */ }
         const tabKey = (rootFlowId || nodeId)
             ? `${rootFlowId || ''}::${nodeId || ''}`
-            : `new::${title || '未命名'}::${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            : `new::${title || t('workspaceTabs.untitled')}::${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
         const finalSegments = (Array.isArray(segments) && segments.length > 0)
             ? segments
-            : (path || [title || '未命名']).map((name, i, arr) => ({
+            : (path || [title || t('workspaceTabs.untitled')]).map((name, i, arr) => ({
                 name,
                 nodeId: i === arr.length - 1 ? nodeId : null,
                 kind: i === arr.length - 1 ? kind : 'flow',
@@ -203,7 +205,7 @@ export function useWorkspaceTabs({
                 kind,
                 rootFlowId,
                 nodeId,
-                title: title || editData?.name || (kind === 'flow' ? '未命名流程' : '未命名命令'),
+                title: title || editData?.name || (kind === 'flow' ? t('workspaceTabs.untitledFlow') : t('workspaceTabs.untitledCommand')),
                 editData,
                 path: path || null,
                 segments: finalSegments,
@@ -267,7 +269,7 @@ export function useWorkspaceTabs({
                 if (isCancelled) return;
 
                 if (!res?.success || !res.record) {
-                    showToast('该根流程/命令已被删除');
+                    showToast(t('workspaceTabs.rootDeleted'));
                     setEditorTabs(prev => prev.filter(t => t.id !== currentTab.id));
                     if (activeTabIdRef.current === currentTab.id) setActiveTabId(null);
                     return;
@@ -279,7 +281,7 @@ export function useWorkspaceTabs({
                 if (currentTab.nodeId) {
                     const targetNode = findNodeById(rootRec.content_json.nodes, currentTab.nodeId);
                     if (!targetNode) {
-                        showToast('该节点已被从其父节点中移除，无法继续编辑');
+                        showToast(t('workspaceTabs.parentRemoved'));
                         setEditorTabs(prev => prev.filter(t => t.id !== currentTab.id));
                         if (activeTabIdRef.current === currentTab.id) setActiveTabId(null);
                         return;
@@ -447,14 +449,14 @@ export function useWorkspaceTabs({
             kind: 'command',
             rootFlowId: null,
             nodeId: null,
-            title: '新建命令',
+            title: t('workspaceTabs.newCommand'),
             editData: {
                 id: '', name: '', category: '', kind: 'command',
                 raw_command: '', tags: [], placeholders: [],
                 inputList: [], outputList: [], scripts: [],
             },
-            path: ['新建命令'],
-            segments: [{ name: '新建命令', nodeId: null, kind: 'command' }],
+            path: [t('workspaceTabs.newCommand')],
+            segments: [{ name: t('workspaceTabs.newCommand'), nodeId: null, kind: 'command' }],
         });
     }, [openEditorTab]);
 
@@ -463,14 +465,14 @@ export function useWorkspaceTabs({
             kind: 'flow',
             rootFlowId: null,
             nodeId: null,
-            title: '新建流程',
+            title: t('workspaceTabs.newFlow'),
             editData: {
                 id: '', name: '', category: '', kind: 'flow',
                 nodes: [], edges: [], script_header: 'set -euo pipefail',
                 placeholders: [], inputList: [], outputList: [],
             },
-            path: ['新建流程'],
-            segments: [{ name: '新建流程', nodeId: null, kind: 'flow' }],
+            path: [t('workspaceTabs.newFlow')],
+            segments: [{ name: t('workspaceTabs.newFlow'), nodeId: null, kind: 'flow' }],
         });
     }, [openEditorTab]);
 
@@ -480,7 +482,7 @@ export function useWorkspaceTabs({
     const openFlowFromList = useCallback(async (flowId, nodeId = null) => {
         const res = await window.electronAPI.softwareCommandGet(flowId);
         if (!res?.success || !res.record) {
-            showToast('该流程已被删除');
+            showToast(t('workspaceTabs.flowDeleted'));
             return;
         }
         const rec = res.record;
@@ -492,7 +494,7 @@ export function useWorkspaceTabs({
             ]);
 
             if (!pathSegments) {
-                showToast('该节点已被从流程中移除');
+                showToast(t('workspaceTabs.nodeRemoved'));
                 return;
             }
 
@@ -506,7 +508,7 @@ export function useWorkspaceTabs({
                     ? 'flow' : 'command',
                 rootFlowId: flowId,
                 nodeId,
-                title: targetNode.snapshot?.name || '未命名',
+                title: targetNode.snapshot?.name || t('workspaceTabs.untitled'),
                 editData: { ...targetNode.snapshot, _nodeId: nodeId, _rootFlowId: flowId },
                 path: pathSegments.map(s => s.name),
                 segments: pathSegments,
@@ -531,7 +533,7 @@ export function useWorkspaceTabs({
     const openCommandFromList = useCallback(async (commandId, nodeId = null) => {
         const res = await window.electronAPI.softwareCommandGet(commandId);
         if (!res?.success || !res.record) {
-            showToast('该命令已被删除');
+            showToast(t('workspaceTabs.commandDeleted'));
             return;
         }
         const rec = res.record;
@@ -543,7 +545,7 @@ export function useWorkspaceTabs({
             ]);
 
             if (!pathSegments) {
-                showToast('该节点已被从流程中移除');
+                showToast(t('workspaceTabs.nodeRemoved'));
                 return;
             }
 
@@ -556,7 +558,7 @@ export function useWorkspaceTabs({
                 kind: 'command',
                 rootFlowId: commandId,
                 nodeId,
-                title: targetNode.snapshot?.name || '未命名',
+                title: targetNode.snapshot?.name || t('workspaceTabs.untitled'),
                 editData: { ...targetNode.snapshot, _nodeId: nodeId, _rootFlowId: commandId },
                 path: pathSegments.map(s => s.name),
                 segments: pathSegments,
@@ -605,7 +607,7 @@ export function useWorkspaceTabs({
             if (!nodeId) return;
 
             if (!rootFlowId) {
-                showToast('请先保存父流程，再编辑内部节点');
+                showToast(t('workspaceTabs.saveParentFirst'));
                 const activeTab = editorTabsRef.current.find(t => t.id === activeTabIdRef.current);
                 if (activeTab?.id) triggerHighlightSave(activeTab.id);
                 return;
@@ -631,7 +633,7 @@ export function useWorkspaceTabs({
 
             if (memoryNode && dbNode) {
                 const rootKind = aRecord?.content_json?.kind === 'flow' ? 'flow' : 'command';
-                const rootName = aRecord?.name || '未命名';
+                const rootName = aRecord?.name || t('workspaceTabs.untitled');
                 let pathSegments = findNodePathWithIds(aRecord.content_json.nodes, nodeId, [
                     { name: rootName, nodeId: null, kind: rootKind },
                 ]) || [{ name: rootName, nodeId: null, kind: rootKind }];
@@ -642,7 +644,7 @@ export function useWorkspaceTabs({
                     kind,
                     rootFlowId,
                     nodeId,
-                    title: memoryNode.snapshot?.name || dbNode.snapshot?.name || '未命名',
+                    title: memoryNode.snapshot?.name || dbNode.snapshot?.name || t('workspaceTabs.untitled'),
                     editData: { ...memoryNode.snapshot, _nodeId: nodeId, _rootFlowId: rootFlowId },
                     path: pathSegments.map(s => s.name),
                     segments: pathSegments,
@@ -651,13 +653,13 @@ export function useWorkspaceTabs({
             }
 
             if (memoryNode && !dbNode) {
-                showToast('当前画布未真正包含此组件，请先保存');
+                showToast(t('workspaceTabs.canvasMissing'));
                 if (activeTab?.id) triggerHighlightSave(activeTab.id);
                 return;
             }
             if (!memoryNode && dbNode) {
                 const rootKind = aRecord?.content_json?.kind === 'flow' ? 'flow' : 'command';
-                const rootName = aRecord?.name || '未命名';
+                const rootName = aRecord?.name || t('workspaceTabs.untitled');
                 let pathSegments = findNodePathWithIds(aRecord.content_json.nodes, nodeId, [
                     { name: rootName, nodeId: null, kind: rootKind },
                 ]) || [{ name: rootName, nodeId: null, kind: rootKind }];
@@ -668,7 +670,7 @@ export function useWorkspaceTabs({
                     kind,
                     rootFlowId,
                     nodeId,
-                    title: dbNode.snapshot?.name || '未命名',
+                    title: dbNode.snapshot?.name || t('workspaceTabs.untitled'),
                     editData: { ...dbNode.snapshot, _nodeId: nodeId, _rootFlowId: rootFlowId },
                     path: pathSegments.map(s => s.name),
                     segments: pathSegments,
@@ -676,7 +678,7 @@ export function useWorkspaceTabs({
                 return;
             }
 
-            showToast('该节点已被从流程中移除');
+            showToast(t('workspaceTabs.nodeRemoved'));
         };
 
         window.addEventListener('bioslurm-workspace-open-child', handleOpenChild);
@@ -691,9 +693,9 @@ export function useWorkspaceTabs({
 
         if (!record.nodeId) {
             const targetId = (record.rootId || record.rootFlowId);
-            if (!targetId) return showToast('历史记录缺少根 id，无法打开');
+            if (!targetId) return showToast(t('workspaceTabs.historyNoRoot'));
             const res = await window.electronAPI.softwareCommandGet(targetId);
-            if (!res?.success || !res.record) return showToast('目标已被删除，无法打开');
+            if (!res?.success || !res.record) return showToast(t('workspaceTabs.targetDeleted'));
             const rec = res.record;
 
             openEditorTab({
@@ -710,18 +712,18 @@ export function useWorkspaceTabs({
         }
 
         const rootId = (record.rootId || record.rootFlowId);
-        if (!rootId) return showToast('历史记录缺少根 id，无法打开');
+        if (!rootId) return showToast(t('workspaceTabs.historyNoRoot'));
         const res = await window.electronAPI.softwareCommandGet(rootId);
-        if (!res?.success || !res.record) return showToast('根流程已被删除，无法打开');
+        if (!res?.success || !res.record) return showToast(t('workspaceTabs.rootFlowDeleted'));
         const aContent = res.record.content_json;
         const targetNode = findNodeById(aContent.nodes, record.nodeId);
-        if (!targetNode) return showToast('该节点已被从流程中移除，无法打开');
+        if (!targetNode) return showToast(t('workspaceTabs.nodeRemovedOpen'));
 
         openEditorTab({
             kind: record.kind,
             rootFlowId: rootId,
             nodeId: record.nodeId,
-            title: targetNode.snapshot?.name || record.title || '未命名',
+            title: targetNode.snapshot?.name || record.title || t('workspaceTabs.untitled'),
             editData: { ...targetNode.snapshot, _nodeId: record.nodeId, _rootFlowId: rootId },
             path: record.path,
             segments: record.segments,
@@ -736,9 +738,9 @@ export function useWorkspaceTabs({
 
         if (seg.nodeId === null) {
             const targetId = (record.rootId || record.rootFlowId);
-            if (!targetId) return showToast('历史记录缺少根 id，无法打开');
+            if (!targetId) return showToast(t('workspaceTabs.historyNoRoot'));
             const res = await window.electronAPI.softwareCommandGet(targetId);
-            if (!res?.success || !res.record) return showToast('目标已被删除，无法打开');
+            if (!res?.success || !res.record) return showToast(t('workspaceTabs.targetDeleted'));
             const rec = res.record;
             const rootKind = rec.content_json?.kind === 'flow' ? 'flow' : 'command';
 
@@ -756,12 +758,12 @@ export function useWorkspaceTabs({
         }
 
         const rootId = (record.rootId || record.rootFlowId);
-        if (!rootId) return showToast('历史记录缺少根 id，无法打开');
+        if (!rootId) return showToast(t('workspaceTabs.historyNoRoot'));
         const res = await window.electronAPI.softwareCommandGet(rootId);
-        if (!res?.success || !res.record) return showToast('根流程已被删除，无法打开');
+        if (!res?.success || !res.record) return showToast(t('workspaceTabs.rootFlowDeleted'));
         const aContent = res.record.content_json;
         const targetNode = findNodeById(aContent.nodes, seg.nodeId);
-        if (!targetNode) return showToast('该节点已被从流程中移除，无法打开');
+        if (!targetNode) return showToast(t('workspaceTabs.nodeRemovedOpen'));
 
         const subSegments = record.segments.slice(0, segIdx + 1);
         const subPathNames = subSegments.map(s => s.name);
@@ -853,7 +855,7 @@ export function useWorkspaceTabs({
         // 节点保存走的是裸 IPC（不经过 store），这里补一次列表刷新
         try { fetchCommands?.(); } catch (_) {}
 
-        const newName = savedInfo.name || tab.title || '未命名';
+        const newName = savedInfo.name || tab.title || t('workspaceTabs.untitled');
         const rootId = tab.rootFlowId || savedInfo.id;
         // 节点保存时 content_json 是“这个节点自己的内容”，
         // root_content_json 才是更新后的整棵父流程内容。

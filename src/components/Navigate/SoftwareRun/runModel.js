@@ -1,31 +1,34 @@
+import i18n from '../../../i18n';
+
 export const STATUS_META = {
-    pending: { label: '未开始', cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' },
-    preparing: { label: '准备中', cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' },
-    running: { label: '运行中', cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' },
-    pausing: { label: '暂停中', cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' },
-    paused: { label: '已暂停', cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' },
-    resuming: { label: '恢复中', cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' },
-    canceling: { label: '取消中', cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' },
-    unknown: { label: '连接中断', cls: 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]' },
-    completed: { label: '完成', cls: 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]' },
-    terminated: { label: '终止', cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' },
-    canceled: { label: '已取消', cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' },
-    failed: { label: '失败', cls: 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]' },
+    pending: { get label() { return i18n.t('softwareRunStatus.pending'); }, cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' },
+    preparing: { get label() { return i18n.t('softwareRunStatus.preparing'); }, cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' },
+    running: { get label() { return i18n.t('softwareRunStatus.running'); }, cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' },
+    retrying: { get label() { return i18n.t('softwareRunStatus.retrying'); }, cls: 'bg-[#fff7e8] text-[#a66a12] border-[#f1d7ab]' },
+    pausing: { get label() { return i18n.t('softwareRunStatus.pausing'); }, cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' },
+    paused: { get label() { return i18n.t('softwareRunStatus.paused'); }, cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' },
+    resuming: { get label() { return i18n.t('softwareRunStatus.resuming'); }, cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' },
+    canceling: { get label() { return i18n.t('softwareRunStatus.canceling'); }, cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' },
+    unknown: { get label() { return i18n.t('softwareRunStatus.unknown'); }, cls: 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]' },
+    completed: { get label() { return i18n.t('softwareRunStatus.completed'); }, cls: 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]' },
+    terminated: { get label() { return i18n.t('softwareRunStatus.terminated'); }, cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' },
+    canceled: { get label() { return i18n.t('softwareRunStatus.canceled'); }, cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' },
+    failed: { get label() { return i18n.t('softwareRunStatus.failed'); }, cls: 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]' },
 };
 
 export const RUN_TABS = [
-    { value: 'all', label: '全部' },
-    { value: 'pending', label: '未开始' },
-    { value: 'running', label: '进行中' },
-    { value: 'completed', label: '已完成' },
+    { value: 'all', get label() { return i18n.t('softwareRunStatus.tabAll'); } },
+    { value: 'pending', get label() { return i18n.t('softwareRunStatus.tabPending'); } },
+    { value: 'running', get label() { return i18n.t('softwareRunStatus.tabRunning'); } },
+    { value: 'completed', get label() { return i18n.t('softwareRunStatus.tabCompleted'); } },
 ];
 
 export const RUN_STEPS = [
-    [1, '基础信息'],
-    [2, '命令流程'],
-    [3, '输入参数'],
-    [4, '运行方式'],
-    [5, '备注'],
+    { value: 1, get label() { return i18n.t('softwareRunStatus.stepBase'); } },
+    { value: 2, get label() { return i18n.t('softwareRunStatus.stepFlow'); } },
+    { value: 3, get label() { return i18n.t('softwareRunStatus.stepInputs'); } },
+    { value: 4, get label() { return i18n.t('softwareRunStatus.stepMode'); } },
+    { value: 5, get label() { return i18n.t('softwareRunStatus.stepNote'); } },
 ];
 
 let runDirReady = '';
@@ -91,7 +94,7 @@ export function matrixParseError(parsed) {
     if (!parsed || parsed.columns <= 0 || parsed.consistent) return '';
     const counts = parsed.columnCounts.slice(0, 10).join(' / ');
     const suffix = parsed.columnCounts.length > 10 ? ' ...' : '';
-    return `各行列数不一致：${counts}${suffix} 列`;
+    return i18n.t('softwareRunStatus.columnsMismatch', { counts, suffix });
 }
 
 export function shellSingleQuote(value) {
@@ -202,7 +205,7 @@ export function compareSoftwareOptions(a, b) {
 export function placeholderDisplayText(info = {}) {
     const mode = info?.mode || 'free';
     let choices = Array.isArray(info?.choices) ? info.choices : [];
-    const label = (value) => (value === '__EMPTY__' ? '<空值>' : value === '__UNSELECTED__' ? '<未选择>' : value);
+    const label = (value) => (value === '__EMPTY__' ? i18n.t('softwareRunStatus.emptyValue') : value === '__UNSELECTED__' ? i18n.t('softwareRunStatus.unselected') : value);
     if (mode === 'auto_match') {
         const rank = (value) => (value === '__EMPTY__' ? 2 : value === '__UNSELECTED__' ? 3 : 1);
         choices = [...choices].sort((a, b) => {
@@ -212,8 +215,8 @@ export function placeholderDisplayText(info = {}) {
         });
     }
     if (mode === 'free') return info?.display || '';
-    if (mode === 'auto_match') return choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
-    return `{ ${choices.length ? choices.map(label).join(' / ') : '<未选择>'} }`;
+    if (mode === 'auto_match') return choices.length ? `[ ${choices.map(label).join(' / ')} ]` : `[ ${i18n.t('softwareRunStatus.unselected')} ]`;
+    return `{ ${choices.length ? choices.map(label).join(' / ') : i18n.t('softwareRunStatus.unselected')} }`;
 }
 
 export function collectFlowInputFields(content) {

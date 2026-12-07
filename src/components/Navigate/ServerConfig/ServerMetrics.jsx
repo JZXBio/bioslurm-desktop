@@ -1,5 +1,7 @@
 // src/components/Navigate/ServerConfig/ServerMetrics.jsx
 import { useLayoutEffect, useRef, useState } from 'react';
+import i18n from '../../../i18n';
+import { useTranslation } from 'react-i18next';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { formatMetricBytes, formatRate } from './metrics';
 
@@ -27,7 +29,8 @@ function MetricCard({ label, value, hint, children }) {
 }
 
 export function SystemMetricsContent({ metrics }) {
-    if (!metrics) return <div className="text-[11px] text-[#999]">暂无实时指标</div>;
+    const { t } = useTranslation();
+    if (!metrics) return <div className="text-[11px] text-[#999]">{t('serverMetrics.noMetrics')}</div>;
     const { memory, load, cpu } = metrics;
     const uptimeHours = Math.floor((Number(metrics.uptimeSeconds) || 0) / 3600);
     const uptimeDays = Math.floor(uptimeHours / 24);
@@ -36,35 +39,35 @@ export function SystemMetricsContent({ metrics }) {
         <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                 <MetricCard
-                    label="内存"
+                    label={t('serverMetrics.memory')}
                     value={`${memory?.usedPercent ?? 0}%`}
-                    hint={`可用 ${formatMetricBytes(memory?.available)} / ${formatMetricBytes(memory?.total)} · Cache ${formatMetricBytes(memory?.cached)}${memory?.swapTotal ? ` · Swap ${memory.swapPercent}%` : ''}`}
+                    hint={t('serverMetrics.memoryHint', { available: formatMetricBytes(memory?.available), total: formatMetricBytes(memory?.total), cached: formatMetricBytes(memory?.cached), swap: memory?.swapTotal ? t('serverMetrics.swap', { percent: memory.swapPercent }) : '' })}
                 >
                     <div className="mt-1"><UsageBar percent={memory?.usedPercent} /></div>
                 </MetricCard>
                 <MetricCard
-                    label="CPU 使用率"
+                    label={t('serverMetrics.cpuUsage')}
                     value={`${cpu?.usage ?? 0}%`}
-                    hint={`iowait ${cpu?.iowait ?? 0}% · ${cpu?.cores?.length || 0} 核`}
+                    hint={t('serverMetrics.cpuHint', { iowait: cpu?.iowait ?? 0, cores: cpu?.cores?.length || 0 })}
                 >
                     <div className="mt-1"><UsageBar percent={cpu?.usage} /></div>
                 </MetricCard>
                 <MetricCard
-                    label="系统负载"
+                    label={t('serverMetrics.load')}
                     value={`${load?.one ?? 0} / ${load?.five ?? 0} / ${load?.fifteen ?? 0}`}
-                    hint={`运行 ${load?.running || 0}/${load?.processes || 0} · 1/5/15 分钟`}
+                    hint={t('serverMetrics.loadHint', { running: load?.running || 0, processes: load?.processes || 0 })}
                 />
                 <MetricCard
-                    label="运行时间"
-                    value={uptimeDays > 0 ? `${uptimeDays} 天` : `${uptimeHours} 小时`}
-                    hint={uptimeDays > 0 ? `${uptimeHours % 24} 小时` : ''}
+                    label={t('serverMetrics.uptime')}
+                    value={uptimeDays > 0 ? t('serverMetrics.uptimeDays', { days: uptimeDays }) : t('serverMetrics.uptimeHours', { hours: uptimeHours })}
+                    hint={uptimeDays > 0 ? t('serverMetrics.uptimeHours', { hours: uptimeHours % 24 }) : ''}
                 />
             </div>
             {cpu?.cores?.length > 0 && (
                 <div>
                     <div className="flex items-center gap-2 mb-1 text-[11px] text-[#666]">
-                        <span>每核 CPU 使用率</span>
-                        <span className="text-[#999]">最高 {maxCore}% · 共 {cpu.cores.length} 核</span>
+                        <span>{t('serverMetrics.perCore')}</span>
+                        <span className="text-[#999]">{t('serverMetrics.perCoreHint', { max: maxCore, cores: cpu.cores.length })}</span>
                     </div>
                     <div className="flex flex-wrap gap-1 max-h-[200px] overflow-y-auto thin-scrollbar pr-1">
                         {cpu.cores.map((core) => {
@@ -101,12 +104,13 @@ export function SystemMetricsContent({ metrics }) {
 }
 
 export function NetworkMetricsContent({ metrics }) {
+    const { t } = useTranslation();
     const interfaces = metrics?.interfaces || [];
-    if (interfaces.length === 0) return <div className="text-[11px] text-[#999]">无法读取 /proc/net/dev</div>;
+    if (interfaces.length === 0) return <div className="text-[11px] text-[#999]">{t('serverMetrics.noNetDev')}</div>;
     return (
         <div className="overflow-x-auto">
             <div className="grid grid-cols-[minmax(0,1fr)_90px_90px_100px_100px] gap-2 px-2 py-1 bg-[#fafafa] text-[11px] text-[#888]">
-                <span>网卡</span><span>接收</span><span>发送</span><span>错误/丢包</span><span>链路</span>
+                <span>{t('serverMetrics.nic')}</span><span>{t('serverMetrics.receive')}</span><span>{t('serverMetrics.send')}</span><span>{t('serverMetrics.errorsDrops')}</span><span>{t('serverMetrics.link')}</span>
             </div>
             {interfaces.map((item) => {
                 const errors = item.rxErrors + item.txErrors;
@@ -128,16 +132,17 @@ export function NetworkMetricsContent({ metrics }) {
 }
 
 export function DiskMetricsContent({ metrics }) {
+    const { t } = useTranslation();
     const disks = metrics?.disks || [];
     const mounts = metrics?.sharedMounts || [];
     return (
         <div className="flex flex-col gap-3">
             {disks.length === 0 ? (
-                <div className="text-[11px] text-[#999]">无法读取 /proc/diskstats 性能数据</div>
+                <div className="text-[11px] text-[#999]">{t('serverMetrics.noDiskstats')}</div>
             ) : (
                 <div className="overflow-x-auto">
                     <div className="grid grid-cols-[minmax(0,1fr)_82px_82px_60px_64px_64px_100px] gap-2 px-2 py-1 bg-[#fafafa] text-[11px] text-[#888]">
-                        <span>设备</span><span>读</span><span>写</span><span>IOPS</span><span>await</span><span>aqu-sz</span><span>忙碌率</span>
+                        <span>{t('serverMetrics.device')}</span><span>{t('serverMetrics.read')}</span><span>{t('serverMetrics.write')}</span><span>IOPS</span><span>await</span><span>aqu-sz</span><span>{t('serverMetrics.busy')}</span>
                     </div>
                     {disks.map((disk) => (
                         <div key={disk.name} className="grid grid-cols-[minmax(0,1fr)_82px_82px_60px_64px_64px_100px] gap-2 px-2 py-1 text-[11px] border-t border-[#f0f0f0] items-center">
@@ -158,9 +163,9 @@ export function DiskMetricsContent({ metrics }) {
                 </div>
             )}
             <div>
-                <div className="text-[11px] text-[#888] mb-1">共享存储挂载</div>
+                <div className="text-[11px] text-[#888] mb-1">{t('serverMetrics.sharedMounts')}</div>
                 {mounts.length === 0 ? (
-                    <div className="text-[11px] text-[#999]">未检测到 NFS / Lustre / Ceph 等共享挂载</div>
+                    <div className="text-[11px] text-[#999]">{t('serverMetrics.noShared')}</div>
                 ) : mounts.map((mount) => (
                     <div key={`${mount.mount}-${mount.type}`} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[#fafafa] text-[11px] mb-1">
                         <span className="truncate font-mono text-[#555]">{mount.mount}</span>
@@ -172,9 +177,11 @@ export function DiskMetricsContent({ metrics }) {
     );
 }
 
-export function SlurmMetricsContent({ metrics }) {    const slurm = metrics?.slurm;
+export function SlurmMetricsContent({ metrics }) {
+    const { t } = useTranslation();
+    const slurm = metrics?.slurm;
     if (!slurm || (Object.keys(slurm.nodeStates || {}).length === 0 && !slurm.queue)) {
-        return <div className="text-[11px] text-[#999]">未检测到 Slurm 指标</div>;
+        return <div className="text-[11px] text-[#999]">{t('serverMetricsMore.noSlurmMetrics')}</div>;
     }
     const nodeStates = slurm.nodeStates || {};
     const queue = slurm.queue || { running: 0, pending: 0, reasons: {} };
@@ -183,16 +190,16 @@ export function SlurmMetricsContent({ metrics }) {    const slurm = metrics?.slu
     return (
         <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                <MetricCard label="总节点" value={metrics?.totalSlurmNodes ?? 0} />
-                <MetricCard label="分区数" value={partitions.length} />
-                <MetricCard label="运行作业" value={queue.running ?? 0} />
-                <MetricCard label="等待作业" value={queue.pending ?? 0} />
+                <MetricCard label={t('serverMetricsMore.totalNodes')} value={metrics?.totalSlurmNodes ?? 0} />
+                <MetricCard label={t('serverMetricsMore.partitions')} value={partitions.length} />
+                <MetricCard label={t('serverMetricsMore.runningJobs')} value={queue.running ?? 0} />
+                <MetricCard label={t('serverMetricsMore.pendingJobs')} value={queue.pending ?? 0} />
             </div>
             <div>
-                <div className="text-[11px] text-[#888] mb-1">节点状态</div>
+                <div className="text-[11px] text-[#888] mb-1">{t('serverMetricsMore.nodeStatus')}</div>
                 <div className="flex flex-wrap gap-1.5">
                     {Object.entries(nodeStates).length === 0 ? (
-                        <span className="text-[11px] text-[#999]">无数据</span>
+                        <span className="text-[11px] text-[#999]">{t('serverMetricsMore.noData')}</span>
                     ) : Object.entries(nodeStates).map(([state, count]) => (
                         <span key={state} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#fafafa] border border-[#eee] text-[11px]">
                             <span className="text-[#888]">{state}</span>
@@ -203,11 +210,11 @@ export function SlurmMetricsContent({ metrics }) {    const slurm = metrics?.slu
             </div>
             {reasons.length > 0 && (
                 <div>
-                    <div className="text-[11px] text-[#888] mb-1">Pending 原因</div>
+                    <div className="text-[11px] text-[#888] mb-1">{t('serverMetricsMore.pendingReasons')}</div>
                     <div className="flex flex-wrap gap-1.5">
                         {reasons.map(([reason, count]) => (
                             <span key={reason} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#fff7e8] border border-[#f1d7ab] text-[11px]">
-                                <span className="text-[#a66a12]">{reason}</span>
+                                <span className="text-[#a66a12]">{reason === 'Unknown' ? i18n.t('miscUi.unknown') : reason}</span>
                                 <span className="font-mono text-[#333]">{count}</span>
                             </span>
                         ))}
@@ -219,6 +226,7 @@ export function SlurmMetricsContent({ metrics }) {    const slurm = metrics?.slu
 }
 
 export function ProcessMetricsContent({ metrics, containerRef, selectedPid, onSelectPid }) {
+    const { t } = useTranslation();
     const processes = metrics?.processes || [];
     const [tableMaxHeight, setTableMaxHeight] = useState(0);
     const wrapperRef = useRef(null);
@@ -255,7 +263,7 @@ export function ProcessMetricsContent({ metrics, containerRef, selectedPid, onSe
         };
     }, [containerRef, processes.length]);
 
-    if (processes.length === 0) return <div className="text-[11px] text-[#999]">未读取到进程列表</div>;
+    if (processes.length === 0) return <div className="text-[11px] text-[#999]">{t('serverMetricsMore.noProcesses')}</div>;
 
     return (
         <div
@@ -265,7 +273,7 @@ export function ProcessMetricsContent({ metrics, containerRef, selectedPid, onSe
         >
             <div className="min-w-[720px]">
                 <div className="grid grid-cols-[58px_minmax(90px,0.7fr)_56px_56px_80px_70px_minmax(0,2fr)] gap-2 px-2 py-1 bg-[#fafafa] text-[11px] text-[#888]">
-                    <span>PID</span><span>用户</span><span>CPU</span><span>内存</span><span>RSS</span><span>运行时长</span><span>命令</span>
+                    <span>{t('serverMetricsMore.pid')}</span><span>{t('serverMetricsMore.user')}</span><span>CPU</span><span>{t('serverMetricsMore.memory')}</span><span>RSS</span><span>{t('serverMetricsMore.runtime')}</span><span>{t('serverMetricsMore.command')}</span>
                 </div>
                 <div ref={parentRef} className="overflow-y-auto overflow-x-hidden thin-scrollbar" style={{ maxHeight: tableMaxHeight ? `${tableMaxHeight}px` : '420px' }}>
                     <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: 'relative' }}>
@@ -302,27 +310,29 @@ export function ProcessMetricsContent({ metrics, containerRef, selectedPid, onSe
 }
 
 export function FirewallMetricsContent({ metrics }) {
+    const { t } = useTranslation();
     const firewall = metrics?.firewall;
     if (!firewall || firewall.manager === 'none') {
-        return <div className="text-[11px] text-[#999]">未检测到 firewalld / ufw / nftables / iptables</div>;
+        return <div className="text-[11px] text-[#999]">{t('serverMetricsMore.noFirewall')}</div>;
     }
-    const statusText = firewall.status === 'active' ? '运行中' : firewall.status === 'inactive' ? '未启用' : '状态未知';
+    const statusText = firewall.status === 'active' ? t('serverMetricsMore.running') : firewall.status === 'inactive' ? t('serverMetricsMore.inactive') : t('serverMetricsMore.unknown');
     return (
         <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2 text-[11px]">
-                <span className="text-[#888]">管理工具：</span>
+                <span className="text-[#888]">{t('serverMetricsMore.tool')}</span>
                 <span className="font-mono text-[#555]">{firewall.manager}</span>
                 <span className={`inline-flex px-1.5 py-[1px] rounded-full border text-[11px] ${firewall.status === 'active' ? 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]' : 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]'}`}>{statusText}</span>
             </div>
-            <pre className="max-h-[420px] overflow-auto thin-scrollbar rounded border border-[#ececec] bg-[#fafafa] text-[#555] text-[11px] leading-4 p-2 whitespace-pre-wrap font-mono">{firewall.text || '无输出'}</pre>
-            <div className="text-[11px] text-[#999]">部分防火墙查询需要 root 权限，若输出包含权限错误请使用管理员账户查看。</div>
+            <pre className="max-h-[420px] overflow-auto thin-scrollbar rounded border border-[#ececec] bg-[#fafafa] text-[#555] text-[11px] leading-4 p-2 whitespace-pre-wrap font-mono">{firewall.text || t('serverMetricsMore.noOutput')}</pre>
+            <div className="text-[11px] text-[#999]">{t('serverMetricsMore.rootNote')}</div>
         </div>
     );
 }
 
 export function PartitionMetricsContent({ metrics }) {
+    const { t } = useTranslation();
     const partitions = metrics?.slurm?.partitions || [];
-    if (partitions.length === 0) return <div className="text-[11px] text-[#999]">未读取到分区节点信息</div>;
+    if (partitions.length === 0) return <div className="text-[11px] text-[#999]">{t('serverMetricsMore.noPartitions')}</div>;
     const drainReasons = new Map();
     for (const entry of metrics?.slurm?.drainNodes || []) {
         for (const name of String(entry.nodes || '').split(/[,\s]+/).filter(Boolean)) {
@@ -352,12 +362,12 @@ export function PartitionMetricsContent({ metrics }) {
             {partitions.map((part, partitionIndex) => (
                 <details key={part.partition} open className="rounded border border-[#e8e8e8] bg-white">
                     <summary className="grid grid-cols-[minmax(0,1.2fr)_86px_116px_74px_minmax(0,1fr)] gap-2 px-2 py-1.5 text-[11px] cursor-pointer select-none items-center">
-                        <span className="font-mono text-[#333] truncate" title={part.partition}>分区{partitionIndex + 1}：{part.partition}</span>
-                        <span className="text-[#888]">节点数：{part.nodes}</span>
+                        <span className="font-mono text-[#333] truncate" title={part.partition}>{t('serverMetricsMore.partitionLabel', { index: partitionIndex + 1 })}{part.partition}</span>
+                        <span className="text-[#888]">{t('serverMetricsMore.nodeCount')}{part.nodes}</span>
                         <span className="text-[#888]">CPU：{part.cpu || '-'}</span>
-                        <span className="text-[#888]">状态：{part.avail || '-'}</span>
+                        <span className="text-[#888]">{t('serverMetricsMore.status')}{part.avail || '-'}</span>
                         <span className="flex flex-wrap gap-1 items-center">
-                            <span className="text-[#999]">节点状态：</span>
+                            <span className="text-[#999]">{t('serverMetricsMore.nodeStatusLabel')}</span>
                             {Object.entries(part.nodeStates || {}).map(([state, count]) => (
                                 <span key={state} className={`inline-flex px-1 py-[1px] rounded border text-[10px] ${stateClass(state)}`}>{state} {count}</span>
                             ))}
@@ -368,9 +378,9 @@ export function PartitionMetricsContent({ metrics }) {
                             <div className="flex flex-wrap gap-1 max-h-[220px] overflow-y-auto thin-scrollbar">
                                 {part.nodeList.map((node, nodeIndex) => (
                                     <span key={node.name} className={`inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 px-1.5 py-1 rounded border text-[11px] text-[#333] ${stateSurfaceClass(node.state)}`}>
-                                        <span className="font-mono">节点{nodeIndex + 1}：<span className="font-bold text-[#111]">{node.name}</span></span>
+                                        <span className="font-mono">{t('serverMetricsMore.nodeLabel', { index: nodeIndex + 1 })}<span className="font-bold text-[#111]">{node.name}</span></span>
                                         {node.cpus > 0 && <span>CPU {node.cpus}</span>}
-                                        {node.memoryMb > 0 && <span>内存 {formatMetricBytes(Number(node.memoryMb) * 1024 * 1024)}</span>}
+                                        {node.memoryMb > 0 && <span>{t('serverMetricsMore.memoryLabel', { value: formatMetricBytes(Number(node.memoryMb) * 1024 * 1024) })}</span>}
                                         {node.gres && node.gres !== '(null)' && (
                                             <span>GPU {String(node.gres).replace(/^gpu:/i, '')}</span>
                                         )}
@@ -381,7 +391,7 @@ export function PartitionMetricsContent({ metrics }) {
                                     </span>
                                 ))}
                             </div>
-                        ) : <div className="text-[11px] text-[#999]">无节点明细</div>}
+                        ) : <div className="text-[11px] text-[#999]">{t('serverMetricsMore.noNodeDetails')}</div>}
                     </div>
                 </details>
             ))}
@@ -390,9 +400,10 @@ export function PartitionMetricsContent({ metrics }) {
 }
 
 export function GpuAllocationContent({ metrics }) {
+    const { t } = useTranslation();
     const summary = metrics?.slurm?.gpuSummary || { nodes: 0, total: 0, used: 0, free: 0 };
     const nodes = metrics?.slurm?.gpuNodes || [];
-    if (nodes.length === 0) return <div className="text-[11px] text-[#999]">未发现 GPU 节点（scontrol 输出为空）</div>;
+    if (nodes.length === 0) return <div className="text-[11px] text-[#999]">{t('serverMetricsMore.noGpuNodes')}</div>;
     const stateClass = (state) => {
         const text = String(state || '').toUpperCase();
         if (/DOWN|DRAIN|FAIL|NOT_RESPONDING/.test(text)) return 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]';
@@ -402,14 +413,14 @@ export function GpuAllocationContent({ metrics }) {
     return (
         <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                <MetricCard label="GPU 节点" value={summary.nodes} />
-                <MetricCard label="GPU 总数" value={summary.total} />
-                <MetricCard label="已分配" value={summary.used} hint={`空闲 ${summary.free}`} />
-                <MetricCard label="空闲 GPU" value={summary.free} hint={summary.total > 0 ? `使用率 ${Math.round((summary.used / summary.total) * 100)}%` : ''} />
+                <MetricCard label={t('serverMetricsMore.gpuNodes')} value={summary.nodes} />
+                <MetricCard label={t('serverMetricsMore.gpuTotal')} value={summary.total} />
+                <MetricCard label={t('serverMetricsMore.allocated')} value={summary.used} hint={t('serverMetricsMore.freeHint', { count: summary.free })} />
+                <MetricCard label={t('serverMetricsMore.idleGpu')} value={summary.free} hint={summary.total > 0 ? t('serverMetricsMore.usageHint', { percent: Math.round((summary.used / summary.total) * 100) }) : ''} />
             </div>
             <div className="overflow-x-auto">
                 <div className="grid grid-cols-[minmax(150px,1fr)_90px_100px_64px_64px_64px_110px] gap-2 px-2 py-1 bg-[#fafafa] text-[11px] text-[#888]">
-                    <span>节点</span><span>状态</span><span>GPU 类型</span><span>总数</span><span>已分配</span><span>空闲</span><span>占用率</span>
+                    <span>{t('serverMetricsMore.node')}</span><span>{t('serverMetricsMore.nodeStatus')}</span><span>{t('serverMetricsMore.gpuType')}</span><span>{t('serverMetricsMore.total')}</span><span>{t('serverMetricsMore.allocated')}</span><span>{t('serverMetricsMore.free')}</span><span>{t('serverMetricsMore.occupancy')}</span>
                 </div>
                 {nodes.map((node) => {
                     const percent = node.gpuTotal > 0 ? Math.round((node.gpuUsed / node.gpuTotal) * 100) : 0;
@@ -437,11 +448,11 @@ export function GpuAllocationContent({ metrics }) {
 
 export function SlurmDrainContent({ metrics }) {
     const drains = metrics?.slurm?.drainNodes || [];
-    if (drains.length === 0) return <div className="text-[11px] text-[#2f7d4a]">当前没有 drain / down 节点</div>;
+    if (drains.length === 0) return <div className="text-[11px] text-[#2f7d4a]">{i18n.t('miscUi.noDrainNodes')}</div>;
     return (
         <div className="overflow-x-auto">
             <div className="grid grid-cols-[minmax(120px,1fr)_90px_110px_minmax(0,2fr)] gap-2 px-2 py-1 bg-[#fafafa] text-[11px] text-[#888]">
-                <span>节点</span><span>状态</span><span>CPU</span><span>原因</span>
+                <span>{i18n.t('miscUi.node')}</span><span>{i18n.t('miscUi.status')}</span><span>{i18n.t('miscUi.cpu')}</span><span>{i18n.t('miscUi.reason')}</span>
             </div>
             {drains.map((item, index) => (
                 <div key={`${item.nodes}-${index}`} className="grid grid-cols-[minmax(120px,1fr)_90px_110px_minmax(0,2fr)] gap-2 px-2 py-1 text-[11px] border-t border-[#f0f0f0] items-center">

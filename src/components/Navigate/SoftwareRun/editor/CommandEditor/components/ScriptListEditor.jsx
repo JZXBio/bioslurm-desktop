@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ScriptListEditor.jsx
 import { useState, useRef, useEffect } from 'react';
+import i18n from '../../../../../../i18n';
 import { createPortal } from 'react-dom';
 import ScriptCodeEditor from '../../../../../ScriptCodeEditor';
 
@@ -82,7 +83,7 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
     return (
         <div ref={rootRef} className="flex flex-col gap-1">
             {scripts.length === 0 ? (
-                <div className="text-[10px] text-gray-400 px-1 py-1">空</div>
+                <div className="text-[10px] text-gray-400 px-1 py-1">{i18n.t('commandEditorComponents.empty')}</div>
             ) : (
                 scripts.map((s) => {
                     const isEditing = editingId === s.id;
@@ -120,7 +121,7 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
                                     onDoubleClick={() => startRename(s)}
                                     className="flex-1 min-w-0 truncate font-mono text-[11px]
                                                text-[#333333] cursor-text"
-                                    title={`${s.name}（点击重命名，${(s.content || '').length} 字符）`}
+                                    title={i18n.t('commandEditorComponents.chars', { count: (s.content || '').length })}
                                 >
                                     {s.name}
                                 </span>
@@ -133,14 +134,14 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
                                         className="text-[10px] px-1.5 py-0.5 rounded
                                                    bg-[#e8f0fe] text-[#4a90d9] hover:bg-[#d6e6fc]
                                                    shrink-0"
-                                        title="编辑脚本内容"
+                                        title={i18n.t('commandEditorComponents.editScriptContent')}
                                     >
-                                        编辑
+                                        {i18n.t('commandEditorComponents.edit')}
                                     </button>
                                     <button
                                         onClick={() => onRemove(s.id)}
                                         className="text-red-400 hover:text-red-600 shrink-0 text-[10px]"
-                                        title="删除脚本"
+                                        title={i18n.t('commandEditorComponents.deleteScript')}
                                     >
                                         ✕
                                     </button>
@@ -171,7 +172,7 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
                     >
                         <div className="flex items-center gap-2 px-4 py-2.5 border-b border-[#d0d0d0] flex-shrink-0 bg-[#f0f0f0]">
                             <span className="text-sm font-semibold text-[#333333]">
-                                编辑脚本
+                                {i18n.t('commandEditorComponents.editScript')}
                             </span>
                             <input
                                 type="text"
@@ -180,29 +181,29 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
                                     setDraft((d) => ({ ...d, name: e.target.value }))
                                 }
                                 className="ml-2 border border-[#d0d0d0] rounded px-2 py-0.5 text-xs font-mono w-64 focus:outline-none focus:border-[#4a90d9]"
-                                placeholder="脚本文件名"
+                                placeholder={i18n.t('commandEditorComponents.scriptFileName')}
                                 spellCheck={false}
                             />
                             <span className="text-[10px] text-[#999999]">
-                                {(draft.content || '').length} 字符
+                                {i18n.t('finalUi.scriptChars', { count: (draft.content || '').length })}
                             </span>
                             <button
                                 type="button"
                                 onClick={() => setCodeEditor('ace')}
                                 className="ml-2 px-1.5 py-0.5 text-[10px] rounded border border-[#c8c8c8] bg-white text-[#2f7d4a] hover:bg-[#eef7f1]"
-                                title="用 ACE 编辑脚本"
+                                title={i18n.t('finalUi.editWithAce')}
                             >ACE</button>
                             <button
                                 type="button"
                                 onClick={() => setCodeEditor('monaco')}
                                 className="px-1.5 py-0.5 text-[10px] rounded border border-[#c8c8c8] bg-white text-[#4a90d9] hover:bg-[#eef5ff]"
-                                title="用 Monaco 编辑脚本"
+                                title={i18n.t('finalUi.editWithMonaco')}
                             >Monaco</button>
                             <span className="flex-1" />
                             <button
                                 onClick={() => closeEditor(false)}
                                 className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] transition-colors"
-                                title="关闭 (Esc)"
+                                title={i18n.t('commandEditorComponents.closeEsc')}
                             >
                                 ✕
                             </button>
@@ -214,7 +215,7 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
                                 setDraft((d) => ({ ...d, content: e.target.value }))
                             }
                             className="flex-1 min-h-0 w-full p-3 font-mono text-xs bg-[#fdfdfd] outline-none resize-none"
-                            placeholder="在此粘贴或手写脚本内容…"
+                            placeholder={i18n.t('commandEditorComponents.scriptPlaceholder')}
                             spellCheck={false}
                         />
 
@@ -223,13 +224,13 @@ export default function ScriptListEditor({ scripts, onAdd, onUpdate, onRemove })
                                 onClick={() => closeEditor(false)}
                                 className="px-4 py-1.5 text-sm bg-white border border-[#d0d0d0] rounded hover:bg-[#f0f0f0] transition-colors"
                             >
-                                取消
+                                {i18n.t('finalUi.cancel')}
                             </button>
                             <button
                                 onClick={() => closeEditor(true)}
                                 className="px-4 py-1.5 text-sm bg-[#4a90d9] text-white rounded hover:bg-[#3a7bc8] transition-colors"
                             >
-                                完成
+                                {i18n.t('finalUi.done')}
                             </button>
                         </div>
                     </div>

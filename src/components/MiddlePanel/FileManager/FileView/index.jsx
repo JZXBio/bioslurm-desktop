@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileManager/FileView/index.jsx
 import React, { useMemo, useCallback, useState, useEffect, memo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import GridView from './GridView';
 import ListView from './ListView';
 import TableView from './TableView';
@@ -80,6 +81,7 @@ const FileView = memo(({
   onIconSizeChange,
   onIconSizeChanged,
 }) => {
+  const { t } = useTranslation();
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
   const containerRef = useRef(null);
   const selectionController = useFileSelectionController({
@@ -199,7 +201,7 @@ const FileView = memo(({
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
             </svg>
-            <p className="text-[#4a90d9]">加载中...</p>
+            <p className="text-[#4a90d9]">{t('fileView.loading')}</p>
           </div>
         </div>
       );
@@ -213,7 +215,7 @@ const FileView = memo(({
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
             </svg>
-            <p className="text-[#4a90d9]">搜索中...</p>
+            <p className="text-[#4a90d9]">{t('fileView.searching')}</p>
           </div>
         </div>
       );
@@ -224,8 +226,8 @@ const FileView = memo(({
         <div className="w-full h-full flex items-center justify-center bg-[#fafafa] select-none">
           <div className="text-center">
             <div className="text-4xl mb-2 text-[#999999]">🔍</div>
-            <p className="text-[#555555]">未找到匹配的文件</p>
-            <p className="text-sm text-[#888888]">搜索: "{searchQuery}"</p>
+            <p className="text-[#555555]">{t('fileView.noResults')}</p>
+            <p className="text-sm text-[#888888]">{t('fileView.searchLabel', { query: searchQuery })}</p>
           </div>
         </div>
       );
@@ -236,7 +238,7 @@ const FileView = memo(({
         <div className="w-full h-full flex items-center justify-center bg-[#fafafa] select-none">
           <div className="text-center">
             <EmptyDirectoryIcon className="w-20 h-20 mx-auto mb-2" />
-            <p className="text-[#555555]">此目录为空</p>
+            <p className="text-[#555555]">{t('fileView.empty')}</p>
           </div>
         </div>
       );
@@ -298,7 +300,7 @@ const FileView = memo(({
       default:
         return (
           <div className="w-full h-full flex items-center justify-center bg-[#fafafa] select-none">
-            <div className="text-center text-[#888888]">未知视图</div>
+            <div className="text-center text-[#888888]">{t('fileView.unknownView')}</div>
           </div>
         );
     }
@@ -389,17 +391,17 @@ const FileView = memo(({
             fontSize: `${Math.round(12 * (displaySize?.scale || 1))}px`,
           }}
         >
-          已选 {selectedStats.total} 项
+          {t('fileView.selectedCount', { count: selectedStats.total })}
           {selectedStats.folders > 0 && selectedStats.filesCount > 0 && (
-            ` (📁 ${selectedStats.folders} 个文件夹, 📄 ${selectedStats.filesCount} 个文件)`
+            ` ${t('fileView.selectedFolders', { count: selectedStats.folders })} ${t('fileView.selectedFiles', { count: selectedStats.filesCount })}`
           )}
           {selectedStats.folders > 0 && selectedStats.filesCount === 0 && (
-            ` (📁 ${selectedStats.folders} 个文件夹)`
+            ` ${t('fileView.selectedFolders', { count: selectedStats.folders })}`
           )}
           {selectedStats.folders === 0 && selectedStats.filesCount > 0 && (
-            ` (📄 ${selectedStats.filesCount} 个文件)`
+            ` ${t('fileView.selectedFiles', { count: selectedStats.filesCount })}`
           )}
-          {selectedStats.totalSize > 0 && ` ${formatSize(selectedStats.totalSize)}`}
+          {selectedStats.filesCount > 0 && ` ${formatSize(selectedStats.totalSize)}`}
         </div>
       )}
 

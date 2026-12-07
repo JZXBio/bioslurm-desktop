@@ -5,6 +5,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import SelectionStatsToast from './SelectionStatsToast';
 import { CopyToast } from './ContextMenu';
 import { CopyIcon, SelectAllIcon } from '../../icons/ContextMenu';
+import { useTranslation } from 'react-i18next';
 
 const MAX_LINE_LENGTH = 5000;
 const CHUNK_SIZE = 512 * 1024;
@@ -29,6 +30,7 @@ function findTextPosition(el, targetOffset) {
 }
 
 export default function VirtualTextViewer({ filePath, totalSize }) {
+    const { t } = useTranslation();
     const [blocks, setBlocks] = useState(new Map());
     const [totalLines, setTotalLines] = useState(0);
     const [isLoading, setIsLoading] = useState(false);
@@ -90,7 +92,7 @@ export default function VirtualTextViewer({ filePath, totalSize }) {
             const res = await window.electronAPI.fileViewerReadRange(filePath, startByte, CHUNK_SIZE);
             if (res.success) {
                 const newLines = res.text.split('\n').map(line => {
-                    if (line.length > MAX_LINE_LENGTH) return '... [截断]'+line.slice(0, MAX_LINE_LENGTH) + '[截断] ... ';
+                    if (line.length > MAX_LINE_LENGTH) return t('fileViewerMore.truncatedLine', { text: line.slice(0, MAX_LINE_LENGTH) });
                     return line;
                 });
                 if (newLines[newLines.length - 1] === '') newLines.pop();
@@ -411,7 +413,7 @@ export default function VirtualTextViewer({ filePath, totalSize }) {
                 e.preventDefault();
                 e.stopPropagation();
                 const ok = await writeToClipboard(text);
-                if (ok) showCopyToast('已复制');
+                if (ok) showCopyToast(t('fileViewerMore.copied'));
                 return;
             }
 
@@ -421,7 +423,7 @@ export default function VirtualTextViewer({ filePath, totalSize }) {
             e.preventDefault();
             e.stopPropagation();
             const ok = await writeToClipboard(text);
-            if (ok) showCopyToast('已复制');
+            if (ok) showCopyToast(t('fileViewerMore.copied'));
         };
         document.addEventListener('copy', handleCopy);
         return () => document.removeEventListener('copy', handleCopy);
@@ -464,25 +466,25 @@ export default function VirtualTextViewer({ filePath, totalSize }) {
         setContextMenu(null);
         if (logicalSelection) {
             if (stats.isPartial) {
-                showCopyToast('选区跨出可视区，禁止复制', 'warning');
+                showCopyToast(t('fileViewerMore.outOfView'), 'warning');
                 return;
             }
             const text = extractLogicalSelectionText(logicalSelection.start, logicalSelection.end);
             if (!text) {
-                showCopyToast('没有选中内容', 'warning');
+                showCopyToast(t('fileViewerMore.noSelection'), 'warning');
                 return;
             }
             const ok = await writeToClipboard(text);
-            if (ok) showCopyToast('已复制');
+            if (ok) showCopyToast(t('fileViewerMore.copied'));
             return;
         }
         const text = extractNativeSelectionText();
         if (!text) {
-            showCopyToast('没有选中内容', 'warning');
+            showCopyToast(t('fileViewerMore.noSelection'), 'warning');
             return;
         }
         const ok = await writeToClipboard(text);
-        if (ok) showCopyToast('已复制');
+        if (ok) showCopyToast(t('fileViewerMore.copied'));
     };
 
     const handleMenuSelectAll = () => {
@@ -643,7 +645,7 @@ export default function VirtualTextViewer({ filePath, totalSize }) {
                                             )}
                                         </>
                                     ) : (
-                                        <span className="text-[#aaa] italic text-xs select-none">正在读取...</span>
+                                        <span className="text-[#aaa] italic text-xs select-none">{t('fileViewerMore.reading')}</span>
                                     )}
                                 </div>
                             </div>
@@ -678,14 +680,14 @@ export default function VirtualTextViewer({ filePath, totalSize }) {
                         className="w-full flex items-center gap-2 text-left px-3 py-1.5 text-[13px] text-[#333333] hover:bg-[#4a90d9] hover:text-white transition-colors"
                     >
                         <CopyIcon className="w-4 h-4 flex-shrink-0" />
-                        <span>复制</span>
+                        <span>{t('fileViewerMore.copy')}</span>
                     </button>
                     <button
                         onClick={handleMenuSelectAll}
                         className="w-full flex items-center gap-2 text-left px-3 py-1.5 text-[13px] text-[#333333] hover:bg-[#4a90d9] hover:text-white transition-colors"
                     >
                         <SelectAllIcon className="w-4 h-4 flex-shrink-0" />
-                        <span>全选</span>
+                        <span>{t('fileViewerMore.selectAll')}</span>
                     </button>
                 </div>,
                 document.body

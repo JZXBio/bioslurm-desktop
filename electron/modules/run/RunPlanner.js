@@ -1,5 +1,6 @@
 // electron/modules/run/RunPlanner.js
 import path from 'path';
+import crypto from 'crypto';
 import { buildSampleInputs } from './RunInputMatrix.js';
 import { resolveCommand } from './RunCommandResolver.js';
 import { sampleDirName, taskDirName } from './RunPaths.js';
@@ -96,6 +97,15 @@ function inferMissingEdgeMappings(flow, nodes, edgeMap) {
     }
 }
 
+function inferAllFlowMappings(content, nodes, edgeMap) {
+    for (const node of content?.nodes || []) {
+        if (node?.snapshot && Array.isArray(node.snapshot.nodes)) {
+            inferAllFlowMappings(node.snapshot, nodes, edgeMap);
+        }
+    }
+    inferMissingEdgeMappings(content, nodes, edgeMap);
+}
+
 function collectFlowGraph(content, nodes = new Map(), edgeMap = new Map()) {    if (!content || typeof content !== 'object') return { nodes, edgeMap };
     for (const [key, meta] of Object.entries(content.edge_meta || {})) {
         const [fromNodeId, toNodeId] = String(key).split('|');
@@ -132,8 +142,16 @@ function branchKindOf(node) {
         || (node?.snapshot?.branchMode === 'merger' ? 'branch_merge' : 'branch_split');
 }
 
+function collectFlowNodes(content, predicate, out = []) {
+    for (const node of content?.nodes || []) {
+        if (predicate(node)) out.push(node);
+        if (node?.snapshot && Array.isArray(node.snapshot.nodes)) collectFlowNodes(node.snapshot, predicate, out);
+    }
+    return out;
+}
+
 function collectBranchSpecs(flow, entries, seqByNode, edgeMap, nodeById) {
-    const branchNodes = (flow?.nodes || []).filter((node) => isBranchNode(node) && branchKindOf(node) === 'route_split');
+    const branchNodes = collectFlowNodes(flow, (node) => isBranchNode(node) && branchKindOf(node) === 'route_split');
     return branchNodes.map((node, index) => {
         const incoming = (edgeMap.get(node.id) || [])[0] || null;
         const extractorConfig = node.snapshot?.extractor || {};
@@ -174,7 +192,7 @@ function collectBranchSpecs(flow, entries, seqByNode, edgeMap, nodeById) {
 }
 
 function collectMergeSpecs(flow, entries, branchSpecs, seqByNode, edgeMap, nodeById) {
-    const mergeNodes = (flow?.nodes || []).filter((node) => isBranchNode(node) && branchKindOf(node) === 'route_merge');
+    const mergeNodes = collectFlowNodes(flow, (node) => isBranchNode(node) && branchKindOf(node) === 'route_merge');
     return mergeNodes.map((node, index) => {
         const incoming = (edgeMap.get(node.id) || []);
         const mergeKeys = incoming.map((mapping) => String(mapping.branchKey || '')).filter(Boolean);
@@ -267,6 +285,88 @@ function buildNodeDependencies(flow, commandNodeIds, providedEdgeMap = null) {
             for (const exit of exits) deps.add(exit);
         }
     }
+    // 嵌套流程依赖：逐层把 flow 节点展开成它的入口命令和出口命令。
+    // 入口命令继承父流程连到 flow 节点的依赖，父流程下游命令依赖内部出口命令。
+    const entryMemo = new WeakMap();
+    const exitMemo = new WeakMap();
+    const isFlowNode = (node) => node?.node_type === 'flow' || node?.snapshot?.kind === 'flow';
+    const nodeByIdLocal = (flowContent, id) => (flowContent?.nodes || []).find((node) => node.id === id) || null;
+
+    function nodeEntries(node) {
+        if (!node) return [];
+        if (isFlowNode(node)) return flowEntries(node.snapshot || {});
+        if (String(node.node_type || node.snapshot?.kind || '') === 'command') return [node.id];
+        return [];
+    }
+    function nodeExits(node) {
+        if (!node) return [];
+        if (isFlowNode(node)) return flowExits(node.snapshot || {});
+        if (String(node.node_type || node.snapshot?.kind || '') === 'command') return [node.id];
+        return [];
+    }
+    function flowBoundary(flowContent) {
+        if (flowContent && entryMemo.has(flowContent)) {
+            return { entries: entryMemo.get(flowContent), exits: exitMemo.get(flowContent) };
+        }
+        const commands = collectCommandNodes(flowContent || {}).map((entry) => entry.nodeId);
+        const incoming = new Set();
+        const outgoing = new Set();
+        for (const edgeItem of flowContent?.edges || []) {
+            const fromNode = nodeByIdLocal(flowContent, edgeItem.from_node_id);
+            const toNode = nodeByIdLocal(flowContent, edgeItem.to_node_id);
+            if (!fromNode || !toNode) continue;
+            const fromKind = String(fromNode.node_type || '');
+            const toKind = String(toNode.node_type || '');
+            if (fromKind !== 'input' && fromKind !== 'output') {
+                for (const id of nodeExits(fromNode)) outgoing.add(id);
+            }
+            if (toKind !== 'input' && toKind !== 'output') {
+                for (const id of nodeEntries(toNode)) incoming.add(id);
+            }
+        }
+        const entries = commands.filter((id) => !incoming.has(id));
+        const exits = commands.filter((id) => !outgoing.has(id));
+        if (flowContent) {
+            entryMemo.set(flowContent, entries);
+            exitMemo.set(flowContent, exits);
+        }
+        return { entries, exits };
+    }
+    function flowEntries(flowContent) {
+        return flowBoundary(flowContent).entries;
+    }
+    function flowExits(flowContent) {
+        return flowBoundary(flowContent).exits;
+    }
+    function applyFlowEdges(flowContent) {
+        for (const node of flowContent?.nodes || []) {
+            if (isFlowNode(node)) applyFlowEdges(node.snapshot || {});
+        }
+        for (const edgeItem of flowContent?.edges || []) {
+            const fromNode = nodeByIdLocal(flowContent, edgeItem.from_node_id);
+            const toNode = nodeByIdLocal(flowContent, edgeItem.to_node_id);
+            if (!fromNode || !toNode) continue;
+            const targets = nodeEntries(toNode);
+            if (targets.length === 0) continue;
+            const exits = nodeExits(fromNode);
+            if (exits.length > 0) {
+                for (const targetId of targets) {
+                    const deps = result.get(targetId);
+                    if (!deps) continue;
+                    for (const exit of exits) deps.add(exit);
+                }
+            } else if (!isFlowNode(fromNode) && String(fromNode.node_type || '') !== 'command') {
+                // 输入节点、分支节点或汇合节点没有命令出口，沿原图向上找最近命令。
+                const upstream = upstreamCommands(fromNode.id);
+                for (const targetId of targets) {
+                    const deps = result.get(targetId);
+                    if (!deps) continue;
+                    for (const parent of upstream) deps.add(parent);
+                }
+            }
+        }
+    }
+    applyFlowEdges(flow);
     return result;
 }
 
@@ -403,8 +503,46 @@ function normalizeLocalOutputDirs(text) {
     );
 }
 
-function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot, extractorTokens = new Map(), referenceInfo = null, sampleIndex = 0) {
+function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot, extractorTokens = new Map(), referenceInfo = null, sampleIndex = 0, referenceOwnDirByNode = null, taskDirByNode = null) {
     const cache = new Map();
+
+    const flowBoundaryMemo = new WeakMap();
+
+    function flowBoundaryIds(content) {
+        if (!content || typeof content !== 'object') return { entries: [], exits: [] };
+        if (flowBoundaryMemo.has(content)) return flowBoundaryMemo.get(content);
+        const nodeMap = new Map((content.nodes || []).map((node) => [node.id, node]));
+        const commands = collectCommandNodes(content).map((entry) => entry.nodeId);
+        const incoming = new Set();
+        const outgoing = new Set();
+        const entriesOf = (node) => {
+            if (!node) return [];
+            if (node.node_type === 'flow') return flowBoundaryIds(node.snapshot).entries;
+            return node.node_type === 'command' ? [node.id] : [];
+        };
+        const exitsOf = (node) => {
+            if (!node) return [];
+            if (node.node_type === 'flow') return flowBoundaryIds(node.snapshot).exits;
+            return node.node_type === 'command' ? [node.id] : [];
+        };
+        for (const edge of content.edges || []) {
+            const fromNode = nodeMap.get(edge.from_node_id);
+            const toNode = nodeMap.get(edge.to_node_id);
+            if (!fromNode || !toNode) continue;
+            if (fromNode.node_type !== 'input' && fromNode.node_type !== 'output') {
+                for (const id of exitsOf(fromNode)) outgoing.add(id);
+            }
+            if (toNode.node_type !== 'input' && toNode.node_type !== 'output') {
+                for (const id of entriesOf(toNode)) incoming.add(id);
+            }
+        }
+        const boundary = {
+            entries: commands.filter((id) => !incoming.has(id)),
+            exits: commands.filter((id) => !outgoing.has(id)),
+        };
+        flowBoundaryMemo.set(content, boundary);
+        return boundary;
+    }
 
     function resolveNode(nodeId, stack = []) {
         if (cache.has(nodeId)) return cache.get(nodeId);
@@ -419,8 +557,9 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot, extrac
             for (const [slotId, value] of Object.entries(reference.outputs || {})) {
                 const name = path.posix.basename(String(value || '').replace(/\\/g, '/'));
                 if (!name) continue;
-                const relative = `samples/${reference.sampleDirName}/tasks/${reference.taskDirName}/${name}`;
-                outputs[slotId] = relative;
+                const ownTaskDir = referenceOwnDirByNode?.get(nodeId) || reference.taskDirName;
+                const relative = `samples/${sampleDirName(sampleIndex)}/tasks/${ownTaskDir}/${name}`;
+                outputs[slotId] = `./${name}`;
                 linkTargets[slotId] = relative;
             }
             const referenceResult = { values: {}, outputs, links: [], linkTargets, command: '', unresolved: [] };
@@ -478,6 +617,39 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot, extrac
             const extractorResult = { values: {}, outputs, links: [], command: '', unresolved: [] };
             cache.set(nodeId, extractorResult);
             return extractorResult;
+        }
+
+        if (nodeType === 'flow') {
+            const outputs = {};
+            const linkTargets = {};
+            const exits = flowBoundaryIds(node.snapshot || {}).exits;
+            const candidates = [];
+            for (const exitId of exits) {
+                const exitNode = nodeById.get(exitId);
+                const resolvedExit = resolveNode(exitId, [...stack, nodeId]);
+                for (const output of exitNode?.snapshot?.outputList || []) {
+                    const value = resolvedExit.outputs?.[output.slotId];
+                    if (!value) continue;
+                    candidates.push({
+                        value,
+                        name: path.posix.basename(String(value).replace(/\\/g, '/')),
+                        linkTarget: resolvedExit.linkTargets?.[output.slotId] || '',
+                    });
+                }
+            }
+            for (const output of node.snapshot?.outputList || []) {
+                if (!output.slotId) continue;
+                const wanted = path.posix.basename(String(output.value?.text || '').replace(/\\/g, '/'));
+                const match = candidates.find((item) => item.name && item.name === wanted)
+                    || candidates.find((item) => item.name && wanted.endsWith(item.name))
+                    || candidates[0];
+                if (!match) continue;
+                outputs[output.slotId] = match.value;
+                if (match.linkTarget) linkTargets[output.slotId] = match.linkTarget;
+            }
+            const flowResult = { values: {}, outputs, links: [], linkTargets, command: '', unresolved: [] };
+            cache.set(nodeId, flowResult);
+            return flowResult;
         }
 
         const snapshot = node.snapshot || {};
@@ -577,10 +749,22 @@ function makeNodeResolver(flow, nodeById, edgeMap, globalInputs, runRoot, extrac
             outputs[output.slotId] = outputValue;
         }
 
+        const linkTargets = {};
+        const taskDir = taskDirByNode?.get(nodeId);
+        if (taskDir) {
+            for (const [slotId, outputValue] of Object.entries(outputs)) {
+                if (!outputValue || path.isAbsolute(String(outputValue))) continue;
+                const name = path.posix.basename(String(outputValue).replace(/\\/g, '/'));
+                if (!name) continue;
+                linkTargets[slotId] = `samples/${sampleDirName(sampleIndex)}/tasks/${taskDir}/${name}`;
+            }
+        }
+
         const result = {
             values,
             outputs,
             links: [...links.values()],
+            linkTargets,
             command: resolved.command,
             unresolved: resolved.unresolved,
         };
@@ -661,8 +845,7 @@ function safeTokenPart(value) {
 
 function buildExtractorTokens(flow) {
     const tokens = new Map();
-    for (const node of flow?.nodes || []) {
-        if (!isExtractorNode(node) || !node.id) continue;
+    for (const node of collectFlowNodes(flow, (item) => isExtractorNode(item) && item.id)) {
         const bySlot = new Map();
         for (const output of node.snapshot?.outputList || []) {
             if (!output?.slotId) continue;
@@ -679,10 +862,94 @@ function extractorSourceItem(node, edgeMap) {
     return incoming[0];
 }
 
+function stableStringify(value) {
+    if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+    if (value && typeof value === 'object') {
+        return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
+    }
+    return JSON.stringify(value === undefined ? null : value);
+}
+
+function applyStepHashes(samples, nodeById) {
+    for (const sample of samples || []) {
+        for (const task of sample.tasks || []) {
+            task.stepKey = `${sample.sampleIndex}:${task.nodeId}`;
+            const snapshot = nodeById?.get?.(task.nodeId)?.snapshot || {};
+            const normalizeRef = (key) => {
+                const parts = String(key || '').split(':');
+                return parts.length > 1 ? parts[1] : String(key || '');
+            };
+            const canonical = {
+                kind: task.kind || snapshot.kind || 'command',
+                rawCommand: String(snapshot.raw_command || ''),
+                flowName: task.flowName || '',
+                childTaskKeys: (task.childTaskKeys || []).slice().sort(),
+                scripts: (task.scripts || []).map((script) => ({ name: script.name || '', content: script.content || '' })),
+                placeholders: task.placeholders || {},
+                links: (task.links || []).map((link) => ({
+                    name: link.name || '',
+                    target: link.target || '',
+                    sourceNodeId: link.sourceNodeId || '',
+                    sourceName: link.sourceName || '',
+                })),
+                dependsOn: (task.dependsOn || []).map(normalizeRef).sort(),
+                dynamicValues: Object.fromEntries(Object.entries(task.dynamicValues || {}).map(([key, value]) => [key, { ...value, extractorTaskKey: normalizeRef(value?.extractorTaskKey) }])),
+                dynamicLinks: (task.dynamicLinks || []).map((item) => ({ ...item, extractorTaskKey: normalizeRef(item?.extractorTaskKey) })),
+                branchConfig: snapshot.branch || null,
+                extractorConfig: snapshot.extractor || null,
+                mergeKeys: task.mergeKeys || [],
+                mergeIncoming: (task.mergeIncoming || []).map((item) => ({
+                    branchKey: item.branchKey || '',
+                    sourceTaskKey: normalizeRef(item.sourceTaskKey),
+                    sourceValue: item.sourceValue || '',
+                    outputKey: item.outputKey || '',
+                    direct: !!item.direct,
+                })),
+                sourceTaskKey: normalizeRef(task.sourceTaskKey),
+                sourceValue: task.sourceValue == null ? '' : String(task.sourceValue),
+                fileMode: task.fileMode || '',
+                directOutputs: task.directOutputs || {},
+                tags: (snapshot.tags || []).map((tag) => ({
+                    type: tag.type || '',
+                    text: tag.text || '',
+                    versionRequirement: tag.versionRequirement || null,
+                })),
+            };
+            task.stepHash = crypto.createHash('sha256').update(stableStringify(canonical)).digest('hex');
+        }
+    }
+}
+
+
+function collectFlowHierarchy(flow = {}) {
+    const rootId = String(flow.id || '__root_flow__');
+    const rootName = String(flow.name || 'Flow');
+    const flows = [{ id: rootId, name: rootName, parentId: '', path: rootName }];
+    const nodeFlow = new Map();
+    const walk = (content, flowId, parentPath) => {
+        for (const node of content?.nodes || []) {
+            if (!node?.id) continue;
+            const kind = String(node.node_type || node.snapshot?.kind || '');
+            if (kind === 'flow') {
+                const name = String(node.snapshot?.name || node.name || node.id);
+                const path = [...parentPath, name];
+                flows.push({ id: String(node.id), name, parentId: flowId, path: path.join(' / ') });
+                nodeFlow.set(String(node.id), flowId);
+                walk(node.snapshot || {}, String(node.id), path);
+            } else {
+                nodeFlow.set(String(node.id), flowId);
+            }
+        }
+    };
+    walk(flow, rootId, [rootName]);
+    return { rootId, flows, nodeFlow };
+}
+
+
 export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const flow = snapshot.flow || config.flow_snapshot || {};
     const supportedNodeTypes = new Set(['command', 'input', 'output', 'flow', 'branch', 'extractor']);
-    const unsupportedNodes = (flow?.nodes || []).filter((node) => {
+    const unsupportedNodes = collectFlowNodes(flow, (node) => {
         if (!node?.node_type) return false;
         if (node.node_type === 'branch') return !['route_split', 'route_merge'].includes(branchKindOf(node));
         return !supportedNodeTypes.has(String(node.node_type));
@@ -694,8 +961,9 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const entries = orderCommandEntries(collectCommandNodes(flow), flow);
     const graph = collectFlowGraph(flow);
     const nodeById = graph.nodes;
+    const flowHierarchy = collectFlowHierarchy(flow);
     const edgeMap = graph.edgeMap;
-    inferMissingEdgeMappings(flow, nodeById, edgeMap);
+    inferAllFlowMappings(flow, nodeById, edgeMap);
     const referenceNodeIds = new Set(
         entries
             .map((entry) => nodeById.get(entry.nodeId))
@@ -710,10 +978,13 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
     const branchSpecs = collectBranchSpecs(flow, entries, seqByNode, edgeMap, nodeById);
     const mergeSpecs = collectMergeSpecs(flow, entries, branchSpecs, seqByNode, edgeMap, nodeById);
     const extractorTokens = buildExtractorTokens(flow);
-    const extractorNodes = (flow?.nodes || []).filter((node) => isExtractorNode(node) && node.id);
+    const extractorNodes = collectFlowNodes(flow, (node) => isExtractorNode(node) && node.id);
     const extractorBaseSeq = entries.length + branchSpecs.length + mergeSpecs.length;
     const sampleInputs = buildSampleInputs(config);
     const referenceInfoByNode = new Map();
+    const referenceOwnDirByNode = new Map(
+        [...referenceNodeIds].map((nodeId) => [nodeId, taskDirName(seqByNode.get(nodeId), nodeId)])
+    );
 
     const samples = sampleInputs.map((sample, sampleIndex) => {
         const branchGates = new Map();
@@ -745,7 +1016,9 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
             config.intermediate_dir || '',
             extractorTokens,
             referenceInfoByNode,
-            sampleIndex
+            sampleIndex,
+            referenceOwnDirByNode,
+            new Map(entries.map((entry) => [entry.nodeId, taskDirName(seqByNode.get(entry.nodeId), entry.nodeId)]))
         );
         const extractorTaskKeyByNode = new Map(
             extractorNodes.map((node, index) => [node.id, `${sampleIndex}:${node.id}:${extractorBaseSeq + index}`])
@@ -777,7 +1050,7 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 taskKey: extractorTaskKeyByNode.get(node.id),
                 seq: extractorBaseSeq + index,
                 nodeId: node.id,
-                logicalPath: `参数解析器 / ${node.snapshot?.name || node.id}`,
+                logicalPath: `${flow?.name || '参数解析器'} / ${node.snapshot?.name || node.id}`,
                 dirName: taskDirName(extractorBaseSeq + index, node.id),
                 kind: 'extractor',
                 command: '',
@@ -967,7 +1240,7 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 taskKey: branchTaskKey,
                 seq: spec.seq,
                 nodeId: spec.nodeId,
-                logicalPath: `分支 / ${nodeById.get(spec.nodeId)?.snapshot?.name || spec.nodeId}`,
+                logicalPath: `${flow?.name || '分支'} / ${nodeById.get(spec.nodeId)?.snapshot?.name || spec.nodeId}`,
                 dirName: taskDirName(spec.seq, spec.nodeId),
                 kind: 'branch',
                 command: '',
@@ -999,7 +1272,7 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 taskKey: mergeTaskKey,
                 seq: spec.seq,
                 nodeId: spec.nodeId,
-                logicalPath: `汇合 / ${nodeById.get(spec.nodeId)?.snapshot?.name || spec.nodeId}`,
+                logicalPath: `${flow?.name || 'Merge'} / ${nodeById.get(spec.nodeId)?.snapshot?.name || spec.nodeId}`,
                 dirName: taskDirName(spec.seq, spec.nodeId),
                 kind: 'merge',
                 command: '',
@@ -1027,17 +1300,54 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
                 });
             }
         }
+        const flowTaskKeyById = new Map(flowHierarchy.flows.map((item) => [item.id, `${sampleIndex}:${item.id}`]));
+        const flowTasks = flowHierarchy.flows.map((item, index) => {
+            const seq = tasks.length + index;
+            return {
+                id: `task_${runId}_${sampleIndex}_${seq}`,
+                taskKey: flowTaskKeyById.get(item.id),
+                stepKey: `${sampleIndex}:${item.id}`,
+                seq,
+                nodeId: item.id,
+                logicalPath: item.path,
+                dirName: taskDirName(seq, item.id),
+                kind: 'flow',
+                flowName: item.name,
+                parentTaskKey: flowTaskKeyById.get(item.parentId) || '',
+                childTaskKeys: [],
+                command: '',
+                unresolved: [],
+                links: [],
+                placeholders: {},
+                dependsOn: [],
+                cpu: 0,
+                gpu: 0,
+                memoryGb: 0,
+                status: 'pending',
+            };
+        });
+        const allTasks = [...tasks, ...flowTasks];
+        const taskByKey = new Map(allTasks.map((task) => [task.taskKey, task]));
+        for (const task of allTasks) {
+            if (!task.parentTaskKey) {
+                const flowId = flowHierarchy.nodeFlow.get(task.nodeId);
+                task.parentTaskKey = flowId ? flowTaskKeyById.get(flowId) || '' : '';
+            }
+            const parent = task.parentTaskKey ? taskByKey.get(task.parentTaskKey) : null;
+            if (parent && task !== parent) parent.childTaskKeys.push(task.taskKey);
+        }
         return {
             sampleIndex,
             sampleKey: sample.sampleKey,
             dirName: sampleDirName(sampleIndex),
             inputs: sample.values,
-            tasks,
+            tasks: allTasks,
         };
     });
 
-    return {
+    const plan = {
         version: 1,
+        planVersion: Number(config.plan_version) || 0,
         runId,
         mode: config.run_mode || 'direct',
         maxParallelSamples: Math.min(
@@ -1047,4 +1357,6 @@ export function buildRunPlan({ runId, config = {}, snapshot = {} }) {
         sampleCpus: Math.max(0, Number(config.direct?.cpusPerSample) || 0),
         samples,
     };
+    applyStepHashes(samples, nodeById);
+    return plan;
 }

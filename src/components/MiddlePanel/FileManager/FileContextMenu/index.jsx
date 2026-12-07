@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/FileManager/FileContextMenu/index.jsx
 import React, { useEffect, useRef, useState, useLayoutEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import useClipboardStore from '../../../../store/clipboardStore';
 import {
     FolderOpenIcon,
@@ -31,6 +32,7 @@ function FileContextMenu({
   menuType = 'file',
   containerRect,
 }) {
+  const { t } = useTranslation();
   const menuRef = useRef(null);
   const scale = iconSize / 100;
 
@@ -124,18 +126,18 @@ function FileContextMenu({
 
   const getOpenText = () => {
     if (isMultiSelect) return null;
-    if (isDir) return '进入文件夹';
-    return '打开';
+    if (isDir) return t('fileContextMenu.enterFolder');
+    return t('fileContextMenu.open');
   };
 
   const openText = getOpenText();
 
   const getPasteText = () => {
     if (hasClipboardContent) {
-      const actionLabel = clipboardAction === 'copy' ? '复制' : '剪切';
-      return `粘贴 (${clipboardCount}项 ${actionLabel})`;
+      const actionLabel = clipboardAction === 'copy' ? t('fileContextMenu.copyAction') : t('fileContextMenu.cutAction');
+      return t('fileContextMenu.pasteWith', { count: clipboardCount, action: actionLabel });
     }
-    return '粘贴';
+    return t('fileContextMenu.paste');
   };
 
   const iconCls = 'w-4 h-4';
@@ -144,7 +146,7 @@ function FileContextMenu({
     <>
       {isMultiSelect && (
         <div className="px-4 py-1 text-xs text-[#888888] border-b border-[#d0d0d0] select-none">
-          已选 {getSelectedCount()} 项
+          {t('fileContextMenu.selectedCount', { count: getSelectedCount() })}
         </div>
       )}
 
@@ -166,7 +168,7 @@ function FileContextMenu({
               icon={CodeManagerIcon}
               iconCls={iconCls}
             >
-              代码编辑(Monaco)
+              {t('fileContextMenu.editMonaco')}
             </MenuItem>
           )}
 
@@ -177,7 +179,7 @@ function FileContextMenu({
                     icon={CodeManagerIcon2}
                     iconCls={iconCls}
                 >
-                    代码编辑(ACE)
+                    {t('fileContextMenu.editAce')}
                 </MenuItem>
             )}
 
@@ -191,7 +193,7 @@ function FileContextMenu({
         icon={CutIcon}
         iconCls={iconCls}
       >
-        剪切
+        {t('fileContextMenu.cut')}
       </MenuItem>
       <MenuItem
         onClick={() => onAction('copy', file)}
@@ -199,7 +201,7 @@ function FileContextMenu({
         icon={CopyIcon}
         iconCls={iconCls}
       >
-        复制
+        {t('fileContextMenu.copy')}
       </MenuItem>
 
       {/* 🔥 新增：下载到本地 */}
@@ -209,7 +211,7 @@ function FileContextMenu({
         icon={WinDownload}
         iconCls={iconCls}
       >
-        下载到本地 {isMultiSelect && `(${getSelectedCount()}项)`}
+        {t('fileContextMenu.download')}{isMultiSelect && t('fileContextMenu.countSuffix', { count: getSelectedCount() })}
       </MenuItem>
 
       <div className="border-t border-[#d0d0d0]" />
@@ -221,7 +223,7 @@ function FileContextMenu({
           icon={RenameIcon}
           iconCls={iconCls}
         >
-          重命名
+          {t('fileContextMenu.rename')}
         </MenuItem>
       )}
 
@@ -232,7 +234,7 @@ function FileContextMenu({
           icon={CompressIcon}
           iconCls={iconCls}
         >
-          压缩 {isMultiSelect && `(${getSelectedCount()}项)`}
+          {t('fileContextMenu.compress')}{isMultiSelect && t('fileContextMenu.countSuffix', { count: getSelectedCount() })}
         </MenuItem>
       )}
 
@@ -243,7 +245,7 @@ function FileContextMenu({
           icon={ExtractIcon}
           iconCls={iconCls}
         >
-          解压
+          {t('fileContextMenu.extract')}
         </MenuItem>
       )}
 
@@ -253,7 +255,7 @@ function FileContextMenu({
         icon={DeleteIcon}
         iconCls={iconCls}
       >
-        删除 {isMultiSelect && `(${getSelectedCount()}项)`}
+        {t('fileContextMenu.delete')}{isMultiSelect && t('fileContextMenu.countSuffix', { count: getSelectedCount() })}
       </MenuItem>
 
       {canOpenTerminal && (
@@ -265,7 +267,7 @@ function FileContextMenu({
             icon={TerminalIcon}
             iconCls={iconCls}
           >
-            打开终端
+            {t('fileContextMenu.openTerminal')}
           </MenuItem>
           <MenuItem
             onClick={() => onAction('openNewFileManager', file)}
@@ -273,7 +275,7 @@ function FileContextMenu({
             icon={FileManagerIcon}
             iconCls={iconCls}
           >
-            打开新目录
+            {t('fileContextMenu.openNewFolder')}
           </MenuItem>
         </>
       )}
@@ -286,7 +288,7 @@ function FileContextMenu({
         icon={PropertiesIcon}
         iconCls={iconCls}
       >
-        属性 {isMultiSelect && `(${getSelectedCount()}项)`}
+        {t('fileContextMenu.properties')} {isMultiSelect && t('fileContextMenu.countSuffix', { count: getSelectedCount() })}
       </MenuItem>
     </>
   );
@@ -299,7 +301,7 @@ function FileContextMenu({
         icon={NewFolderIcon}
         iconCls={iconCls}
       >
-        新建文件夹
+        {t('fileContextMenu.newFolder')}
       </MenuItem>
       <MenuItem
         onClick={() => onAction('newFile')}
@@ -307,7 +309,7 @@ function FileContextMenu({
         icon={NewFileIcon}
         iconCls={iconCls}
       >
-        新建文件
+        {t('fileContextMenu.newFile')}
       </MenuItem>
 
       {hasClipboardContent && (
@@ -328,7 +330,7 @@ function FileContextMenu({
         icon={TerminalIcon}
         iconCls={iconCls}
       >
-        打开终端
+        {t('fileContextMenu.openTerminal')}
       </MenuItem>
       <MenuItem
         onClick={() => onAction('openNewFileManager')}
@@ -336,7 +338,7 @@ function FileContextMenu({
         icon={FileManagerIcon}
         iconCls={iconCls}
       >
-        打开新目录
+        {t('fileContextMenu.openNewFolder')}
       </MenuItem>
       <MenuItem
         onClick={() => onAction('refresh')}
@@ -344,7 +346,7 @@ function FileContextMenu({
         icon={RefreshIcon}
         iconCls={iconCls}
       >
-        刷新
+        {t('fileContextMenu.refresh')}
       </MenuItem>
       <div className="border-t border-[#d0d0d0]" />
       <MenuItem
@@ -353,7 +355,7 @@ function FileContextMenu({
         icon={PropertiesIcon}
         iconCls={iconCls}
       >
-        属性
+        {t('fileContextMenu.properties')}
       </MenuItem>
     </>
   );
@@ -362,7 +364,7 @@ function FileContextMenu({
     <>
       {isMultiSelect && (
         <div className="px-4 py-1 text-xs text-[#888888] border-b border-[#d0d0d0] select-none">
-          已选 {getSelectedCount()} 项
+          {t('fileContextMenu.selectedCount', { count: getSelectedCount() })}
         </div>
       )}
 
@@ -384,7 +386,7 @@ function FileContextMenu({
               icon={CodeManagerIcon}
               iconCls={iconCls}
             >
-              代码编辑(Monaco)
+              {t('fileContextMenu.editMonaco')}
             </MenuItem>
           )}
 
@@ -395,7 +397,7 @@ function FileContextMenu({
                     icon={CodeManagerIcon2}
                     iconCls={iconCls}
                 >
-                    代码编辑(ACE)
+                    {t('fileContextMenu.editAce')}
                 </MenuItem>
             )}
           <div className="border-t border-[#d0d0d0]" />
@@ -408,7 +410,7 @@ function FileContextMenu({
         icon={CutIcon}
         iconCls={iconCls}
       >
-        剪切
+        {t('fileContextMenu.cut')}
       </MenuItem>
       <MenuItem
         onClick={() => onAction('copy', file)}
@@ -416,7 +418,7 @@ function FileContextMenu({
         icon={CopyIcon}
         iconCls={iconCls}
       >
-        复制
+        {t('fileContextMenu.copy')}
       </MenuItem>
 
       <div className="border-t border-[#d0d0d0]" />
@@ -428,7 +430,7 @@ function FileContextMenu({
           icon={RenameIcon}
           iconCls={iconCls}
         >
-          重命名
+          {t('fileContextMenu.rename')}
         </MenuItem>
       )}
 
@@ -439,7 +441,7 @@ function FileContextMenu({
           icon={CompressIcon}
           iconCls={iconCls}
         >
-          压缩 {isMultiSelect && `(${getSelectedCount()}项)`}
+          {t('fileContextMenu.compress')}{isMultiSelect && t('fileContextMenu.countSuffix', { count: getSelectedCount() })}
         </MenuItem>
       )}
 
@@ -450,7 +452,7 @@ function FileContextMenu({
           icon={ExtractIcon}
           iconCls={iconCls}
         >
-          解压
+          {t('fileContextMenu.extract')}
         </MenuItem>
       )}
 
@@ -460,7 +462,7 @@ function FileContextMenu({
         icon={DeleteIcon}
         iconCls={iconCls}
       >
-        删除 {isMultiSelect && `(${getSelectedCount()}项)`}
+        {t('fileContextMenu.delete')}{isMultiSelect && t('fileContextMenu.countSuffix', { count: getSelectedCount() })}
       </MenuItem>
 
       {canOpenTerminal && (
@@ -472,7 +474,7 @@ function FileContextMenu({
             icon={TerminalIcon}
             iconCls={iconCls}
           >
-            打开终端
+            {t('fileContextMenu.openTerminal')}
           </MenuItem>
           <MenuItem
             onClick={() => onAction('openNewFileManager', file)}
@@ -480,7 +482,7 @@ function FileContextMenu({
             icon={FileManagerIcon}
             iconCls={iconCls}
           >
-            打开新目录
+            {t('fileContextMenu.openNewFolder')}
           </MenuItem>
         </>
       )}
@@ -493,7 +495,7 @@ function FileContextMenu({
         icon={PropertiesIcon}
         iconCls={iconCls}
       >
-        属性 {isMultiSelect && `(${getSelectedCount()}项)`}
+        {t('fileContextMenu.properties')} {isMultiSelect && t('fileContextMenu.countSuffix', { count: getSelectedCount() })}
       </MenuItem>
     </>
   );
@@ -506,7 +508,7 @@ function FileContextMenu({
         icon={RefreshIcon}
         iconCls={iconCls}
       >
-        刷新
+        {t('fileContextMenu.refresh')}
       </MenuItem>
     </>
   );

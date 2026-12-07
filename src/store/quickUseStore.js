@@ -1,6 +1,7 @@
 // src/store/quickUseStore.js
 // 素材库 · 快速使用（localStorage 持久化，不改数据库）
 import { create } from 'zustand';
+import i18n from '../i18n';
 
 const LS_KEY = 'bioslurm_quick_use_v1';
 const MAX_ITEMS = 10;   // 素材库最多保存 10 个记录
@@ -32,7 +33,7 @@ export function makeQuickUseItem(row) {
         key: `${row.rootId}::${nodeId || 'root'}`,
         rootId: row.rootId,
         nodeId,
-        name: row.name || '未命名',
+        name: row.name || i18n.t('finalUi.untitled'),
         kind: row.kind === 'flow' ? 'flow' : 'command',
         category: row.category || '',
         addedAt: Date.now(),

@@ -87,6 +87,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     offSshConnectStep: () => ipcRenderer.removeAllListeners('ssh:connect-step'),
 
     onSshDisconnected: makeOn('ssh:disconnected'),
+    onSshReconnected: makeOn('ssh:reconnected'),
+    offSshReconnected: () => ipcRenderer.removeAllListeners('ssh:reconnected'),
     offSshDisconnected: () => ipcRenderer.removeAllListeners('ssh:disconnected'),
 
     sshGetSessionId: () => ipcRenderer.invoke('ssh:get-session-id'),
@@ -326,12 +328,27 @@ contextBridge.exposeInMainWorld('electronAPI', {
     runList: (userUuid) => ipcRenderer.invoke('run:list', userUuid),
     runGet: (id) => ipcRenderer.invoke('run:get', id),
     runStart: (id) => ipcRenderer.invoke('run:start', id),
+    runReloadPlan: (id) => ipcRenderer.invoke('run:reload-plan', id),
+    runPlanStatus: (id) => ipcRenderer.invoke('run:plan-status', id),
+    runDeleteStaleTaskDir: (id, taskKey) => ipcRenderer.invoke('run:delete-stale-task-dir', id, taskKey),
     runCancel: (id) => ipcRenderer.invoke('run:cancel', id),
     runCancelSample: (id, sampleKey) => ipcRenderer.invoke('run:cancel-sample', id, sampleKey),
     runRetrySample: (id, sampleKey) => ipcRenderer.invoke('run:retry-sample', id, sampleKey),
     runRerunSample: (id, sampleKey) => ipcRenderer.invoke('run:rerun-sample', id, sampleKey),
-    runRerunTask: (id, sampleKey, taskKey) => ipcRenderer.invoke('run:rerun-task', id, sampleKey, taskKey),
+    runRerunTask: (id, sampleKey, taskKey, includeDownstream) => ipcRenderer.invoke('run:rerun-task', id, sampleKey, taskKey, includeDownstream === true),
+    runRerunFlow: (id, sampleKey, flowTaskKey) => ipcRenderer.invoke('run:rerun-flow', id, sampleKey, flowTaskKey),
+    runCancelFlow: (id, sampleKey, flowTaskKey) => ipcRenderer.invoke('run:cancel-flow', id, sampleKey, flowTaskKey),
+    runCancelTask: (id, sampleKey, taskKey) => ipcRenderer.invoke('run:cancel-task', id, sampleKey, taskKey),
+    runClearTaskDir: (id, sampleKey, taskKey) => ipcRenderer.invoke('run:clear-task-dir', id, sampleKey, taskKey),
     runRefresh: (id) => ipcRenderer.invoke('run:refresh', id),
+    runSchedulerStatus: () => ipcRenderer.invoke('run:scheduler-status'),
+    runSchedulerLogs: (lines) => ipcRenderer.invoke('run:scheduler-logs', lines),
+    runSchedulerRestart: () => ipcRenderer.invoke('run:scheduler-restart'),
+    runConsistencyRepair: () => ipcRenderer.invoke('run:consistency-repair'),
+    runSchedulerConfig: () => ipcRenderer.invoke('run:scheduler-config'),
+    runSchedulerConfigSave: (patch) => ipcRenderer.invoke('run:scheduler-config-save', patch),
+    runSchedulerDiagnostics: () => ipcRenderer.invoke('run:scheduler-diagnostics'),
+    runSchedulerDiagnosticsSave: () => ipcRenderer.invoke('run:scheduler-diagnostics-save'),
     runLogs: (runId, taskId) => ipcRenderer.invoke('run:logs', runId, taskId),
     onRunStage: (callback) => {
         const handler = (_event, payload) => callback?.(payload);
@@ -361,6 +378,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     softwareEnvPathList: (userUuid, source) => ipcRenderer.invoke('software-envpath:list', userUuid, source),
     softwareEnvPathAdd: (payload) => ipcRenderer.invoke('software-envpath:add', payload),
     softwareEnvPathRemove: (payload) => ipcRenderer.invoke('software-envpath:remove', payload),
+    softwareEngineProbeGet: (payload) => ipcRenderer.invoke('software-engine-probe:get', payload),
+    softwareEngineProbeSave: (payload) => ipcRenderer.invoke('software-engine-probe:save', payload),
+    softwareEngineProbeClear: (payload) => ipcRenderer.invoke('software-engine-probe:clear', payload),
+    softwareSourceCacheGet: (payload) => ipcRenderer.invoke('software-source-cache:get', payload),
+    softwareSourceCacheSave: (payload) => ipcRenderer.invoke('software-source-cache:save', payload),
+    softwareSourceCacheClear: (payload) => ipcRenderer.invoke('software-source-cache:clear', payload),
     
     // ============================================================
     // 文件传输

@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/shared/ContextMenu.jsx
 import { useEffect, useRef } from 'react';
+import i18n from '../../../../i18n';
 import { createPortal } from 'react-dom';
 import { CopyIcon, DeleteIcon, RenameIcon } from '../../../icons/ContextMenu';
 
@@ -53,15 +54,15 @@ export default function ContextMenu({ x, y, row, ids = [], onClose, onEdit, onDu
             {selectedCount <= 1 && (
                 <>
                     <button onClick={handle(onEdit)} className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white">
-                        <span className="w-4 h-4 flex items-center justify-center"><RenameIcon className="w-3.5 h-3.5" /></span> 编辑
+                        <span className="w-4 h-4 flex items-center justify-center"><RenameIcon className="w-3.5 h-3.5" /></span> {i18n.t('sharedUi.edit')}
                     </button>
                     <button onClick={handle(onDuplicate)} className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white">
-                        <span className="w-4 h-4 flex items-center justify-center"><CopyIcon className="w-3.5 h-3.5" /></span> 复制
+                        <span className="w-4 h-4 flex items-center justify-center"><CopyIcon className="w-3.5 h-3.5" /></span> {i18n.t('sharedUi.copy')}
                     </button>
                 </>
             )}
             <button onClick={handle(onDelete)} className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 whitespace-nowrap hover:bg-[#4a90d9] hover:text-white">
-                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span> 删除{selectedCount > 1 ? `(${selectedCount})` : ''}
+                <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span> {selectedCount > 1 ? i18n.t('sharedUi.deleteWithCount', { count: selectedCount }) : i18n.t('sharedUi.deleteLabel')}
             </button>
         </div>,
         document.body

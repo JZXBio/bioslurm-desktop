@@ -570,6 +570,56 @@ export function createTables(db) {
     db.run(`CREATE INDEX IF NOT EXISTS idx_software_envpath_user_source
             ON software_envpath(user_uuid, source)`,
         (err) => { if (err) console.warn('⚠️ idx_software_envpath_user_source:', err.message); });
+
+    // ============================================================
+    // software_engine_probe：按 用户 + 连接 + 引擎 缓存引擎探测结果
+    // 只在首次打开或手动刷新时探测，其余时候读缓存。
+    // ============================================================
+    db.run(`
+        CREATE TABLE IF NOT EXISTS software_engine_probe (
+            id          TEXT PRIMARY KEY,
+            user_uuid   TEXT NOT NULL,
+            connect_id  TEXT NOT NULL DEFAULT '',
+            engine      TEXT NOT NULL,
+            found       INTEGER NOT NULL DEFAULT 0,
+            target      TEXT DEFAULT '',
+            message     TEXT DEFAULT '',
+            checked_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL,
+            UNIQUE(user_uuid, connect_id, engine)
+        )
+    `, (err) => {
+        if (err) console.error('❌ 创建 software_engine_probe 表失败:', err.message);
+        else console.log('✅ software_engine_probe 表已就绪');
+    });
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_software_engine_probe_user_conn
+            ON software_engine_probe(user_uuid, connect_id)`,
+        (err) => { if (err) console.warn('⚠️ idx_software_engine_probe_user_conn:', err.message); });
+
+    // ============================================================
+    // software_source_cache：按 用户 + 连接 + 来源 缓存软件扫描结果
+    // 首次扫描后落库，后续打开直接读缓存；刷新时重新扫描并覆盖。
+    // ============================================================
+    db.run(`
+        CREATE TABLE IF NOT EXISTS software_source_cache (
+            id          TEXT PRIMARY KEY,
+            user_uuid   TEXT NOT NULL,
+            connect_id  TEXT NOT NULL DEFAULT '',
+            source      TEXT NOT NULL,
+            payload     TEXT NOT NULL,
+            checked_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL,
+            UNIQUE(user_uuid, connect_id, source)
+        )
+    `, (err) => {
+        if (err) console.error('❌ 创建 software_source_cache 表失败:', err.message);
+        else console.log('✅ software_source_cache 表已就绪');
+    });
+
+    db.run(`CREATE INDEX IF NOT EXISTS idx_software_source_cache_user_conn
+            ON software_source_cache(user_uuid, connect_id)`,
+        (err) => { if (err) console.warn('⚠️ idx_software_source_cache_user_conn:', err.message); });
 }
 
 export function getLastConnectTime(serverId) {

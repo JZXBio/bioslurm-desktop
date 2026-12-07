@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/MainPanel/index.jsx
 import { useEffect, useRef, useState } from 'react';
+import i18n from '../../../../i18n';
 import { createPortal } from 'react-dom';
 import FilterTabs from './FilterTabs';
 import ViewToggle from './ViewToggle';
@@ -149,10 +150,10 @@ export default function MainPanel({
                 <div className="flex items-center gap-2 min-w-0">
                     <FilterTabs value={filterTab} onChange={onFilterTabChange} />
                     <span className="text-[11px] text-gray-500 flex-shrink-0">
-                        {loading ? '加载中...' : `${rows?.length || 0} 项`}
+                        {loading ? i18n.t('finalUi.loading') : i18n.t('finalUi.items', { count: rows?.length || 0 })}
                     </span>
                     {multiSelectEnabled && selectedIds.length > 0 && (
-                        <span className="text-[11px] text-[#4a90d9] flex-shrink-0">已选 {selectedIds.length} 项</span>
+                        <span className="text-[11px] text-[#4a90d9] flex-shrink-0">{i18n.t('finalUi.selectedCount', { count: selectedIds.length })}</span>
                     )}
                 </div>
                 <ViewToggle value={viewMode} onChange={onViewModeChange} />
@@ -161,7 +162,7 @@ export default function MainPanel({
             <div ref={viewRef} onClick={handleClick} onContextMenu={onBlankContextMenu} className="flex-1 min-h-0 overflow-hidden flex flex-col">
                 {loading ? (
                     <div className="flex items-center justify-center h-full text-sm text-gray-500">
-                        加载中...
+                        {i18n.t('finalUi.loading')}
                     </div>
                 ) : !rows || rows.length === 0 ? (
                     <EmptyState />

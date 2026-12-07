@@ -1,5 +1,6 @@
 // src/store/aceCodeManager/aceCodeEditorStore.js
 import { create } from 'zustand';
+import i18n from '../../i18n';
 import {
     ace,
     aceThemeName,
@@ -305,7 +306,7 @@ const useAceCodeEditorStore = create((set, get) => ({
             const uuid = getCurrentUserUuid();
             if (!uuid) {
                 console.warn('⚠️ [_snapshotHistory] 无 user uuid，跳过快照:', filePath);
-                return { success: false, error: '无 user uuid' };
+                return { success: false, error: i18n.t('codeEditorStore.noUserUuid') };
             }
             const res = await window.electronAPI.codeFileHistoryCreate({
                 serverUserUuid: uuid,
@@ -362,15 +363,15 @@ const useAceCodeEditorStore = create((set, get) => ({
         const tab = get().tabs.find((t) => t.id === tabId);
 
         if (!tab) {
-            toast.pushToast('没有打开的文件', 'warning');
+            toast.pushToast(i18n.t('codeEditorStore.noOpenFile'), 'warning');
             return { ok: false };
         }
         if (tab.loading) {
-            toast.pushToast('文件正在加载中', 'info');
+            toast.pushToast(i18n.t('codeEditorStore.loadingFile'), 'info');
             return { ok: false };
         }
         if (!tab.dirty) {
-            toast.pushToast('文件未修改', 'info');
+            toast.pushToast(i18n.t('codeEditorStore.fileUnchanged'), 'info');
             return { ok: true, skipped: true };
         }
 
@@ -385,8 +386,8 @@ const useAceCodeEditorStore = create((set, get) => ({
 
             if (exitCode !== 0) {
                 console.error('❌ 保存失败:', stderrText);
-                toast.pushToast(`保存失败: ${stderrText || '退出码 ' + exitCode}`, 'error');
-                return { ok: false, error: stderrText || '退出码 ' + exitCode };
+                toast.pushToast(i18n.t('codeEditorStore.saveFailedExit', { error: stderrText || i18n.t('codeEditorStore.exitCode', { code: exitCode }) }), 'error');
+                return { ok: false, error: stderrText || i18n.t('codeEditorStore.exitCode', { code: exitCode }) };
             }
 
             get().markTabSaved(tabId);
@@ -394,11 +395,11 @@ const useAceCodeEditorStore = create((set, get) => ({
 
             await get()._snapshotAfterSave(tab, content);
 
-            toast.pushToast('已保存', 'success');
+            toast.pushToast(i18n.t('codeEditorStore.saved'), 'success');
             return { ok: true };
         } catch (e) {
             console.error('❌ 保存异常:', e);
-            toast.pushToast(`保存失败: ${e.message}`, 'error');
+            toast.pushToast(i18n.t('codeEditorStore.saveFailed', { error: e.message }), 'error');
             return { ok: false, error: e.message };
         }
     },
@@ -411,7 +412,7 @@ const useAceCodeEditorStore = create((set, get) => ({
         const dirtyTabs = get().tabs.filter((t) => t.dirty && !t.loading);
 
         if (dirtyTabs.length === 0) {
-            toast.pushToast('没有修改的文件', 'info');
+            toast.pushToast(i18n.t('codeEditorStore.noModifiedFiles'), 'info');
             return { ok: true, successCount: 0, failCount: 0 };
         }
 
@@ -444,11 +445,11 @@ const useAceCodeEditorStore = create((set, get) => ({
         }
 
         if (failCount === 0 && successCount > 0) {
-            toast.pushToast('全部已保存', 'success');
+            toast.pushToast(i18n.t('codeEditorStore.allSaved'), 'success');
         } else if (successCount === 0 && failCount > 0) {
-            toast.pushToast(`全部保存失败 (${failCount} 个文件)`, 'error');
+            toast.pushToast(i18n.t('codeEditorStore.allSaveFailed', { count: failCount }), 'error');
         } else {
-            toast.pushToast(`部分保存: ${successCount} 成功, ${failCount} 失败`, 'warning');
+            toast.pushToast(i18n.t('codeEditorStore.partialSave', { ok: successCount, failed: failCount }), 'warning');
         }
 
         return { ok: failCount === 0, successCount, failCount };
@@ -470,17 +471,17 @@ const useAceCodeEditorStore = create((set, get) => ({
             const exitCode = typeof res.code === 'number' ? res.code : 0;
 
             if (exitCode !== 0) {
-                const err = (res.stderr || '').trim() || '未知错误';
-                toast.pushToast(`重新加载失败: ${err}`, 'error');
+                const err = (res.stderr || '').trim() || i18n.t('codeEditorStore.unknownError');
+                toast.pushToast(i18n.t('codeEditorStore.reloadFailed', { error: err }), 'error');
                 get().setTabLoading(tabId, false);
                 return { ok: false, error: err };
             }
 
             get().setTabContent(tabId, res.stdout || '');
-            toast.pushToast('已重新加载', 'info');
+            toast.pushToast(i18n.t('codeEditorStore.reloaded'), 'info');
             return { ok: true };
         } catch (e) {
-            toast.pushToast(`重新加载失败: ${e.message}`, 'error');
+            toast.pushToast(i18n.t('codeEditorStore.reloadFailed', { error: e.message }), 'error');
             get().setTabLoading(tabId, false);
             return { ok: false, error: e.message };
         }
@@ -493,24 +494,24 @@ const useAceCodeEditorStore = create((set, get) => ({
         const toast = useAceCodeManagerToastStore.getState();
         const tab = get().tabs.find((t) => t.id === tabId);
         if (!tab) {
-            toast.pushToast('文件未打开', 'error');
-            return { ok: false, error: '文件未打开' };
+            toast.pushToast(i18n.t('codeEditorStore.fileNotOpen'), 'error');
+            return { ok: false, error: i18n.t('codeEditorStore.fileNotOpen') };
         }
         if (!historyId) {
-            toast.pushToast('缺少历史记录 ID', 'error');
-            return { ok: false, error: '缺少 historyId' };
+            toast.pushToast(i18n.t('codeEditorStore.missingHistoryId'), 'error');
+            return { ok: false, error: i18n.t('codeEditorStore.missingHistoryIdShort') };
         }
 
         let targetContent;
         try {
             const res = await window.electronAPI.codeFileHistoryGet(historyId);
             if (!res?.success || !res.record) {
-                toast.pushToast(res?.error || '历史记录不存在', 'error');
-                return { ok: false, error: res?.error || '历史记录不存在' };
+                toast.pushToast(res?.error || i18n.t('codeEditorStore.historyMissing'), 'error');
+                return { ok: false, error: res?.error || i18n.t('codeEditorStore.historyMissing') };
             }
             targetContent = res.record.content;
         } catch (e) {
-            toast.pushToast(`读取历史失败: ${e.message}`, 'error');
+            toast.pushToast(i18n.t('codeEditorStore.readHistoryFailed', { error: e.message }), 'error');
             return { ok: false, error: e.message };
         }
 
@@ -551,11 +552,11 @@ const useAceCodeEditorStore = create((set, get) => ({
             const stderrText = (res.stderr || '').trim();
 
             if (exitCode !== 0) {
-                toast.pushToast(`恢复失败: ${stderrText || '退出码 ' + exitCode}`, 'error');
-                return { ok: false, error: stderrText || '退出码 ' + exitCode };
+                toast.pushToast(i18n.t('codeEditorStore.restoreFailedExit', { error: stderrText || i18n.t('codeEditorStore.exitCode', { code: exitCode }) }), 'error');
+                return { ok: false, error: stderrText || i18n.t('codeEditorStore.exitCode', { code: exitCode }) };
             }
         } catch (e) {
-            toast.pushToast(`恢复失败: ${e.message}`, 'error');
+            toast.pushToast(i18n.t('codeEditorStore.restoreFailed', { error: e.message }), 'error');
             return { ok: false, error: e.message };
         }
 
@@ -590,7 +591,7 @@ const useAceCodeEditorStore = create((set, get) => ({
             console.warn('⚠️ 恢复后补 restore 记录失败:', e.message);
         }
 
-        toast.pushToast('已恢复到该版本', 'success');
+        toast.pushToast(i18n.t('codeEditorStore.restoredVersion'), 'success');
         return { ok: true };
     },
 

@@ -1,5 +1,6 @@
 // src/components/Navigate/LocalAceCodeManager/LocalAceCodeManager.jsx
 import { useEffect, useRef, useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import LocalAceCodeManagerToolbar from './Toolbar';
 import LocalAceFileTreePanel from './FileTree';
 import {
@@ -35,6 +36,7 @@ function LocalAceCodeManager({
     onMinimize,
     onClose,
 }) {
+    const { t } = useTranslation();
     const initRoot = useLocalAceFileTreeStore((s) => s.initRoot);
     const reset = useLocalAceFileTreeStore((s) => s.reset);
 
@@ -443,8 +445,8 @@ function LocalAceCodeManager({
     const pendingNames = pendingDelete?.names || [];
     const pendingCount = pendingDelete?.ids?.length || 0;
     const pendingDisplay = pendingNames.length > 3
-        ? `${pendingNames.slice(0, 3).join('、')} 等 ${pendingCount} 项`
-        : (pendingNames.join('、') || `${pendingCount} 项`);
+        ? t('localCodeManager.pendingWithNames', { names: pendingNames.slice(0, 3).join(t('localCodeManager.listSeparator')), count: pendingCount })
+        : (pendingNames.join(t('localCodeManager.listSeparator')) || t('localCodeManager.pendingCount', { count: pendingCount }));
 
     const dirtyCount = tabs.filter((t) => t.dirty).length;
 
@@ -552,7 +554,7 @@ function LocalAceCodeManager({
                             boxShadow: '0 0 0 1px rgba(0,0,0,0.1)',
                             zIndex: 10,
                         }}
-                        title={isTreeCollapsed ? '展开左侧' : '收起左侧'}
+                        title={isTreeCollapsed ? t('localCodeManager.expandLeft') : t('localCodeManager.collapseLeft')}
                     >
                         <svg
                             viewBox="0 0 10 16"
@@ -578,7 +580,7 @@ function LocalAceCodeManager({
                         <LocalAceEditorPane />
                     ) : (
                         <div className="flex-1 flex items-center justify-center bg-[var(--cm-tab-bg-active)] text-[var(--cm-toolbar-text-dim)] text-sm select-none">
-                            未打开文件
+                            {t('localCodeManager.noFileOpen')}
                         </div>
                     )}
                     <LocalAceCodeEditorStatusBar onOpenHistory={handleOpenHistory} />
@@ -623,20 +625,20 @@ function LocalAceCodeManager({
                 >
                     <div className="bg-[#2d2d30] border border-[#3d3d3d] rounded-lg shadow-2xl w-[360px] p-5">
                         <div className="text-sm text-gray-200 mb-4 leading-relaxed">
-                            当前文件有未保存的修改，确定要放弃并重新加载吗？
+                            {t('localCodeManager.unsavedReload')}
                         </div>
                         <div className="flex justify-end gap-2">
                             <button
                                 onClick={handleCancelReload}
                                 className="px-3 py-1.5 text-xs rounded bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 transition-colors"
                             >
-                                取消
+                                {t('localCodeManager.cancel')}
                             </button>
                             <button
                                 onClick={handleConfirmReload}
                                 className="px-3 py-1.5 text-xs rounded bg-[#4a90d9] hover:bg-[#3a7bc8] text-white transition-colors"
                             >
-                                确认刷新
+                                {t('localCodeManager.confirmRefresh')}
                             </button>
                         </div>
                     </div>
@@ -653,23 +655,23 @@ function LocalAceCodeManager({
                 >
                     <div className="bg-[#2d2d30] border border-[#3d3d3d] rounded-lg shadow-2xl w-[360px] p-5">
                         <div className="text-sm text-gray-200 mb-3 leading-relaxed">
-                            确定删除 <span className="text-[#6ab0ff]">{pendingDisplay}</span> 吗？
+                            {t('localCodeManager.deleteConfirmStart')} <span className="text-[#6ab0ff]">{pendingDisplay}</span>{t('localCodeManager.deleteConfirmEnd')}
                         </div>
                         <div className="text-xs text-red-400 mb-4">
-                            ⚠️ 删除不可恢复！
+                            {t('localCodeManager.deleteIrreversible')}
                         </div>
                         <div className="flex justify-end gap-2">
                             <button
                                 onClick={cancelDelete}
                                 className="px-3 py-1.5 text-xs rounded bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 transition-colors"
                             >
-                                取消
+                                {t('localCodeManager.cancel')}
                             </button>
                             <button
                                 onClick={confirmDelete}
                                 className="px-3 py-1.5 text-xs rounded bg-red-600 hover:bg-red-700 text-white transition-colors"
                             >
-                                确认删除
+                                {t('localCodeManager.confirmDelete')}
                             </button>
                         </div>
                     </div>
@@ -688,14 +690,14 @@ function LocalAceCodeManager({
                 >
                     <div className="bg-[#2d2d30] border border-[#3d3d3d] rounded-lg shadow-2xl w-[400px] p-5">
                         <div className="text-sm text-gray-200 mb-2 leading-relaxed font-medium">
-                            有未保存的文件
+                            {t('localCodeManager.unsavedFilesTitle')}
                         </div>
                         <div className="text-xs text-gray-400 mb-5 leading-relaxed">
-                            关闭代码编辑器将卸载所有已打开的文件，其中
+                            {t('localCodeManager.closeWarningBefore')}
                             <span className="text-[#6ab0ff] mx-1 font-medium">
                                 {dirtyCount}
                             </span>
-                            个文件有未保存的修改。是否保存？
+                            {t('localCodeManager.closeWarningAfter')}
                         </div>
                         <div className="flex justify-end gap-2">
                             <button
@@ -704,7 +706,7 @@ function LocalAceCodeManager({
                                 className="px-3 py-1.5 text-xs rounded bg-[#3d3d3d] hover:bg-[#4d4d4d]
                                            text-gray-300 transition-colors disabled:opacity-50"
                             >
-                                取消
+                                {t('localCodeManager.cancel')}
                             </button>
                             <button
                                 onClick={handleDiscardAndClose}
@@ -712,7 +714,7 @@ function LocalAceCodeManager({
                                 className="px-3 py-1.5 text-xs rounded bg-[#3d3d3d] hover:bg-[#4d4d4d]
                                            text-red-400 hover:text-red-300 transition-colors disabled:opacity-50"
                             >
-                                不保存
+                                {t('localCodeManager.dontSave')}
                             </button>
                             <button
                                 onClick={handleSaveAndClose}
@@ -720,7 +722,7 @@ function LocalAceCodeManager({
                                 className="px-3 py-1.5 text-xs rounded bg-[#4a90d9] hover:bg-[#3a7bc8]
                                            text-white transition-colors disabled:opacity-50"
                             >
-                                {savingOnClose ? '保存中...' : '保存并关闭'}
+                                {savingOnClose ? t('localCodeManager.saving') : t('localCodeManager.saveAndClose')}
                             </button>
                         </div>
                     </div>

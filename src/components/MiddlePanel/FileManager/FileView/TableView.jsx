@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo, useCallback, useRef, useEffect, memo } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import TableRow from '../components/TableRow';
 import EmptyDirectoryIcon from '../../../icons/FileTypes/EmptyDirectoryIcon';
 import useClipboardStore from '../../../../store/clipboardStore';
@@ -9,14 +10,14 @@ import useClipboardStore from '../../../../store/clipboardStore';
 const COLUMN_ORDER = ['name', 'path', 'size', 'type', 'owner', 'group', 'permissions', 'modified'];
 
 const COLUMNS = {
-  name: { key: 'name', label: '名称', width: 200, minWidth: 100, sortable: true },
-  path: { key: 'path', label: '路径', width: 250, minWidth: 150, sortable: true },
-  size: { key: 'size', label: '大小', width: 90, minWidth: 60, sortable: true },
-  type: { key: 'type', label: '类型', width: 90, minWidth: 60, sortable: true },
-  modified: { key: 'modified', label: '修改时间', width: 170, minWidth: 130, sortable: true },
-  owner: { key: 'owner', label: '所有者', width: 90, minWidth: 60, sortable: true },
-  group: { key: 'group', label: '所属组', width: 90, minWidth: 60, sortable: true },
-  permissions: { key: 'permissions', label: '权限', width: 100, minWidth: 70, sortable: true },
+  name: { key: 'name', labelKey: 'fileView.columns.name', width: 200, minWidth: 100, sortable: true },
+  path: { key: 'path', labelKey: 'fileView.columns.path', width: 250, minWidth: 150, sortable: true },
+  size: { key: 'size', labelKey: 'fileView.columns.size', width: 90, minWidth: 60, sortable: true },
+  type: { key: 'type', labelKey: 'fileView.columns.type', width: 90, minWidth: 60, sortable: true },
+  modified: { key: 'modified', labelKey: 'fileView.columns.modified', width: 170, minWidth: 130, sortable: true },
+  owner: { key: 'owner', labelKey: 'fileView.columns.owner', width: 90, minWidth: 60, sortable: true },
+  group: { key: 'group', labelKey: 'fileView.columns.group', width: 90, minWidth: 60, sortable: true },
+  permissions: { key: 'permissions', labelKey: 'fileView.columns.permissions', width: 100, minWidth: 70, sortable: true },
 };
 
 const DEFAULT_VISIBLE_COLUMNS = ['name', 'size', 'modified'];
@@ -44,6 +45,7 @@ const TableView = memo(({
   isSearchMode = false,
   selectionController,
 }) => {
+  const { t } = useTranslation();
   const [contextMenuColumn, setContextMenuColumn] = useState(null);
   const [focusedFile, setFocusedFile] = useState(null);
   const [columnWidths, setColumnWidths] = useState({});
@@ -590,7 +592,7 @@ const TableView = memo(({
       >
         <div className="text-center">
           <EmptyDirectoryIcon className="w-20 h-20 mx-auto mb-2" />
-          <p className="text-[#555555]">此目录为空</p>
+          <p className="text-[#555555]">{t('fileView.empty')}</p>
         </div>
       </div>
     );
@@ -622,13 +624,13 @@ const TableView = memo(({
         onContextMenu={(e) => e.preventDefault()}
       >
         <div className="px-3 py-1 text-xs text-[#888888] border-b border-[#d0d0d0] select-none flex items-center justify-between">
-          <span>显示列</span>
+          <span>{t('fileView.showColumns')}</span>
           <div className="flex items-center gap-2">
             <button
               onClick={handleSelectAllColumns}
               className="text-xs text-[#4a90d9] hover:text-[#3a7bc8] hover:underline transition-colors"
             >
-              全选
+              {t('fileView.selectAll')}
             </button>
             <button
               onClick={handleResetColumns}
@@ -636,7 +638,7 @@ const TableView = memo(({
               disabled={isDefault}
               style={{ opacity: isDefault ? 0.4 : 1, cursor: isDefault ? 'not-allowed' : 'pointer' }}
             >
-              默认
+              {t('fileView.resetDefault')}
             </button>
           </div>
         </div>
@@ -654,7 +656,7 @@ const TableView = memo(({
                 }
               }}
             >
-              <span>{col.label}</span>
+              <span>{t(col.labelKey)}</span>
               <span className="text-xs">{isVisible ? '☑' : '☐'}</span>
             </div>
           );
@@ -736,7 +738,7 @@ const TableView = memo(({
                   onContextMenu={(e) => handleColumnContextMenu(e, col.key)}
                 >
                   <div className="flex items-center gap-1 justify-start">
-                    <span className="truncate text-sm">{col.label}</span>
+                    <span className="truncate text-sm">{t(col.labelKey)}</span>
                     {col.sortable && sortIcon && (
                       <span className="text-xs text-[#4a90d9]">
                         {sortIcon}

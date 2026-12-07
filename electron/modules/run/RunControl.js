@@ -75,7 +75,7 @@ async function forceCancelRun(id) {
     // 只处理仍在取消流程中的运行，用户重新执行后不能再用旧的取消兜底杀进程
     if (!['canceling', 'canceled'].includes(session.status)) return false;
     if (session.status === 'completed') {
-        reportRunStage(session.source_run_id, id, '终止完成', '运行已自然完成', 'cancel');
+        reportRunStage(session.source_run_id, id, 'finished', '运行已自然完成', 'cancel');
         return true;
     }
     const sourceRunId = session.source_run_id;
@@ -113,7 +113,7 @@ async function forceCancelRun(id) {
         alive = await alivePids(alive);
     }
     if (alive.length > 0) {
-        reportRunStage(sourceRunId, id, '终止失败', `远程进程仍在运行: ${alive.join(', ')}`, 'cancel');
+        reportRunStage(sourceRunId, id, 'terminateFailed', `远程进程仍在运行: ${alive.join(', ')}`, 'cancel');
         await updateRunSession(id, {
             status: 'unknown',
             error: `终止未完成：远程进程仍在运行 (${alive.join(', ')})`,
@@ -166,7 +166,7 @@ async function forceCancelRun(id) {
         error: null,
     }).catch(() => {});
     await addRunEvent({ runId: id, type: 'run_canceled_forced' }).catch(() => {});
-    reportRunStage(sourceRunId, id, '终止完成', '远程进程已确认结束', 'cancel');
+    reportRunStage(sourceRunId, id, 'finished', '远程进程已确认结束', 'cancel');
     return true;
 }
 
@@ -221,7 +221,7 @@ async function forceCancelSample(id, sampleKey) {
         alive = await alivePids(alive);
     }
     if (alive.length > 0) {
-        reportRunStage(sourceRunId, id, '终止失败', `样本进程仍在运行: ${alive.join(', ')}`, 'cancel');
+        reportRunStage(sourceRunId, id, 'terminateFailed', `样本进程仍在运行: ${alive.join(', ')}`, 'cancel');
         return;
     }
     if (sampleState) {
@@ -247,7 +247,7 @@ async function forceCancelSample(id, sampleKey) {
         }
     }
     await addRunEvent({ runId: id, type: 'sample_canceled_forced', payload: { sampleKey } }).catch(() => {});
-    reportRunStage(sourceRunId, id, '终止完成', `样本 ${sampleKey} 已结束`, 'cancel');
+    reportRunStage(sourceRunId, id, 'finished', `样本 ${sampleKey} 已结束`, 'cancel');
 }
 
 export async function cancelRun(id) {
@@ -298,11 +298,26 @@ export async function cancelSampleRun(id, sampleKey) {
     if (sampleForceTimers.has(timerKey)) clearTimeout(sampleForceTimers.get(timerKey));
     const forceTimer = setTimeout(() => {
         sampleForceTimers.delete(timerKey);
-        void forceCancelSample(id, sampleKey).catch(() => {});
+        void forceCancelSample(id, sampleKey).catch((error) => {
+            reportRunStage(session.source_run_id, id, 'terminateFailed', error?.message || '', 'cancel');
+        });
     }, 4000);
     forceTimer.unref?.();
     sampleForceTimers.set(timerKey, forceTimer);
     return getRunSession(id);
+}
+
+function flowScopedTaskKeys(sample, flowTaskKey) {
+    const byKey = new Map((sample.tasks || []).map((task) => [task.taskKey, task]));
+    const keys = [];
+    const walk = (key) => {
+        const task = byKey.get(key);
+        if (!task) return;
+        keys.push(key);
+        for (const child of task.childTaskKeys || []) walk(child);
+    };
+    walk(flowTaskKey);
+    return keys;
 }
 
 function rerunTaskKeys(sample, taskKey) {
@@ -335,7 +350,7 @@ async function removeRerunOutputs(session, sample, keys, wholeSample) {
     }
 }
 
-async function rerunTarget(id, sampleKey, taskKey = '') {
+async function rerunTarget(id, sampleKey, taskKey = '', options = {}) {
     const session = await requireRun(id);
     const root = session.remote_root || session.config_json?.intermediate_dir || '';
     if (!root) throw new Error('该运行缺少远程目录，无法重新运行');
@@ -347,13 +362,32 @@ async function rerunTarget(id, sampleKey, taskKey = '') {
     const sampleState = state?.samples?.[sampleKey];
     if (!state || !sampleState) throw new Error('运行状态文件不存在，请重新开始运行');
     if (!taskKey && sampleState.status !== 'completed') throw new Error('只能重新运行已完成的样本');
-    if (taskKey && sampleState.tasks?.[taskKey]?.status !== 'completed') throw new Error('只能重新运行已完成的步骤');
-    if (taskKey && !(sample.tasks || []).some((task) => task.taskKey === taskKey)) {
-        throw new Error('计划中找不到该步骤');
+    const planTask = taskKey ? (sample.tasks || []).find((task) => task.taskKey === taskKey) : null;
+    if (taskKey && !planTask) throw new Error('计划中找不到该步骤');
+    const flowTask = planTask?.kind === 'flow' ? planTask : null;
+    const rerunFlow = options.flow === true || !!flowTask;
+    if (taskKey && !['completed', 'failed', 'canceled', 'pending'].includes(sampleState.tasks?.[taskKey]?.status)) {
+        throw new Error('只能重新运行已完成、失败或已取消的步骤');
     }
     const wasSampleCompleted = sampleState.status === 'completed';
-    const keys = taskKey ? rerunTaskKeys(sample, taskKey) : new Set((sample.tasks || []).map((task) => task.taskKey));
+    const includeDownstream = options.includeDownstream !== false;
+    const keys = rerunFlow
+        ? new Set(flowScopedTaskKeys(sample, taskKey))
+        : (taskKey
+            ? (includeDownstream ? rerunTaskKeys(sample, taskKey) : new Set([taskKey]))
+            : new Set((sample.tasks || []).map((task) => task.taskKey)));
 
+    try {
+        let planChanged = false;
+        for (const planSample of session.plan_json?.samples || []) {
+            for (const planTask of planSample.tasks || []) {
+                if (!keys.has(planTask.taskKey) || !planTask.stepChanged) continue;
+                delete planTask.stepChanged;
+                planChanged = true;
+            }
+        }
+        if (planChanged) await updateRunSession(id, { plan_json: session.plan_json });
+    } catch { /* best-effort */ }
     await removeRerunOutputs(session, sample, keys, !taskKey);
 
     const dbSamples = await listRunSamples(id);
@@ -378,19 +412,20 @@ async function rerunTarget(id, sampleKey, taskKey = '') {
         }).catch(() => {});
     }
 
-    const action = taskKey ? 'rerun-task' : 'rerun-sample';
+    const action = rerunFlow ? 'rerun-flow' : (taskKey ? 'rerun-task' : 'rerun-sample');
     const activeRun = ['running', 'preparing'].includes(state.status)
         && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(session.status);
     if (activeRun) {
         await sendControllerAction(root, action, {
             sampleKey,
-            ...(taskKey ? { taskKey } : {}),
+            ...(taskKey ? { taskKey, includeDownstream } : {}),
+            ...(rerunFlow ? { flowTaskKey: taskKey, taskKeys: [...keys] } : {}),
             revision: Date.now(),
         });
         await addRunEvent({
             runId: id,
-            type: taskKey ? 'task_rerun_requested' : 'sample_rerun_requested',
-            payload: { sampleKey, ...(taskKey ? { taskKey } : {}) },
+            type: rerunFlow ? 'flow_rerun_requested' : (taskKey ? 'task_rerun_requested' : 'sample_rerun_requested'),
+            payload: { sampleKey, ...(taskKey ? { taskKey } : {}), ...(rerunFlow ? { flowTaskKey: taskKey } : {}) },
         }).catch(() => {});
         return getRunSession(id);
     }
@@ -412,6 +447,8 @@ async function rerunTarget(id, sampleKey, taskKey = '') {
     state.status = 'running';
     state.finishedAt = null;
     state.error = null;
+    if (taskKey && !includeDownstream) state.skipInvalidationOnce = true;
+    else delete state.skipInvalidationOnce;
     await writeRemoteJson(statePath, state);
     await updateRunSession(id, {
         status: 'preparing',
@@ -428,15 +465,166 @@ async function rerunTarget(id, sampleKey, taskKey = '') {
         payload: { sampleKey, ...(taskKey ? { taskKey } : {}) },
     }).catch(() => {});
     const { restartRunController } = await import('./RunService.js');
-    return restartRunController(id);
+    return restartRunController(id, taskKey
+        ? { onlySampleKeys: [sampleKey], onlyTaskKeys: [...keys] }
+        : {});
 }
 
 export async function rerunSample(id, sampleKey) {
     return rerunTarget(id, sampleKey, '');
 }
 
-export async function rerunTask(id, sampleKey, taskKey) {
-    return rerunTarget(id, sampleKey, taskKey);
+export async function rerunTask(id, sampleKey, taskKey, includeDownstream = false) {
+    return rerunTarget(id, sampleKey, taskKey, { includeDownstream });
+}
+
+export async function rerunFlow(id, sampleKey, flowTaskKey) {
+    return rerunTarget(id, sampleKey, flowTaskKey, { flow: true });
+}
+
+export async function cancelTask(id, sampleKey, taskKey) {
+    const session = await requireRun(id);
+    const root = session.remote_root || session.config_json?.intermediate_dir || '';
+    if (!root) throw new Error('该运行缺少远程目录');
+    const plan = session.plan_json;
+    const sample = plan?.samples?.find((item) => item.sampleKey === sampleKey);
+    const taskState = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+    const task = taskState?.samples?.[sampleKey]?.tasks?.[taskKey];
+    if (!sample || !task) throw new Error('找不到该步骤');
+    if (!['running', 'starting', 'pending'].includes(task.status)) throw new Error('该步骤当前不可取消');
+    const activeRun = ['running', 'preparing'].includes(taskState.status)
+        && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(session.status);
+    if (activeRun) {
+        await sendControllerAction(root, 'cancel-task', { sampleKey, taskKey, revision: Date.now() });
+        await addRunEvent({ runId: id, type: 'task_cancel_requested', payload: { sampleKey, taskKey } }).catch(() => {});
+        return getRunSession(id);
+    }
+    const sampleState = taskState.samples?.[sampleKey];
+    const now = Date.now();
+    for (const key of rerunTaskKeys(sample, taskKey)) {
+        const state = sampleState?.tasks?.[key];
+        if (!state || state.status === 'completed') continue;
+        state.status = 'canceled';
+        state.finishedAt = now;
+        state.error = '已取消';
+    }
+    if (sampleState) {
+        sampleState.status = 'canceled';
+        sampleState.finishedAt = now;
+    }
+    taskState.status = 'canceled';
+    taskState.finishedAt = now;
+    await writeRemoteJson(`${root}/state.json`, taskState);
+    const dbSamples = await listRunSamples(id);
+    const dbSample = dbSamples.find((item) => item.sample_key === sampleKey);
+    const dbTasks = await listRunTasks(id);
+    for (const row of dbTasks.filter((item) => dbSample && item.sample_id === dbSample.id)) {
+        if (row.status === 'completed') continue;
+        await updateRunTask(row.id, { status: 'canceled', finished_at: now, error: '已取消' }).catch(() => {});
+    }
+    if (dbSample) await updateRunSample(dbSample.id, { status: 'canceled', finished_at: now }).catch(() => {});
+    await updateRunSession(id, { status: 'canceled', finished_at: now, error: null }).catch(() => {});
+    await addRunEvent({ runId: id, type: 'task_canceled', payload: { sampleKey, taskKey } }).catch(() => {});
+    return getRunSession(id);
+}
+
+export async function clearTaskDir(id, sampleKey, taskKey) {
+    const session = await requireRun(id);
+    const root = String(session.remote_root || session.config_json?.intermediate_dir || '').replace(/\/+$/, '');
+    const plan = session.plan_json;
+    const sample = plan?.samples?.find((item) => item.sampleKey === sampleKey);
+    const task = sample?.tasks?.find((item) => item.taskKey === taskKey);
+    if (!sample || !task || !task.dirName) throw new Error('找不到该步骤目录');
+    const dir = `${root}/samples/${sample.dirName}/tasks/${task.dirName}`;
+    if (!dir.startsWith(`${root}/samples/`)) throw new Error('拒绝清空不安全路径');
+    const state = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+    const activeRun = ['running', 'preparing'].includes(state?.status)
+        && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(session.status);
+    if (activeRun) {
+        await sendControllerAction(root, 'clear-task', { sampleKey, taskKey, revision: Date.now() });
+        await addRunEvent({ runId: id, type: 'task_dir_clear_requested', payload: { sampleKey, taskKey } }).catch(() => {});
+        return getRunSession(id);
+    }
+    await runRemote(`rm -rf ${shQuote(dir)}`);
+    const sampleState = state?.samples?.[sampleKey];
+    for (const key of [taskKey]) {
+        const taskState = sampleState?.tasks?.[key];
+        if (!taskState) continue;
+        taskState.status = 'pending';
+        taskState.pid = null;
+        taskState.exitCode = null;
+        taskState.startedAt = null;
+        taskState.finishedAt = null;
+        taskState.error = null;
+    }
+    if (sampleState) {
+        sampleState.status = 'pending';
+        sampleState.finishedAt = null;
+        sampleState.error = null;
+    }
+    if (state) {
+        state.status = 'canceled';
+        state.finishedAt = null;
+        state.error = null;
+        await writeRemoteJson(`${root}/state.json`, state);
+    }
+    const dbSamples = await listRunSamples(id);
+    const dbSample = dbSamples.find((item) => item.sample_key === sampleKey);
+    const dbTasks = await listRunTasks(id);
+    for (const row of dbTasks.filter((item) => dbSample && item.sample_id === dbSample.id)) {
+        if (row.status === 'completed') continue;
+        await updateRunTask(row.id, { status: 'pending', started_at: null, finished_at: null, exit_code: null, error: null }).catch(() => {});
+    }
+    if (dbSample) await updateRunSample(dbSample.id, { status: 'pending', started_at: null, finished_at: null, error: null }).catch(() => {});
+    await updateRunSession(id, { status: 'canceled', finished_at: null, error: null }).catch(() => {});
+    await addRunEvent({ runId: id, type: 'task_dir_cleared', payload: { sampleKey, taskKey } }).catch(() => {});
+    return getRunSession(id);
+}
+
+export async function cancelFlow(id, sampleKey, flowTaskKey) {
+    const session = await requireRun(id);
+    const root = session.remote_root || session.config_json?.intermediate_dir || '';
+    if (!root) throw new Error('该运行缺少远程目录，无法取消流程');
+    const plan = session.plan_json;
+    const sample = plan?.samples?.find((item) => item.sampleKey === sampleKey);
+    const flowTask = sample?.tasks?.find((task) => task.taskKey === flowTaskKey && task.kind === 'flow');
+    if (!sample || !flowTask) throw new Error('计划中找不到该流程');
+    const statePath = `${root}/state.json`;
+    const state = await readRemoteJson(statePath, null).catch(() => null);
+    const sampleState = state?.samples?.[sampleKey];
+    const keys = new Set(flowScopedTaskKeys(sample, flowTaskKey));
+    const now = Date.now();
+    const dbSamples = await listRunSamples(id);
+    const dbSample = dbSamples.find((item) => item.sample_key === sampleKey);
+    const dbTasks = await listRunTasks(id);
+    for (const task of dbTasks) {
+        if (!keys.has(task.task_key) || task.status === 'completed') continue;
+        await updateRunTask(task.id, { status: 'canceled', finished_at: now, error: '已取消' }).catch(() => {});
+    }
+    const activeRun = ['running', 'preparing'].includes(state?.status)
+        && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(session.status);
+    if (activeRun) {
+        await sendControllerAction(root, 'cancel-flow', {
+            sampleKey,
+            flowTaskKey,
+            taskKeys: [...keys],
+            revision: Date.now(),
+        });
+        await addRunEvent({ runId: id, type: 'flow_cancel_requested', payload: { sampleKey, flowTaskKey } }).catch(() => {});
+        return getRunSession(id);
+    }
+    if (sampleState) {
+        for (const key of keys) {
+            const taskState = sampleState.tasks?.[key];
+            if (!taskState || taskState.status === 'completed') continue;
+            taskState.status = 'canceled';
+            taskState.finishedAt = now;
+            taskState.error = '已取消';
+        }
+        await writeRemoteJson(statePath, state);
+    }
+    await addRunEvent({ runId: id, type: 'flow_canceled', payload: { sampleKey, flowTaskKey } }).catch(() => {});
+    return getRunSession(id);
 }
 
 export async function retrySample(id, sampleKey) {
@@ -538,6 +726,14 @@ export async function retrySample(id, sampleKey) {
                 error: null,
             });
         }
+        await updateRunSession(session.id, {
+            status: 'preparing',
+            controller_instance: 'orchestrator',
+            controller_version: CONTROLLER_VERSION,
+            finished_at: null,
+            error: null,
+            last_heartbeat_at: Date.now(),
+        }).catch(() => {});
         await addRunEvent({ runId: session.id, type: 'sample_retry_requested', payload: { sampleKey } });
         const { restartRunController } = await import('./RunService.js');
         return restartRunController(session.id);

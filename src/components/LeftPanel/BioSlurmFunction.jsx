@@ -1,6 +1,7 @@
 // src/components/LeftPanel/BioSlurmFunction.jsx
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import {
     LocalCodeIcon,
     LocalAceCodeIcon,
@@ -23,24 +24,24 @@ const WINDOW_ICONS = {
 };
 
 const WINDOW_LABELS = {
-    'code-editor': '本地代码编辑器 (Monaco)',
-    'ace-code-editor': '本地代码编辑器 (ACE)',
-    'cmd-script': '命令流程',
-    'analysis-flow': '命令流程',
-    'soft-interface': '软件接口',
-    'run': '运行作业',
-    'server-config': '服务器参数',
+    'code-editor': 'rail.labels.codeEditorMonaco',
+    'ace-code-editor': 'rail.labels.codeEditorAce',
+    'cmd-script': 'rail.labels.commandFlow',
+    'analysis-flow': 'rail.labels.commandFlow',
+    'soft-interface': 'rail.labels.softwareInterface',
+    'run': 'rail.labels.runJob',
+    'server-config': 'rail.labels.serverConfig',
 };
 
 const WINDOW_ORDER = ['cmd-script', 'analysis-flow', 'soft-interface', 'run', 'server-config', 'code-editor', 'ace-code-editor'];
 const WINDOW_SHORT_LABELS = {
     'code-editor': 'Monaco',
     'ace-code-editor': 'ACE',
-    'cmd-script': '命令流程',
-    'analysis-flow': '命令流程',
-    'soft-interface': '软件接口',
-    'run': '运行作业',
-    'server-config': '服务器参数',
+    'cmd-script': 'rail.labels.commandFlow',
+    'analysis-flow': 'rail.labels.commandFlow',
+    'soft-interface': 'rail.labels.softwareInterface',
+    'run': 'rail.labels.runJob',
+    'server-config': 'rail.labels.serverConfig',
 };
 const LAYOUT_LS_KEY = 'bioslurm_left_rail_collapsed';
 const RAIL_HIDDEN_LS_KEY = 'bioslurm_left_rail_hidden';
@@ -65,6 +66,7 @@ function readRailIconScope() {
 }
 
 function LayoutMenuPortal({ menu, isHidden, railMode, railIconScope, onClose, onShow, onHide, onMode, onScope }) {
+    const { t } = useTranslation();
     return createPortal(
         <div className="fixed inset-0 z-[2147483604]" onMouseDown={onClose}>
             <div
@@ -75,38 +77,38 @@ function LayoutMenuPortal({ menu, isHidden, railMode, railIconScope, onClose, on
                 }}
                 onMouseDown={(event) => event.stopPropagation()}
             >
-                <div className="px-1 pb-1.5 text-[10px] text-gray-500">布局</div>
+                <div className="px-1 pb-1.5 text-[10px] text-gray-500">{t('rail.layout')}</div>
                 <div className="grid grid-cols-2 gap-1">
                     <button
                         type="button"
                         onClick={() => { onShow(); onClose(); }}
                         className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${!isHidden ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                    >显示左侧栏</button>
+                    >{t('rail.showRail')}</button>
                     <button
                         type="button"
                         onClick={() => { onHide(); onClose(); }}
                         className="h-7 px-1.5 rounded border border-[#4a4a4a] bg-[#333333] text-[11px] text-gray-300 hover:bg-[#3d3d3d]"
-                    >隐藏左侧栏</button>
+                    >{t('rail.hideRail')}</button>
                     <button
                         type="button"
                         onClick={() => { onMode('compact'); onClose(); }}
                         className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railMode === 'compact' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                    >紧凑图标</button>
+                    >{t('rail.compactIcons')}</button>
                     <button
                         type="button"
                         onClick={() => { onMode('labeled'); onClose(); }}
                         className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railMode === 'labeled' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                    >大图标 + 名称</button>
+                    >{t('rail.labeledIcons')}</button>
                     <button
                         type="button"
                         onClick={() => { onScope('open'); onClose(); }}
                         className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railIconScope === 'open' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                    >仅当前打开</button>
+                    >{t('rail.onlyOpen')}</button>
                     <button
                         type="button"
                         onClick={() => { onScope('all'); onClose(); }}
                         className={`h-7 px-1.5 rounded border text-[11px] transition-colors ${railIconScope === 'all' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                    >显示所有图标</button>
+                    >{t('rail.allIcons')}</button>
                 </div>
             </div>
         </div>,
@@ -115,6 +117,7 @@ function LayoutMenuPortal({ menu, isHidden, railMode, railIconScope, onClose, on
 }
 
 function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, onToggleNavigate, navigateActive = false, connected = false, onDisconnect, onOpenServerManager }) {
+    const { t } = useTranslation();
     const [isCollapsed, setIsCollapsed] = useState(readCollapsed);
     const [isHidden, setIsHidden] = useState(readRailHidden);
     const [railMode, setRailMode] = useState(readRailMode);
@@ -243,7 +246,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                         setLayoutMenu({ x: event.clientX, y: event.clientY });
                     }}
                     className="absolute left-0 top-1/2 -translate-y-1/2 z-[9999] pointer-events-auto w-4 h-8 flex items-center justify-center rounded-r bg-[#242424] text-gray-500 opacity-20 hover:opacity-100 hover:text-gray-200 hover:bg-[#333333] transition-opacity"
-                    title="展开（右键布局设置）"
+                    title={t('rail.showRail')}
                 >
                     <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="3.5,1.5 7,5 3.5,8.5" /></svg>
                 </button>
@@ -274,14 +277,14 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                     setLayoutMenu({ x: event.clientX, y: event.clientY });
                 }}
                 className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-4 h-8 flex items-center justify-center rounded-r bg-[#242424] text-gray-500 opacity-0 group-hover:opacity-100 hover:text-gray-200 hover:bg-[#333333] transition-opacity"
-                title="折叠（右键布局设置）"
+                title={t('rail.hideRail')}
             >
                 <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6.5,1.5 3,5 6.5,8.5" /></svg>
             </button>
             <button
                 type="button"
                 onClick={() => onToggleNavigate?.()}
-                title="导航"
+                title={t('rail.navigate')}
                 className={`${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${navigateActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
             >
                 <svg viewBox="0 0 24 24" className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -289,7 +292,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                     <path d="M22 2l-7 20-4-9-9-4 20-7z" />
                 </svg>
                 {railMode === 'labeled' && (
-                    <span className="text-[10px] leading-none whitespace-nowrap">导航</span>
+                    <span className="text-[10px] leading-none whitespace-nowrap">{t('rail.navigate')}</span>
                 )}
             </button>
             <button
@@ -301,7 +304,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                     event.stopPropagation();
                     setRailServerMenu({ x: event.clientX, y: event.clientY });
                 }}
-                title="远程主机"
+                title={t('rail.remoteHost')}
                 style={{ order: 20 }}
                 className={`mb-1 ${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${serverManagerActive ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
             >
@@ -309,7 +312,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                     ? <RemoteHostConnectedIcon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />
                     : <RemoteHostIcon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />}
                 {railMode === 'labeled' && (
-                    <span className="text-[10px] leading-none whitespace-nowrap">远程</span>
+                    <span className="text-[10px] leading-none whitespace-nowrap">{t('rail.remoteShort')}</span>
                 )}
             </button>
             <div style={{ order: 15 }} className="w-8 border-t border-[#3a3a3a] my-1 flex-shrink-0" />
@@ -336,11 +339,11 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                         }}
                         className={`${railMode === 'labeled' ? 'w-16 h-14 flex-col gap-1' : 'w-12 h-10'} flex items-center justify-center transition-colors ${active ? 'bg-[#5a5a60] text-white' : 'text-gray-400 hover:text-white hover:bg-[#2d2d2d]'}`}
                         style={{ order: win.type === 'server-config' ? 20 : (win.type === 'code-editor' || win.type === 'ace-code-editor') ? 10 : 30 }}
-                        title={WINDOW_LABELS[win.type] || win.title || '窗口'}
+                        title={WINDOW_LABELS[win.type] ? t(WINDOW_LABELS[win.type]) : (win.title || t('rail.window'))}
                     >
                         <Icon className={railMode === 'labeled' ? 'w-7 h-7' : 'w-6 h-6'} />
                         {railMode === 'labeled' && (
-                            <span className="text-[10px] leading-none whitespace-nowrap">{WINDOW_SHORT_LABELS[win.type] || win.title}</span>
+                            <span className="text-[10px] leading-none whitespace-nowrap">{WINDOW_SHORT_LABELS[win.type] ? t(WINDOW_SHORT_LABELS[win.type]) : win.title}</span>
                         )}
                     </button>
                 );
@@ -365,7 +368,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                                 setRailMenu(null);
                             }}
                             className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                        >打开</button>
+                        >{t('rail.open')}</button>
                     )}
                     <button
                         type="button"
@@ -374,7 +377,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                             setRailMenu(null);
                         }}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                    >关闭</button>
+                    >{t('rail.close')}</button>
                 </div>,
                 document.body
             )}
@@ -397,12 +400,12 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                             type="button"
                             onClick={() => { setRailServerMenu(null); onDisconnect?.(); }}
                             className="w-full block px-1 py-1 text-sm text-center text-[#333333] hover:bg-[#e0e0e0] transition-colors cursor-pointer"
-                        >断开连接</button>
+                        >{t('rail.disconnect')}</button>
                         <button
                             type="button"
                             onClick={() => { setRailServerMenu(null); onOpenServerManager?.(); }}
                             className="w-full block px-1 py-1 text-sm text-center text-[#333333] hover:bg-[#e0e0e0] transition-colors cursor-pointer"
-                        >信息查看</button>
+                        >{t('rail.info')}</button>
                     </div>
                 </div>,
                 document.body
@@ -430,21 +433,21 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
                         className="w-[360px] rounded-lg border border-[#4a4a4a] bg-[#2d2d30] p-4 shadow-2xl"
                         onMouseDown={(event) => event.stopPropagation()}
                     >
-                        <h3 className="text-sm font-semibold text-gray-200">隐藏左侧栏</h3>
+                        <h3 className="text-sm font-semibold text-gray-200">{t('rail.hideTitle')}</h3>
                         <p className="mt-2 text-[12px] leading-5 text-gray-400">
-                            隐藏后，您可以在标题栏 → 设置 → 布局中重新显示左侧栏。
+                            {t('rail.hideDesc')}
                         </p>
                         <div className="mt-4 flex justify-end gap-2">
                             <button
                                 type="button"
                                 onClick={() => setHideRailConfirm(false)}
                                 className="px-3 h-7 rounded border border-[#4a4a4a] bg-[#333333] text-[12px] text-gray-300 hover:bg-[#3d3d3d]"
-                            >取消</button>
+                            >{t('common.cancel')}</button>
                             <button
                                 type="button"
                                 onClick={() => { setHideRailConfirm(false); applyRailHidden(true); }}
                                 className="px-3 h-7 rounded bg-[#4a90d9] text-[12px] text-white hover:bg-[#3a7bc8]"
-                            >隐藏左侧栏</button>
+                            >{t('rail.confirmHide')}</button>
                         </div>
                     </div>
                 </div>,

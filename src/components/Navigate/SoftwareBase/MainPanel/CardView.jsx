@@ -1,5 +1,7 @@
 // src/components/Navigate/softwareBase/MainPanel/CardView.jsx
 import { useEffect, useMemo, memo, useCallback, useRef, useState } from 'react';
+import i18n from '../../../../i18n';
+import { useTranslation } from 'react-i18next';
 import { getTypeBadge } from './badges';
 import { formatContentSize } from '../utils/size';
 import QuickUseButton from '../shared/QuickUseButton';
@@ -9,13 +11,13 @@ function groupByCategory(rows) {
     const map = new Map();
     for (const r of rows) {
         // 🔥 只按分类分组：内部节点不再单独成组，没分类的统一进“未分类”
-        const label = r.category || '未分类';
+        const label = r.category || i18n.t('softwareBaseUi.uncategorized');
         if (!map.has(label)) map.set(label, []);
         map.get(label).push(r);
     }
     const cats = Array.from(map.keys()).sort((a, b) => {
-        if (a === '未分类') return 1;
-        if (b === '未分类') return -1;
+        if (a === i18n.t('softwareBaseUi.uncategorized')) return 1;
+        if (b === i18n.t('softwareBaseUi.uncategorized')) return -1;
         return a.localeCompare(b, 'zh');
     });
     return cats.map((cat) => {
@@ -28,7 +30,8 @@ function groupByCategory(rows) {
 }
 
 function CardPathTitle({ hierarchy, fullTitle, isActive }) {
-    const path = Array.isArray(hierarchy) && hierarchy.length > 0 ? hierarchy : ['未命名'];
+    const { t } = useTranslation();
+    const path = Array.isArray(hierarchy) && hierarchy.length > 0 ? hierarchy : [t('softwareBaseUi.untitled')];
     const top = path[0];
     const current = path[path.length - 1];
     const depth = path.length;
@@ -95,14 +98,14 @@ const CardItem = memo(function CardItem({ row, isActive, isNew, isQuick, isSelec
             <div className="flex items-center justify-between mt-auto pt-1 gap-1">
                 <span
                     className="text-[10px] text-gray-400 truncate flex-1 min-w-0 font-mono"
-                    title={row.isInside ? undefined : `${row.contentSize || 0} 字节`}
+                    title={row.isInside ? undefined : i18n.t('softwareBaseUi.bytes', { count: row.contentSize || 0 })}
                 >
                     {row.isInside ? '' : formatContentSize(row.contentSize)}
                 </span>
                 <div className="flex items-center gap-1 flex-shrink-0">
                     {isNew && (
                         <span className="px-1 py-[1px] rounded-sm border text-[9px] font-medium bg-[#eff6ff] text-[#3b82f6] border-[#bfdbfe]">
-                            新
+                            {i18n.t('softwareBaseUi.newBadge')}
                         </span>
                     )}
                     <span className={`px-1.5 py-[1px] rounded-sm border text-[9px] font-medium tracking-wide whitespace-nowrap ${typeBadge.className}`}>
@@ -122,6 +125,7 @@ const SECTION_GAP = 20;
 const CONTENT_PAD_Y = 24;
 
 export default function CardView({ rows, activeId, lastSavedId, selectedIds = [], lastSelectedId = null, onSelect, onOpen, onContextMenu }) {
+    const { t } = useTranslation();
     const grouped = useMemo(() => groupByCategory(rows || []), [rows]);
 
     const quickItems = useQuickUseStore((s) => s.items);
@@ -222,7 +226,7 @@ export default function CardView({ rows, activeId, lastSavedId, selectedIds = []
         return (
             <div className="flex flex-col items-center justify-center h-full text-gray-400 select-none">
                 <div className="text-5xl mb-3">📜</div>
-                <div className="text-base">没有找到内容</div>
+                <div className="text-base">{t('softwareBaseUi.noContent')}</div>
             </div>
         );
     }
@@ -271,15 +275,15 @@ export default function CardView({ rows, activeId, lastSavedId, selectedIds = []
                         disabled={page <= 0}
                         className="px-2 py-0.5 rounded border border-[#d0d0d0] bg-white hover:bg-[#eee] disabled:opacity-40"
                     >
-                        上一页
+                        {t('softwareBaseUi.prevPage')}
                     </button>
-                    <span>第 {Math.min(page, pageCount - 1) + 1} / {pageCount} 页</span>
+                    <span>{t('softwareBaseUi.pageInfo', { page: Math.min(page, pageCount - 1) + 1, pages: pageCount })}</span>
                     <button
                         onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
                         disabled={page >= pageCount - 1}
                         className="px-2 py-0.5 rounded border border-[#d0d0d0] bg-white hover:bg-[#eee] disabled:opacity-40"
                     >
-                        下一页
+                        {t('softwareBaseUi.nextPage')}
                     </button>
                 </div>
             )}

@@ -1,5 +1,6 @@
 // src/components/Transfer/PaneBreadcrumb.jsx
 import { useMemo, useState, useRef, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import {
     WinDisk,
@@ -48,6 +49,7 @@ function PaneBreadcrumb({
     shortcuts = [],
     compact = false,
 }) {
+    const { t } = useTranslation();
     // ============================================================
     // 拆分路径
     // ============================================================
@@ -203,7 +205,7 @@ function PaneBreadcrumb({
             // 远端（POSIX）分支，不动
             items.push({
                 key: 'root',
-                name: '根目录',
+                name: t('transferChrome.root'),
                 Icon: WinDisk,
                 path: '/',
             });
@@ -212,7 +214,7 @@ function PaneBreadcrumb({
             if (homeShortcut) {
                 items.push({
                     key: 'home',
-                    name: '家',
+                    name: t('transferChrome.home'),
                     Icon: WinHome,
                     path: homeShortcut.path,
                 });
@@ -329,7 +331,7 @@ function PaneBreadcrumb({
         >
             {dropdownItems.length === 0 ? (
                 <div className="px-3 py-2 text-xs text-gray-500 select-none">
-                    暂无可跳转位置
+                    {t('transferChrome.noJump')}
                 </div>
             ) : (
                 dropdownItems.map((item) => {
@@ -382,7 +384,7 @@ function PaneBreadcrumb({
                         ? 'text-[#555555] cursor-not-allowed'
                         : 'text-gray-400 hover:text-white hover:bg-[#3d3d3d]'
                 }`}
-                title="回退"
+                title={t('transferChrome.back')}
             >
                 <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
                     <path d="M10 12.5L5.5 8 10 3.5l.8.8L7.1 8l3.7 3.7-.8.8z" />
@@ -399,7 +401,7 @@ function PaneBreadcrumb({
                         ? 'text-[#555555] cursor-not-allowed'
                         : 'text-gray-400 hover:text-white hover:bg-[#3d3d3d]'
                 }`}
-                title="刷新"
+                title={t('transferChrome.refresh')}
             >
                 <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none"
                      stroke="currentColor" strokeWidth="1.5">
@@ -418,7 +420,7 @@ function PaneBreadcrumb({
                         ? 'text-[#555555] cursor-not-allowed'
                         : 'text-gray-400 hover:text-white hover:bg-[#3d3d3d]'
                 }`}
-                title="新建文件夹"
+                title={t('transferChrome.newFolder')}
             >
                 <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none"
                      stroke="currentColor" strokeWidth="1.5">
@@ -437,7 +439,7 @@ function PaneBreadcrumb({
                         ? 'text-[#555555] cursor-not-allowed'
                         : 'text-gray-400 hover:text-white hover:bg-[#3d3d3d]'
                 }`}
-                title="向上层级"
+                title={t('transferChrome.up')}
             >
                 <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
                     <path d="M8 3l5 5-1 1-4-4-4 4-1-1 5-5z" />
@@ -490,9 +492,9 @@ function PaneBreadcrumb({
                                             ? 'text-[#555555]'
                                             : 'text-gray-400 hover:text-white hover:bg-[#3d3d3d]'
                                 }`}
-                                title="此电脑"
+                                title={t('transferChrome.thisPC')}
                             >
-                                <span>此电脑</span>
+                                <span>{t('transferChrome.thisPC')}</span>
                             </button>
                         )}
 
@@ -530,14 +532,14 @@ function PaneBreadcrumb({
 
                         <div
                             className="flex-1 min-w-[8px] h-4 cursor-text"
-                            title="点击进入路径编辑"
+                            title={t('transferChrome.editPath')}
                         />
                     </div>
 
                     <div
                         className="flex-shrink-0 w-4 h-4 cursor-text"
                         onClick={enterEditMode}
-                        title="点击进入路径编辑"
+                        title={t('transferChrome.editPath')}
                     />
                 </>
             )}
@@ -572,7 +574,7 @@ function PaneBreadcrumb({
                                         ? 'text-[#4a90d9] bg-[#2d3d4d]'
                                         : 'text-gray-400 hover:text-white hover:bg-[#3d3d3d]'
                             }`}
-                            title={isDropdownOpen ? '收起快捷跳转' : '展开快捷跳转'}
+                            title={isDropdownOpen ? t('transferChrome.collapseJump') : t('transferChrome.expandJump')}
                         >
                             <svg
                                 viewBox="0 0 16 16"
@@ -603,7 +605,7 @@ function PaneBreadcrumb({
                                     ? 'text-[#4a90d9] bg-[#2d3d4d]'
                                     : 'text-gray-400 hover:text-white hover:bg-[#3d3d3d]'
                         }`}
-                        title={isDropdownOpen ? '收起快捷跳转' : '展开快捷跳转'}
+                        title={isDropdownOpen ? t('transferChrome.collapseJump') : t('transferChrome.expandJump')}
                     >
                         <svg
                             viewBox="0 0 16 16"

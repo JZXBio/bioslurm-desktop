@@ -5,6 +5,7 @@ import {
     SOURCE_BADGE_CLS,
     SOURCE_BADGE_LABEL,
 } from '../constants';
+import i18n from '../../../../i18n';
 
 export function pickTypeBadgeKey(row) {
     const isFlow = row.kind === 'flow';
@@ -27,7 +28,7 @@ export function getSourceBadgeStyle(row) {
             kind: 'origin',
             className: SOURCE_BADGE_CLS.origin,
             label: SOURCE_BADGE_LABEL.origin,
-            tooltip: '原创记录，无来源',
+            tooltip: i18n.t('sharedUi.originalTooltip'),
         };
     }
     if (sourceId && rootSourceId && sourceId === rootSourceId) {
@@ -35,13 +36,13 @@ export function getSourceBadgeStyle(row) {
             kind: 'directCopy',
             className: SOURCE_BADGE_CLS.directCopy,
             label: SOURCE_BADGE_LABEL.directCopy,
-            tooltip: `复制自 ${sourceId}`,
+            tooltip: i18n.t('sharedUi.copyFrom', { source: sourceId }),
         };
     }
     return {
         kind: 'derived',
         className: SOURCE_BADGE_CLS.derived,
         label: SOURCE_BADGE_LABEL.derived,
-        tooltip: `直接来源 ${sourceId}\n根源 ${rootSourceId}`,
+        tooltip: i18n.t('sharedUi.directSource', { source: sourceId, root: rootSourceId }),
     };
 }

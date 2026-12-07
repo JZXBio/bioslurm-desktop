@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileManager/components/TableRow.jsx
 
 import React, { useState, useRef, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import FileIcon from './FileIcon';
 import { formatSize } from '../utils/fileHelpers';
 
@@ -22,6 +23,7 @@ function TableRow({
   onNavigate,
   isCut = false,
 }) {
+  const { t } = useTranslation();
   const [isHovered, setIsHovered] = useState(false);
   const [editValue, setEditValue] = useState('');
   const [error, setError] = useState('');
@@ -42,9 +44,9 @@ function TableRow({
   }, [isRenaming, file.name]);
 
   const validateFileName = (name) => {
-    if (!name || name.trim() === '') return '名称不能为空';
-    if (name.includes('/')) return '名称不能包含 "/"';
-    if (name.includes('\\')) return '名称不能包含 "\\"';
+    if (!name || name.trim() === '') return t('fileItems.rename.empty');
+    if (name.includes('/')) return t('fileItems.rename.slash');
+    if (name.includes('\\')) return t('fileItems.rename.backslash');
     return '';
   };
 
@@ -172,18 +174,18 @@ function TableRow({
         if (file.isDirectory) {
           if (isCalculating) {
             if (folderSize !== null) return `${formatSize(folderSize)}...`;
-            return '计算中...';
+            return t('fileItems.calc.calculating');
           }
           if (folderSize !== null) return formatSize(folderSize);
-          return '计算';
+          return t('fileItems.calc.calculate');
         }
         return file.size !== undefined ? formatSize(file.size) : '—';
       case 'type': {
         // 🔥 软链接优先显示为「链接」
-        if (file.isLink) return '链接';
-        if (file.isDirectory) return '文件夹';
+        if (file.isLink) return t('fileItems.type.link');
+        if (file.isDirectory) return t('fileItems.type.folder');
         const ext = file.name.split('.').pop() || '';
-        return ext.toUpperCase() || '文件';
+        return ext.toUpperCase() || t('fileItems.type.file');
       }
       case 'modified': {
         const timeStr = file.modifyTime || '';
@@ -272,7 +274,7 @@ function TableRow({
       if (folderSize !== null) {
         return <span className="text-[#2c3e6b]">{formatSize(folderSize)}...</span>;
       }
-      return <span className="text-[#2c3e6b]">计算中...</span>;
+      return <span className="text-[#2c3e6b]">{t('fileItems.calc.calculating')}</span>;
     }
 
     if (folderSize !== null) {
@@ -280,7 +282,7 @@ function TableRow({
         <button
           onClick={handleSizeClick}
           className="text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer text-sm transition-colors"
-          title="点击重新计算刷新"
+          title={t('fileItems.calc.refreshTitle')}
         >
           {formatSize(folderSize)}
         </button>
@@ -291,9 +293,9 @@ function TableRow({
       <button
         onClick={handleSizeClick}
         className="text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer text-sm transition-colors"
-        title="点击递归计算文件夹大小"
+        title={t('fileItems.calc.folderTitle')}
       >
-        计算
+        {t('fileItems.calc.calculate')}
       </button>
     );
   };
@@ -367,7 +369,7 @@ function TableRow({
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}
-              title={`双击跳转到: ${dirPath}`}
+              title={t('fileItems.jumpTitle', { path: dirPath })}
               onDoubleClick={handlePathDoubleClick}
             >
               <span className="text-[#2c3e6b] font-mono text-xs hover:underline">{dirPath}</span>

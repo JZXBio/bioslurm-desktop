@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileViewer/PdfJsViewer.jsx
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
+import { useTranslation } from 'react-i18next';
 // 🔥 Vite 会把 worker 作为独立资源 URL
 import PdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -21,6 +22,7 @@ function clampZoom(z) {
 // 组件
 // ============================================================
 function PdfJsViewer({ blobUrl }) {
+    const { t } = useTranslation();
     const containerRef = useRef(null);       // 外层滚动容器
     const canvasRef = useRef(null);          // canvas
     const textLayerRef = useRef(null);       // 文本层容器
@@ -72,7 +74,7 @@ function PdfJsViewer({ blobUrl }) {
             } catch (e) {
                 if (!cancelled) {
                     console.error('❌ [PdfJsViewer] 加载失败:', e);
-                    setError(e.message || 'PDF 加载失败');
+                    setError(e.message || t('fileViewerMore.pdfLoadFailed'));
                     setLoading(false);
                 }
             }
@@ -95,7 +97,7 @@ function PdfJsViewer({ blobUrl }) {
     }, [blobUrl]);
 
     // ============================================================
-    // 计算"适应"缩放
+    // 计算"{t('fileViewerMore.fit')}"缩放
     // ============================================================
     const computeFitScale = useCallback((mode, baseW, baseH) => {
         const el = containerRef.current;
@@ -192,7 +194,7 @@ function PdfJsViewer({ blobUrl }) {
                 return;
             }
             console.error('❌ [PdfJsViewer] 渲染失败:', e);
-            setError(e.message || '渲染失败');
+            setError(e.message || t('fileViewerMore.renderFailed'));
         }
     }, []);
 
@@ -379,9 +381,9 @@ function PdfJsViewer({ blobUrl }) {
                     className="px-2 h-6 text-xs rounded text-[#555555]
                                hover:bg-[#d0d0d0] disabled:text-[#bbbbbb]
                                disabled:cursor-not-allowed transition-colors"
-                    title="上一页 (←)"
+                    title={t('fileViewerMore.prevPage')}
                 >
-                    ‹ 上一页
+                    ‹ {t('fileViewerMore.prevPage').replace(' (←)', '')}
                 </button>
 
                 <div className="flex items-center gap-1 text-xs text-[#555555]">
@@ -410,9 +412,9 @@ function PdfJsViewer({ blobUrl }) {
                     className="px-2 h-6 text-xs rounded text-[#555555]
                                hover:bg-[#d0d0d0] disabled:text-[#bbbbbb]
                                disabled:cursor-not-allowed transition-colors"
-                    title="下一页 (→)"
+                    title={t('fileViewerMore.nextPage')}
                 >
-                    下一页 ›
+                    {t('fileViewerMore.nextPage').replace(' (→)', '')} ›
                 </button>
 
                 <div className="w-px h-4 bg-[#c0c0c0] mx-1" />
@@ -422,7 +424,7 @@ function PdfJsViewer({ blobUrl }) {
                     onClick={handleZoomOut}
                     className="w-6 h-6 flex items-center justify-center rounded
                                text-[#555555] hover:bg-[#d0d0d0] transition-colors"
-                    title="缩小 (Ctrl+-)"
+                    title={t('fileViewerMore.zoomOut')}
                 >
                     −
                 </button>
@@ -433,7 +435,7 @@ function PdfJsViewer({ blobUrl }) {
                     onClick={handleZoomIn}
                     className="w-6 h-6 flex items-center justify-center rounded
                                text-[#555555] hover:bg-[#d0d0d0] transition-colors"
-                    title="放大 (Ctrl++)"
+                    title={t('fileViewerMore.zoomIn')}
                 >
                     +
                 </button>
@@ -447,9 +449,9 @@ function PdfJsViewer({ blobUrl }) {
                             ? 'bg-[#4a90d9] text-white'
                             : 'text-[#555555] hover:bg-[#d0d0d0]'
                     }`}
-                    title="适应页面 (Ctrl+0)"
+                    title={t('fileViewerMore.fitPage')}
                 >
-                    适应
+                    {t('fileViewerMore.fit')}
                 </button>
                 <button
                     onClick={handleFitWidth}
@@ -458,9 +460,9 @@ function PdfJsViewer({ blobUrl }) {
                             ? 'bg-[#4a90d9] text-white'
                             : 'text-[#555555] hover:bg-[#d0d0d0]'
                     }`}
-                    title="适应宽度"
+                    title="{t('fileViewerMore.fit')}{t('fileViewerMore.width')}"
                 >
-                    宽度
+                    {t('fileViewerMore.width')}
                 </button>
                 <button
                     onClick={handleActualSize}
@@ -469,7 +471,7 @@ function PdfJsViewer({ blobUrl }) {
                             ? 'bg-[#4a90d9] text-white'
                             : 'text-[#555555] hover:bg-[#d0d0d0]'
                     }`}
-                    title="原始大小"
+                    title={t('fileViewerMore.originalSize')}
                 >
                     1:1
                 </button>
@@ -500,7 +502,7 @@ function PdfJsViewer({ blobUrl }) {
                                 <path className="opacity-75" fill="currentColor"
                                       d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                             </svg>
-                            <span className="text-sm text-[#666666]">正在加载 PDF...</span>
+                            <span className="text-sm text-[#666666]">{t('fileViewerMore.loadingPdf')}</span>
                         </div>
                     </div>
                 )}

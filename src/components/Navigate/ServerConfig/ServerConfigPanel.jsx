@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../i18n';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { getCurrentUserUuid } from '../../../services/userService';
 import {
@@ -21,15 +23,15 @@ import { SystemMetricsContent, NetworkMetricsContent, DiskMetricsContent, Proces
 import VirtualLogViewer from './VirtualLogViewer';
 
 const TABS = [
-    { key: 'system', label: '系统' },
-    { key: 'network', label: '网络' },
-    { key: 'storage', label: '存储' },
-    { key: 'diskio', label: '磁盘 I/O' },
-    { key: 'processes', label: '进程' },
-    { key: 'firewall', label: '防火墙' },
-    { key: 'slurm', label: 'Slurm' },
-    { key: 'queue', label: '当前队列' },
-    { key: 'slurm-config', label: '为本软件配置 Slurm' },
+    { key: 'system', labelKey: 'serverConfig.tabs.system' },
+    { key: 'network', labelKey: 'serverConfig.tabs.network' },
+    { key: 'storage', labelKey: 'serverConfig.tabs.storage' },
+    { key: 'diskio', labelKey: 'serverConfig.tabs.diskio' },
+    { key: 'processes', labelKey: 'serverConfig.tabs.processes' },
+    { key: 'firewall', labelKey: 'serverConfig.tabs.firewall' },
+    { key: 'slurm', labelKey: 'serverConfig.tabs.slurm' },
+    { key: 'queue', labelKey: 'serverConfig.tabs.queue' },
+    { key: 'slurm-config', labelKey: 'serverConfig.tabs.slurmConfig' },
 ];
 
 const GROUP_TTL = {
@@ -64,26 +66,26 @@ function groupsForTab(tab) {
 }
 
 const NETWORK_TITLES = {
-    IP: '本机 IP 地址',
-    '接口': '网络接口（本机）',
-    '路由': '路由表',
-    DNS: 'DNS 配置',
+    IP: i18n.t('serverConfigPanel.ipSection'),
+    Interface: i18n.t('serverConfigPanel.interfaceSection'),
+    Route: i18n.t('serverConfigPanel.routeSection'),
+    DNS: i18n.t('serverConfigPanel.dnsSection'),
 };
 
 function classifyIp(value) {
     const ip = String(value || '').trim();
     if (!ip) return { label: '', cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' };
-    if (ip.startsWith('127.')) return { label: '回环', cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' };
-    if (ip.startsWith('169.254.')) return { label: '链路本地', cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' };
+    if (ip.startsWith('127.')) return { label: i18n.t('serverConfigPanel.loopback'), cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' };
+    if (ip.startsWith('169.254.')) return { label: i18n.t('serverConfigPanel.linkLocal'), cls: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]' };
     const first = Number(ip.split('.')[0]);
     const second = Number(ip.split('.')[1]);
     if (first === 10 || first === 192 && second === 168 || first === 172 && second >= 16 && second <= 31) {
-        return { label: '内网', cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' };
+        return { label: i18n.t('serverConfigPanel.privateNet'), cls: 'bg-[#e8f3ff] text-[#2f6fd0] border-[#cfe3fb]' };
     }
-    return { label: '公网', cls: 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]' };
+    return { label: i18n.t('serverConfigPanel.publicNet'), cls: 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]' };
 }
 
-function LightText({ text, empty = '暂无输出' }) {
+function LightText({ text, empty = i18n.t('serverConfigPanel.noOutput') }) {
     if (!text) return <div className="text-[11px] text-[#999]">{empty}</div>;
     return (
         <pre className="max-h-[260px] overflow-auto thin-scrollbar rounded border border-[#ececec] bg-[#fafafa] text-[#555] text-[11px] leading-4 p-2 whitespace-pre-wrap font-mono">
@@ -97,7 +99,7 @@ function parseNetworkText(text) {
     let current = '';
     String(text || '').split(/\r?\n/).forEach((line) => {
         const label = line.trim();
-        if (/^(IP|接口|路由|DNS):$/.test(label)) {
+        if (/^(IP|Interface|Route|DNS):$/.test(label)) {
             current = label.slice(0, -1);
             sections[current] = [];
             return;
@@ -120,7 +122,7 @@ function parseStorageText(text) {
     const mounts = [];
     let inMounts = false;
     lines.forEach((line) => {
-        if (/^挂载点:?$/.test(line.trim())) { inMounts = true; return; }
+        if (/^Mounts:?$/.test(line.trim())) { inMounts = true; return; }
         if (inMounts) {
             if (line.trim()) mounts.push(line.trim());
             return;
@@ -219,6 +221,7 @@ function parseJobLogPaths(text) {
 }
 
 export default function ServerConfigPanel({ server }) {
+    const { t } = useTranslation();
     const [tab, setTab] = useState('system');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -231,6 +234,7 @@ export default function ServerConfigPanel({ server }) {
     const [resourceForm, setResourceForm] = useState({ resourceType: 'cpu', partition: '', nodes: '' });
     const [resourceSaving, setResourceSaving] = useState('');
     const [resourceMessage, setResourceMessage] = useState('');
+    const [resourceMessageOk, setResourceMessageOk] = useState(false);
     const [metrics, setMetrics] = useState(null);
     const [cancelTarget, setCancelTarget] = useState(null);
     const [cancelingJobId, setCancelingJobId] = useState('');
@@ -441,7 +445,7 @@ export default function ServerConfigPanel({ server }) {
             }
 
             const failed = activeGroups.filter((group) => results[group] === null);
-            if (failed.length > 0) setError('部分数据读取失败');
+            if (failed.length > 0) setError(t('serverConfigPanel.partialFailed'));
 
             activeGroups.forEach((group) => {
                 if (results[group] !== null && results[group] !== undefined) {
@@ -449,7 +453,7 @@ export default function ServerConfigPanel({ server }) {
                 }
             });
         } catch (error) {
-            setError(error.message || '读取服务器信息失败');
+            setError(error.message || t('serverConfigPanel.readServerFailed'));
         } finally {
             loadInFlightRef.current = false;
             setLoading(false);
@@ -547,7 +551,7 @@ export default function ServerConfigPanel({ server }) {
 
     const networkSections = useMemo(() => parseNetworkText(networkText), [networkText]);
     const networkEntries = useMemo(
-        () => Object.entries(networkSections).filter(([title]) => title !== '接口'),
+        () => Object.entries(networkSections).filter(([title]) => title !== i18n.t('serverConfigPanel.interfaceSection')),
         [networkSections]
     );
     const storageDetails = useMemo(() => parseStorageText(storageText), [storageText]);
@@ -578,23 +582,23 @@ export default function ServerConfigPanel({ server }) {
     const addSlurmResource = async () => {
         const userUuid = getCurrentUserUuid() || '';
         if (!userUuid) {
-            setResourceMessage('未识别当前用户');
+            setResourceMessage(t('slurmConfig.noUser')); setResourceMessageOk(false);
             return;
         }
         if (!resourceForm.partition.trim() || !resourceForm.nodes.trim()) {
-            setResourceMessage('请填写分区和节点');
+            setResourceMessage(t('slurmConfig.fillRequired')); setResourceMessageOk(false);
             return;
         }
         setResourceSaving('add');
         setResourceMessage('');
         try {
             const res = await window.electronAPI.slurmResourceAdd(userUuid, resourceForm);
-            if (!res?.success) throw new Error(res?.error || '添加失败');
+            if (!res?.success) throw new Error(res?.error || t('serverConfigPanel.addFailed'));
             setResourceForm((prev) => ({ ...prev, partition: '', nodes: '' }));
             await reloadSlurmResources();
-            setResourceMessage('已添加并通过校验');
+            setResourceMessage(t('slurmConfig.added')); setResourceMessageOk(true);
         } catch (error) {
-            setResourceMessage(error.message || '添加失败');
+            setResourceMessage(error.message || t('slurmConfig.addFailed')); setResourceMessageOk(false);
         } finally {
             setResourceSaving('');
         }
@@ -606,11 +610,11 @@ export default function ServerConfigPanel({ server }) {
         setResourceSaving(id);
         try {
             const res = await window.electronAPI.slurmResourceRemove(userUuid, id);
-            if (!res?.success) throw new Error(res?.error || '删除失败');
+            if (!res?.success) throw new Error(res?.error || t('serverConfigPanel.deleteFailed'));
             await reloadSlurmResources();
             setResourceMessage('');
         } catch (error) {
-            setResourceMessage(error.message || '删除失败');
+            setResourceMessage(error.message || t('slurmConfig.deleteFailed')); setResourceMessageOk(false);
         } finally {
             setResourceSaving('');
         }
@@ -631,7 +635,7 @@ export default function ServerConfigPanel({ server }) {
                 resourceType,
                 reordered.map((item) => item.id)
             );
-            if (!res?.success) throw new Error(res?.error || '排序失败');
+            if (!res?.success) throw new Error(res?.error || t('serverConfigPanel.sortFailed'));
             setSlurmResources((prev) => {
                 const others = prev.filter((item) => item.resource_type !== resourceType);
                 return [...others, ...reordered].sort((a, b) => {
@@ -641,7 +645,7 @@ export default function ServerConfigPanel({ server }) {
             });
             await reloadSlurmResources();
         } catch (error) {
-            setResourceMessage(error.message || '排序失败');
+            setResourceMessage(error.message || t('slurmConfig.reorderFailed')); setResourceMessageOk(false);
         } finally {
             setResourceSaving('');
         }
@@ -663,7 +667,7 @@ export default function ServerConfigPanel({ server }) {
             const safeId = String(job.id).replace(/'/g, `'\\''`);
             const res = await window.electronAPI.sshExec?.(`scontrol show job '${safeId}' 2>&1`);
             const text = String(res?.stdout || res?.stderr || '').trim();
-            if (!text) throw new Error(res?.error || '未获取到作业详情');
+            if (!text) throw new Error(res?.error || t('serverConfigPanel.noJobDetail'));
             setJobDetailText(text);
 
             const logPaths = parseJobLogPaths(text);
@@ -677,7 +681,7 @@ export default function ServerConfigPanel({ server }) {
                 setJobLogFiles(detected.filter(Boolean));
             }
         } catch (error) {
-            setJobDetailError(error.message || '读取作业详情失败');
+            setJobDetailError(error.message || t('serverConfigPanel.readJobFailed'));
         } finally {
             setJobDetailLoading(false);
         }
@@ -714,12 +718,12 @@ export default function ServerConfigPanel({ server }) {
                 : `cat ${quoteShell(entry.path)}`;
             const res = await window.electronAPI.sshExec?.(command);
             if (!res || res.success === false) {
-                throw new Error(res?.stderr || res?.error || '读取日志失败');
+                throw new Error(res?.stderr || res?.error || t('serverConfigPanel.readLogFailed'));
             }
             setJobLogText(String(res.stdout || ''));
             setJobLogTruncated(truncated);
         } catch (error) {
-            setJobLogError(error.message || '读取日志失败');
+            setJobLogError(error.message || t('serverConfigPanel.readLogFailed'));
         } finally {
             setJobLogLoading(false);
         }
@@ -734,13 +738,13 @@ export default function ServerConfigPanel({ server }) {
             const safeId = String(job.id).replace(/'/g, `'\\''`);
             const res = await window.electronAPI.sshExec?.(`scancel '${safeId}'`);
             if (!res || (res.code !== 0 && !res.success)) {
-                throw new Error(res?.stderr || res?.error || 'scancel 执行失败');
+                throw new Error(res?.stderr || res?.error || t('serverConfigPanel.scancelFailed'));
             }
-            setActionMessage(`已终止作业 ${job.id}`);
+            setActionMessage(t('serverConfigPanel.jobTerminated', { id: job.id }));
             setCancelTarget(null);
             setTimeout(() => { loadGroups(['queue', 'slurm'], true); }, 1000);
         } catch (error) {
-            setActionMessage(error.message || '终止失败');
+            setActionMessage(error.message || t('serverConfigPanel.terminateFailed'));
         } finally {
             setCancelingJobId('');
         }
@@ -787,10 +791,10 @@ export default function ServerConfigPanel({ server }) {
             }}
         >
             <div className="flex items-center gap-2">
-                <span className="text-[12px] font-semibold text-[#555]">服务器参数</span>
-                <span className="text-[11px] text-[#999]">{server ? `${server.username || ''}@${server.host || ''}` : '当前服务器'}</span>
+                <span className="text-[12px] font-semibold text-[#555]">{t('serverConfig.title')}</span>
+                <span className="text-[11px] text-[#999]">{server ? `${server.username || ''}@${server.host || ''}` : t('serverConfigSections.currentServer')}</span>
                 <button type="button" disabled={loading} onClick={() => loadGroups(groupsForTab(tab), true)} className="ml-auto px-2 h-[24px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] disabled:opacity-50">
-                    {loading ? '刷新中...' : '刷新'}
+                    {loading ? `${t('common.refresh')}…` : t('common.refresh')}
                 </button>
             </div>
             {error && <div className="rounded border border-[#f0c8c8] bg-[#fdecec] px-2 py-1.5 text-[11px] text-[#b03030]">{error}</div>}
@@ -813,7 +817,7 @@ export default function ServerConfigPanel({ server }) {
                             onClick={() => setTab(item.key)}
                             className={`px-2.5 h-[26px] text-[11px] rounded transition-colors ${configTab ? 'ml-2' : ''} ${className}`}
                         >
-                            {item.label}
+                            {t(item.labelKey)}
                         </button>
                     );
                 })}
@@ -821,19 +825,19 @@ export default function ServerConfigPanel({ server }) {
 
             {tab === 'system' && (
                 <div className="flex flex-col gap-3">
-                    <Section title="系统信息">
+                    <Section title={t('serverConfigSections.systemInfo')}>
                         <div className="grid grid-cols-2 gap-x-6">
-                            <InfoRow label="主机名" value={sysInfo?.hostname || server?.host} />
-                            <InfoRow label="用户" value={server?.username} />
-                            <InfoRow label="操作系统" value={sysInfo?.os ? `${sysInfo.os.name || ''} ${sysInfo.os.version || ''}`.trim() : ''} />
-                            <InfoRow label="内核" value={sysInfo?.os?.kernel} />
+                            <InfoRow label={t('serverConfigSections.hostname')} value={sysInfo?.hostname || server?.host} />
+                            <InfoRow label={t('serverConfigSections.user')} value={server?.username} />
+                            <InfoRow label={t('serverConfigSections.os')} value={sysInfo?.os ? `${sysInfo.os.name || ''} ${sysInfo.os.version || ''}`.trim() : ''} />
+                            <InfoRow label={t('serverConfigSections.kernel')} value={sysInfo?.os?.kernel} />
                             <InfoRow label="CPU" value={sysInfo?.cpuModel} />
-                            <InfoRow label="核心数" value={sysInfo?.cores} />
+                            <InfoRow label={t('serverConfigSections.cores')} value={sysInfo?.cores} />
                             <InfoRow label="Shell" value={sysInfo?.shell} />
-                            <InfoRow label="时区" value={sysInfo?.timezone} />
+                            <InfoRow label={t('serverConfigSections.timezone')} value={sysInfo?.timezone} />
                         </div>
                     </Section>
-                    <Section title="实时性能" extra={<span className="text-[11px] text-[#999]">/proc 采样</span>}>
+                    <Section title={t('serverConfigSections.realtime')} extra={<span className="text-[11px] text-[#999]">{t('serverConfigSections.procSampling')}</span>}>
                         <SystemMetricsContent metrics={metrics} />
                     </Section>
                 </div>
@@ -841,11 +845,11 @@ export default function ServerConfigPanel({ server }) {
 
             {tab === 'network' && (
                 <div className="flex flex-col gap-3">
-                    <Section title="网卡实时状态" extra={<span className="text-[11px] text-[#999]">/proc/net/dev 采样 · 仅保留速率/错误/链路</span>}>
+                    <Section title={t('serverConfigSections.nicStatus')} extra={<span className="text-[11px] text-[#999]">{t('serverConfigSections.nicExtra')}</span>}>
                         <NetworkMetricsContent metrics={metrics} />
                     </Section>
                     {networkEntries.length === 0 ? (
-                        <Section title="网络"><LightText text={networkText} empty="未读取到网络信息；请确认远端存在 ip/ifconfig 命令" /></Section>
+                        <Section title={t('serverConfigSections.network')}><LightText text={networkText} empty={t('serverConfigSections.noNetwork')} /></Section>
                     ) : (
                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                             {networkEntries.map(([title, values]) => {
@@ -857,7 +861,7 @@ export default function ServerConfigPanel({ server }) {
                                     : values;
                                 return (
                                 <Section key={title} title={NETWORK_TITLES[title] || title} extra={<span className="text-[11px] text-[#999]">{visibleValues.length}</span>}>
-                                    {visibleValues.length === 0 ? <div className="text-[11px] text-[#999]">无</div> : title === 'IP' ? (
+                                    {visibleValues.length === 0 ? <div className="text-[11px] text-[#999]">{t('serverConfigSections.none')}</div> : title === 'IP' ? (
                                         <div className="flex flex-col gap-1">
                                             {visibleValues.map((ip, index) => {
                                                 const meta = classifyIp(ip);
@@ -888,13 +892,13 @@ export default function ServerConfigPanel({ server }) {
 
             {tab === 'storage' && (
                 storageDetails.disks.length === 0 ? (
-                    <Section title="磁盘与挂载"><LightText text={storageText} empty="未读取到存储信息" /></Section>
+                    <Section title={t('serverConfigSections.diskMount')}><LightText text={storageText} empty={t('serverConfigSections.noStorage')} /></Section>
                 ) : (
                     <div className="flex flex-col gap-3">
-                        <Section title="磁盘" extra={<span className="text-[11px] text-[#999]">{storageDetails.disks.length} 个</span>}>
+                        <Section title={t('serverConfigSections.disks')} extra={<span className="text-[11px] text-[#999]">{t('serverConfigSections.diskCount', { count: storageDetails.disks.length })}</span>}>
                             <div className="overflow-x-auto">
                                 <div className="grid grid-cols-[minmax(0,1.5fr)_70px_70px_70px_70px_110px_55px_minmax(0,1fr)] gap-2 px-2 py-1 bg-[#fafafa] text-[11px] text-[#888]">
-                                    <span>文件系统</span><span>类型</span><span>容量</span><span>已用</span><span>可用</span><span>使用率</span><span>百分比</span><span>挂载点</span>
+                                    <span>{t('serverConfigSections.fs')}</span><span>{t('serverConfigSections.type')}</span><span>{t('serverConfigSections.capacity')}</span><span>{t('serverConfigSections.used')}</span><span>{t('serverConfigSections.available')}</span><span>{t('serverConfigSections.usage')}</span><span>{t('serverConfigSections.percent')}</span><span>{t('serverConfigSections.mountPoint')}</span>
                                 </div>
                                 {storageDetails.disks.map((disk, index) => {
                                     const percent = Math.max(0, Math.min(100, parseInt(disk.usePercent, 10) || 0));
@@ -923,7 +927,7 @@ export default function ServerConfigPanel({ server }) {
                             </div>
                         </Section>
                         {storageDetails.mounts.length > 0 && (
-                            <Section title="挂载点" extra={<span className="text-[11px] text-[#999]">{storageDetails.mounts.length} 项</span>}>
+                            <Section title={t('serverConfigSections.mounts')} extra={<span className="text-[11px] text-[#999]">{t('serverConfigSections.mountCount', { count: storageDetails.mounts.length })}</span>}>
                                 <div className="max-h-[220px] overflow-y-auto thin-scrollbar flex flex-col gap-1">
                                     {storageDetails.mounts.map((mount, index) => (
                                         <div key={`${mount}-${index}`} className="text-[11px] font-mono text-[#555] bg-[#fafafa] rounded px-2 py-1 break-all">{mount}</div>
@@ -935,13 +939,13 @@ export default function ServerConfigPanel({ server }) {
                 )
             )}
             {tab === 'diskio' && (
-                <Section title="磁盘 I/O 性能" extra={<span className="text-[11px] text-[#999]">/proc/diskstats 采样</span>}>
+                <Section title={t('serverConfigSections.diskIo')} extra={<span className="text-[11px] text-[#999]">{t('serverConfigSections.diskIoExtra')}</span>}>
                     <DiskMetricsContent metrics={metrics} />
                 </Section>
             )}
 
             {tab === 'processes' && (
-                <Section title="进程列表" extra={<span className="text-[11px] text-[#999]">按 CPU 排序 · Top 40</span>}>
+                <Section title={t('serverConfigSections.processList')} extra={<span className="text-[11px] text-[#999]">{t('serverConfigSections.processExtra')}</span>}>
                     <ProcessMetricsContent
                         metrics={metrics}
                         containerRef={rootRef}
@@ -952,20 +956,20 @@ export default function ServerConfigPanel({ server }) {
             )}
 
             {tab === 'firewall' && (
-                <Section title="防火墙状态" extra={<span className="text-[11px] text-[#999]">本机防火墙规则</span>}>
+                <Section title={t('serverConfigSections.firewall')} extra={<span className="text-[11px] text-[#999]">{t('serverConfigSections.firewallExtra')}</span>}>
                     <FirewallMetricsContent metrics={metrics} />
                 </Section>
             )}
 
             {tab === 'slurm' && (
                 <div className="flex flex-col gap-3">
-                    <Section title="分区与节点">
+                    <Section title={t('serverConfig.sections.partitionNodes')}>
                         <div className="text-[11px] text-[#999] font-mono mb-2">
-                            Slurm {slurmVersion || '未检测到'}
+                            {t('serverQueue.slurmVersion', { version: slurmVersion || t('serverQueue.notDetected') })}
                         </div>
                         <PartitionMetricsContent metrics={metrics} />
                     </Section>
-                    <Section title="GPU 分配" extra={<span className="text-[11px] text-[#999]">{metrics?.slurm?.gpuSummary?.total || 0} 块</span>}>
+                    <Section title={t('serverConfig.sections.gpuAllocation')} extra={<span className="text-[11px] text-[#999]">{t('serverQueue.gpuCards', { count: metrics?.slurm?.gpuSummary?.total || 0 })}</span>}>
                         <GpuAllocationContent metrics={metrics} />
                     </Section>
                 </div>
@@ -976,19 +980,19 @@ export default function ServerConfigPanel({ server }) {
                     className="flex flex-col gap-3"
                     onClick={(event) => { if (!event.target.closest('[data-queue-row]')) setSelectedQueueJobId(''); }}
                 >
-                    <Section title="当前队列" extra={(
+                    <Section title={t('serverConfig.sections.currentQueue')} extra={(
                         <div className="flex items-center gap-1">
-                            <span className="text-[11px] text-[#999] mr-1">{displayJobs.length} 项</span>
+                            <span className="text-[11px] text-[#999] mr-1">{t('serverQueue.jobsCount', { count: displayJobs.length })}</span>
                             <button
                                 type="button"
                                 onClick={() => setQueueOnlyMine(false)}
                                 className={`px-1.5 py-[1px] text-[11px] rounded border ${queueOnlyMine ? 'bg-white text-[#777] border-[#d8d8d8]' : 'bg-[#4a90d9] text-white border-[#4a90d9]'}`}
-                            >全部用户</button>
+                            >{t('serverConfig.queue.allUsers')}</button>
                             <button
                                 type="button"
                                 onClick={() => setQueueOnlyMine(true)}
                                 className={`px-1.5 py-[1px] text-[11px] rounded border ${queueOnlyMine ? 'bg-[#4a90d9] text-white border-[#4a90d9]' : 'bg-white text-[#777] border-[#d8d8d8]'}`}
-                            >仅自己</button>
+                            >{t('serverConfig.queue.onlyMe')}</button>
                         </div>
                     )}>
                         <div className="flex flex-nowrap items-center gap-3 text-[11px] text-[#888] mb-2 pb-2 border-b border-[#f0f0f0] overflow-x-auto thin-scrollbar whitespace-nowrap">
@@ -996,11 +1000,11 @@ export default function ServerConfigPanel({ server }) {
                             <span>Pending <b className="font-mono text-[#a66a12]">{displayPending}</b></span>
                         </div>
                         {actionMessage && <div className="mb-2 text-[11px] text-[#2f7d4a]">{actionMessage}</div>}
-                        {displayJobs.length === 0 ? <div className="text-[11px] text-[#999]">{jobs.length > 0 && queueOnlyMine ? '当前没有自己的作业' : '暂无作业'}</div> : (
+                        {displayJobs.length === 0 ? <div className="text-[11px] text-[#999]">{jobs.length > 0 && queueOnlyMine ? t('serverConfig.queue.noMine') : t('serverConfig.queue.noJobs')}</div> : (
                             <div className="overflow-x-auto thin-scrollbar">
                                 <div className="min-w-0">
                                     <div className="grid grid-cols-[54px_minmax(55px,1.3fr)_50px_60px_40px_34px_34px_minmax(70px,1fr)_46px_44px_56px_42px_38px_minmax(70px,1.1fr)_84px] gap-1 px-1 py-1 bg-[#fafafa] text-[11px] text-[#888]">
-                                        <span>作业 ID</span><span>任务名称</span><span>用户</span><span>状态</span><span>分区</span><span>CPU</span><span>节点</span><span>节点名</span><span>内存</span><span>已用</span><span>限制</span><span>优先级</span><span>QOS</span><span>原因</span><span>操作</span>
+                                        <span>{t('serverQueue.columns.jobId')}</span><span>{t('serverQueue.columns.name')}</span><span>{t('serverQueue.columns.user')}</span><span>{t('serverQueue.columns.state')}</span><span>{t('serverQueue.columns.partition')}</span><span>{t('serverQueue.columns.cpu')}</span><span>{t('serverQueue.columns.nodes')}</span><span>{t('serverQueue.columns.nodeName')}</span><span>{t('serverQueue.columns.memory')}</span><span>{t('serverQueue.columns.used')}</span><span>{t('serverQueue.columns.limit')}</span><span>{t('serverQueue.columns.priority')}</span><span>{t('serverQueue.columns.qos')}</span><span>{t('serverQueue.columns.reason')}</span><span>{t('serverQueue.columns.actions')}</span>
                                     </div>
                                     <div
                                         ref={queueTableRef}
@@ -1064,14 +1068,14 @@ export default function ServerConfigPanel({ server }) {
                                                                 type="button"
                                                                 onClick={(event) => { event.stopPropagation(); openJobDetail(job); }}
                                                                 className="px-1.5 py-[1px] rounded border border-[#cfe3fb] text-[#2f6fd0] hover:bg-[#eef5ff]"
-                                                            >详情</button>
+                                                            >{t('serverQueue.detail')}</button>
                                                             {cancellable ? (
                                                                 <button
                                                                     type="button"
                                                                     disabled={cancelingJobId === String(job.id)}
                                                                     onClick={(event) => { event.stopPropagation(); setCancelTarget(job); }}
                                                                     className="px-1.5 py-[1px] rounded border border-[#f0c8c8] text-[#b03030] hover:bg-[#fdf0ee] disabled:opacity-40"
-                                                                >终止</button>
+                                                                >{t('serverQueue.terminate')}</button>
                                                             ) : null}
                                                         </span>
                                                     </div>
@@ -1088,57 +1092,57 @@ export default function ServerConfigPanel({ server }) {
             {tab === 'slurm-config' && (
                 <div className="flex flex-col gap-3">
                     <div className="rounded-lg border border-[#dce8f7] bg-[#f5f9ff] px-3 py-2 text-[11px] leading-5 text-[#5b6f8a]">
-                        <div>通过 Slurm 执行 BioSlurm 命令流程时，用到此项配置。</div>
-                        <div>CPU / GPU 各自按顺序排列，提交时只使用对应类型的第一条。</div>
-                        <div className="mt-1 text-[#7b8ba3]">不配置 CPU：</div>
-                        <div className="text-[#7b8ba3]">· 优先使用运行配置里填写的分区。</div>
-                        <div className="text-[#7b8ba3]">· 分区也为空时不写 partition / nodelist。</div>
-                        <div className="text-[#7b8ba3]">· 由 Slurm 默认分区和调度器选择节点。</div>
-                        <div className="mt-1 text-[#7b8ba3]">不配置 GPU：</div>
-                        <div className="text-[#7b8ba3]">· GPU 步骤无法提交。</div>
-                        <div className="text-[#7b8ba3]">· 会提示需要先设置 GPU 节点。</div>
+                        <div>{t('slurmConfig.intro')}</div>
+                        <div>{t('slurmConfig.order')}</div>
+                        <div className="mt-1 text-[#7b8ba3]">{t('slurmConfig.noCpuTitle')}</div>
+                        <div className="text-[#7b8ba3]">{t('slurmConfig.noCpu1')}</div>
+                        <div className="text-[#7b8ba3]">{t('slurmConfig.noCpu2')}</div>
+                        <div className="text-[#7b8ba3]">{t('slurmConfig.noCpu3')}</div>
+                        <div className="mt-1 text-[#7b8ba3]">{t('slurmConfig.noGpuTitle')}</div>
+                        <div className="text-[#7b8ba3]">{t('slurmConfig.noGpu1')}</div>
+                        <div className="text-[#7b8ba3]">{t('slurmConfig.noGpu2')}</div>
                     </div>
                         <div className="flex flex-col gap-3">
                             {['cpu', 'gpu'].map((resourceType) => {
                                 const group = resourceGroups[resourceType];
-                                const label = resourceType === 'cpu' ? 'CPU 资源' : 'GPU 资源';
+                                const label = resourceType === 'cpu' ? t('slurmConfig.cpuResources') : t('slurmConfig.gpuResources');
                                 return (
                                     <div key={resourceType} className="rounded border border-[#e8e8e8] overflow-hidden">
                                         <div className="flex items-center justify-between px-2 py-1 bg-[#fafafa] text-[11px] text-[#777]">
                                             <span>{label}</span>
                                             <span className={group.length > 0 ? 'text-[#2f7d4a]' : 'text-[#aaa]'}>
-                                                {group.length > 0 ? `使用第 1 条` : '未配置'}
+                                                {group.length > 0 ? t('slurmConfig.usesFirst') : t('slurmConfig.notConfigured')}
                                             </span>
                                         </div>
                                         {group.length === 0 ? (
-                                            <div className="px-2 py-2 text-[11px] text-[#999]">未配置</div>
+                                            <div className="px-2 py-2 text-[11px] text-[#999]">{t('slurmConfig.notConfigured')}</div>
                                         ) : group.map((item, index) => (
                                             <div key={item.id} className="grid grid-cols-[38px_minmax(0,1fr)_minmax(0,1.3fr)_54px_76px] gap-2 items-center px-2 py-1 border-t border-[#f2f2f2] text-[11px]">
-                                                <span className={`${index === 0 ? 'text-[#2f7d4a] font-medium' : 'text-[#999]'}`}>{index === 0 ? '使用' : `#${index + 1}`}</span>
+                                                <span className={`${index === 0 ? 'text-[#2f7d4a] font-medium' : 'text-[#999]'}`}>{index === 0 ? t('slurmConfig.use') : `#${index + 1}`}</span>
                                                 <span className="truncate font-mono text-[#555]" title={item.partition}>{item.partition}</span>
                                                 <span className="truncate font-mono text-[#888]" title={item.nodes}>{item.nodes}</span>
-                                                <span className="text-[#999]">{resourceType === 'gpu' ? `${item.gpus_per_node || '?'} GPU/节点` : ''}</span>
+                                                <span className="text-[#999]">{resourceType === 'gpu' ? t('slurmConfig.gpuPerNode', { count: item.gpus_per_node || '?' }) : ''}</span>
                                                 <span className="flex items-center justify-end gap-1">
                                                     <button
                                                         type="button"
                                                         disabled={index === 0 || !!resourceSaving}
                                                         onClick={() => moveSlurmResource(resourceType, index, -1)}
                                                         className="w-5 h-5 rounded border border-[#d8d8d8] text-[#777] hover:bg-[#f0f0f0] disabled:opacity-30"
-                                                        title="上移"
+                                                        title={t('slurmConfig.moveUp')}
                                                     >↑</button>
                                                     <button
                                                         type="button"
                                                         disabled={index === group.length - 1 || !!resourceSaving}
                                                         onClick={() => moveSlurmResource(resourceType, index, 1)}
                                                         className="w-5 h-5 rounded border border-[#d8d8d8] text-[#777] hover:bg-[#f0f0f0] disabled:opacity-30"
-                                                        title="下移"
+                                                        title={t('slurmConfig.moveDown')}
                                                     >↓</button>
                                                     <button
                                                         type="button"
                                                         disabled={!!resourceSaving}
                                                         onClick={() => removeSlurmResource(item.id)}
                                                         className="w-5 h-5 rounded border border-[#f0c8c8] text-[#b03030] hover:bg-[#fdf0ee] disabled:opacity-30"
-                                                        title="删除"
+                                                        title={t('slurmConfig.delete')}
                                                     >×</button>
                                                 </span>
                                             </div>
@@ -1158,13 +1162,13 @@ export default function ServerConfigPanel({ server }) {
                                 <input
                                     value={resourceForm.partition}
                                     onChange={(event) => setResourceForm((prev) => ({ ...prev, partition: event.target.value }))}
-                                    placeholder="分区"
+                                    placeholder={t('slurmConfig.partitionPlaceholder')}
                                     className="h-[26px] px-2 text-[11px] font-mono border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
                                 />
                                 <input
                                     value={resourceForm.nodes}
                                     onChange={(event) => setResourceForm((prev) => ({ ...prev, nodes: event.target.value }))}
-                                    placeholder="节点，如 node01,node02 或 node[01-04]"
+                                    placeholder={t('slurmConfig.nodesPlaceholder')}
                                     className="h-[26px] px-2 text-[11px] font-mono border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
                                 />
                                 <button
@@ -1172,13 +1176,13 @@ export default function ServerConfigPanel({ server }) {
                                     disabled={!!resourceSaving || !getCurrentUserUuid()}
                                     onClick={addSlurmResource}
                                     className="h-[26px] text-[11px] rounded border border-[#4a90d9] bg-white text-[#2f6fd0] hover:bg-[#eef5ff] disabled:opacity-40 disabled:cursor-not-allowed"
-                                >{resourceSaving === 'add' ? '校验中...' : '校验并添加'}</button>
+                                >{resourceSaving === 'add' ? t('slurmConfig.validating') : t('slurmConfig.validateAdd')}</button>
                             </div>
                             <div className="text-[11px] text-[#999] leading-4">
-                                添加时会通过 sinfo/scontrol 校验分区、节点归属和 GPU 资源。提交时使用对应类型的第一条，写入 <span className="font-mono">--partition</span> 和 <span className="font-mono">--nodelist</span>；节点忙时作业等待，不自动回退到第二条。
+                                {t('slurmConfig.hintPrefix')}<span className="font-mono">--partition</span>{t('slurmConfig.hintAnd')}<span className="font-mono">--nodelist</span>{t('slurmConfig.hintSuffix')}
                             </div>
                             {resourceMessage && (
-                                <div className={`text-[11px] ${resourceMessage.includes('已添加') ? 'text-[#2f7d4a]' : 'text-[#b03030]'}`}>{resourceMessage}</div>
+                                <div className={`text-[11px] ${resourceMessageOk ? 'text-[#2f7d4a]' : 'text-[#b03030]'}`}>{resourceMessage}</div>
                             )}
                         </div>
                 </div>
@@ -1186,17 +1190,17 @@ export default function ServerConfigPanel({ server }) {
             {cancelTarget && (
                 <div className="fixed inset-0 z-[100000] bg-black/30 flex items-center justify-center" onMouseDown={(event) => { if (event.target === event.currentTarget && !cancelingJobId) setCancelTarget(null); }}>
                     <div className="w-[390px] rounded-lg bg-white border border-[#e0e0e0] shadow-2xl p-4" onMouseDown={(event) => event.stopPropagation()}>
-                        <div className="text-[13px] font-semibold text-[#333]">终止 Slurm 作业</div>
+                        <div className="text-[13px] font-semibold text-[#333]">{t('slurmConfig.cancelTitle')}</div>
                         <div className="mt-2 text-[11px] text-[#666] leading-5">
-                            作业 <span className="font-mono">{cancelTarget.id}</span>
+                            {t('slurmConfig.job', { id: cancelTarget.id })}
                             <br />
                             {cancelTarget.name || '-'} · {cancelTarget.state}
                             <br />
-                            确定要终止这个作业吗？
+                            {t('slurmConfig.cancelQuestion')}
                         </div>
                         {/^bioslurm[-_]/i.test(String(cancelTarget.name || '')) && (
                             <div className="mt-2 rounded bg-[#fff7e8] border border-[#f1d7ab] px-2 py-1.5 text-[11px] text-[#a66a12] leading-4">
-                                这是 BioSlurm 作业。终止后，对应运行会检测到作业结束并标记为失败，不会继续等待或卡住。
+                                {t('slurmConfig.cancelNote')}
                             </div>
                         )}
                         <div className="mt-4 flex justify-end gap-2">
@@ -1205,13 +1209,13 @@ export default function ServerConfigPanel({ server }) {
                                 disabled={!!cancelingJobId}
                                 onClick={() => setCancelTarget(null)}
                                 className="px-3 h-[26px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:bg-[#f5f5f5] disabled:opacity-40"
-                            >取消</button>
+                            >{t('slurmConfig.cancel')}</button>
                             <button
                                 type="button"
                                 disabled={!!cancelingJobId}
                                 onClick={confirmCancelJob}
                                 className="px-3 h-[26px] text-[11px] rounded border border-[#d9534f] bg-[#d9534f] text-white hover:bg-[#c9302c] disabled:opacity-40"
-                            >{cancelingJobId ? '终止中...' : '确认终止'}</button>
+                            >{cancelingJobId ? t('slurmConfig.terminating') : t('slurmConfig.confirmTerminate')}</button>
                         </div>
                     </div>
                 </div>
@@ -1237,7 +1241,7 @@ export default function ServerConfigPanel({ server }) {
                     >
                         <div className="h-9 px-3 flex items-center justify-between border-b border-[#eee] flex-shrink-0">
                             <div className="min-w-0 flex items-center gap-2 text-[12px]">
-                                <span className="font-semibold text-[#333]">作业详情</span>
+                                <span className="font-semibold text-[#333]">{t('serverQueue.jobDetails')}</span>
                                 <span className="truncate font-mono text-[#2f6fd0]">{jobDetailTarget.id}</span>
                                 <span className="truncate text-[#888]">{jobDetailTarget.name}</span>
                             </div>
@@ -1245,12 +1249,12 @@ export default function ServerConfigPanel({ server }) {
                                 type="button"
                                 onClick={() => setJobDetailTarget(null)}
                                 className="w-6 h-6 rounded text-[#666] hover:bg-[#f0f0f0]"
-                                title="关闭"
+                                title={t('serverQueue.close')}
                             >×</button>
                         </div>
                         <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-3 select-text cursor-text" style={{ userSelect: 'text' }}>
                             {jobDetailLoading ? (
-                                <div className="text-[11px] text-[#999]">读取中...</div>
+                                <div className="text-[11px] text-[#999]">{t('serverQueue.loading')}</div>
                             ) : jobDetailError ? (
                                 <div className="text-[11px] text-[#b03030]">{jobDetailError}</div>
                             ) : (
@@ -1266,7 +1270,7 @@ export default function ServerConfigPanel({ server }) {
                                                         type="button"
                                                         onClick={() => openWorkDir(workDir)}
                                                         className="inline-flex items-center justify-center w-5 h-5 rounded border border-[#cfe3fb] text-[#2f6fd0] hover:bg-[#eef5ff]"
-                                                        title="在文件管理器中打开工作目录"
+                                                        title={t('serverQueue.openWorkdir')}
                                                     >
                                                         <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.4">
                                                             <path d="M1.5 4.5h4l1.2 1.5h7.8v6.5h-13z" />
@@ -1289,7 +1293,7 @@ export default function ServerConfigPanel({ server }) {
                                                             type="button"
                                                             onClick={(event) => openJobLog(log, event)}
                                                             className="text-[#1d4ed8] underline underline-offset-2 hover:text-[#1e40af]"
-                                                            title="点击查看内容"
+                                                            title={t('serverQueue.viewContent')}
                                                         >{path}</button>
                                                     ) : path}
                                                     {suffix}
@@ -1315,18 +1319,18 @@ export default function ServerConfigPanel({ server }) {
                         <div className="min-w-0 flex items-center gap-2">
                             <span className="font-semibold text-[#555]">{selectedJobLog.label}</span>
                             <span className="truncate font-mono text-[#888]" title={selectedJobLog.path}>{selectedJobLog.path}</span>
-                            {jobLogTruncated && <span className="shrink-0 text-[#a66a12]">仅显示最后 2MB</span>}
+                            {jobLogTruncated && <span className="shrink-0 text-[#a66a12]">{t('serverQueue.truncated')}</span>}
                         </div>
                         <button
                             type="button"
                             onClick={() => setSelectedJobLog(null)}
                             className="w-6 h-6 rounded text-[#666] hover:bg-[#f0f0f0]"
-                            title="关闭日志"
+                            title={t('serverQueue.closeLog')}
                         >×</button>
                     </div>
                     <div className="h-[300px]">
                         {jobLogLoading ? (
-                            <div className="p-3 text-[11px] text-[#999]">读取日志中...</div>
+                            <div className="p-3 text-[11px] text-[#999]">{t('serverQueue.loadingLog')}</div>
                         ) : jobLogError ? (
                             <div className="p-3 text-[11px] text-[#b03030]">{jobLogError}</div>
                         ) : (

@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ParamVarList/PlaceholderInsertMenu.jsx
 import { useEffect, useRef, useMemo } from 'react';
+import i18n from '../../../../../../../i18n';
 import { createPortal } from 'react-dom';
 import { normalizeColor, colorToCss } from '../../utils';
 
@@ -11,10 +12,10 @@ function displayFor(p) {
     if (!p) return '';
     const mode = String(p.mode || 'free');
     const choices = Array.isArray(p.choices) ? p.choices.map((v) => String(v ?? '')) : [];
-    const label = (v) => (v === '__EMPTY__' ? '<空值>' : v === '__UNSELECTED__' ? '<未选择>' : v);
+    const label = (v) => (v === '__EMPTY__' ? i18n.t('commandEditorComponents.emptyValue') : v === '__UNSELECTED__' ? i18n.t('commandEditorComponents.unselected') : v);
     if (mode === 'free') return p.display || '';
-    if (mode === 'auto_match') return choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
-    const all = choices.length ? choices.map(label).join(' / ') : '<未选择>';
+    if (mode === 'auto_match') return choices.length ? `[ ${choices.map(label).join(' / ')} ]` : `[ ${i18n.t('commandEditorComponents.unselected')} ]`;
+    const all = choices.length ? choices.map(label).join(' / ') : i18n.t('commandEditorComponents.unselected');
     return `{ ${all} }`;
 }
 
@@ -91,9 +92,9 @@ function PlaceholderInsertMenu({ placeholders, anchorRect, onPick, onClose }) {
         >
             {isEmpty ? (
                 <div className="px-3 py-3 text-[11px] text-gray-300 leading-relaxed flex-1 flex flex-col justify-center">
-                    <div className="mb-1 text-[#4a90d9] font-medium">还没有任何占位符</div>
+                    <div className="mb-1 text-[#4a90d9] font-medium">{i18n.t('paramVarList.noPlaceholders')}</div>
                     <div className="text-gray-500 text-[10px]">
-                        请先在左侧 <span className="text-[#4a90d9] font-semibold">「占位符」</span> 里添加一个占位符，再回来插入。
+                        {i18n.t('paramVarList.insertHintPrefix')}<span className="text-[#4a90d9] font-semibold">{i18n.t('paramVarList.placeholderWord')}</span>{i18n.t('paramVarList.insertHintSuffix')}
                     </div>
                 </div>
             ) : (
@@ -127,7 +128,7 @@ function PlaceholderInsertMenu({ placeholders, anchorRect, onPick, onClose }) {
                                 className="px-1.5 py-0.5 rounded text-[10px] font-semibold text-white truncate max-w-[130px]"
                                 style={{ background: cCss }}
                             >
-                                {displayFor(p) || '（空）'}
+                                {displayFor(p) || i18n.t('commandEditorComponents.emptyValueDisplay')}
                             </span>
                         </button>
                     );

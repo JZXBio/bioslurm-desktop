@@ -1,5 +1,7 @@
 // src/components/MiddlePanel/AceCodeManager/Editor/AceCodeFileHistoryPanel.jsx
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../../i18n';
 import { createPortal } from 'react-dom';
 import { listFileHistory, deleteFileHistory, clearFileHistory } from '../../../../services/codeFileHistory';
 import { formatTimeWithTimezoneSync } from '../../../../services/timezoneService';
@@ -36,18 +38,18 @@ function formatSize(bytes) {
 
 function getSourceLabel(source) {
     if (source === 'initial') {
-        return { text: '初始', cls: 'text-[#6a4ca8] bg-[#f0e8fa]' };
+        return { text: i18n.t('codeHistoryPanel.initial'), cls: 'text-[#6a4ca8] bg-[#f0e8fa]' };
     }
     if (source === 'pre-restore') {
-        return { text: '恢复前', cls: 'text-[#c47a2a] bg-[#fdf0e0]' };
+        return { text: i18n.t('codeHistoryPanel.preRestore'), cls: 'text-[#c47a2a] bg-[#fdf0e0]' };
     }
     if (source === 'restore') {
-        return { text: '恢复', cls: 'text-[#2d7a2d] bg-[#e6f4e6]' };
+        return { text: i18n.t('codeHistoryPanel.restore'), cls: 'text-[#2d7a2d] bg-[#e6f4e6]' };
     }
     if (source === 'save') {
-        return { text: '保存', cls: 'text-[#2d6a9e] bg-[#e8f0fa]' };
+        return { text: i18n.t('codeHistoryPanel.save'), cls: 'text-[#2d6a9e] bg-[#e8f0fa]' };
     }
-    return { text: source || '未知', cls: 'text-[#666] bg-[#eee]' };
+    return { text: source || i18n.t('codeHistoryPanel.unknown'), cls: 'text-[#666] bg-[#eee]' };
 }
 
 // ============================================================
@@ -68,6 +70,7 @@ function HistoryRow({
     active,
     highlighted,
 }) {
+    const { t } = useTranslation();
     const sourceInfo = getSourceLabel(record.source);
     const isLatest = record._isLatest;
 
@@ -111,7 +114,7 @@ function HistoryRow({
                 </span>
                 {isLatest && (
                     <span className="text-[10px] px-1 py-0.5 rounded whitespace-nowrap text-[#2d7a2d] bg-[#e6f4e6]">
-                        最新
+                        {t('codeHistoryPanel.latest')}
                     </span>
                 )}
             </span>
@@ -136,9 +139,9 @@ function HistoryRow({
                     disabled={busy}
                     className="px-1.5 h-5 text-[10px] rounded text-[#4a90d9] bg-[#e8f0fe] hover:bg-[#d6e6fc]
                                transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    title="对比"
+                    title={t('codeHistoryPanel.compare')}
                 >
-                    对比
+                    {t('codeHistoryPanel.compare')}
                 </button>
                 <button
                     onMouseDown={(e) => e.stopPropagation()}
@@ -146,9 +149,9 @@ function HistoryRow({
                     disabled={busy}
                     className="px-1.5 h-5 text-[10px] rounded text-[#2d7a2d] bg-[#e6f4e6] hover:bg-[#d6ead6]
                                transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    title="恢复"
+                    title={t('codeHistoryPanel.restore')}
                 >
-                    恢复
+                    {t('codeHistoryPanel.restore')}
                 </button>
                 <button
                     onMouseDown={(e) => e.stopPropagation()}
@@ -157,7 +160,7 @@ function HistoryRow({
                     className="w-5 h-5 flex items-center justify-center rounded
                                text-[#b03030] bg-[#f7e6e6] hover:bg-[#f0d6d6]
                                transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    title="删除"
+                    title={t('codeHistoryPanel.delete')}
                 >
                     <DeleteIcon className="w-3.5 h-3.5" />
                 </button>
@@ -176,6 +179,7 @@ function AceCodeFileHistoryPanel({
     onRestore,
     rootRef,
 }) {
+    const { t } = useTranslation();
     const tz = useTimezone();
 
     const [loading, setLoading] = useState(false);
@@ -331,7 +335,7 @@ function AceCodeFileHistoryPanel({
         try {
             const uuid = localStorage.getItem('bioslurm_user_uuid') || '';
             if (!uuid) {
-                setError('未获取到用户信息');
+                setError(t('codeHistoryPanel.noUser'));
                 setRecords([]);
                 return;
             }
@@ -347,12 +351,12 @@ function AceCodeFileHistoryPanel({
                     }));
                 setRecords(list);
             } else {
-                setError(res.error || '加载失败');
+                setError(res.error || t('codeHistoryPanel.loadFailed'));
                 setRecords([]);
             }
         } catch (e) {
             if (!mountedRef.current) return;
-            setError(e.message || '加载失败');
+            setError(e.message || t('codeHistoryPanel.loadFailed'));
             setRecords([]);
         } finally {
             if (mountedRef.current) setLoading(false);
@@ -438,10 +442,10 @@ function AceCodeFileHistoryPanel({
                     detail: { filePath: file?.path },
                 }));
             } else {
-                setError(res.error || '删除失败');
+                setError(res.error || t('codeHistoryPanel.deleteFailed'));
             }
         } catch (e) {
-            setError(e.message || '删除失败');
+            setError(e.message || t('codeHistoryPanel.deleteFailed'));
         } finally {
             setBusy(false);
         }
@@ -469,7 +473,7 @@ function AceCodeFileHistoryPanel({
         try {
             const uuid = localStorage.getItem('bioslurm_user_uuid') || '';
             if (!uuid) {
-                setError('未获取到用户信息');
+                setError(t('codeHistoryPanel.noUser'));
                 return;
             }
             const res = await clearFileHistory(uuid, file.path);
@@ -480,10 +484,10 @@ function AceCodeFileHistoryPanel({
                     detail: { filePath: file?.path },
                 }));
             } else {
-                setError(res.error || '清空失败');
+                setError(res.error || t('codeHistoryPanel.clearFailed'));
             }
         } catch (e) {
-            setError(e.message || '清空失败');
+            setError(e.message || t('codeHistoryPanel.clearFailed'));
         } finally {
             setBusy(false);
         }
@@ -533,13 +537,13 @@ function AceCodeFileHistoryPanel({
                                 bg-[#f0f0f0] border-b border-[#d0d0d0] flex-shrink-0">
                     <span className="text-base flex-shrink-0">📜</span>
                     <span className="text-sm font-semibold text-[#333333] flex-shrink-0 whitespace-nowrap">
-                        历史版本
+                        {t('codeHistoryPanel.title')}
                     </span>
                     <span
                         className="flex-1 min-w-0 text-xs text-[#888888] font-mono break-all leading-tight"
                         title={file?.path || ''}
                     >
-                        {file?.path || '(未命名)'}
+                        {file?.path || t('codeHistoryPanel.unnamed')}
                     </span>
 
                     <div className="flex items-center gap-1 flex-shrink-0">
@@ -548,7 +552,7 @@ function AceCodeFileHistoryPanel({
                             className="w-6 h-6 flex items-center justify-center rounded
                                        text-[#666666] hover:text-[#333333] hover:bg-[#d8d8d8]
                                        transition-colors"
-                            title={isMaximized ? '还原' : '最大化'}
+                            title={isMaximized ? t('codeHistoryPanel.restoreTitle') : t('codeHistoryPanel.maximize')}
                         >
                             {isMaximized ? (
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
@@ -568,7 +572,7 @@ function AceCodeFileHistoryPanel({
                             className="w-6 h-6 flex items-center justify-center rounded
                                        text-[#666666] hover:text-[#333333] hover:bg-[#d8d8d8]
                                        transition-colors disabled:opacity-50"
-                            title="关闭"
+                            title={t('codeHistoryPanel.close')}
                         >
                             ✕
                         </button>
@@ -592,13 +596,13 @@ function AceCodeFileHistoryPanel({
                             >
                                 <div className="px-3 py-2 text-xs font-medium text-[#666666] flex-shrink-0
                                                 border-b border-[#e8e8e8]">
-                                    文件大小变化
+                                    {t('codeHistoryPanel.fileSizeChange')}
                                 </div>
                                 <div className="flex-1 flex items-center justify-center p-2 min-h-0 overflow-hidden">
                                     {loading ? (
-                                        <span className="text-xs text-[#888888]">加载中...</span>
+                                        <span className="text-xs text-[#888888]">{t('codeHistoryPanel.loading')}</span>
                                     ) : records.length === 0 ? (
-                                        <span className="text-xs text-[#aaaaaa]">暂无数据</span>
+                                        <span className="text-xs text-[#aaaaaa]">{t('codeHistoryPanel.noData')}</span>
                                     ) : (
                                         <SizeLineChart
                                             records={records}
@@ -615,10 +619,10 @@ function AceCodeFileHistoryPanel({
                                 <div className="px-3 py-2 flex items-center gap-3 flex-wrap flex-shrink-0
                                                 border-t border-[#e8e8e8]">
                                     {[
-                                        { key: 'initial', label: '初始' },
-                                        { key: 'save', label: '保存' },
-                                        { key: 'pre-restore', label: '恢复前' },
-                                        { key: 'restore', label: '恢复' },
+                                        { key: 'initial', label: t('codeHistoryPanel.initial') },
+                                        { key: 'save', label: t('codeHistoryPanel.save') },
+                                        { key: 'pre-restore', label: t('codeHistoryPanel.preRestore') },
+                                        { key: 'restore', label: t('codeHistoryPanel.restore') },
                                     ].map(({ key, label }) => (
                                         <div key={key} className="flex items-center gap-1">
                                             <span
@@ -635,7 +639,7 @@ function AceCodeFileHistoryPanel({
                                         <span className="ml-1.5 inline-block w-6 h-[2px] rounded-full bg-[#e0d9a8]" />
                                     </span>
                                     <span className="text-[10px] text-[#888888] leading-tight">
-                                        内容相同文件
+                                        {t('codeHistoryPanel.sameContentFiles')}
                                     </span>
                                 </div>
                             </div>
@@ -645,7 +649,7 @@ function AceCodeFileHistoryPanel({
                                 className={`w-1 flex-shrink-0 cursor-col-resize transition-colors ${
                                     isResizing ? 'bg-[#4a90d9]' : 'bg-[#e0e0e0] hover:bg-[#b8d4ee]'
                                 }`}
-                                title="拖拽调整宽度"
+                                title={t('codeHistoryPanel.resize')}
                             />
                         </>
                     )}
@@ -662,15 +666,15 @@ function AceCodeFileHistoryPanel({
                                     <path className="opacity-75" fill="currentColor"
                                           d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                                 </svg>
-                                加载中...
+                                {t('codeHistoryPanel.loading')}
                             </div>
                         ) : records.length === 0 ? (
                             <div className="flex-1 flex flex-col items-center justify-center py-12
                                             text-sm text-[#888888] select-none">
                                 <div className="text-4xl mb-2">📭</div>
-                                <div>暂无历史版本</div>
+                                <div>{t('codeHistoryPanel.noHistory')}</div>
                                 <div className="text-xs text-[#aaaaaa] mt-1">
-                                    保存文件后会自动记录
+                                    {t('codeHistoryPanel.autoRecord')}
                                 </div>
                             </div>
                         ) : (
@@ -711,7 +715,7 @@ function AceCodeFileHistoryPanel({
                             <div className="px-3 py-2 bg-[#f0f0f0] border-t border-[#d0d0d0]
                                             flex items-center justify-between gap-2 flex-shrink-0">
                                 <span className="text-[10px] text-[#888888] whitespace-nowrap">
-                                    共 {records.length} 条（最多保留 100）
+                                    {t('codeHistoryPanel.countRecords', { count: records.length })}
                                 </span>
                                 <button
                                     onClick={() => setPendingClearAll(true)}
@@ -721,7 +725,7 @@ function AceCodeFileHistoryPanel({
                                                transition-colors
                                                disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                    🗑️ 清空全部历史
+                                    {t('codeHistoryPanel.clearAll')}
                                 </button>
                             </div>
                         )}
@@ -740,7 +744,7 @@ function AceCodeFileHistoryPanel({
                         <div className="bg-[#2d2d30] border border-[#3d3d3d] rounded-lg
                                         shadow-2xl w-[360px] p-5">
                             <div className="text-sm text-gray-200 mb-3 leading-relaxed">
-                                确定删除这条历史版本吗？
+                                {t('codeHistoryPanel.confirmDelete')}
                             </div>
                             <div className="text-xs text-gray-500 mb-4 font-mono">
                                 {formatTimeWithTimezoneSync(pendingDelete.created_at, tz)}
@@ -754,7 +758,7 @@ function AceCodeFileHistoryPanel({
                                                text-gray-300 transition-colors
                                                disabled:opacity-50"
                                 >
-                                    取消
+                                    {t('codeHistoryPanel.cancel')}
                                 </button>
                                 <button
                                     onClick={handleConfirmDelete}
@@ -764,7 +768,7 @@ function AceCodeFileHistoryPanel({
                                                transition-colors
                                                disabled:opacity-50"
                                 >
-                                    确认删除
+                                    {t('codeHistoryPanel.confirmDeleteBtn')}
                                 </button>
                             </div>
                         </div>
@@ -782,13 +786,13 @@ function AceCodeFileHistoryPanel({
                         <div className="bg-[#2d2d30] border border-[#3d3d3d] rounded-lg
                                         shadow-2xl w-[400px] p-5">
                             <div className="text-sm text-gray-200 mb-2 leading-relaxed font-medium">
-                                恢复到此版本？
+                                {t('codeHistoryPanel.restoreConfirm')}
                             </div>
                             <div className="text-xs text-gray-400 mb-4 leading-relaxed">
-                                远端文件会被覆盖为所选历史版本的内容。
+                                {t('codeHistoryPanel.restoreMessage1')}
                                 <br />
                                 <span className="text-gray-500">
-                                    恢复前，当前编辑器内容会自动存为一条历史。
+                                    {t('codeHistoryPanel.restoreMessage2')}
                                 </span>
                             </div>
                             <div className="text-xs text-gray-500 mb-4 font-mono">
@@ -803,7 +807,7 @@ function AceCodeFileHistoryPanel({
                                                text-gray-300 transition-colors
                                                disabled:opacity-50"
                                 >
-                                    取消
+                                    {t('codeHistoryPanel.cancel')}
                                 </button>
                                 <button
                                     onClick={handleConfirmRestore}
@@ -813,7 +817,7 @@ function AceCodeFileHistoryPanel({
                                                transition-colors
                                                disabled:opacity-50"
                                 >
-                                    确认恢复
+                                    {t('codeHistoryPanel.confirmRestore')}
                                 </button>
                             </div>
                         </div>
@@ -831,10 +835,10 @@ function AceCodeFileHistoryPanel({
                         <div className="bg-[#2d2d30] border border-[#3d3d3d] rounded-lg
                                         shadow-2xl w-[400px] p-5">
                             <div className="text-sm text-gray-200 mb-2 leading-relaxed font-medium">
-                                ⚠️ 清空全部历史？
+                                {t('codeHistoryPanel.clearTitle')}
                             </div>
                             <div className="text-xs text-gray-400 mb-4 leading-relaxed">
-                                将永久删除该文件的所有历史版本（{records.length} 条），此操作不可恢复。
+                                {t('codeHistoryPanel.clearMessage', { count: records.length })}
                             </div>
                             <div className="flex justify-end gap-2">
                                 <button
@@ -845,7 +849,7 @@ function AceCodeFileHistoryPanel({
                                                text-gray-300 transition-colors
                                                disabled:opacity-50"
                                 >
-                                    取消
+                                    {t('codeHistoryPanel.cancel')}
                                 </button>
                                 <button
                                     onClick={handleConfirmClearAll}
@@ -855,7 +859,7 @@ function AceCodeFileHistoryPanel({
                                                transition-colors
                                                disabled:opacity-50"
                                 >
-                                    确认清空
+                                    {t('codeHistoryPanel.confirmClear')}
                                 </button>
                             </div>
                         </div>

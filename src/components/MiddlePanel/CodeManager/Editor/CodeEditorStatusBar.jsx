@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/CodeManager/Editor/CodeEditorStatusBar.jsx
 import { memo, useState, useCallback, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useCodeEditorStore from '../../../../store/codeManager/codeEditorStore';
 import { listFileHistory } from '../../../../services/codeFileHistory';
@@ -66,6 +67,7 @@ const EOL_OPTIONS = [
 ];
 
 function CodeEditorStatusBar({ onOpenHistory }) {
+    const { t } = useTranslation();
     const status = useCodeEditorStore((s) => s.status);
     const tabs = useCodeEditorStore((s) => s.tabs);
     const activeTabId = useCodeEditorStore((s) => s.activeTabId);
@@ -474,7 +476,7 @@ function CodeEditorStatusBar({ onOpenHistory }) {
                     <button
                         type="button"
                         onClick={handleCopyPath}
-                        title={copied ? '已复制' : `点击复制路径\n${status.path}`}
+                        title={copied ? t('codeEditorStatusBar.copied') : t('codeEditorStatusBar.clickCopyPath', { path: status.path })}
                         className="group flex items-center gap-1 min-w-0 max-w-full
                                    rounded px-1 py-0.5 -mx-1
                                    hover:bg-white/15 transition-colors
@@ -486,11 +488,11 @@ function CodeEditorStatusBar({ onOpenHistory }) {
                             className={`flex-shrink-0 text-[10px] whitespace-nowrap transition-opacity
                                         ${copied ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
                         >
-                            {copied ? '✅ 已复制' : '📋 复制'}
+                            {copied ? t('codeEditorStatusBar.copiedShort') : t('codeEditorStatusBar.copyLabel')}
                         </span>
                     </button>
                 ) : (
-                    <span className="text-white/70">未打开文件</span>
+                    <span className="text-white/70">{t('codeEditorStatusBar.noFileOpen')}</span>
                 )}
             </div>
 
@@ -500,7 +502,7 @@ function CodeEditorStatusBar({ onOpenHistory }) {
                     type="button"
                     onClick={handleOpenHistory}
                     disabled={!hasFile}
-                    title={hasFile ? `查看历史版本（共 ${historyCount} 份）` : '未打开文件'}
+                    title={hasFile ? t('codeEditorStatusBar.viewHistoryCount', { count: historyCount }) : t('codeEditorStatusBar.noFileOpen')}
                     className={`flex items-center gap-1 px-1.5 py-0.5 rounded
                                 transition-colors ${
                         hasFile
@@ -508,13 +510,13 @@ function CodeEditorStatusBar({ onOpenHistory }) {
                             : 'opacity-60 cursor-not-allowed'
                     }`}
                 >
-                    历史版本 {historyCount} 份
+                    {t('codeEditorStatusBar.historyVersions', { count: historyCount })}
                 </button>
 
-                <span title="光标位置">行 {status.line}, 列 {status.column}</span>
+                <span title={t('codeEditorStatusBar.cursorPosition')}>{t('codeEditorStatusBar.lineCol', { line: status.line, column: status.column })}</span>
 
                 <span className="flex items-center gap-1">
-                    <span>制表符</span>
+                    <span>{t('codeEditorStatusBar.tabSize')}</span>
                     <select
                         value={status.tabSize}
                         onChange={handleTabSizeChange}
@@ -530,7 +532,7 @@ function CodeEditorStatusBar({ onOpenHistory }) {
                         disabled={!hasFile}
                         className="hover:bg-white/20 rounded px-1 transition-colors disabled:cursor-not-allowed"
                     >
-                        {status.insertSpaces ? '空格' : 'Tab'}
+                        {status.insertSpaces ? t('codeEditorStatusBar.spaces') : t('codeEditorStatusBar.tab')}
                     </button>
                 </span>
 
@@ -542,8 +544,8 @@ function CodeEditorStatusBar({ onOpenHistory }) {
                     onClick={handleToggleEolMenu}
                     disabled={!hasFile}
                     title={hasFile
-                        ? `点击切换换行符（当前：${status.eol === 'CRLF' ? 'CRLF（Windows）' : 'LF（Unix）'}）`
-                        : '未打开文件'}
+                        ? t('codeEditorStatusBar.toggleEol', { eol: status.eol === 'CRLF' ? t('codeEditorStatusBar.crlfWindows') : t('codeEditorStatusBar.lfUnix') })
+                        : t('finalUi.noFileOpen')}
                     className={`flex items-center gap-1 px-1.5 py-0.5 rounded
                                 transition-colors ${
                         hasFile
@@ -560,7 +562,7 @@ function CodeEditorStatusBar({ onOpenHistory }) {
                     type="button"
                     onClick={handleToggleLangMenu}
                     disabled={!hasFile}
-                    title={hasFile ? `点击切换语言（当前：${getLanguageLabel(status.language)}）` : '未打开文件'}
+                    title={hasFile ? t('codeEditorStatusBar.toggleLanguage', { language: getLanguageLabel(status.language) }) : t('codeEditorStatusBar.noFileOpen')}
                     className={`flex items-center gap-1 px-1.5 py-0.5 rounded
                                 transition-colors ${
                         hasFile

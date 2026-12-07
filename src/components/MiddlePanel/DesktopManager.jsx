@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/DesktopManager.jsx
 import { useState, useCallback, useEffect, useRef, useMemo, memo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import DesktopWindow from './DesktopWindow';
 import TaskBar from './TaskBar';
@@ -114,15 +115,16 @@ const SOFTWARE_ICON_MAP = {
 const SOFTWARE_ORDER = ['conda', 'python', 'r',  'module', 'sif','docker'];
 
 const SOFTWARE_LABELS = {
-    conda: 'Conda 环境',
-    python: 'Python 环境',
-    r: 'R 包',
-    module: 'Module 模块',    
+    conda: 'Conda',
+    python: 'Python',
+    r: 'R',
+    module: 'Module',    
     sif: 'Apptainer',
     docker: 'Docker',
 };
 
 function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
+    const { t } = useTranslation();
     const [windows, setWindows] = useState([]);
     const [nextWindowId, setNextWindowId] = useState(1);
     const [fileCounter, setFileCounter] = useState(1);
@@ -344,7 +346,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             const newWindow = {
                 id,
                 type: 'desktopConfig',
-                title: '桌面配置',
+                title: t('desktopManager.desktopConfig'),
                 icon: <span className="text-sm">⚙️</span>,
                 isMinimized: false,
                 defaultWidth: 850,
@@ -374,12 +376,12 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             setNextWindowId(prev => prev + 1);
 
             const configMap = {
-                conda: { title: 'Conda 环境', icon: <CondaIcon className="w-4 h-4" /> },
-                python: { title: 'Python 环境', icon: <PythonIcon className="w-4 h-4" /> },
-                r: { title: 'R 包', icon: <RIcon className="w-4 h-4" /> },
+                conda: { title: t('desktopManager.conda'), icon: <CondaIcon className="w-4 h-4" /> },
+                python: { title: t('desktopManager.python'), icon: <PythonIcon className="w-4 h-4" /> },
+                r: { title: t('desktopManager.r'), icon: <RIcon className="w-4 h-4" /> },
                 sif: { title: 'Apptainer (.sif)', icon: <SifIcon className="w-4 h-4" /> },
-                module: { title: 'Module 模块', icon: <ModuleIcon className="w-4 h-4" /> },
-                docker: { title: 'Docker 镜像', icon: <DockerIcon className="w-4 h-4" /> },
+                module: { title: t('desktopManager.module'), icon: <ModuleIcon className="w-4 h-4" /> },
+                docker: { title: t('desktopManager.docker'), icon: <DockerIcon className="w-4 h-4" /> },
             };
 
             const config = configMap[type];
@@ -403,7 +405,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         if (type === 'file') {
             const fileCount = getFileManagerCount();
             if (fileCount >= MAX_FILE_MANAGERS) {
-                alert(`文件管理器数量已达上限 (${MAX_FILE_MANAGERS}个)`);
+                alert(t('desktopManager.fileManagerLimit', { count: MAX_FILE_MANAGERS }));
                 return null;
             }
             const id = nextWindowId;
@@ -412,7 +414,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             setFileCounter(prev => prev + 1);
 
             const config = {
-                title: `文件管理器 ${displayNumber}`,
+                title: t('desktopManager.fileManagerTitle', { id: displayNumber }),
                 icon: <FileManagerIcon className="w-4 h-4" />,
                 width: 800,
                 height: 500,
@@ -458,7 +460,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
 
             const viewCount = getFileViewerCount();
             if (viewCount >= MAX_FILE_VIEWERS) {
-                alert(`文件查看器数量已达上限 (${MAX_FILE_VIEWERS}个)`);
+                alert(t('desktopManager.viewerLimit', { count: MAX_FILE_VIEWERS }));
                 return null;
             }
 
@@ -472,7 +474,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             });
 
             const config = {
-                title: file.name || '文件',
+                title: file.name || t('desktopManager.fileTitle'),
                 icon: <FileIconComp className="w-4 h-4" />,
                 width: 720,
                 height: 520,
@@ -517,7 +519,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             }
             const id = -1;
             const config = {
-                title: '代码编辑器（Monaco）',
+                title: t('desktopManager.monacoEditor'),
                 icon: <CodeManagerIcon className="w-4 h-4" />,
                 width: 900,
                 height: 560,
@@ -554,7 +556,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             }
             const id = -3;
             const config = {
-                title: '代码编辑器 2（ACE）',
+                title: t('desktopManager.aceEditor'),
                 icon: <CodeManagerIcon2 className="w-4 h-4" />,
                 width: 900,
                 height: 560,
@@ -589,7 +591,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             }
             const id = -2;
             const config = {
-                title: '命令记录',
+                title: t('desktopManager.commandHistory'),
                 icon: <CommandHistoryIcon className="w-4 h-4" />,
                 width: 700,
                 height: 500,
@@ -614,7 +616,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         if (type === 'terminal') {
             const currentCount = getTerminalCount();
             if (currentCount >= MAX_TERMINALS) {
-                alert(`终端数量已达上限 (${MAX_TERMINALS}个)`);
+                alert(t('desktopManager.terminalLimit', { count: MAX_TERMINALS }));
                 return null;
             }
             const id = nextWindowId;
@@ -623,7 +625,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             setTerminalCounter(prev => prev + 1);
 
             const config = {
-                title: `终端 ${displayNumber}`,
+                title: t('desktopManager.terminalTitle', { id: displayNumber }),
                 icon: <TerminalIcon className="w-4 h-4" />,
                 width: 700,
                 height: 400,
@@ -837,7 +839,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                                     </svg>
-                                    <span>正在加载代码编辑器...</span>
+                                    <span>{t('desktopManager.loadingMonaco')}</span>
                                 </div>
                             </div>
                         );
@@ -861,7 +863,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                                     </svg>
-                                    <span>正在加载代码编辑器 2（ACE）...</span>
+                                    <span>{t('desktopManager.loadingAce')}</span>
                                 </div>
                             </div>
                         );
@@ -919,7 +921,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         <div className="flex-1 flex items-center justify-center text-[#888888] bg-[#fafafa]">
                             <div className="text-center">
                                 <div className="text-4xl mb-2">📄</div>
-                                <p className="text-lg">未知窗口</p>
+                                <p className="text-lg">{t('desktopManager.unknownWindow')}</p>
                             </div>
                         </div>
                     );
@@ -943,7 +945,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     useEffect(() => {
         if (sshConnected && windows.length === 0 && !isInitializedRef.current) {
             isInitializedRef.current = true;
-            openWindow('file', { title: '文件管理器 1' });
+            openWindow('file', { title: t('desktopManager.fileManagerDefault') });
         }
     }, [sshConnected, windows.length, openWindow]);
 
@@ -1059,7 +1061,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
 
             openWindow('fileView', {
                 file: {
-                    name: name || path.split('/').pop() || '文件',
+                    name: name || path.split('/').pop() || t('desktopManager.fileNameFallback'),
                     path,
                     isLink: !!isLink,
                     isDirectory: !!isDirectory,
@@ -1263,7 +1265,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                             className="text-4xl font-light tracking-wider select-none opacity-99"
                             style={{ color: currentFontColor }}
                         >
-                            BioSlurm 虚拟桌面
+                            {t('desktopManager.desktopTitle')}
                         </div>
                     </div>
                 </div>
@@ -1272,7 +1274,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                 <div className="absolute top-4 left-4 flex gap-3 z-10 flex-wrap max-w-[calc(100%-2rem)]">
                     <QuickLaunchIcon
                         Icon={FileManagerIcon}
-                        label="文件管理"
+                        label={t('desktopManager.fileManagerLabel')}
                         fontColor={currentFontColor}
                         onClick={(e) => {
                             e.stopPropagation();
@@ -1281,7 +1283,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     />
                     <QuickLaunchIcon
                         Icon={TerminalIcon}
-                        label="终端"
+                        label={t('desktopManager.terminalLabel')}
                         fontColor={currentFontColor}
                         onClick={(e) => {
                             e.stopPropagation();
@@ -1290,7 +1292,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     />
                     <QuickLaunchIcon
                         Icon={CodeManagerIcon}
-                        label="代码编辑 (Monaco)"
+                        label={t('desktopManager.codeMonacoLabel')}
                         fontColor={currentFontColor}
                         onClick={(e) => {
                             e.stopPropagation();
@@ -1299,7 +1301,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     />
                     <QuickLaunchIcon
                         Icon={CodeManagerIcon2}
-                        label={"代码编辑\n (ACE)"}
+                        label={t('desktopManager.codeAceLabel')}
                         fontColor={currentFontColor}
                         onClick={(e) => {
                             e.stopPropagation();
@@ -1308,7 +1310,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     />
                     <QuickLaunchIcon
                         Icon={CommandHistoryIcon}
-                        label="命令记录"
+                        label={t('desktopManager.commandHistoryLabel')}
                         fontColor={currentFontColor}
                         onClick={(e) => {
                             e.stopPropagation();
@@ -1317,7 +1319,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     />
                     <QuickLaunchIcon
                         Icon={DesktopWindowConfigIcon}
-                        label="配置桌面"
+                        label={t('desktopManager.configureDesktop')}
                         fontColor={currentFontColor}
                         onClick={(e) => {
                             e.stopPropagation();
@@ -1411,7 +1413,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         onClick={handleRefreshAllFileManagers}
                     >
                         <RefreshIcon className="w-4 h-4 flex-shrink-0" />
-                        <span>刷新</span>
+                        <span>{t('desktopManager.refresh')}</span>
                     </div>
                 </div>,
                 document.body

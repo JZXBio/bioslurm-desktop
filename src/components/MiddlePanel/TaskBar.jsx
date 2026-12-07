@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/TaskBar.jsx
 
 import { useState, useRef, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useShellContextStore from '../../store/shellContextStore';
 import { TerminalIcon } from '../icons/system';
@@ -17,6 +18,7 @@ function TaskBar({
     onMinimizeAll,
     onRestoreAll,
 }) {
+    const { t } = useTranslation();
     const [isExpanded, setIsExpanded] = useState(false);
     const [contextMenu, setContextMenu] = useState(null);
     const menuRef = useRef(null);
@@ -203,7 +205,7 @@ function TaskBar({
                                 {displayTitle}
                             </div>
                             <div className="text-[10px] text-[#666666] select-none">
-                                {item.isMinimized ? '已最小化' : '活跃'}
+                                {item.isMinimized ? t('appShell.minimized') : t('appShell.active')}
                             </div>
                         </div>
                     );
@@ -236,20 +238,20 @@ function TaskBar({
                             className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none"
                             onClick={() => handleMenuAction('restoreAll')}
                         >
-                            展示所有
+                            {t('appShell.showAll')}
                         </div>
                         <div
                             className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none"
                             onClick={() => handleMenuAction('minimizeAll')}
                         >
-                            最小化所有
+                            {t('appShell.minimizeAll')}
                         </div>
                         <div className="border-t border-[#d0d0d0] my-0" />
                         <div
                             className="px-4 py-1.5 text-sm text-red-600 hover:bg-red-600 hover:text-white cursor-pointer transition-colors select-none"
                             onClick={() => handleMenuAction('closeAll')}
                         >
-                            关闭所有
+                            {t('appShell.closeAll')}
                         </div>
                     </>
                 ) : (
@@ -258,13 +260,13 @@ function TaskBar({
                             className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none"
                             onClick={() => handleMenuAction('toggle', contextMenu.item)}
                         >
-                            {contextMenu.item.isMinimized ? '还原窗口' : '最小化'}
+                            {contextMenu.item.isMinimized ? t('appShell.restoreWindow') : t('appShell.minimizeWindow')}
                         </div>
                         <div
                             className="px-4 py-1.5 text-sm text-red-600 hover:bg-red-600 hover:text-white cursor-pointer transition-colors select-none border-t border-[#d0d0d0]"
                             onClick={() => handleMenuAction('close', contextMenu.item)}
                         >
-                            关闭窗口
+                            {t('appShell.closeWindow')}
                         </div>
                     </>
                 )}
@@ -287,7 +289,7 @@ function TaskBar({
                         ? 'bg-[#4a90d9] text-white'
                         : 'text-[#555555] hover:text-[#1a1a1a] hover:bg-[#d0d0d0]'
                 }`}
-                title="展开窗口预览"
+                title={t('appShell.expandPreview')}
             >
                 <svg viewBox="0 0 16 16" className="w-4 h-4" fill="currentColor">
                     <rect x="2" y="2" width="12" height="12" rx="1" stroke="currentColor" strokeWidth="1" fill="none" />
@@ -328,7 +330,7 @@ function TaskBar({
             })}
 
             {items.length === 0 && (
-                <div className="text-sm text-[#666666] ml-2 select-none">BioSlurm 就绪</div>
+                <div className="text-sm text-[#666666] ml-2 select-none">{t('appShell.ready')}</div>
             )}
 
             <div className="flex-1" />
@@ -339,7 +341,7 @@ function TaskBar({
                     className="px-3 py-1.5 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors flex-shrink-0 select-none flex items-center gap-1.5"
                 >
                     <TerminalIcon className="w-4 h-4" />
-                    <span>+ 终端</span>
+                    <span>{t('appShell.newTerminal')}</span>
                 </button>
             </div>
         </div>

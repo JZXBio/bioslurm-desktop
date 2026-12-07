@@ -1,5 +1,6 @@
 // src/store/serverStore.js
 import { create } from 'zustand';
+import i18n from '../i18n';
 
 // 🔥 自定义排序：数字 > 字母 > 中文
 const sortServers = (servers) => {
@@ -53,7 +54,7 @@ const useServerStore = create((set, get) => ({
 
     addServer: async (server) => {
         const newServer = {
-            name: server.name || '新站点',
+            name: server.name || i18n.t('finalUi.newSite'),
             host: server.host || '',
             port: server.port || 22,
             username: server.username || '',
@@ -140,7 +141,7 @@ const useServerStore = create((set, get) => ({
         const server = get().servers.find((s) => s.id === id);
         if (!server) return;
         const newServer = {
-            name: server.name + ' (副本)',
+            name: server.name + i18n.t('finalUi.copySuffix'),
             host: server.host || '',
             port: server.port || 22,
             username: server.username || '',

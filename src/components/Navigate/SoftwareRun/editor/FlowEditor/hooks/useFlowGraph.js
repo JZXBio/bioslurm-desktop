@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/FlowEditor/hooks/useFlowGraph.js
 import { useState, useCallback } from 'react';
+import i18n from '../../../../../../i18n';
 import { generateEdgeId, generateNodeId, createNodeSnapshot, reidentifyContent } from '../utils/snapshot';
 import { hashSnapshot } from '../utils/hash';
 import { makeEdgeKey } from '../utils/edgeKey';
@@ -248,7 +249,7 @@ export default function useFlowGraph() {
             node_type: 'input',
             pos_x: x,
             pos_y: y,
-            snapshot: { kind: 'input', name: '输入' },
+            snapshot: { kind: 'input', name: i18n.t('finalUi.inputName') },
             source: null,
             overrides: { placeholders: {}, inputList: [], outputList: [] },
             note: '',
@@ -273,7 +274,7 @@ export default function useFlowGraph() {
             node_type: 'output',
             pos_x: x,
             pos_y: y,
-            snapshot: { kind: 'output', name: '输出' },
+            snapshot: { kind: 'output', name: i18n.t('finalUi.outputName') },
             source: null,
             overrides: { placeholders: {}, inputList: [], outputList: [] },
             note: '',

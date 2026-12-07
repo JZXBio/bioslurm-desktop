@@ -5,6 +5,7 @@
 // - 用原生 contenteditable Selection 处理光标、选区和输入法
 // - 保存时序列化回 raw_command 的 [p_1] token
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import i18n from '../../../../../../i18n';
 import { createPortal } from 'react-dom';
 import { normalizeColor, colorToCss } from '../utils/naming';
 import { RESOURCE_TOKEN_LABELS, normalizeResources } from '../utils/resources';
@@ -109,7 +110,7 @@ function displayTextOf(p) {
     if (!p) return '';
     const mode = String(p.mode || 'free');
     let choices = Array.isArray(p.choices) ? p.choices.map((v) => String(v ?? '')) : [];
-    const label = (v) => (v === '__EMPTY__' ? '<空值>' : v === '__UNSELECTED__' ? '<未选择>' : v);
+    const label = (v) => (v === '__EMPTY__' ? i18n.t('commandEditorComponents.emptyValue') : v === '__UNSELECTED__' ? i18n.t('commandEditorComponents.unselected') : v);
     if (mode === 'auto_match') {
         const rank = (v) => (v === '__EMPTY__' ? 2 : v === '__UNSELECTED__' ? 3 : 1);
         choices = [...choices].sort((a, b) => {
@@ -119,8 +120,8 @@ function displayTextOf(p) {
         });
     }
     if (mode === 'free') return p.display || '';
-    if (mode === 'auto_match') return choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
-    const all = choices.length ? choices.map(label).join(' / ') : '<未选择>';
+    if (mode === 'auto_match') return choices.length ? `[ ${choices.map(label).join(' / ')} ]` : `[ ${i18n.t('commandEditorComponents.unselected')} ]`;
+    const all = choices.length ? choices.map(label).join(' / ') : i18n.t('commandEditorComponents.unselected');
     return `{ ${all} }`;
 }
 
@@ -746,7 +747,7 @@ export default function TokenEditor({
             emit();
             return;
         }
-        // 光标紧贴占位符右侧按 Backspace / 左侧按 Delete 时，整体删除占位符。
+        // 光标紧贴占位符右侧按 Backspace / 左侧按 Delete 时，整体{i18n.t('commandEditorComponents.delete')}。
         const container = range.startContainer;
         const offset = range.startOffset;
         let adjacent = null;
@@ -1106,7 +1107,7 @@ export default function TokenEditor({
                     onMouseDown={(e) => e.stopPropagation()}
                 >
                     <div className="flex items-center gap-1 text-[11px]">
-                        <span className="text-[#666] shrink-0">备注显示：</span>
+                        <span className="text-[#666] shrink-0">{i18n.t('commandEditorComponents.noteDisplay')}</span>
                         <button
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
@@ -1115,7 +1116,7 @@ export default function TokenEditor({
                                 onUpdateTagField?.(noteEditor.tagId, 'noteMode', 'always');
                             }}
                             className={`px-1.5 py-0.5 rounded ${noteEditor.noteMode === 'always' ? 'bg-[#006699] text-white' : 'bg-gray-200 text-gray-600'}`}
-                        >常显</button>
+                        >{i18n.t('commandEditorComponents.alwaysShow')}</button>
                         <button
                             type="button"
                             onMouseDown={(e) => e.preventDefault()}
@@ -1124,12 +1125,12 @@ export default function TokenEditor({
                                 onUpdateTagField?.(noteEditor.tagId, 'noteMode', 'auto');
                             }}
                             className={`px-1.5 py-0.5 rounded ${noteEditor.noteMode === 'auto' ? 'bg-[#006699] text-white' : 'bg-gray-200 text-gray-600'}`}
-                        >悬停显示</button>
+                        >{i18n.t('commandEditorComponents.hoverShow')}</button>
                         <button
                             type="button"
                             className="ml-auto text-[11px] text-[#c0392b]"
                             onClick={() => { onRemoveTag?.(noteEditor.tagId); setNoteEditor(null); }}
-                        >删除备注</button>
+                        >{i18n.t('commandEditorComponents.delete')}</button>
                     </div>
                     <div className="flex items-center gap-1">
                         <input
@@ -1146,9 +1147,9 @@ export default function TokenEditor({
                                 }
                             }}
                             className="flex-1 h-[24px] text-[11px] border border-[#d8d8d8] rounded px-1.5 outline-none focus:border-[#4a90d9]"
-                            placeholder="划线备注"
+                            placeholder={i18n.t('commandEditorComponents.addNotePlaceholder')}
                         />
-                        <button type="button" className="px-2 py-0.5 text-[11px] border rounded" onClick={() => setNoteEditor(null)}>取消</button>
+                        <button type="button" className="px-2 py-0.5 text-[11px] border rounded" onClick={() => setNoteEditor(null)}>{i18n.t('commandEditorComponents.cancel')}</button>
                         <button
                             type="button"
                             className="px-2 py-0.5 text-[11px] text-white rounded bg-[#006699]"
@@ -1156,7 +1157,7 @@ export default function TokenEditor({
                                 onUpdateTagField?.(noteEditor.tagId, 'note', noteEditor.note);
                                 setNoteEditor(null);
                             }}
-                        >保存</button>
+                        >{i18n.t('commandEditorComponents.save')}</button>
                     </div>
                 </div>,
                 document.body
@@ -1170,7 +1171,7 @@ export default function TokenEditor({
                     onMouseDown={(e) => e.stopPropagation()}
                 >
                     <div className="text-[11px] font-semibold text-[#333] mb-1.5">
-                        资源标签：{RESOURCE_TOKEN_LABELS[resourcePopover.name] || resourcePopover.name}
+                        {i18n.t('commandEditorComponents.perfPreset')}{RESOURCE_TOKEN_LABELS[resourcePopover.name] || resourcePopover.name}
                     </div>
                     <div className="grid grid-cols-1 gap-1 text-[10px]">
                         <div className="rounded bg-[#f5f5f5] px-1.5 py-1 flex items-center justify-between">
@@ -1194,7 +1195,7 @@ export default function TokenEditor({
                                 emit();
                             }}
                         >
-                            删除资源标签
+                            {i18n.t('commandEditorComponents.delete')}
                         </button>
                     </div>
                 </div>,
@@ -1227,7 +1228,7 @@ export default function TokenEditor({
                                 setPopover(null);
                             }}
                         >
-                            删除占位符
+                            {i18n.t('commandEditorComponents.delete')}
                         </button>
                     </div>
                 </div>,

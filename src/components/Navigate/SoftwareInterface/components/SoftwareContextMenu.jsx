@@ -1,7 +1,9 @@
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { RenameIcon, DeleteIcon } from '../../../icons/ContextMenu';
 
 export default function SoftwareContextMenu({ menu, onClose, onEdit, onDelete }) {
+    const { t } = useTranslation();
     if (!menu) return null;
     const ids = menu.ids || [menu.record?.id];
     return createPortal(
@@ -21,7 +23,7 @@ export default function SoftwareContextMenu({ menu, onClose, onEdit, onDelete })
                     className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                 >
                     <span className="w-4 h-4 flex items-center justify-center"><RenameIcon className="w-3.5 h-3.5" /></span>
-                    编辑
+                    {t('softwareInterfaceActions.edit')}
                 </button>
             )}
             <button
@@ -30,7 +32,7 @@ export default function SoftwareContextMenu({ menu, onClose, onEdit, onDelete })
                 className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 whitespace-nowrap hover:bg-[#4a90d9] hover:text-white"
             >
                 <span className="w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
-                删除{ids.length > 1 ? `(${ids.length})` : ''}
+                {t('softwareInterfaceActions.delete')}{ids.length > 1 ? `(${ids.length})` : ''}
             </button>
         </div>,
         document.body

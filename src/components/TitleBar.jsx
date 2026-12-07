@@ -1,5 +1,6 @@
 // src/components/TitleBar.jsx
 import { useState, useEffect, useRef, memo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useTaskStore from '../store/taskStore';
 import useTransferStore from '../store/transferStore';
@@ -50,6 +51,7 @@ function TitleBar({
     serverManagerActive = false,
     serverPageVisible = false,
 }) {
+    const { t } = useTranslation();
     const [isMaximized, setIsMaximized] = useState(false);
     const [showTaskDropdown, setShowTaskDropdown] = useState(false);
     const platform = window.electronAPI?.platform || 'win32';
@@ -208,18 +210,18 @@ function TitleBar({
     // ============================================================
     // 按钮文字
     // ============================================================
-    let buttonText = '选择服务器';
-    let buttonTitle = '点击选择或切换服务器';
+    let buttonText = t('titleBar.selectServer');
+    let buttonTitle = t('titleBar.selectServerHint');
 
     if (currentServer) {
         buttonText = currentServer.host;
         buttonTitle = isConnected
-            ? `已连接到 ${currentServer.host}（${currentServer.name}）\n右键可断开连接`
-            : `当前服务器 ${currentServer.host}（${currentServer.name}）`;
+            ? t('titleBar.connectedTo', { host: currentServer.host, name: currentServer.name })
+            : t('titleBar.currentServer', { host: currentServer.host, name: currentServer.name });
     }
     if (serverPageVisible && isConnecting && currentServer) {
-        buttonText = '选择服务器';
-        buttonTitle = `正在连接 ${currentServer.host}，点击收起服务器选择页`;
+        buttonText = t('titleBar.selectServer');
+        buttonTitle = t('titleBar.connectingTo', { host: currentServer.host });
     }
 
     const formatCount = (num) => (num > 99 ? '99+' : num);
@@ -256,7 +258,7 @@ function TitleBar({
                 {/* 导航按钮 */}
                 <button
                     onClick={handleToggleNavigate}
-                    title="导航"
+                    title={t('titleBar.navigate')}
                     className={`px-3 py-1 text-sm rounded transition-all duration-200 focus:outline-none
                                flex items-center gap-1.5
                                ${navigateActive ? ACTIVE_CLS : INACTIVE_CLS}`}
@@ -273,7 +275,7 @@ function TitleBar({
                         <path d="M22 2L11 13" />
                         <path d="M22 2l-7 20-4-9-9-4 20-7z" />
                     </svg>
-                    <span>导航</span>
+                    <span>{t('titleBar.navigate')}</span>
                 </button>
 
                 {/* 服务器按钮 */}
@@ -309,7 +311,7 @@ function TitleBar({
                         <img
                             src={snailIcon}
                             alt=""
-                            title="当前为 Exec 模式"
+                            title={t('titleBar.execMode')}
                             className="w-4 h-4 flex-shrink-0"
                         />
                     )}
@@ -325,8 +327,8 @@ function TitleBar({
                     onClick={handleToggleTransfer}
                     title={
                         runningTaskCount > 0 || hasProblemTask
-                            ? `文件传输\n进行中：${runningTaskCount} 个任务${hasProblemTask ? '\n有失败或可续传的任务' : ''}`
-                            : '文件传输'
+                            ? `${t('titleBar.transferProgress', { count: runningTaskCount })}${hasProblemTask ? t('titleBar.transferIssues') : ''}`
+                            : t('titleBar.fileTransfer')
                     }
                     className="relative w-7 h-7 flex items-center justify-center rounded hover:bg-[#2d2d2d] text-gray-400 hover:text-white transition-colors focus:outline-none"
                 >
@@ -348,7 +350,7 @@ function TitleBar({
                         <span
                             className="absolute -bottom-0.5 -right-0.5 flex items-center justify-center w-[12px] h-[12px] rounded-full text-[9px] font-bold leading-none bg-orange-500/90 text-white"
                             style={{ lineHeight: '12px', letterSpacing: '0px' }}
-                            title="有失败或可续传的任务"
+                            title={t('appShell.failedTasksTitle')}
                         >
                             !
                         </span>
@@ -359,7 +361,7 @@ function TitleBar({
                     <button
                         data-toggle-target="task"
                         onClick={() => setShowTaskDropdown(!showTaskDropdown)}
-                        title="任务状态"
+                        title={t('appShell.taskStatus')}
                         className="relative w-7 h-7 flex items-center justify-center rounded hover:bg-[#2d2d2d] text-gray-400 hover:text-white transition-colors focus:outline-none"
                     >
                         <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -381,7 +383,7 @@ function TitleBar({
 
                 <button
                     onClick={handleOpenSettings}
-                    title="设置"
+                    title={t('settings.title')}
                     className="w-7 h-7 flex items-center justify-center rounded hover:bg-[#2d2d2d] text-gray-400 hover:text-white transition-colors focus:outline-none"
                 >
                     <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -484,7 +486,7 @@ function TitleBar({
                                    transition-colors cursor-pointer"
                         style={{ WebkitAppRegion: 'no-drag' }}
                     >
-                        断开连接
+                        {t('appShell.disconnect')}
                     </button>
 
                     {/* 🔥 选择其他服务器 */}
@@ -496,7 +498,7 @@ function TitleBar({
                                    transition-colors cursor-pointer"
                         style={{ WebkitAppRegion: 'no-drag' }}
                     >
-                        信息查看
+                        {t('appShell.info')}
                     </button>
                 </div>,
                 document.body

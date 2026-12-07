@@ -1,26 +1,27 @@
 // src/services/timezoneService.js
+import i18n from '../i18n';
 
 // IANA 时区列表
 export const TIMEZONES = [
-    { value: 'UTC', label: 'UTC (协调世界时)' },
-    { value: 'Asia/Shanghai', label: '北京时间 (UTC+8)' },
-    { value: 'Asia/Hong_Kong', label: '香港时间 (UTC+8)' },
-    { value: 'Asia/Taipei', label: '台北时间 (UTC+8)' },
-    { value: 'Asia/Tokyo', label: '东京时间 (UTC+9)' },
-    { value: 'Asia/Seoul', label: '首尔时间 (UTC+9)' },
-    { value: 'Asia/Singapore', label: '新加坡时间 (UTC+8)' },
-    { value: 'Asia/Dubai', label: '迪拜时间 (UTC+4)' },
-    { value: 'Asia/Kolkata', label: '印度时间 (UTC+5:30)' },
-    { value: 'America/New_York', label: '纽约时间 (UTC-5/UTC-4)' },
-    { value: 'America/Los_Angeles', label: '洛杉矶时间 (UTC-8/UTC-7)' },
-    { value: 'America/Chicago', label: '芝加哥时间 (UTC-6/UTC-5)' },
-    { value: 'America/Denver', label: '丹佛时间 (UTC-7/UTC-6)' },
-    { value: 'Europe/London', label: '伦敦时间 (UTC+0/UTC+1)' },
-    { value: 'Europe/Paris', label: '巴黎时间 (UTC+1/UTC+2)' },
-    { value: 'Europe/Berlin', label: '柏林时间 (UTC+1/UTC+2)' },
-    { value: 'Australia/Sydney', label: '悉尼时间 (UTC+10/UTC+11)' },
-    { value: 'Australia/Perth', label: '珀斯时间 (UTC+8)' },
-    { value: 'Pacific/Auckland', label: '奥克兰时间 (UTC+12/UTC+13)' },
+    { value: 'UTC', get label() { return i18n.t('servicesCommon.tzUtc'); } },
+    { value: 'Asia/Shanghai', get label() { return i18n.t('servicesCommon.tzShanghai'); } },
+    { value: 'Asia/Hong_Kong', get label() { return i18n.t('servicesCommon.tzHongKong'); } },
+    { value: 'Asia/Taipei', get label() { return i18n.t('servicesCommon.tzTaipei'); } },
+    { value: 'Asia/Tokyo', get label() { return i18n.t('servicesCommon.tzTokyo'); } },
+    { value: 'Asia/Seoul', get label() { return i18n.t('servicesCommon.tzSeoul'); } },
+    { value: 'Asia/Singapore', get label() { return i18n.t('servicesCommon.tzSingapore'); } },
+    { value: 'Asia/Dubai', get label() { return i18n.t('servicesCommon.tzDubai'); } },
+    { value: 'Asia/Kolkata', get label() { return i18n.t('servicesCommon.tzKolkata'); } },
+    { value: 'America/New_York', get label() { return i18n.t('servicesCommon.tzNewYork'); } },
+    { value: 'America/Los_Angeles', get label() { return i18n.t('servicesCommon.tzLosAngeles'); } },
+    { value: 'America/Chicago', get label() { return i18n.t('servicesCommon.tzChicago'); } },
+    { value: 'America/Denver', get label() { return i18n.t('servicesCommon.tzDenver'); } },
+    { value: 'Europe/London', get label() { return i18n.t('servicesCommon.tzLondon'); } },
+    { value: 'Europe/Paris', get label() { return i18n.t('servicesCommon.tzParis'); } },
+    { value: 'Europe/Berlin', get label() { return i18n.t('servicesCommon.tzBerlin'); } },
+    { value: 'Australia/Sydney', get label() { return i18n.t('servicesCommon.tzSydney'); } },
+    { value: 'Australia/Perth', get label() { return i18n.t('servicesCommon.tzPerth'); } },
+    { value: 'Pacific/Auckland', get label() { return i18n.t('servicesCommon.tzAuckland'); } },
 ];
 
 const DEFAULT_TIMEZONE = 'Asia/Shanghai';
@@ -241,10 +242,10 @@ export async function formatRelativeTime(isoString, timezone = null) {
 
         const diff = Math.floor((nowLocal - localDate) / 1000);
 
-        if (diff < 60) return '刚刚';
-        if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`;
-        if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`;
-        if (diff < 604800) return `${Math.floor(diff / 86400)}天前`;
+        if (diff < 60) return i18n.t('servicesCommon.justNow');
+        if (diff < 3600) return i18n.t('servicesCommon.minutesAgo', { count: Math.floor(diff / 60) });
+        if (diff < 86400) return i18n.t('servicesCommon.hoursAgo', { count: Math.floor(diff / 3600) });
+        if (diff < 604800) return i18n.t('servicesCommon.daysAgo', { count: Math.floor(diff / 86400) });
 
         return await formatTimeWithTimezone(isoString, tz);
     } catch (e) {

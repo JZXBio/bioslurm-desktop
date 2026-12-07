@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ParamVarList/ParamVarList.jsx
 import { useEffect, useRef, useMemo } from 'react';
+import i18n from '../../../../../../../i18n';
 import { compareParamVars } from './utils';
 import PlaceholderList from './PlaceholderList';
 import ParamVarCard from './ParamVarCard';
@@ -54,7 +55,7 @@ export default function ParamVarList({
             )}
 
             {sortedParamVars.length === 0 ? (
-                <div className="text-[10px] text-gray-400 py-1 px-1">空</div>
+                <div className="text-[10px] text-gray-400 py-1 px-1">{i18n.t('paramVarList.empty')}</div>
             ) : (
                 <div className="flex flex-col gap-1.5">
                     {sortedParamVars.map(tag => (

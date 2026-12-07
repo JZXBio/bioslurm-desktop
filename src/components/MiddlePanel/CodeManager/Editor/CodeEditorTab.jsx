@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/CodeManager/Editor/CodeEditorTab.jsx
 import { memo, useState, useEffect, useRef } from 'react';
+import i18n from '../../../../i18n';
 import { createPortal } from 'react-dom';
 import useCodeEditorStore from '../../../../store/codeManager/codeEditorStore';
 import { TerminalIcon, TreeIcon, FileManagerIcon } from '../../../icons/System';
@@ -33,17 +34,17 @@ function TabContextMenu({ x, y, tab, onClose, onAction }) {
     const items = [
         {
             key: 'revealInFileTree',
-            label: '跳转到文件树位置',
+            label: i18n.t('codeManagerMisc.revealInFileTree'),
             Icon: TreeIcon,
         },
         {
             key: 'revealInFileManager',
-            label: '跳转到所在文件管理器',
+            label: i18n.t('codeManagerMisc.revealInFileManager'),
             Icon: FileManagerIcon,
         },
         {
             key: 'openInTerminal',
-            label: '跳转到所在终端',
+            label: i18n.t('codeManagerMisc.openInTerminal'),
             Icon: TerminalIcon,
         },
     ];

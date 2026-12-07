@@ -1,3 +1,4 @@
+import i18n from '../../../../../../i18n';
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/utils/placeholderMode.js
 
 export const PLACEHOLDER_MODE = {
@@ -7,9 +8,9 @@ export const PLACEHOLDER_MODE = {
 };
 
 export const PLACEHOLDER_MODE_OPTIONS = [
-    { value: PLACEHOLDER_MODE.FREE,       label: '自由字符串' },
-    { value: PLACEHOLDER_MODE.PRE_SELECT, label: '执行前手动选择参数' },
-    { value: PLACEHOLDER_MODE.AUTO_MATCH, label: '执行时自动匹配扩展名' },
+    { value: PLACEHOLDER_MODE.FREE,       get label() { return i18n.t('editorCommon.freeString'); } },
+    { value: PLACEHOLDER_MODE.PRE_SELECT, get label() { return i18n.t('editorCommon.preSelect'); } },
+    { value: PLACEHOLDER_MODE.AUTO_MATCH, get label() { return i18n.t('editorCommon.autoMatch'); } },
 ];
 
 // 🔥 老数据兼容：'choice' / 'pre' → PRE_SELECT；'auto' → AUTO_MATCH

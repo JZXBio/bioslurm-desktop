@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/FileManager/components/GridItem.jsx
 import React, { useState, useRef, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import FileIcon from './FileIcon';
 
 function GridItem({
@@ -14,6 +15,7 @@ function GridItem({
   onRename,
   isCut = false,
 }) {
+  const { t } = useTranslation();
   const [isHovered, setIsHovered] = useState(false);
   const [editValue, setEditValue] = useState('');
   const [error, setError] = useState('');
@@ -22,9 +24,9 @@ function GridItem({
   const isConfirmingRef = useRef(false);
 
   const validateFileName = (name) => {
-    if (!name || name.trim() === '') return '名称不能为空';
-    if (name.includes('/')) return '名称不能包含 "/"';
-    if (name.includes('\\')) return '名称不能包含 "\\"';
+    if (!name || name.trim() === '') return t('fileItems.rename.empty');
+    if (name.includes('/')) return t('fileItems.rename.slash');
+    if (name.includes('\\')) return t('fileItems.rename.backslash');
     return '';
   };
 

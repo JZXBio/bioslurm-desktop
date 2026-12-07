@@ -1,8 +1,10 @@
+import { useTranslation } from 'react-i18next';
 import { matrixColumnNames, matrixColumnValues, placeholderDisplayText } from './runModel';
 import { WarningIcon } from '../../icons/System';
 import { normalizeColor, colorToCss } from '../SoftwareBase/EditorWindow/CommandEditor/utils/naming';
 
 export default function InputConfigSection({
+    // props
     inputFields,
     inputValues,
     setInputValues,
@@ -18,6 +20,7 @@ export default function InputConfigSection({
     setPreSelections,
     onOpenHierarchy,
 }) {
+    const { t } = useTranslation();
     const contextLabel = (context) => ({
         flow: 'flow',
         'inside-flow': 'inside flow',
@@ -48,15 +51,15 @@ export default function InputConfigSection({
         && new Set(nonOneCounts).size <= 1;
     return (                            <div className="flex flex-col gap-2">
                                 <div className="flex items-center gap-2 text-[12px] text-[#666]">
-                                    <span className="w-[220px] shrink-0">软件命令输入需求格式</span>
-                                    <span className="flex-1 min-w-0">指定输入</span>
-                                    <span className="w-[50px] shrink-0 whitespace-nowrap text-center" title="所有输入数量不能为 0；除 1 外只能出现一种数量">
-                                        数量
+                                    <span className="w-[220px] shrink-0">{t('softwareRunInputs.formatHeader')}</span>
+                                    <span className="flex-1 min-w-0">{t('softwareRunInputs.specifiedInput')}</span>
+                                    <span className="w-[50px] shrink-0 whitespace-nowrap text-center" title={t('softwareRunInputs.qtyTitle')}>
+                                        {t('softwareRunInputs.quantity')}
                                         {inputFields.length > 0 && !countsValid && <WarningIcon className="inline-block w-3 h-3 ml-1 align-[-1px]" />}
                                     </span>
                                 </div>
                                 {inputFields.length === 0 ? (
-                                    <div className="px-2 py-3 text-[11px] text-[#999] border border-[#e0e0e0] rounded bg-[#fafafa]">该命令流程没有声明输入文件或占位符</div>
+                                    <div className="px-2 py-3 text-[11px] text-[#999] border border-[#e0e0e0] rounded bg-[#fafafa]">{t('softwareRunInputs.noInputsDeclared')}</div>
                                 ) : (
                                     <div className="flex flex-col gap-1.5 max-h-[230px] overflow-y-auto thin-scrollbar">
                                         {inputFields.map((field, index) => {
@@ -78,17 +81,17 @@ export default function InputConfigSection({
                                                     ? matrixColumnValues(meta)
                                                     : (meta.mode === 'multi_files' ? meta.files : (value ? [value] : [])));
                                             const listTitle = meta.mode === 'ignore'
-                                                ? '忽略此输入，不参与数量校验'
+                                                ? t('softwareRunInputs.ignoreInput')
                                                 : (listItems.length > 0
-                                                    ? `${listItems.slice(0, 50).join('\n')}${listItems.length > 50 ? `\n... 共 ${listItems.length} 项` : ''}`
-                                                    : '暂无输入');
+                                                    ? `${listItems.slice(0, 50).join('\n')}${listItems.length > 50 ? t('softwareRunInputs.listMore', { count: listItems.length }) : ''}`
+                                                    : t('softwareRunInputs.noInput'));
                                             return (
                                                 <div key={field.key} className="flex items-stretch gap-2 min-h-[58px]">
                                                     <div className={`w-[220px] shrink-0 flex flex-col gap-1 p-2 border rounded text-xs ${tone}`}>
                                                         <div className="text-[9px] text-gray-400 truncate" title={field.name}>#{index + 1} {field.name}</div>
                                                         <div className="flex items-center gap-1">
                                                             <span className={`shrink-0 px-1 h-[22px] flex items-center text-[10px] border rounded ${field.shape === 'path' ? 'bg-[#fdf0e0] text-[#c67a2a] border-[#e8b87a]' : 'bg-[#e5f0fa] text-[#4a90d9] border-[#4a90d9]'}`}>
-                                                                {field.shape === 'path' ? '文件' : '文字'}
+                                                                {field.shape === 'path' ? t('softwareRunInputs.file') : t('softwareRunInputs.text')}
                                                             </span>
                                                             <div
                                                                 className="flex-1 min-w-0 h-[22px] px-1.5 rounded border border-[#e0e0e0] bg-white/70 text-[10px] flex items-center truncate"
@@ -120,7 +123,7 @@ export default function InputConfigSection({
                                                                             >{label}</span>
                                                                         );
                                                                     });
-                                                                })() : <span className="inline-flex px-1 rounded bg-[#22c55e] text-white font-mono">&lt;未选择&gt;</span>}
+                                                                })() : <span className="inline-flex px-1 rounded bg-[#22c55e] text-white font-mono">&lt;{t('softwareRunInputs.unselected')}&gt;</span>}
                                                             </div>
                                                         </div>
                                                     </div>
@@ -130,35 +133,35 @@ export default function InputConfigSection({
                                                             onChange={(event) => setInputMeta((prev) => ({ ...prev, [field.key]: { ...(prev[field.key] || {}), mode: event.target.value } }))}
                                                             className="w-[150px] max-w-full h-[20px] px-1.5 text-[10px] border border-[#d0d0d0] rounded bg-white outline-none focus:border-[#4a90d9]"
                                                         >
-                                                            <option value="single_file">单输入（手动选择文件）</option>
-                                                            <option value="single_text">单输入（手动输入）</option>
-                                                            <option value="multi_matrix">多输入（列表/矩阵）</option>
-                                                            <option value="multi_files">多选文件（每个文件一样本）</option>
-                                                            <option value="ignore">忽略（不覆盖，如有占位符）</option>
+                                                            <option value="single_file">{t('softwareRunInputs.singleFile')}</option>
+                                                            <option value="single_text">{t('softwareRunInputs.singleText')}</option>
+                                                            <option value="multi_matrix">{t('softwareRunInputs.multiMatrix')}</option>
+                                                            <option value="multi_files">{t('softwareRunInputs.multiFiles')}</option>
+                                                            <option value="ignore">{t('softwareRunInputs.ignoreOption')}</option>
                                                         </select>
                                                         {meta.mode === 'single_file' && (
                                                             <div className="flex items-center gap-1">
                                                                 <div className="flex-1 min-w-0 h-[22px] px-2 flex items-center rounded border border-[#d0d0d0] bg-[#fafafa] text-[10px] font-mono text-[#555] truncate" title={value}>
-                                                                    {value || <span className="text-[#aaa]">未指定输入文件</span>}
+                                                                    {value || <span className="text-[#aaa]">{t('softwareRunInputs.noInputFile')}</span>}
                                                                 </div>
-                                                                <button type="button" onClick={() => openInputPicker(field.key)} className="shrink-0 px-2 h-[22px] text-[10px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:border-[#4a90d9]">选择</button>
+                                                                <button type="button" onClick={() => openInputPicker(field.key)} className="shrink-0 px-2 h-[22px] text-[10px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:border-[#4a90d9]">{t('softwareRunInputs.choose')}</button>
                                                             </div>
                                                         )}
                                                         {meta.mode === 'single_text' && (
                                                             <input
                                                                 value={value}
                                                                 onChange={(event) => setInputValues((prev) => ({ ...prev, [field.key]: event.target.value }))}
-                                                                placeholder="手动输入内容"
+                                                                placeholder={t('softwareRunInputs.manualPlaceholder')}
                                                                 className="w-full h-[22px] px-2 text-[10px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
                                                             />
                                                         )}
                                                         {meta.mode === 'ignore' && (
-                                                            <div className="text-[10px] text-[#999] py-0.5">忽略此输入，不覆盖已有占位符</div>
+                                                            <div className="text-[10px] text-[#999] py-0.5">{t('softwareRunInputs.ignoreHint')}</div>
                                                         )}
                                                         {meta.mode === 'multi_matrix' && (
                                                             <>
                                                                 <div className="flex items-center gap-1 min-w-0">
-                                                                    <span className="shrink-0 text-[10px] text-[#666]">选择矩阵：</span>
+                                                                    <span className="shrink-0 text-[10px] text-[#666]">{t('softwareRunInputs.chooseMatrix')}</span>
                                                                     <button
                                                                         type="button"
                                                                         onClick={(event) => {
@@ -167,9 +170,9 @@ export default function InputConfigSection({
                                                                         }}
                                                                         className="w-[150px] shrink-0 h-[22px] px-1.5 flex items-center gap-1 rounded border border-[#4a90d9] bg-white text-[10px] text-[#333] hover:bg-[#eef5ff] overflow-hidden"
                                                                     >
-                                                                        <span className="min-w-0 truncate">{currentMatrix?.label || '未选择'}</span>
+                                                                        <span className="min-w-0 truncate">{currentMatrix?.label || t('softwareRunInputs.notSelected')}</span>
                                                                         {meta.columns > 0 && (
-                                                                            <span className="shrink-0 px-1 rounded bg-[#eef5ff] text-[#4a90d9] text-[9px]">{meta.warning ? '列数不一致' : `${meta.rows || 0}行×${meta.columns}列`}</span>
+                                                                            <span className="shrink-0 px-1 rounded bg-[#eef5ff] text-[#4a90d9] text-[9px]">{meta.warning ? t('softwareRunInputs.warningColumns') : t('softwareRunInputs.rowsCols', { rows: meta.rows || 0, cols: meta.columns })}</span>
                                                                         )}
                                                                         <svg viewBox="0 0 10 10" className="ml-auto w-2.5 h-2.5 shrink-0 text-[#888]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="2,3.5 5,6.5 8,3.5" /></svg>
                                                                     </button>
@@ -180,7 +183,7 @@ export default function InputConfigSection({
                                                                             className="shrink-0 h-[22px] px-1 text-[10px] border border-[#d0d0d0] rounded bg-white outline-none"
                                                                         >
                                                                             {Array.from({ length: Math.min(meta.columns, 50) }, (_, colIndex) => (
-                                                                                <option key={colIndex} value={colIndex + 1}>第{colIndex + 1}列{columnNames[colIndex] ? `（${columnNames[colIndex]}）` : ''}</option>
+                                                                                <option key={colIndex} value={colIndex + 1}>{t('softwareRunInputs.columnN', { n: colIndex + 1 })}{columnNames[colIndex] ? `（${columnNames[colIndex]}）` : ''}</option>
                                                                             ))}
                                                                         </select>
                                                                     )}
@@ -193,7 +196,7 @@ export default function InputConfigSection({
                                                                 type="button"
                                                                 onClick={() => openInputPicker(field.key)}
                                                                 className="self-start text-left text-[10px] text-[#4a90d9] hover:underline"
-                                                            >已选择 {meta.files.length} 个文件</button>
+                                                            >{t('softwareRunInputs.selectedFiles', { count: meta.files.length })}</button>
                                                         )}
                                                     </div>
                                                     <div className="w-[50px] shrink-0 flex items-center justify-center rounded border border-[#e0e0e0] bg-[#fafafa]" title={listTitle}>
@@ -206,12 +209,12 @@ export default function InputConfigSection({
                                 )}
                                 {preSelectFields.length > 0 && (
                                     <div className="flex flex-col gap-1.5">
-                                        <div className="text-[12px] text-[#333] px-1">执行前选择参数配置</div>
+                                        <div className="text-[12px] text-[#333] px-1">{t('softwareRunInputs.preSelectTitle')}</div>
                                         <div className="rounded-lg border border-[#e0e0e0] bg-white p-2">
                                             <div className="grid grid-cols-[auto_minmax(0,1fr)_180px] items-center gap-2 px-1 pb-0.5 text-[11px] text-[#999]">
                                                 <span />
-                                                <span className="pl-[120px]">点击蓝色层级跳转详细信息</span>
-                                                <span>配置参数</span>
+                                                <span className="pl-[120px]">{t('softwareRunInputs.clickBlueHint')}</span>
+                                                <span>{t('softwareRunInputs.configParams')}</span>
                                             </div>
                                             <div className="flex flex-col gap-1">
                                                 {preSelectFields.map((field) => (
@@ -223,7 +226,7 @@ export default function InputConfigSection({
                                                                 type="button"
                                                                 onClick={() => onOpenHierarchy?.(field)}
                                                                 className="min-w-0 flex-1 truncate px-1.5 py-0.5 rounded border border-[#d6e6f7] bg-[#f4f8fc] text-[#3f7fbf] text-left hover:border-[#4a90d9] hover:bg-[#eaf3ff]"
-                                                                title={`${field.hierarchy}（点击跳转）`}
+                                                                title={`${field.hierarchy}${t('softwareRunInputs.jumpHint')}`}
                                                             >{field.hierarchy}</button>
                                                         </div>
                                                     {field.choices.length > 0 ? (
@@ -232,14 +235,14 @@ export default function InputConfigSection({
                                                             onChange={(event) => setPreSelections((prev) => ({ ...prev, [field.key]: event.target.value }))}
                                                             className="w-full h-[22px] px-1 text-[10px] border border-[#d0d0d0] rounded bg-white outline-none focus:border-[#4a90d9]"
                                                         >
-                                                            <option value="">请选择</option>
-                                                            {field.choices.map((choice) => <option key={choice} value={choice}>{choice === '__EMPTY__' ? '<空值>' : choice === '__UNSELECTED__' ? '<未选择>' : choice}</option>)}
+                                                            <option value="">{t('softwareRunInputs.pleaseSelect')}</option>
+                                                            {field.choices.map((choice) => <option key={choice} value={choice}>{choice === '__EMPTY__' ? t('flowExtractor.emptyValue') : choice === '__UNSELECTED__' ? t('softwareRunInputs.unselected') : choice}</option>)}
                                                         </select>
                                                     ) : (
                                                         <input
                                                             value={preSelections[field.key] || ''}
                                                             onChange={(event) => setPreSelections((prev) => ({ ...prev, [field.key]: event.target.value }))}
-                                                            placeholder="执行前输入"
+                                                            placeholder={t('softwareRunInputs.preInput')}
                                                             className="w-full h-[22px] px-1 text-[10px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
                                                         />
                                                     )}

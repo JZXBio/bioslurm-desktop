@@ -1,9 +1,11 @@
 // src/components/Navigate/LocalAceCodeManager/FileTree/LocalAceFileTreeToolbar.jsx
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useLocalAceFileTreeStore from '../../../../store/localAceCodeManager/localAceFileTreeStore';
 
 function DropdownBtn({ icon, label, disabled, children }) {
+    const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     const btnRef = useRef(null);
     const menuRef = useRef(null);
@@ -122,6 +124,7 @@ function MenuItem({ onClick, children, disabled }) {
 }
 
 function LocalAceFileTreeToolbar({ onNewFile, onNewFolder, onRefresh }) {
+    const { t } = useTranslation();
     const rootPath = useLocalAceFileTreeStore((s) => s.rootPath);
     const goToParent = useLocalAceFileTreeStore((s) => s.goToParent);
     const expandAll = useLocalAceFileTreeStore((s) => s.expandAll);
@@ -145,7 +148,7 @@ function LocalAceFileTreeToolbar({ onNewFile, onNewFolder, onRefresh }) {
                 className={`${btnBase} ${canGoUp ? btnEnabled : btnDisabled}`}
             >
                 <span className="relative top-[1px] flex items-center whitespace-nowrap">↑</span>
-                <span className="whitespace-nowrap">上一级</span>
+                <span className="whitespace-nowrap">{t('codeFileTree.parentDir')}</span>
             </button>
 
             <button
@@ -155,23 +158,23 @@ function LocalAceFileTreeToolbar({ onNewFile, onNewFolder, onRefresh }) {
                 className={`${btnBase} ${hasRoot ? btnEnabled : btnDisabled}`}
             >
                 <span className="relative top-[1px] flex items-center whitespace-nowrap">↻</span>
-                <span className="whitespace-nowrap">刷新</span>
+                <span className="whitespace-nowrap">{t('codeFileTree.refresh')}</span>
             </button>
 
             <DropdownBtn
                 icon={<span className="whitespace-nowrap">＋</span>}
-                label="新建"
+                label={t('codeFileTree.new')}
                 disabled={!hasRoot}
             >
                 {(close) => (
                     <>
                         <MenuItem onClick={() => { close(); onNewFile?.(); }}>
                             <span className="whitespace-nowrap">📄</span>
-                            <span className="whitespace-nowrap">新建文件</span>
+                            <span className="whitespace-nowrap">{t('codeFileTree.newFile')}</span>
                         </MenuItem>
                         <MenuItem onClick={() => { close(); onNewFolder?.(); }}>
                             <span className="whitespace-nowrap">📁</span>
-                            <span className="whitespace-nowrap">新建文件夹</span>
+                            <span className="whitespace-nowrap">{t('codeFileTree.newFolder')}</span>
                         </MenuItem>
                     </>
                 )}
@@ -193,16 +196,16 @@ function LocalAceFileTreeToolbar({ onNewFile, onNewFolder, onRefresh }) {
                         <polyline points="15 7 18 10 15 13" />
                     </svg>
                 }
-                label="视图"
+                label={t('codeFileTree.view')}
                 disabled={!hasRoot}
             >
                 {(close) => (
                     <>
                         <MenuItem onClick={() => { close(); expandAll(); }}>
-                            <span className="whitespace-nowrap">展开全部</span>
+                            <span className="whitespace-nowrap">{t('codeFileTree.expandAll')}</span>
                         </MenuItem>
                         <MenuItem onClick={() => { close(); collapseAll(); }}>
-                            <span className="whitespace-nowrap">收起全部</span>
+                            <span className="whitespace-nowrap">{t('codeFileTree.collapseAll')}</span>
                         </MenuItem>
                     </>
                 )}

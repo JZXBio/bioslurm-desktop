@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/LeftSidebar/index.jsx
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import CreateButtons from './CreateButtons';
 import SearchBar from './SearchBar';
@@ -26,6 +27,7 @@ export default function LeftSidebar({
     onHistoryRemoveRecord,
     onQuickUseSelect,
 }) {
+    const { t } = useTranslation();
     const quickItems = useQuickUseStore((s) => s.items);
     const clearQuick = useQuickUseStore((s) => s.clear);
 
@@ -115,14 +117,14 @@ export default function LeftSidebar({
                 >
                     <div className="px-3 pt-2 pb-1 flex items-center justify-between flex-shrink-0 select-none">
                         <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">
-                            历史编辑
+                            {t('finalUi.historyEdit')}
                         </span>
                         <div className="flex items-center gap-1.5">
                             <span className="text-[10px] text-[#aaaaaa]">{historyCount}</span>
                             <InlineClearButton
                                 visible={hoverHist}
-                                label="清空历史"
-                                confirmLabel="确认清空？"
+                                label={t('softwareBaseUi.clearHistory')}
+                                confirmLabel={t('softwareBaseUi.confirmClear')}
                                 onClear={onHistoryClearAll}
                             />
                         </div>
@@ -143,7 +145,7 @@ export default function LeftSidebar({
                     onMouseDown={startDrag}
                     onContextMenu={(e) => handleSectionMenu(e, 'quick')}
                     className="group/divider relative h-1 flex-shrink-0 cursor-row-resize"
-                    title="拖动调整高度"
+                    title={t('softwareBaseUi.dragHeight')}
                 >
                     <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-px bg-[#d0d0d0]" />
                     <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[3px] bg-transparent group-hover/divider:bg-[#4a90d9]/40 transition-colors" />
@@ -159,14 +161,14 @@ export default function LeftSidebar({
                 >
                     <div className="px-3 pt-1 pb-1 flex items-center justify-between flex-shrink-0 select-none">
                         <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">
-                            素材库 · 快速使用
+                            {t('finalUi.libraryQuickUse')}
                         </span>
                         <div className="flex items-center gap-1.5">
                             <span className="text-[10px] text-[#aaaaaa]">{quickItems.length}</span>
                             <InlineClearButton
                                 visible={hoverQuick}
-                                label="清空素材库"
-                                confirmLabel="确认清空？"
+                                label={t('softwareBaseUi.clearLibrary')}
+                                confirmLabel={t('softwareBaseUi.confirmClear')}
                                 onClear={clearQuick}
                             />
                         </div>
@@ -190,14 +192,14 @@ export default function LeftSidebar({
                             onClick={() => { setMenu(null); onHistoryClearAll?.(); }}
                             className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                         >
-                            <span className="w-4 h-4 flex items-center justify-center">🗑</span> 清空历史
+                            <span className="w-4 h-4 flex items-center justify-center"></span> {t('softwareBaseUi.clearHistoryMenu')}
                         </button>
                     )}
                     <button
                         onClick={() => { setMenu(null); clearQuick(); }}
                         className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                     >
-                        <span className="w-4 h-4 flex items-center justify-center">🗑</span> 清空素材库
+                        <span className="w-4 h-4 flex items-center justify-center"></span> {t('softwareBaseUi.clearLibraryMenu')}
                     </button>
                 </div>,
                 document.body

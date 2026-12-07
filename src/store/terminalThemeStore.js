@@ -1,5 +1,6 @@
 // src/store/terminalThemeStore.js
 import { create } from 'zustand';
+import i18n from '../i18n';
 
 const LS_KEY = 'bioslurm_terminal_theme';
 const LS_VERSION = 1;
@@ -8,10 +9,10 @@ const LS_VERSION = 1;
 // 主题预设（每套都包含 16 个 ANSI 色 + 基础色）
 // ============================================================
 export const TERMINAL_THEME_LIST = [
-    { value: 'dark',           label: '深色',        swatches: ['#1e1e1e', '#d4d4d4', '#4a90d9'] },
-    { value: 'vscode-light',   label: 'VS Code 白',  swatches: ['#ffffff', '#333333', '#0451a5'] },
+    { value: 'dark',           get label() { return i18n.t('miscUi.terminalDark'); },        swatches: ['#1e1e1e', '#d4d4d4', '#4a90d9'] },
+    { value: 'vscode-light',   get label() { return i18n.t('miscUi.terminalVsCodeLight'); },  swatches: ['#ffffff', '#333333', '#0451a5'] },
     { value: 'solarized-light',label: 'Solarized',   swatches: ['#fdf6e3', '#657b83', '#268bd2'] },
-    { value: 'github-light',   label: 'GitHub 白',   swatches: ['#ffffff', '#24292f', '#0969da'] },
+    { value: 'github-light',   get label() { return i18n.t('miscUi.terminalGitHubLight'); },   swatches: ['#ffffff', '#24292f', '#0969da'] },
 ];
 
 export const TERMINAL_THEMES = {

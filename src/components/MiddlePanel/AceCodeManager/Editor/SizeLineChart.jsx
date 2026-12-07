@@ -1,5 +1,7 @@
 // src/components/MiddlePanel/AceCodeManager/Editor/SizeLineChart.jsx
 import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../../i18n';
 
 const SOURCE_COLOR = {
     initial: '#6a4ca8',        // 紫
@@ -9,10 +11,10 @@ const SOURCE_COLOR = {
 };
 
 const SOURCE_LABEL = {
-    initial: '初始版本',
-    save: '保存',
-    'pre-restore': '恢复前',
-    restore: '恢复',
+    initial: i18n.t('codeManagerChrome.initialVersion'),
+    save: i18n.t('codeManagerChrome.saveVersion'),
+    'pre-restore': i18n.t('codeManagerChrome.preRestore'),
+    restore: i18n.t('codeManagerChrome.restoreVersion'),
 };
 
 /**
@@ -36,6 +38,7 @@ function SizeLineChart({
     activeId,
     highlightHash,
 }) {
+    const { t } = useTranslation();
     const [localHoverIdx, setLocalHoverIdx] = useState(-1);
 
     // 数据：按时间正序（旧 → 新）
@@ -126,7 +129,7 @@ function SizeLineChart({
                 className="flex items-center justify-center text-xs text-[#888888]"
                 style={{ width, height }}
             >
-                暂无数据
+                {t('codeManagerChrome.noData')}
             </div>
         );
     }
@@ -263,10 +266,10 @@ function SizeLineChart({
 
             {/* X 轴标签 */}
             <text x={padding.left} y={height - 8} textAnchor="start" fontSize="9" fill="#999999">
-                最早
+                {i18n.t('finalUi.earliest')}
             </text>
             <text x={padding.left + innerW} y={height - 8} textAnchor="end" fontSize="9" fill="#999999">
-                最新
+                {i18n.t('finalUi.latest')}
             </text>
 
             {/* hover tooltip */}

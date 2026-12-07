@@ -7,7 +7,7 @@ const { promisify } = require('util');
 const { readJson, writeJsonAtomic, appendLine } = require('./fsx');
 
 const execFileAsync = promisify(execFile);
-const VERSION = '1.12.17';
+const VERSION = '1.56.0';
 const TERMINAL_STATE = /COMPLETED|FAILED|CANCELLED|TIMEOUT|NODE_FAIL|BOOT_FAIL|OUT_OF_MEMORY|PREEMPTED/i;
 
 function sleep(ms) {

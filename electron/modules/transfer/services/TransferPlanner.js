@@ -270,7 +270,7 @@ export async function scanRemotePaths(remotePaths) {
 //
 //   ⚠️ 已改为 async
 // ============================================================
-export async function buildUploadPlan({ taskId, localPaths, remoteDir }) {
+export async function buildUploadPlan({ taskId, localPaths, remoteDir, conflictAction = 'overwrite' }) {
     const scan = scanLocalPaths(localPaths);
 
     // 🔥 目标平台 = 远端平台
@@ -279,6 +279,14 @@ export async function buildUploadPlan({ taskId, localPaths, remoteDir }) {
     // 🔥 只注册"本批内"路径
     //    远端已有文件的冲突交给 uploadFile 里的 conflictAction 处理
     const usedPathKeys = new Set();
+    let sftpClient = null;
+    let existsRemote = null;
+    if (conflictAction === 'rename') {
+        sftpClient = await ensureSftp();
+        existsRemote = (remotePath) => new Promise((resolve) => {
+            sftpClient.stat(remotePath, (error) => resolve(!error));
+        });
+    }
 
     // ============================================================
     // 1. 目录：净化 + 占位
@@ -328,7 +336,24 @@ export async function buildUploadPlan({ taskId, localPaths, remoteDir }) {
             usedPathKeys
         );
 
-        const targetPath = joinRemote(remoteDir, safeRel);
+        let finalRel = safeRel;
+        if (conflictAction === 'rename' && existsRemote) {
+            const dirPart = path.posix.dirname(finalRel);
+            const baseName = path.posix.basename(finalRel);
+            let candidate = finalRel;
+            let n = 2;
+            while (await existsRemote(joinRemote(remoteDir, candidate))) {
+                const nextName = appendIndex(baseName, n);
+                candidate = dirPart === '.' ? nextName : `${dirPart}/${nextName}`;
+                n += 1;
+            }
+            if (candidate !== finalRel) {
+                finalRel = candidate;
+                usedPathKeys.add(makePathKey(finalRel, targetPlatform));
+            }
+        }
+
+        const targetPath = joinRemote(remoteDir, finalRel);
 
         if (isPathTooLong(targetPath, targetPlatform)) {
             console.warn(
@@ -342,8 +367,8 @@ export async function buildUploadPlan({ taskId, localPaths, remoteDir }) {
             entryId: f.entryId,
             entryName: f.entryName,
             entryIsDir: f.entryIsDir,
-            name: safeRel.split('/').pop(),
-            relPath: safeRel,
+            name: finalRel.split('/').pop(),
+            relPath: finalRel,
             sourcePath: f.fullPath,
             targetPath,
             partPath: `${targetPath}.part`,
@@ -366,7 +391,7 @@ export async function buildUploadPlan({ taskId, localPaths, remoteDir }) {
 //   本地是 Windows：净化 + 大小写不敏感冲突检测
 //   本地是 Linux  ：不净化 + 大小写敏感冲突检测
 // ============================================================
-export async function buildDownloadPlan({ taskId, remotePaths, localDir }) {
+export async function buildDownloadPlan({ taskId, remotePaths, localDir, conflictAction = 'overwrite' }) {
     const scan = await scanRemotePaths(remotePaths);
 
     // 🔥 目标平台 = 本地平台
@@ -423,7 +448,24 @@ export async function buildDownloadPlan({ taskId, remotePaths, localDir }) {
             usedPathKeys
         );
 
-        const targetPath = path.join(localDir, safeRel);
+        let finalRel = safeRel;
+        if (conflictAction === 'rename') {
+            const dirPart = path.posix.dirname(finalRel);
+            const baseName = path.posix.basename(finalRel);
+            let candidate = finalRel;
+            let n = 2;
+            while (fs.existsSync(path.join(localDir, candidate))) {
+                const nextName = appendIndex(baseName, n);
+                candidate = dirPart === '.' ? nextName : `${dirPart}/${nextName}`;
+                n += 1;
+            }
+            if (candidate !== finalRel) {
+                finalRel = candidate;
+                usedPathKeys.add(makePathKey(finalRel, targetPlatform));
+            }
+        }
+
+        const targetPath = path.join(localDir, finalRel);
 
         if (isPathTooLong(targetPath, targetPlatform)) {
             console.warn(
@@ -437,8 +479,8 @@ export async function buildDownloadPlan({ taskId, remotePaths, localDir }) {
             entryId: f.entryId,
             entryName: f.entryName,
             entryIsDir: f.entryIsDir,
-            name: safeRel.split('/').pop(),
-            relPath: safeRel,
+            name: finalRel.split('/').pop(),
+            relPath: finalRel,
             sourcePath: f.fullPath,
             targetPath,
             partPath: `${targetPath}.part`,

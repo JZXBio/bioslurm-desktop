@@ -1,5 +1,7 @@
 // src/components/Navigate/softwareBase/MainPanel/ListView.jsx
 import { useRef, useState, useCallback, useMemo } from 'react';
+import i18n from '../../../../i18n';
+import { useTranslation } from 'react-i18next';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { getTypeBadge } from './badges';
 import { formatDateTime } from '../utils/time';
@@ -9,25 +11,26 @@ import useQuickUseStore, { makeQuickUseItem } from '../../../../store/quickUseSt
 import { DEFAULT_COL_WIDTHS, MIN_COL_WIDTH, ROW_HEIGHT } from '../constants';
 
 const LIST_COLUMNS = [
-    { key: 'kind',   label: '标签',     sortKey: 'kind',       minWidth: 60 },
-    { key: 'name',   label: '名称',     sortKey: 'name',       minWidth: 120 },
-    { key: 'category', label: '分类',   sortKey: 'category',   minWidth: 80 },
-    { key: 'detail', label: '详情',     sortKey: 'detail',     minWidth: 80 },
-    { key: 'size',   label: '大小',     sortKey: 'size',       minWidth: 60 },
-    { key: 'time',   label: '更新时间', sortKey: 'updated_at', minWidth: 100 },
+    { key: 'kind',   get label() { return i18n.t('softwareBaseUi.columnKind'); },     sortKey: 'kind',       minWidth: 60 },
+    { key: 'name',   get label() { return i18n.t('softwareBaseUi.columnName'); },     sortKey: 'name',       minWidth: 120 },
+    { key: 'category', get label() { return i18n.t('softwareBaseUi.columnCategory'); },   sortKey: 'category',   minWidth: 80 },
+    { key: 'detail', get label() { return i18n.t('softwareBaseUi.columnDetail'); },     sortKey: 'detail',     minWidth: 80 },
+    { key: 'size',   get label() { return i18n.t('softwareBaseUi.columnSize'); },     sortKey: 'size',       minWidth: 60 },
+    { key: 'time',   get label() { return i18n.t('softwareBaseUi.columnTime'); }, sortKey: 'updated_at', minWidth: 100 },
     { key: 'quick',  label: '',         sortKey: null,         minWidth: 36 },
 ];
 
 function renderDetail(row) {
     if (row.kind === 'flow') {
         const c = typeof row.childrenCount === 'number' ? row.childrenCount : null;
-        return c !== null ? `${c} 节点` : '';
+        return c !== null ? i18n.t('softwareBaseUi.nodesCount', { count: c }) : '';
     }
     const s = typeof row.scriptsCount === 'number' ? row.scriptsCount : null;
-    return s !== null ? `${s} 脚本` : '';
+    return s !== null ? i18n.t('softwareBaseUi.scriptsCount', { count: s }) : '';
 }
 
 export default function ListView({ rows, activeId, lastSavedId, selectedIds = [], lastSelectedId = null, onSelect, onOpen, onContextMenu }) {
+    const { t } = useTranslation();
     const quickItems = useQuickUseStore((s) => s.items);
     const toggleQuick = useQuickUseStore((s) => s.toggle);
     const quickSet = useMemo(
@@ -130,7 +133,7 @@ export default function ListView({ rows, activeId, lastSavedId, selectedIds = []
         return (
             <div className="flex flex-col items-center justify-center h-full text-gray-400 select-none">
                 <div className="text-5xl mb-3">📜</div>
-                <div className="text-base">没有找到内容</div>
+                <div className="text-base">{t('softwareBaseUi.noContent')}</div>
             </div>
         );
     }
@@ -202,7 +205,7 @@ export default function ListView({ rows, activeId, lastSavedId, selectedIds = []
                                 >
                                     <div className="flex-shrink-0 flex items-center px-3 gap-1" style={{ width: colWidths.kind }}>
                                         {isNew && (
-                                            <span className="px-1 py-[1px] rounded-sm border text-[10px] font-medium bg-[#eff6ff] text-[#3b82f6] border-[#bfdbfe] whitespace-nowrap">新</span>
+                                            <span className="px-1 py-[1px] rounded-sm border text-[10px] font-medium bg-[#eff6ff] text-[#3b82f6] border-[#bfdbfe] whitespace-nowrap">{t('softwareBaseUi.newBadge')}</span>
                                         )}
                                         <span className={`px-1.5 py-[1px] rounded-sm border text-[10px] font-medium tracking-wide whitespace-nowrap ${typeBadge.className}`}>
                                             {typeBadge.label}

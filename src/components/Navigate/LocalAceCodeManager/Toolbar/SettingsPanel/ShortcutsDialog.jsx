@@ -1,5 +1,7 @@
 // src/components/Navigate/LocalAceCodeManager/Toolbar/SettingsPanel/ShortcutsDialog.jsx
 import { useEffect, useRef } from 'react';
+import i18n from '../../../../../i18n';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import '../../../../../styles/ace-editor.css';
 
@@ -8,77 +10,77 @@ import '../../../../../styles/ace-editor.css';
 // ============================================================
 const SHORTCUT_GROUPS = [
     {
-        title: '编辑',
+        titleKey: 'codeShortcuts.groupEdit',
         items: [
-            { keys: ['Ctrl', 'Z'], desc: '撤销' },
-            { keys: ['Ctrl', 'Y'], desc: '重做' },
-            { keys: ['Ctrl', 'X'], desc: '剪切' },
-            { keys: ['Ctrl', 'C'], desc: '复制' },
-            { keys: ['Ctrl', 'V'], desc: '粘贴' },
-            { keys: ['Ctrl', 'A'], desc: '全选' },
-            { keys: ['Ctrl', 'Shift', 'D'], desc: '复制当前行' },
-            { keys: ['Ctrl', 'D'], desc: '删除当前行' },
-            { keys: ['Alt', '↑'], desc: '上移当前行' },
-            { keys: ['Alt', '↓'], desc: '下移当前行' },
-            { keys: ['Ctrl', '/'], desc: '注释 / 取消注释' },
-            { keys: ['Tab'], desc: '缩进' },
-            { keys: ['Shift', 'Tab'], desc: '反缩进' },
+            { keys: ['Ctrl', 'Z'], descKey: 'undo' },
+            { keys: ['Ctrl', 'Y'], descKey: 'redo' },
+            { keys: ['Ctrl', 'X'], descKey: 'cut' },
+            { keys: ['Ctrl', 'C'], descKey: 'copy' },
+            { keys: ['Ctrl', 'V'], descKey: 'paste' },
+            { keys: ['Ctrl', 'A'], descKey: 'selectAll' },
+            { keys: ['Ctrl', 'Shift', 'D'], descKey: 'copyLine' },
+            { keys: ['Ctrl', 'D'], descKey: 'deleteLine' },
+            { keys: ['Alt', '↑'], descKey: 'moveLineUp' },
+            { keys: ['Alt', '↓'], descKey: 'moveLineDown' },
+            { keys: ['Ctrl', '/'], descKey: 'commentToggle' },
+            { keys: ['Tab'], descKey: 'indent' },
+            { keys: ['Shift', 'Tab'], descKey: 'outdent' },
         ],
     },
     {
-        title: '多光标',
+        titleKey: 'codeShortcuts.groupMultiCursor',
         items: [
-            { keys: ['Ctrl', '点击'], desc: '加一个光标' },
-            { keys: ['Ctrl', 'Alt', '↑'], desc: '在上方加光标' },
-            { keys: ['Ctrl', 'Alt', '↓'], desc: '在下方加光标' },
-            { keys: ['Ctrl', 'Shift', 'L'], desc: '拆分为多行光标' },
-            { keys: ['Ctrl', 'Alt', '拖动'], desc: '列选择' },
+            { keys: ['Ctrl', i18n.t('codeManagerMisc.clickKey')], descKey: 'addCursor' },
+            { keys: ['Ctrl', 'Alt', '↑'], descKey: 'cursorAbove' },
+            { keys: ['Ctrl', 'Alt', '↓'], descKey: 'cursorBelow' },
+            { keys: ['Ctrl', 'Shift', 'L'], descKey: 'splitLines' },
+            { keys: ['Ctrl', 'Alt', i18n.t('codeManagerMisc.dragKey')], descKey: 'columnSelect' },
         ],
     },
     {
-        title: '查找',
+        titleKey: 'codeShortcuts.groupFind',
         items: [
-            { keys: ['Ctrl', 'F'], desc: '查找' },
-            { keys: ['Ctrl', 'H'], desc: '替换' },
-            { keys: ['Ctrl', 'K'], desc: '查找下一个' },
-            { keys: ['Ctrl', 'G'], desc: '跳转到行' },
-            { keys: ['Esc'], desc: '关闭查找 / 替换' },
+            { keys: ['Ctrl', 'F'], descKey: 'codeToolbar.search' },
+            { keys: ['Ctrl', 'H'], descKey: 'codeToolbar.replace' },
+            { keys: ['Ctrl', 'K'], descKey: 'findNext' },
+            { keys: ['Ctrl', 'G'], descKey: 'codeToolbar.goto' },
+            { keys: ['Esc'], descKey: 'closeFindShort' },
         ],
     },
     {
-        title: '折叠',
+        titleKey: 'codeShortcuts.groupFold',
         items: [
-            { keys: ['Alt', 'L'], desc: '切换当前块折叠' },
-            { keys: ['Alt', '0'], desc: '全部折叠' },
-            { keys: ['Alt', 'Shift', '0'], desc: '全部展开' },
+            { keys: ['Alt', 'L'], descKey: 'toggleFold' },
+            { keys: ['Alt', '0'], descKey: 'foldAll' },
+            { keys: ['Alt', 'Shift', '0'], descKey: 'unfoldAll' },
         ],
     },
     {
-        title: '多选',
+        titleKey: 'codeShortcuts.groupMultiSelect',
         items: [
-            { keys: ['Ctrl', 'Alt', 'K'], desc: '选中下一个匹配项' },
-            { keys: ['Ctrl', 'F2'], desc: '更改所有匹配项' },
+            { keys: ['Ctrl', 'Alt', 'K'], descKey: 'nextMatch' },
+            { keys: ['Ctrl', 'F2'], descKey: 'changeAllMatches' },
         ],
     },
     {
-        title: '光标',
+        titleKey: 'codeShortcuts.groupCursor',
         items: [
-            { keys: ['Home'], desc: '行首' },
-            { keys: ['End'], desc: '行尾' },
-            { keys: ['Ctrl', 'Home'], desc: '文件首' },
-            { keys: ['Ctrl', 'End'], desc: '文件尾' },
-            { keys: ['Ctrl', '←'], desc: '按词左移' },
-            { keys: ['Ctrl', '→'], desc: '按词右移' },
-            { keys: ['PgUp'], desc: '上一页' },
-            { keys: ['PgDn'], desc: '下一页' },
+            { keys: ['Home'], descKey: 'lineStart' },
+            { keys: ['End'], descKey: 'lineEnd' },
+            { keys: ['Ctrl', 'Home'], descKey: 'fileStart' },
+            { keys: ['Ctrl', 'End'], descKey: 'fileEnd' },
+            { keys: ['Ctrl', '←'], descKey: 'wordLeft' },
+            { keys: ['Ctrl', '→'], descKey: 'wordRight' },
+            { keys: ['PgUp'], descKey: 'pageUp' },
+            { keys: ['PgDn'], descKey: 'pageDown' },
         ],
     },
     {
-        title: '文件',
+        titleKey: 'codeShortcuts.groupFile',
         items: [
-            { keys: ['Ctrl', 'S'], desc: '保存' },
-            { keys: ['Ctrl', 'Shift', 'S'], desc: '全部保存' },
-            { keys: ['Ctrl', 'Q'], desc: '打开 / 关闭快捷键面板' },
+            { keys: ['Ctrl', 'S'], descKey: 'codeToolbar.save' },
+            { keys: ['Ctrl', 'Shift', 'S'], descKey: 'codeToolbar.saveAll' },
+            { keys: ['Ctrl', 'Q'], descKey: 'toggleShortcuts' },
         ],
     },
 ];
@@ -109,6 +111,7 @@ function KeyCap({ children }) {
 }
 
 function KeyCombo({ keys }) {
+    const { t } = useTranslation();
     return (
         <span className="inline-flex items-center gap-1">
             {keys.map((k, i) => (
@@ -126,6 +129,7 @@ function KeyCombo({ keys }) {
 //   🔥 加 editorId 参数：Esc 关闭时判断归属
 // ============================================================
 function ShortcutsDialog({ editorId, onClose }) {
+    const { t } = useTranslation();
     const dialogRef = useRef(null);
 
     useEffect(() => {
@@ -161,18 +165,18 @@ function ShortcutsDialog({ editorId, onClose }) {
                 <div className="flex items-center justify-between px-5 py-3 border-b border-[#3d3d3d] flex-shrink-0 bg-[#2d2d30]">
                     <div className="flex items-center gap-3">
                         <span className="text-lg">⌨️</span>
-                        <h3 className="text-base font-semibold text-gray-200">快捷键（ACE）</h3>
+                        <h3 className="text-base font-semibold text-gray-200">{t('codeShortcuts.titleAce')}</h3>
                         <span className="text-[11px] text-gray-500">
-                            按 <span className="text-[#8ec5ff] font-mono">Ctrl</span>
+                            {t('codeShortcuts.hintCtrl')} <span className="text-[#8ec5ff] font-mono">Ctrl</span>
                             <span className="text-gray-500 mx-0.5">+</span>
-                            <span className="text-[#d1d5db] font-mono">Q</span> 关闭
+                            <span className="text-[#d1d5db] font-mono">Q</span> {t('codeShortcuts.hintQ')}
                         </span>
                     </div>
                     <button
                         onClick={onClose}
                         className="w-7 h-7 flex items-center justify-center rounded
                                    hover:bg-[#3d3d3d] text-gray-400 hover:text-white transition-colors"
-                        title="关闭 (Esc)"
+                        title={t('codeShortcuts.closeEsc')}
                     >
                         ✕
                     </button>
@@ -182,7 +186,7 @@ function ShortcutsDialog({ editorId, onClose }) {
                     <div className="columns-3 gap-8">
                         {SHORTCUT_GROUPS.map((group) => (
                             <div
-                                key={group.title}
+                                key={t(group.titleKey)}
                                 className="break-inside-avoid mb-6"
                             >
                                 <div className="flex items-center gap-2 mb-2">
@@ -200,7 +204,7 @@ function ShortcutsDialog({ editorId, onClose }) {
                                                        hover:bg-[#2d2d30] transition-colors"
                                         >
                                             <span className="text-[13px] text-gray-300 truncate">
-                                                {item.desc}
+                                                {t(item.descKey)}
                                             </span>
                                             <KeyCombo keys={item.keys} />
                                         </div>

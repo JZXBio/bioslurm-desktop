@@ -1,5 +1,6 @@
 // src/components/Navigate/TransferHistory/TransferHistoryToolbar.jsx
 import SoftwarePanelIcon from '../../icons/System/software_scanner/SoftwarePanelIcon';
+import { useTranslation } from 'react-i18next';
 
 function TransferHistoryToolbar({
     stats,
@@ -14,6 +15,7 @@ function TransferHistoryToolbar({
     onDeleteSelected,
     onClose,
 }) {
+    const { t } = useTranslation();
     const total = stats.total || 0;
 
     return (
@@ -23,7 +25,7 @@ function TransferHistoryToolbar({
             <div className="flex items-center gap-2 min-w-0">
                 <span className="text-sm font-semibold text-[#333333] flex-shrink-0 flex items-center gap-1.5">
                     <SoftwarePanelIcon className="w-4 h-4" />
-                    传输历史
+                    {t('transferHistory.historyTitle')}
                 </span>
                 <span
                     className="text-[11px] text-[#888888] truncate max-w-[160px]"
@@ -32,10 +34,10 @@ function TransferHistoryToolbar({
                     {serverLabel}
                 </span>
                 <span className="text-[11px] text-[#888888] flex-shrink-0">
-                    共 {total}
+                    {t('transferHistory.total', { count: total })}
                     {stats.hidden > 0 && (
                         <span className="text-[#c47a2a] ml-1">
-                            (隐藏 {stats.hidden})
+                            {t('transferHistory.hiddenCount', { count: stats.hidden })}
                         </span>
                     )}
                 </span>
@@ -63,9 +65,9 @@ function TransferHistoryToolbar({
                                 ? 'bg-[#4a90d9] text-white'
                                 : 'text-[#555555] bg-[#e8e8e8] hover:bg-[#d8d8d8]'
                         }`}
-                        title={allSelected ? '取消全选' : '全选'}
+                        title={allSelected ? t('transferHistory.deselectAll') : t('transferHistory.selectAll')}
                     >
-                        {allSelected ? '取消全选' : '全选'}
+                        {allSelected ? t('transferHistory.deselectAll') : t('transferHistory.selectAll')}
                     </button>
                 )}
 
@@ -75,7 +77,7 @@ function TransferHistoryToolbar({
                         className="px-2 h-6 text-[11px] rounded
                                    text-white bg-red-600 hover:bg-red-700 transition-colors"
                     >
-                        删除选中 ({selectedCount})
+                        {t('transferHistory.deleteSelectedCount', { count: selectedCount })}
                     </button>
                 )}
 
@@ -88,7 +90,7 @@ function TransferHistoryToolbar({
                             ? 'text-[#bbbbbb] cursor-not-allowed'
                             : 'text-[#666666] hover:text-[#333333] hover:bg-[#d0d0d0]'
                     }`}
-                    title="刷新"
+                    title={t('transferHistory.refresh')}
                 >
                     <svg viewBox="0 0 16 16"
                          className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -106,9 +108,9 @@ function TransferHistoryToolbar({
                             ? 'text-[#bbbbbb] bg-[#e8e8e8] cursor-not-allowed'
                             : 'text-[#b03030] bg-[#f7e6e6] hover:bg-[#f0d6d6]'
                     }`}
-                    title="清空全部历史"
+                    title={t('transferHistory.clearAllHistory')}
                 >
-                    🗑️ 清空
+                    {t('transferHistory.clearEmoji')}
                 </button>
 
                 <button
@@ -116,7 +118,7 @@ function TransferHistoryToolbar({
                     className="w-6 h-6 flex items-center justify-center rounded
                                hover:bg-red-500 hover:text-white text-[#666666]
                                transition-colors"
-                    title="关闭"
+                    title={t('transferHistory.close')}
                 >
                     <svg viewBox="0 0 10 10" className="w-3 h-3"
                          stroke="currentColor" strokeWidth="1.5" fill="none">

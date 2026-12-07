@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ParamVarList/ParamVarCard.jsx
 import { useCallback, useMemo, memo, useState, useRef, useEffect } from 'react';
+import i18n from '../../../../../../../i18n';
 import { normalizeColor, colorToCss } from '../../utils';
 import {
     placeCaretAtEnd,
@@ -115,9 +116,9 @@ const ParamVarCard = memo(function ParamVarCard({
                 <span
                     className="px-1.5 py-0.5 rounded text-white font-medium shrink-0 font-mono"
                     style={{ backgroundColor: '#e74c3c' }}
-                    title="变量名由「行号 + 大写字母」自动生成"
+                    title={i18n.t('paramVarList.varAutoName')}
                 >
-                    {tag.var_name || '(待分配)'}
+                    {tag.var_name || i18n.t('paramVarList.pendingAssign')}
                 </span>
 
                 <span className="flex-1" />
@@ -127,16 +128,16 @@ const ParamVarCard = memo(function ParamVarCard({
                         type="button"
                         onClick={handleStartNote}
                         className="flex-shrink-0 px-1.5 py-0.5 rounded border border-dashed border-[#b8cfe8] text-[10px] text-[#4a90d9] hover:bg-[#e8f0fe] hover:border-[#4a90d9] transition-colors"
-                        title="添加备注"
+                        title={i18n.t('paramVarList.addNote')}
                     >
-                        ＋备注
+                        {i18n.t('paramVarList.plusNote')}
                     </button>
                 )}
 
                 <button
                     onClick={() => onRemoveTag(tag.id)}
                     className="text-red-400 hover:text-red-600 shrink-0"
-                    title="删除参数变量"
+                    title={i18n.t('paramVarList.deleteParam')}
                 >
                     ✕
                 </button>
@@ -144,7 +145,7 @@ const ParamVarCard = memo(function ParamVarCard({
 
             {/* 内容行 */}
             <div className="flex items-start gap-1">
-                <span className="text-[10px] text-gray-500 shrink-0 pt-[5px] whitespace-nowrap">内容</span>
+                <span className="text-[10px] text-gray-500 shrink-0 pt-[5px] whitespace-nowrap">{i18n.t('paramVarList.content')}</span>
                 <div className="flex-1 min-w-0">
                     <DefaultValueInput
                         value={tag.defaultValue || { text: '', ranges: [] }}
@@ -173,7 +174,7 @@ const ParamVarCard = memo(function ParamVarCard({
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={handleOpenInsertMenu}
                     className="flex-shrink-0 w-5 h-5 flex items-center justify-center rounded mt-[2px] border border-dashed border-[#b8cfe8] text-[#4a90d9] hover:bg-[#e8f0fe] hover:border-[#4a90d9] text-[11px] leading-none font-bold transition-colors"
-                    title="插入占位符"
+                    title={i18n.t('paramVarList.insertPlaceholder')}
                 >
                     +p
                 </button>
@@ -182,7 +183,7 @@ const ParamVarCard = memo(function ParamVarCard({
             {/* 备注行 */}
             {showNoteRow && (
                 <div className="flex items-start gap-1 relative">
-                    <span className="text-[10px] text-gray-500 shrink-0 pt-[3px] whitespace-nowrap">备注</span>
+                    <span className="text-[10px] text-gray-500 shrink-0 pt-[3px] whitespace-nowrap">{i18n.t('paramVarList.note')}</span>
                     <div className="flex-1 min-w-0 pr-1">
                         {isEditingNote ? (
                             <textarea
@@ -190,7 +191,7 @@ const ParamVarCard = memo(function ParamVarCard({
                                 value={currentNote}
                                 onChange={handleNoteChange}
                                 onBlur={handleNoteBlur}
-                                placeholder="输入备注信息..."
+                                placeholder={i18n.t('paramVarList.notePlaceholder')}
                                 className="w-full min-h-[24px] p-1.5 text-[11px] leading-tight bg-white border border-[#4a90d9] rounded text-[#333333] font-sans focus:outline-none resize-none overflow-hidden block"
                                 style={{ height: 'auto' }}
                                 spellCheck={false}
@@ -204,9 +205,9 @@ const ParamVarCard = memo(function ParamVarCard({
                                     className={`text-[11px] leading-relaxed break-all cursor-text rounded px-1 py-0.5 transition-colors ${
                                         isHoverNote ? 'bg-[#f0f7ff] text-[#333333]' : 'text-[#555555]'
                                     } line-clamp-1`}
-                                    title="点击编辑备注"
+                                    title={i18n.t('paramVarList.editNote')}
                                 >
-                                    {currentNote || <span className="text-[#aaaaaa] italic">（空备注）</span>}
+                                    {currentNote || <span className="text-[#aaaaaa] italic">{i18n.t('paramVarList.emptyNote')}</span>}
                                 </div>
 
                                 {isHoverNote && currentNote && (

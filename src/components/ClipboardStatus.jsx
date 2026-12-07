@@ -1,8 +1,10 @@
 // src/components/ClipboardStatus.jsx
 import { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import useClipboardStore from '../store/clipboardStore';
 
 function ClipboardStatus() {
+    const { t } = useTranslation();
     const [showDropdown, setShowDropdown] = useState(false);
     const dropdownRef = useRef(null);
     const buttonRef = useRef(null);
@@ -112,7 +114,7 @@ function ClipboardStatus() {
             <button
                 ref={buttonRef}
                 onClick={() => setShowDropdown((v) => !v)}
-                title={hasContent ? (action === 'cut' ? `✂️ 已剪切 ${count} 项` : `📋 已复制 ${count} 项`) : '文件剪切板'}
+                title={hasContent ? (action === 'cut' ? t('clipboardStatus.cutCount', { count }) : t('clipboardStatus.copyCount', { count })) : t('clipboardStatus.title')}
                 className={`relative w-7 h-7 flex items-center justify-center rounded hover:bg-[#2d2d2d] transition-colors focus:outline-none ${iconStyle.color} ${iconStyle.hoverColor}`}
             >
                 {iconStyle.icon}
@@ -137,10 +139,10 @@ function ClipboardStatus() {
                     {/* 标题栏 */}
                     <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#3d3d3d] bg-[#2d2d30] flex-shrink-0">
                         <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold text-gray-300">文件剪切板</span>
+                            <span className="text-sm font-semibold text-gray-300">{t('clipboardStatus.title')}</span>
                             {hasContent && (
                                 <span className={`text-xs ${action === 'cut' ? 'text-yellow-400' : 'text-blue-400'}`}>
-                                    ({files.length} 项)
+                                    {t('clipboardStatus.count', { count: files.length })}
                                 </span>
                             )}
                         </div>
@@ -150,7 +152,7 @@ function ClipboardStatus() {
                                     onClick={handleClear}
                                     className="text-xs text-red-400 hover:text-red-300 transition-colors"
                                 >
-                                    清空
+                                    {t('clipboardStatus.clear')}
                                 </button>
                             )}
                             <button
@@ -167,30 +169,30 @@ function ClipboardStatus() {
                         {!hasContent ? (
                             <div className="flex flex-col items-center justify-center h-full text-gray-500 text-sm py-4">
                                 <span className="text-3xl mb-2">📭</span>
-                                <p>剪贴板为空</p>
-                                <p className="text-xs text-gray-600 mt-1">复制或剪切文件后显示</p>
+                                <p>{t('clipboardStatus.empty')}</p>
+                                <p className="text-xs text-gray-600 mt-1">{t('clipboardStatus.emptyHint')}</p>
                             </div>
                         ) : (
                             <div className="space-y-2">
                                 {/* 操作类型 */}
                                 <div className="flex items-center gap-2 text-sm">
-                                    <span className="text-gray-400">操作：</span>
+                                    <span className="text-gray-400">{t('clipboardStatus.operation')}</span>
                                     <span className={`font-medium ${action === 'cut' ? 'text-yellow-400' : 'text-blue-400'}`}>
-                                        {action === 'cut' ? '✂️ 剪切' : '📋 复制'}
+                                        {action === 'cut' ? t('clipboardStatus.cut') : t('clipboardStatus.copy')}
                                     </span>
                                 </div>
 
                                 {/* 来源路径 */}
                                 <div className="flex items-center gap-2 text-sm">
-                                    <span className="text-gray-400">来源：</span>
+                                    <span className="text-gray-400">{t('clipboardStatus.source')}</span>
                                     <span className="text-gray-300 truncate text-xs" title={sourcePath}>
-                                        {sourcePath || '未知'}
+                                        {sourcePath || t('clipboardStatus.unknown')}
                                     </span>
                                 </div>
 
                                 {/* 文件列表 */}
                                 <div className="mt-2">
-                                    <div className="text-xs text-gray-500 mb-1.5">文件列表：</div>
+                                    <div className="text-xs text-gray-500 mb-1.5">{t('clipboardStatus.fileList')}</div>
                                     <div 
                                         className="bg-[#1e1e1e] rounded p-2 max-h-[100px] overflow-y-auto"
                                         style={{
@@ -229,8 +231,8 @@ function ClipboardStatus() {
 
                                 {/* 统计信息 */}
                                 <div className="flex gap-4 text-xs text-gray-500 pt-1 border-t border-[#3d3d3d] mt-1">
-                                    <span>📄 文件：{files.filter(f => !f.isDirectory).length} 个</span>
-                                    <span>📁 文件夹：{files.filter(f => f.isDirectory).length} 个</span>
+                                    <span>{t('clipboardStatus.filesCount', { count: files.filter(f => !f.isDirectory).length })}</span>
+                                    <span>{t('clipboardStatus.foldersCount', { count: files.filter(f => f.isDirectory).length })}</span>
                                 </div>
                             </div>
                         )}
@@ -243,7 +245,7 @@ function ClipboardStatus() {
                                 onClick={handleClear}
                                 className="flex-1 px-3 py-1.5 text-sm bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 rounded transition-colors"
                             >
-                                取消复制剪切状态
+                                {t('clipboardStatus.cancel')}
                             </button>
                         </div>
                     )}

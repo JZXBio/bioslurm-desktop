@@ -12,7 +12,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { readJson, writeJsonAtomic, appendLine } = require('./lib/fsx');
 
-const VERSION = '1.12.17';
+const VERSION = '1.56.0';
 
 function arg(name) {
     const index = process.argv.indexOf(`--${name}`);
@@ -186,7 +186,7 @@ function handleCommand(fileName) {
             exitCode: null,
             signal: 'SIGTERM',
             pid: entry?.child?.pid || null,
-            error: '已取消',
+            error: 'Cancelled',
             startedAt: entry?.startedAt || null,
             finishedAt: Date.now(),
             stdoutPath: entry?.stdoutPath || '',

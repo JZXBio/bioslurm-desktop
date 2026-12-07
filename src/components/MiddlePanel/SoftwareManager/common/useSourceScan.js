@@ -7,6 +7,7 @@ export function useSourceScan(source, { active = true } = {}) {
     const pathConfig = useServerUserSoftwareStore((s) => s.pathConfig[source]);
     const loadPathConfig = useServerUserSoftwareStore((s) => s.loadPathConfig);
     const scan = useServerUserSoftwareStore((s) => s.scan);
+    const loadSourceCache = useServerUserSoftwareStore((s) => s.loadSourceCache);
     const addPath = useServerUserSoftwareStore((s) => s.addPath);
     const removePath = useServerUserSoftwareStore((s) => s.removePath);
 
@@ -17,10 +18,13 @@ export function useSourceScan(source, { active = true } = {}) {
         (async () => {
             await loadPathConfig(source);
             const scanned = useServerUserSoftwareStore.getState().data?.[source]?.scanned;
-            if (!cancelled && !scanned) await scan(source);
+            if (!cancelled && !scanned) {
+                const cached = await loadSourceCache(source);
+                if (!cancelled && !cached) await scan(source);
+            }
         })();
         return () => { cancelled = true; };
-    }, [source, active, loadPathConfig, scan]);
+    }, [source, active, loadPathConfig, scan, loadSourceCache]);
 
     const refresh = useCallback(() => {
         scan(source);

@@ -1,5 +1,6 @@
 // src/components/Transfer/PanelTitleBar.jsx
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { TransferIcon } from '../icons/Function';
 import { FileTransferHistoryIcon } from '../icons/Navigate';
 
@@ -18,6 +19,7 @@ function PanelTitleBar({
     onClose,
     titleBarHeight = 40,
 }) {
+    const { t } = useTranslation();
     const queueBtnBg = queueOpen ? '#4a90d9' : '#3d3d3d';
     const queueBtnText = queueOpen ? '#ffffff' : '#d0d0d0';
 
@@ -38,11 +40,11 @@ function PanelTitleBar({
             }}
             onMouseDown={onTitleBarMouseDown}
             onDoubleClick={onTitleBarDoubleClick}
-            title={isMaximized ? '双击还原' : '双击最大化'}
+            title={isMaximized ? t('transferChrome.doubleRestore') : t('transferChrome.doubleMaximize')}
         >
             <div className="flex items-center gap-2">
                 <TransferIcon className="w-4 h-4" />
-                <span className="text-sm font-semibold text-gray-300">文件传输</span>
+                <span className="text-sm font-semibold text-gray-300">{t('transferChrome.title')}</span>
             </div>
 
             <div className="flex items-center gap-1">
@@ -57,10 +59,10 @@ function PanelTitleBar({
                             ? 'bg-white/15 text-white'
                             : 'text-[#b8b8b8] hover:text-white hover:bg-white/10'
                     }`}
-                    title={historyOpen ? '关闭传输历史' : '传输历史'}
+                    title={historyOpen ? t('transferChrome.closeHistory') : t('transferChrome.history')}
                 >
                     <FileTransferHistoryIcon className="w-3 h-3" />
-                    <span>传输历史</span>
+                    <span>{t('transferChrome.history')}</span>
                 </button>
 
                 {/* 🔥 组合按钮：左三角 = 队列最大化，右队列 = 显隐队列 */}
@@ -89,8 +91,8 @@ function PanelTitleBar({
                         }}
                         title={
                             !triEnabled
-                                ? '请先显示队列'
-                                : (panesCollapsed ? '还原文件面板' : '最大化队列')
+                                ? t('transferChrome.showQueueFirst')
+                                : (panesCollapsed ? t('transferChrome.restorePanes') : t('transferChrome.maximizeQueue'))
                         }
                     >
                         <svg
@@ -117,14 +119,14 @@ function PanelTitleBar({
                             borderTopRightRadius: '4px',
                             borderBottomRightRadius: '4px',
                         }}
-                        title={queueOpen ? '隐藏队列' : '显示队列'}
+                        title={queueOpen ? t('transferChrome.hideQueue') : t('transferChrome.showQueue')}
                     >
                         <svg viewBox="0 0 1024 1024" className="w-3 h-3 flex-shrink-0" aria-hidden="true">
                             <path d="M64 430.72h896v160H64v-160z m0 224.64v160.768h661.12c129.216 0 234.88-28.608 234.88-157.76v-3.008H64z m0-447.552h896V366.08H64V207.808z" fill="currentColor" />
                             <path d="M64 655.36v160.768h661.12c129.216 0 234.88-28.608 234.88-157.76v-3.008H64z" fill="currentColor" opacity="0.7" />
                             <path d="M64 430.72h896v160H64v-160z m0-222.912h896V366.08H64V207.808z" fill="currentColor" opacity="0.85" />
                         </svg>
-                        <span>队列</span>
+                        <span>{t('transferChrome.queue')}</span>
                         {activeTaskCount > 0 && (
                             <span
                                 className="px-1 rounded leading-none"
@@ -149,7 +151,7 @@ function PanelTitleBar({
                     onDoubleClick={(e) => e.stopPropagation()}
                     className="w-6 h-6 flex items-center justify-center rounded
                                hover:bg-[#3d3d3d] text-gray-400 hover:text-white transition-colors"
-                    title={isMaximized ? '还原' : '最大化'}
+                    title={isMaximized ? t('transferChrome.restore') : t('transferChrome.maximize')}
                 >
                     {isMaximized ? (
                         <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
@@ -170,7 +172,7 @@ function PanelTitleBar({
                     onDoubleClick={(e) => e.stopPropagation()}
                     className="w-6 h-6 flex items-center justify-center rounded
                                hover:bg-[#3d3d3d] text-gray-400 hover:text-white transition-colors"
-                    title="隐藏"
+                    title={t('transferChrome.hide')}
                 >
                     ✕
                 </button>

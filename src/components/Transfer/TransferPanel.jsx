@@ -1,5 +1,6 @@
 // src/components/Transfer/TransferPanel.jsx
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import useTransferStore from '../../store/transferStore';
 import { TransferDialogRootContext } from './dialogs/DialogRoot';
 import { DialogConfirmHost } from './dialogs/DialogConfirm';
@@ -64,6 +65,7 @@ function TransferPanel({
     openIntent,
     onIntentConsumed,
 }) {
+    const { t } = useTranslation();
     // ---------- 本地 ----------
     const [localPath, setLocalPath] = useState('');
     const [localFiles, setLocalFiles] = useState([]);
@@ -160,10 +162,10 @@ function TransferPanel({
         const totalFiles = Number(plan?.totalFiles) || 0;
         if (totalFiles <= 1000) return true;
         return confirm({
-            title: '传输文件数量过多',
-            message: `本次将传输 ${totalFiles} 个文件。\n\n文件数量过多会明显增加传输和校验时间，建议先将目录打包成压缩包后再传输。\n\n确定仍要继续吗？`,
-            confirmText: '仍然继续',
-            cancelText: '取消并打包',
+            title: t('transferPanel.tooManyTitle'),
+            message: t('transferPanel.tooManyMessage', { total: totalFiles }),
+            confirmText: t('transferPanel.keepGoing'),
+            cancelText: t('transferPanel.cancelAndPack'),
             danger: false,
         });
     }, [confirm]);
@@ -385,12 +387,12 @@ function TransferPanel({
                     (async () => {
                         const names = filesToDelete.map(f => f.name).join('、');
                         const ok = await confirm({
-                            title: '删除本地文件',
+                            title: t('transferPanel.deleteLocalTitle'),
                             message: filesToDelete.length === 1
-                                ? `确定要删除 "${filesToDelete[0].name}" 吗？\n\n此操作会移入回收站（本地）。`
-                                : `确定要删除以下 ${filesToDelete.length} 项吗？\n\n${names}\n\n此操作会移入回收站（本地）。`,
-                            confirmText: '删除',
-                            cancelText: '取消',
+                                ? t('transferPanel.deleteLocalOne', { name: filesToDelete[0].name })
+                                : t('transferPanel.deleteLocalMany', { count: filesToDelete.length, names }),
+                            confirmText: t('transferPanel.delete'),
+                            cancelText: t('transferPanel.cancel'),
                             danger: true,
                         });
                         if (!ok) return;
@@ -406,12 +408,12 @@ function TransferPanel({
                     (async () => {
                         const names = filesToDelete.map(f => f.name).join('、');
                         const ok = await confirm({
-                            title: '删除远端文件',
+                            title: t('transferPanel.deleteRemoteTitle'),
                             message: filesToDelete.length === 1
-                                ? `确定要删除远端 "${filesToDelete[0].name}" 吗？\n\n⚠️ 远端删除不可恢复！`
-                                : `确定要删除远端以下 ${filesToDelete.length} 项吗？\n\n${names}\n\n⚠️ 远端删除不可恢复！`,
-                            confirmText: '删除',
-                            cancelText: '取消',
+                                ? t('transferPanel.deleteRemoteOne', { name: filesToDelete[0].name })
+                                : t('transferPanel.deleteRemoteMany', { count: filesToDelete.length, names }),
+                            confirmText: t('transferPanel.delete'),
+                            cancelText: t('transferPanel.cancel'),
                             danger: true,
                         });
                         if (!ok) return;
@@ -1114,7 +1116,7 @@ function TransferPanel({
     // 新建文件夹
     // ============================================================
     const handleLocalNewFolder = useCallback(() => {
-        if (!localPath) { toast.warning('请先进入某个磁盘或目录'); return; }
+        if (!localPath) { toast.warning(t('transferPanel.enterDisk')); return; }
         setLocalSelected([]);
         setLocalEditingNew(true);
     }, [localPath, toast]);
@@ -1141,7 +1143,7 @@ function TransferPanel({
             if (listRes.success) {
                 const exists = (listRes.files || []).some((f) => f.name === name);
                 if (exists) {
-                    toast.warning(`"${name}" 已存在`);
+                    toast.warning(t('transferPanel.exists', { name }));
                     loadLocal(localPath);
                     return;
                 }
@@ -1157,7 +1159,7 @@ function TransferPanel({
                 if (created) setLocalSelected([created.id]);
             }
         } else {
-            toast.error(`新建文件夹失败：${res.error || '未知错误'}`);
+            toast.error(t('transferPanel.newFolderFailed', { error: res.error || t('transferPanel.unknownError') }));
             loadLocal(localPath);
         }
     }, [localPath, loadLocal, toast]);
@@ -1173,7 +1175,7 @@ function TransferPanel({
                 `test -e ${shellQuote(fullPath)} && echo "exists" || echo "not exists"`
             );
             if ((checkRes.stdout || '').trim() === 'exists') {
-                toast.warning(`"${name}" 已存在`);
+                toast.warning(t('transferPanel.exists', { name }));
                 loadRemote(remotePath);
                 return;
             }
@@ -1196,7 +1198,7 @@ function TransferPanel({
                 if (created) setRemoteSelected([created.id]);
             }
         } else {
-            toast.error(`新建文件夹失败：${stderrText || '未知错误'}`);
+            toast.error(t('transferPanel.newFolderFailed', { error: stderrText || t('transferPanel.unknownError') }));
             loadRemote(remotePath);
         }
     }, [remotePath, loadRemote, toast]);
@@ -1217,7 +1219,7 @@ function TransferPanel({
             const listRes = await window.electronAPI.localFsList(parent);
             if (listRes.success) {
                 const exists = (listRes.files || []).some((f) => f.name === newName);
-                if (exists) { toast.warning(`"${newName}" 已存在`); return; }
+                if (exists) { toast.warning(t('transferPanel.exists', { name: newName })); return; }
             }
         } catch (e) {}
 
@@ -1226,7 +1228,7 @@ function TransferPanel({
             await loadLocal(localPath);
             setLocalSelected([newPath]);
         } else {
-            toast.error(`重命名失败：${res.error || '未知错误'}`);
+            toast.error(t('transferPanel.renameFailed', { error: res.error || t('transferPanel.unknownError') }));
         }
     }, [localPath, loadLocal, toast]);
 
@@ -1243,7 +1245,7 @@ function TransferPanel({
                 `test -e ${shellQuote(newPath)} && echo "exists" || echo "not exists"`
             );
             if ((checkRes.stdout || '').trim() === 'exists') {
-                toast.warning(`"${newName}" 已存在`);
+                toast.warning(t('transferPanel.exists', { name: newName }));
                 return;
             }
         } catch (e) {}
@@ -1257,7 +1259,7 @@ function TransferPanel({
             await loadRemote(remotePath);
             setRemoteSelected([newPath]);
         } else {
-            toast.error(`重命名失败：${stderrText || '未知错误'}`);
+            toast.error(t('transferPanel.renameFailed', { error: stderrText || t('transferPanel.unknownError') }));
         }
     }, [remotePath, loadRemote, toast]);
 
@@ -1272,7 +1274,7 @@ function TransferPanel({
             setLocalSelected([]);
         } else {
             const firstErr = res.results?.find((r) => !r.success)?.error;
-            toast.error(`删除失败：${firstErr || res.error || '未知错误'}`);
+            toast.error(t('transferPanel.deleteFailed', { error: firstErr || res.error || t('transferPanel.unknownError') }));
         }
     }, [localPath, loadLocal, toast]);
 
@@ -1289,7 +1291,7 @@ function TransferPanel({
             await loadRemote(remotePath);
             setRemoteSelected([]);
         } else {
-            toast.error(`删除失败：${stderrText || '未知错误'}`);
+            toast.error(t('transferPanel.deleteFailed', { error: stderrText || t('transferPanel.unknownError') }));
         }
     }, [remotePath, loadRemote, toast]);
 
@@ -1311,9 +1313,9 @@ function TransferPanel({
     }, []);
 
     const handleUpload = useCallback(async () => {
-        if (localSelected.length === 0) { toast.warning('请先选择要上传的文件'); return; }
-        if (!localPath) { toast.warning('请先进入某个本地目录'); return; }
-        if (!sshConnected) { toast.error('未连接到服务器'); return; }
+        if (localSelected.length === 0) { toast.warning(t('transferPanel.selectUpload')); return; }
+        if (!localPath) { toast.warning(t('transferPanel.enterLocalDir')); return; }
+        if (!sshConnected) { toast.error(t('transferPanel.notConnected')); return; }
 
         const filesToUpload = localFiles.filter((f) => localSelected.includes(f.id));
 
@@ -1359,8 +1361,8 @@ function TransferPanel({
         }
         if (skippedFiles.length > 0) {
             const first = skippedFiles[0].name;
-            const suffix = skippedFiles.length > 1 ? ` 等 ${skippedFiles.length} 个文件` : '';
-            toast.warning(`「${first}」${suffix}的远程目标正在被其他任务传输，已跳过`);
+            const suffix = skippedFiles.length > 1 ? t('transferPanel.skippedSuffix', { count: skippedFiles.length }) : '';
+            toast.warning(t('transferPanel.skippedBusy', { first, suffix }));
         }
         if (uploadFiles.length === 0) return;
 
@@ -1377,7 +1379,7 @@ function TransferPanel({
             const conflictNames = new Set(conflicts);
             uploadFiles = uploadFiles.filter((file) => !conflictNames.has(file.name));
             if (uploadFiles.length === 0) {
-                toast.info('已跳过全部同名文件，未创建传输任务');
+                toast.info(t('transferPanel.skippedAllSame'));
                 return;
             }
         }
@@ -1391,7 +1393,7 @@ function TransferPanel({
             verify: true,
         });
 
-        if (!plan.success) { toast.error(`规划失败: ${plan.error}`); return; }
+        if (!plan.success) { toast.error(t('transferPanel.planFailed', { error: plan.error })); return; }
         if (!(await confirmLargeTransfer(plan))) return;
 
         addTaskWithId(taskId, {
@@ -1412,9 +1414,9 @@ function TransferPanel({
     ]);
 
     const handleDownload = useCallback(async () => {
-        if (remoteSelected.length === 0) { toast.warning('请先选择要下载的文件'); return; }
-        if (!sshConnected) { toast.error('未连接到服务器'); return; }
-        if (!localPath) { toast.warning('请先进入某个本地目录'); return; }
+        if (remoteSelected.length === 0) { toast.warning(t('transferPanel.selectDownload')); return; }
+        if (!sshConnected) { toast.error(t('transferPanel.notConnected')); return; }
+        if (!localPath) { toast.warning(t('transferPanel.enterLocalDir')); return; }
 
         const filesToDownload = remoteFiles.filter((f) => remoteSelected.includes(f.id));
         const conflicts = [];
@@ -1444,7 +1446,7 @@ function TransferPanel({
             verify: true,
         });
 
-        if (!plan.success) { toast.error(`规划失败: ${plan.error}`); return; }
+        if (!plan.success) { toast.error(t('transferPanel.planFailed', { error: plan.error })); return; }
         if (!(await confirmLargeTransfer(plan))) return;
 
         addTaskWithId(taskId, {
@@ -1492,9 +1494,9 @@ function TransferPanel({
 
     const remoteShortcuts = remoteHomeDir
         ? [
-            { key: 'home', name: '家', icon: '🏠', path: remoteHomeDir },
-            { key: 'root', name: '根目录', icon: '📁', path: '/' },
-            { key: 'tmp', name: '临时目录', icon: '🗂️', path: '/tmp' },
+            { key: 'home', name: t('transferPanel.home'), icon: '🏠', path: remoteHomeDir },
+            { key: 'root', name: t('transferPanel.root'), icon: '📁', path: '/' },
+            { key: 'tmp', name: t('transferPanel.tmp'), icon: '🗂️', path: '/tmp' },
         ]
         : [];
 
@@ -1625,7 +1627,7 @@ function TransferPanel({
                         onMouseDown={handleResizeMouseDown}
                         className="absolute bottom-0 right-0 w-4 h-4 z-10"
                         style={{ cursor: 'nwse-resize', borderBottomRightRadius: '8px' }}
-                        title="拖拽调整大小"
+                        title={t('transferPanel.resize')}
                     >
                         <svg
                             viewBox="0 0 16 16"

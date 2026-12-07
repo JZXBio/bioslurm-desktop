@@ -1,5 +1,6 @@
 // src/store/transferDialogStore.js
 import { create } from 'zustand';
+import i18n from '../i18n';
 
 let nextToastId = 1;
 let nextConfirmId = 1;
@@ -29,10 +30,10 @@ const useTransferDialogStore = create((set, get) => ({
             set({
                 confirmState: {
                     id,
-                    title: options.title || '确认操作',
+                    title: options.title || i18n.t('miscUi.confirm'),
                     message: options.message || '',
-                    confirmText: options.confirmText || '确认',
-                    cancelText: options.cancelText || '取消',
+                    confirmText: options.confirmText || i18n.t('miscUi.ok'),
+                    cancelText: options.cancelText || i18n.t('miscUi.cancel'),
                     danger: !!options.danger,
                     resolve,
                 },

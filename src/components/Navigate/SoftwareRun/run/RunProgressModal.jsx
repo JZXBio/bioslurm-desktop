@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../../i18n';
 import ConfirmDialog from '../../SoftwareBase/shared/ConfirmDialog';
 import { FolderIcon } from '../../../icons/FileTypes';
 import { NewFileIcon } from '../../../icons/ContextMenu';
+import { SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon, RouteSplitIcon, RouteMergeIcon } from '../../../icons/Navigate';
+import { WarningIcon } from '../../../icons/System';
+
+function localizeLogicalPath(value, translate) {
+    const text = String(value || '');
+    const match = text.match(/^merge\s*\/\s*/i);
+    if (match) return `${translate('statusCodes.mergePrefix')} / ${text.slice(match[0].length)}`;
+    return text;
+}
+
 
 function ExternalFileManagerIcon({ className = 'w-4 h-4' }) {
     return (
@@ -11,21 +23,10 @@ function ExternalFileManagerIcon({ className = 'w-4 h-4' }) {
     );
 }
 
-const STATUS_LABEL = {
-    queued: '排队',
-    preparing: '准备中',
-    running: '运行中',
-    pausing: '暂停中',
-    paused: '已暂停',
-    resuming: '恢复中',
-    canceling: '取消中',
-    canceled: '已取消',
-    completed: '已完成',
-    failed: '失败',
-    unknown: '连接中断',
-    starting: '启动中',
-    pending: '待执行',
-    skipped: '跳过',
+const STATUS_KEY = {
+    queued: 'queued', preparing: 'preparing', running: 'running', pausing: 'pausing', paused: 'paused',
+    resuming: 'resuming', canceling: 'canceling', canceled: 'canceled', completed: 'completed', failed: 'failed',
+    unknown: 'unknown', starting: 'starting', pending: 'pending', skipped: 'skipped', deleted: 'deleted',
 };
 
 const STATUS_CLASS = {
@@ -34,25 +35,366 @@ const STATUS_CLASS = {
     completed: 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]',
     failed: 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]',
     canceled: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]',
+    deleted: 'bg-[#f2f2f2] text-[#999] border-[#e0e0e0] line-through',
     paused: 'bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]',
     pending: 'bg-[#f5f5f5] text-[#888] border-[#e5e5e5]',
     skipped: 'bg-[#f7f7f7] text-[#999] border-[#e8e8e8]',
 };
 
+const HIDDEN_STEP_FILES = ['step.json', 'inputs.json', 'children.json', 'flow.json'];
+
 const TASK_AUX_FILES = [
-    { name: 'cmd.sh', label: '命令', description: '任务实际执行脚本', group: 'shell' },
-    { name: 'stdout.log', label: 'stdout', description: '标准输出日志', group: 'shell' },
-    { name: 'stderr.log', label: 'stderr', description: '标准错误输出', group: 'shell' },
-    { name: 'placeholders.json', label: '占位符', description: '任务占位符最终值', group: 'flow' },
-    { name: 'status.json', label: '状态', description: '任务状态和退出码', group: 'flow' },
-    { name: 'outputs.json', label: '输出映射', description: '分支、汇合、参数解析器的输出映射；普通命令不生成', group: 'flow' },
+    { name: 'cmd.sh', labelKey: 'runProgressFiles.aux.cmdLabel', descKey: 'runProgressFiles.aux.cmdDesc', group: 'shell' },
+    { name: 'stdout.log', label: 'stdout', descKey: 'runProgressFiles.aux.stdoutDesc', group: 'shell' },
+    { name: 'stderr.log', label: 'stderr', descKey: 'runProgressFiles.aux.stderrDesc', group: 'shell' },
+    { name: 'placeholders.json', labelKey: 'runProgressFiles.aux.placeholdersLabel', descKey: 'runProgressFiles.aux.placeholdersDesc', group: 'flow' },
+    { name: 'status.json', labelKey: 'runProgressFiles.aux.statusLabel', descKey: 'runProgressFiles.aux.statusDesc', group: 'flow' },
+    { name: 'outputs.json', labelKey: 'runProgressFiles.aux.outputsLabel', descKey: 'runProgressFiles.aux.outputsDesc', group: 'flow' },
+    { name: 'decision.json', labelKey: 'runProgressFiles.decisionLabel', group: 'detail' },
 ];
 
+
+function buildParentTaskTree(tasks, translate) {
+    const nodes = new Map();
+    for (const task of tasks) {
+        const label = task.kind === 'flow'
+            ? (task.flowName || String(task.logical_path || '').split(' / ').filter(Boolean).pop() || task.node_id || task.id)
+            : String(task.logical_path || task.node_id || '').split(' / ').filter(Boolean).pop() || task.node_id || task.id;
+        nodes.set(task.task_key, {
+            key: task.task_key,
+            label,
+            task,
+            tasks: task.kind === 'flow' ? [] : [task],
+            children: [],
+        });
+    }
+    const roots = [];
+    for (const node of nodes.values()) {
+        const parent = node.task.parentTaskKey ? nodes.get(node.task.parentTaskKey) : null;
+        if (parent) parent.children.push(node);
+        else roots.push(node);
+    }
+    const countTasks = (node) => node.tasks.length + node.children.reduce((sum, child) => sum + countTasks(child), 0);
+    const aggregateStatus = (node) => {
+        const statuses = [
+            ...node.tasks.map((task) => task.status),
+            ...node.children.map((child) => child.status),
+        ].filter(Boolean);
+        if (node.task?.kind === 'flow' && node.task.status) return node.task.status;
+        if (statuses.includes('failed')) return 'failed';
+        if (statuses.some((status) => status === 'running' || status === 'starting')) return 'running';
+        if (statuses.length > 0 && statuses.every((status) => ['completed', 'skipped'].includes(status))) return 'completed';
+        if (statuses.includes('canceled')) return 'canceled';
+        return 'pending';
+    };
+    const assign = (items) => {
+        for (const node of items) {
+            assign(node.children);
+            node.count = countTasks(node);
+            node.status = aggregateStatus(node);
+        }
+    };
+    assign(roots);
+    return roots;
+}
+
+function buildLogicalTaskTree(tasks, translate) {
+    if ((tasks || []).some((task) => task.kind === 'flow')) {
+        return buildParentTaskTree(tasks, translate);
+    }
+    const roots = [];
+    for (const task of tasks) {
+        const raw = String(task.logical_path || task.node_id || '').trim();
+        const parts = raw.split(' / ').filter(Boolean);
+        if (!parts.length) parts.push(raw || task.id);
+        let level = roots;
+        let key = '';
+        parts.forEach((segment, index) => {
+            key = key ? `${key} / ${segment}` : segment;
+            const label = index === 0 && segment.toLowerCase() === 'merge'
+                ? translate('statusCodes.mergePrefix')
+                : segment;
+            let node = level.find((item) => item.key === key);
+            if (!node) {
+                node = { key, label, tasks: [], children: [] };
+                level.push(node);
+            }
+            if (index === parts.length - 1) node.tasks.push(task);
+            level = node.children;
+        });
+    }
+    const countTasks = (node) => node.tasks.length + node.children.reduce((sum, child) => sum + countTasks(child), 0);
+    const aggregateStatus = (node) => {
+        const statuses = [
+            ...node.tasks.map((task) => task.status),
+            ...node.children.map((child) => child.status),
+        ].filter(Boolean);
+        if (statuses.includes('failed')) return 'failed';
+        if (statuses.some((status) => status === 'running' || status === 'starting')) return 'running';
+        if (statuses.length > 0 && statuses.every((status) => ['completed', 'skipped'].includes(status))) return 'completed';
+        if (statuses.includes('canceled')) return 'canceled';
+        return 'pending';
+    };
+    const assignCounts = (nodes) => {
+        for (const node of nodes) {
+            assignCounts(node.children);
+            node.count = countTasks(node);
+            node.status = aggregateStatus(node);
+        }
+    };
+    assignCounts(roots);
+    return roots;
+}
+
+function flattenLogicalTaskTree(nodes, collapsedPaths) {
+    const rows = [];
+    const walk = (items, depth) => {
+        for (const node of items) {
+            if (node.children.length > 0) {
+                rows.push({ type: 'group', key: node.key, label: node.label, depth, count: node.count, status: node.status, task: node.task || null });
+                if (collapsedPaths.has(node.key)) continue;
+            }
+            for (const task of node.tasks) {
+                rows.push({ type: 'task', task, label: node.label, depth: node.children.length > 0 ? depth + 1 : depth });
+            }
+            if (node.children.length > 0) walk(node.children, depth + 1);
+        }
+    };
+    walk(nodes, 0);
+    return rows;
+}
+
 function Badge({ status }) {
+    const { t } = useTranslation();
     return (
         <span className={`inline-flex px-1.5 py-[1px] rounded border text-[11px] whitespace-nowrap ${STATUS_CLASS[status] || STATUS_CLASS.pending}`}>
-            {STATUS_LABEL[status] || status}
+            {STATUS_KEY[status] ? t(`runProgress.statuses.${STATUS_KEY[status]}`) : status}
         </span>
+    );
+}
+
+
+
+function truncateSummary(value, max = 90) {
+    const text = String(value || '').replace(/\s+/g, ' ').trim();
+    return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function lastNonEmptyLine(text) {
+    const lines = String(text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    return lines.length ? lines[lines.length - 1] : '';
+}
+
+function summarizePlaceholders(text) {
+    try {
+        const data = JSON.parse(String(text || ''));
+        const pairs = Array.isArray(data)
+            ? data.map((item) => [item?.name ?? item?.key ?? '', item?.value ?? item?.text ?? ''])
+            : Object.entries(data || {});
+        if (!pairs.length) return '-';
+        const shown = pairs.slice(0, 3).map(([name, value]) => {
+            const valueText = value && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
+            return truncateSummary(`${name}=${valueText}`, 36);
+        }).filter(Boolean);
+        const extra = pairs.length > 3 ? ` +${pairs.length - 3}` : '';
+        return truncateSummary(shown.join('  ') + extra, 100) || '-';
+    } catch {
+        return truncateSummary(lastNonEmptyLine(text)) || '-';
+    }
+}
+
+function summarizeOutputs(text) {
+    try {
+        const data = JSON.parse(String(text || ''));
+        const entries = Array.isArray(data)
+            ? data.map((value, index) => [String(index + 1), value])
+            : Object.entries(data || {});
+        if (!entries.length) return '-';
+        const shown = entries.slice(0, 2).map(([key, value]) => {
+            const valueText = value && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
+            return truncateSummary(`${key}: ${valueText}`, 42);
+        });
+        return truncateSummary(`${entries.length} · ${shown.join('  ')}`, 100) || '-';
+    } catch {
+        return truncateSummary(lastNonEmptyLine(text)) || '-';
+    }
+}
+
+function parseAuxFiles(text) {
+    const sections = {};
+    let current = '';
+    for (const line of String(text || '').split(/\r?\n/)) {
+        const marker = line.match(/^@@BIOSLURM_FILE:(.+)$/);
+        if (marker) {
+            current = marker[1].trim();
+            sections[current] = '';
+            continue;
+        }
+        if (current) sections[current] += `${line}\n`;
+    }
+    return sections;
+}
+
+
+
+function buildTaskFallbackSummary(task, splitTask) {
+    if (!task) return null;
+    const hasStarted = !!task.started_at
+        || !!task.finished_at
+        || task.exit_code != null
+        || ['running', 'starting', 'completed', 'failed', 'canceled'].includes(task.status);
+    if (!hasStarted) return null;
+    const branchNo = Number(task.branch_no) || Number(splitTask?.branch_no) || 0;
+    const branchValue = String(task.branch_value || splitTask?.branch_value || '');
+    let decision = null;
+    if (task.kind === 'branch' && branchNo > 0) {
+        decision = { kind: 'branch', branchNo, value: branchValue, matched: true, judgment: null };
+    } else if (task.kind === 'merge') {
+        decision = { kind: 'merge', active: task.status === 'completed', branchNo, value: branchValue };
+    } else if (task.kind === 'extractor') {
+        decision = { kind: 'extractor', sourceKey: '', sourcePreview: branchValue, outputCount: 0, outputs: {} };
+    }
+    return {
+        status: task.status || '',
+        startedAt: task.started_at,
+        finishedAt: task.finished_at,
+        attempt: task.attempt,
+        pid: null,
+        exitCode: task.exit_code ?? null,
+        error: task.error || '',
+        decision,
+    };
+}
+
+function summarizeCommand(command, auxFiles) {
+    const lines = String(auxFiles?.['cmd.sh'] || '').split(/\r?\n/).map((line) => line.trim());
+    const actual = lines.find((line) => line
+        && !line.startsWith('#')
+        && !/^set\s+[-+]/.test(line)
+        && !/^shopt\b/.test(line)
+        && !/^export\b/.test(line)
+        && !/^source\b/.test(line)
+        && !/^\.\s/.test(line)
+        && !/^ulimit\b/.test(line)
+        && !/^cd\b/.test(line)
+        && !/^SBATCH/i.test(line));
+    return actual ? truncateSummary(actual, 140) : '';
+}
+
+function buildDecisionRows(decision, translate) {
+    if (!decision || typeof decision !== 'object') return [];
+    if (decision.kind === 'branch') {
+        const judgment = decision.judgment;
+        const condition = judgment
+            ? [judgment.note, judgment.mode, judgment.value, judgment.expr].filter(Boolean).join(' · ') || '-'
+            : translate('runProgressFiles.decisionDefault');
+        return [
+            [translate('runProgressFiles.decisionSource'), decision.sourceKey || '-'],
+            [translate('runProgressFiles.decisionValue'), truncateSummary(decision.value || '', 140) || '-'],
+            [translate('runProgressFiles.decisionCondition'), truncateSummary(condition, 140)],
+            [translate('runProgressFiles.decisionResult'), translate('runProgressExtra.selectedRoute', { branch: decision.branchNo || 1 })],
+        ];
+    }
+    if (decision.kind === 'extractor') {
+        const outputs = decision.outputs && typeof decision.outputs === 'object' ? decision.outputs : {};
+        const pairs = Object.entries(outputs).slice(0, 3)
+            .map(([key, value]) => truncateSummary(`${key}=${value}`, 42))
+            .filter(Boolean);
+        const count = Number(decision.outputCount) || Object.keys(outputs).length;
+        return [
+            [translate('runProgressFiles.decisionSource'), decision.sourceKey || '-'],
+            [translate('runProgressFiles.decisionValue'), truncateSummary(decision.sourcePreview || '', 140) || '-'],
+            [translate('runProgressFiles.decisionOutputs'), truncateSummary(`${count} · ${pairs.join('  ')}`, 160) || '-'],
+        ];
+    }
+    if (decision.kind === 'merge') {
+        return [
+            [
+                translate('runProgressFiles.decisionResult'),
+                decision.active
+                    ? translate('runProgressExtra.mergedRoute', { branch: decision.branchNo || '-' })
+                    : translate('runProgressFiles.decisionSkipped'),
+            ],
+            [translate('runProgressFiles.decisionValue'), truncateSummary(decision.value || '', 140) || '-'],
+        ];
+    }
+    return [];
+}
+
+function StatusSummaryTable({ summary, loading, auxFiles, auxLoading, command }) {
+    const { t } = useTranslation();
+    if (loading && !summary) {
+        return <div className="p-2 text-[11px] text-[#999]">{t('runProgressFiles.loading')}</div>;
+    }
+    if (!summary) {
+        return <div className="p-2 text-[11px] text-[#aaa]">{t('runProgressFiles.statusSummaryEmpty')}</div>;
+    }
+    return (
+        <div className="p-2">
+            <div className="mb-1 text-[11px] font-medium text-[#666]">{t('runProgressFiles.summaryTab')}</div>
+            <table className="border-collapse text-[11px] leading-5 text-[#333]">
+                <tbody>
+                    <tr>
+                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">{t('runProgressFiles.table.startTime')}</th>
+                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{formatStageTime(summary.startedAt)}</td>
+                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">{t('runProgressFiles.table.exitCode')}</th>
+                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{summary.exitCode ?? '-'}</td>
+                    </tr>
+                    <tr>
+                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">{t('runProgressFiles.table.finishTime')}</th>
+                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{formatStageTime(summary.finishedAt)}</td>
+                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">{t('runProgressFiles.table.attempts')}</th>
+                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{summary.attempt ?? '-'}</td>
+                    </tr>
+                    <tr>
+                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">{t('runProgressFiles.table.duration')}</th>
+                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{formatStageDuration(summary.startedAt, summary.finishedAt)}</td>
+                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">PID</th>
+                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{summary.pid ?? '-'}</td>
+                    </tr>
+                </tbody>
+            </table>
+            {summary.decision && (
+                <div className="mt-2 border-t border-[#eee] pt-1.5">
+                    <div className="mb-1 text-[11px] font-medium text-[#666]">{t('runProgressFiles.decisionTitle')}</div>
+                    <div className="space-y-1 text-[11px] leading-5">
+                        {buildDecisionRows(summary.decision, t).filter(([, value]) => value && value !== '-').map(([label, value]) => (
+                            <div key={label} className="flex items-start gap-2">
+                                <span className="w-[52px] shrink-0 text-[#888]">{label}</span>
+                                <span className="min-w-0 flex-1 truncate text-[#555]" title={value}>{value}</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+            {(auxLoading || auxFiles) && (
+                <div className="mt-1.5 border-t border-[#eee] pt-1.5 space-y-1 text-[11px] leading-5">
+                    {auxLoading && !auxFiles ? (
+                        <div className="text-[#999]">{t('runProgressFiles.loading')}</div>
+                    ) : (
+                        [
+                            [t('runProgressFiles.aux.cmdLabel'), summarizeCommand(command, auxFiles)],
+                            ['stdout', truncateSummary(lastNonEmptyLine(auxFiles?.['stdout.log'] || ''))],
+                            ['stderr', truncateSummary(lastNonEmptyLine(auxFiles?.['stderr.log'] || ''))],
+                            [t('runProgressFiles.aux.placeholdersLabel'), summarizePlaceholders(auxFiles?.['placeholders.json'] || '')],
+                            [t('runProgressFiles.table.status'), summary.status ? t(`runProgress.statuses.${STATUS_KEY[summary.status] || 'unknown'}`) : ''],
+                            [t('runProgressFiles.aux.outputsLabel'), summarizeOutputs(auxFiles?.['outputs.json'] || '')],
+                        ].filter(([, value]) => value && value !== '-').map(([label, value]) => (
+                            <div key={label} className="flex items-start gap-2">
+                                <span className="w-[52px] shrink-0 text-[#888]">{label}</span>
+                                <span className="min-w-0 flex-1 truncate text-[#555]" title={value}>{value}</span>
+                            </div>
+                        ))
+                    )}
+                </div>
+            )}
+            {summary.error && (
+                <div className="mt-1 flex gap-1 text-[11px] leading-5">
+                    <span className="shrink-0 text-[#888]">{t('runProgressFiles.table.error')}:</span>
+                    <span className="min-w-0 text-[#b03030] whitespace-pre-wrap break-all">{summary.error}</span>
+                </div>
+            )}
+        </div>
     );
 }
 
@@ -62,7 +404,16 @@ function formatStageTime(value) {
     const timestamp = number < 1e12 ? number * 1000 : number;
     const date = new Date(timestamp);
     if (Number.isNaN(date.getTime())) return '-';
-    return date.toLocaleString('zh-CN', { hour12: false });
+    return date.toLocaleString(i18n.language, { hour12: false });
+}
+
+function formatClockTime(value) {
+    const number = Number(value);
+    if (!number) return '-';
+    const timestamp = number < 1e12 ? number * 1000 : number;
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) return '-';
+    return date.toLocaleTimeString(i18n.language, { hour12: false });
 }
 
 function formatStageDuration(startedAt, finishedAt) {
@@ -70,12 +421,12 @@ function formatStageDuration(startedAt, finishedAt) {
     const end = Number(finishedAt);
     if (!start || !end || end < start) return '-';
     const totalSeconds = Math.max(0, Math.round((end - start) / 1000));
-    if (totalSeconds < 60) return `${totalSeconds} 秒`;
+    if (totalSeconds < 60) return i18n.t('runProgressTime.seconds', { count: totalSeconds });
     const minutes = Math.floor(totalSeconds / 60);
     const seconds = totalSeconds % 60;
-    if (minutes < 60) return `${minutes} 分 ${seconds} 秒`;
+    if (minutes < 60) return i18n.t('runProgressTime.minutes', { minutes, seconds });
     const hours = Math.floor(minutes / 60);
-    return `${hours} 小时 ${minutes % 60} 分 ${seconds} 秒`;
+    return i18n.t('runProgressTime.hours', { hours, minutes: minutes % 60, seconds });
 }
 
 function parseStatusSummary(filePreview) {
@@ -92,6 +443,7 @@ function parseStatusSummary(filePreview) {
             pid: data.pid,
             exitCode: data.exitCode ?? data.exit_code,
             error: data.error,
+            decision: data.decision && typeof data.decision === 'object' ? data.decision : null,
         };
     } catch {
         return null;
@@ -129,16 +481,22 @@ function shellQuoteValue(value) {
 }
 
 export default function RunProgressModal({ runId, containerRef, onEditRun, onStartRun, onClean, onClose }) {
+    const { t } = useTranslation();
     const [detail, setDetail] = useState(null);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState('');
     const [expanded, setExpanded] = useState('');
     const [selectedSampleId, setSelectedSampleId] = useState('');
     const [selectedTaskId, setSelectedTaskId] = useState('');
+    const [collapsedLogicalPaths, setCollapsedLogicalPaths] = useState(() => new Set());
     const [contentMode, setContentMode] = useState('logs');
     const [filePreview, setFilePreview] = useState(null);
+    const [taskStatusSummary, setTaskStatusSummary] = useState(null);
+    const [statusSummaryLoading, setStatusSummaryLoading] = useState(false);
+    const [auxFileSummaries, setAuxFileSummaries] = useState(null);
+    const [auxSummariesLoading, setAuxSummariesLoading] = useState(false);
     const [selectedFilePath, setSelectedFilePath] = useState('');
-    const [auxTab, setAuxTab] = useState('shell');
+    const [auxTab, setAuxTab] = useState('summary');
     const [logTask, setLogTask] = useState(null);
     const [logs, setLogs] = useState({ stdout: '', stderr: '' });
     const [logTab, setLogTab] = useState('stdout');
@@ -148,6 +506,15 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     const sampleMenuRef = useRef(null);
     const [taskMenu, setTaskMenu] = useState(null);
     const taskMenuRef = useRef(null);
+    const [flowMenu, setFlowMenu] = useState(null);
+    const flowMenuRef = useRef(null);
+    const [confirmRerunFlow, setConfirmRerunFlow] = useState(null);
+    const [confirmCancelFlow, setConfirmCancelFlow] = useState(null);
+    const [confirmClearTask, setConfirmClearTask] = useState(null);
+    const [confirmReloadPlan, setConfirmReloadPlan] = useState(false);
+    const [confirmDeleteStale, setConfirmDeleteStale] = useState(null);
+    const [reloadingPlan, setReloadingPlan] = useState(false);
+    const [planStatus, setPlanStatus] = useState(null);
     const [contentMenu, setContentMenu] = useState(null);
     const contentMenuRef = useRef(null);
     const previewRef = useRef(null);
@@ -155,21 +522,27 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     const [confirmTerminateSample, setConfirmTerminateSample] = useState(null);
     const [confirmRerunSample, setConfirmRerunSample] = useState(null);
     const [confirmRerunTask, setConfirmRerunTask] = useState(null);
+    const [rerunIncludeDownstream, setRerunIncludeDownstream] = useState(false);
     const [starting, setStarting] = useState(false);
     const [dirBrowse, setDirBrowse] = useState(null);
     const missingDirRef = useRef(new Map());
     const [win, setWin] = useState(() => {
-        const width = typeof window === 'undefined' ? 1000 : Math.min(1000, window.innerWidth - 40);
-        const height = typeof window === 'undefined' ? 650 : Math.min(650, window.innerHeight - 60);
+        const viewportWidth = typeof window === 'undefined' ? 1400 : window.innerWidth;
+        const viewportHeight = typeof window === 'undefined' ? 900 : window.innerHeight;
+        const width = Math.min(1080, Math.max(760, viewportWidth - 40));
+        const height = Math.min(720, Math.max(520, viewportHeight - 60));
+        const shouldMaximize = viewportWidth < 1160;
         return {
-            x: typeof window === 'undefined' ? 40 : Math.max(8, Math.round((window.innerWidth - width) / 2)),
-            y: typeof window === 'undefined' ? 30 : Math.max(8, Math.round((window.innerHeight - height) / 2)),
+            x: shouldMaximize ? 0 : Math.max(8, Math.round((viewportWidth - width) / 2)),
+            y: shouldMaximize ? 0 : Math.max(8, Math.round((viewportHeight - height) / 2)),
             w: width,
             h: height,
-            maximized: false,
+            maximized: shouldMaximize,
         };
     });
     const [restoreWin, setRestoreWin] = useState(null);
+    const modalRef = useRef(null);
+    const autoReloadedRef = useRef('');
     const dragRef = useRef(null);
 
     const toggleMaximize = () => {
@@ -182,7 +555,6 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     };
 
     const startWindowDrag = (event) => {
-        if (event.button !== 0 || event.target.closest('button')) return;
         event.preventDefault();
         const hostRect = containerRef?.current?.getBoundingClientRect?.();
         const boundsLeft = hostRect?.left ?? 0;
@@ -208,8 +580,20 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
             startX,
             startY,
             base,
+            nextX: base.x,
+            nextY: base.y,
             pendingRestore: win.maximized,
             moved: false,
+        };
+        let frame = null;
+        const applyFrame = () => {
+            frame = null;
+            const drag = dragRef.current;
+            if (!drag || !modalRef.current) return;
+            modalRef.current.style.left = `${Math.max(0, drag.nextX - boundsLeft)}px`;
+            modalRef.current.style.top = `${Math.max(0, drag.nextY - boundsTop)}px`;
+            modalRef.current.style.width = `${drag.base.w}px`;
+            modalRef.current.style.height = `${drag.base.h}px`;
         };
         const onMove = (moveEvent) => {
             const drag = dragRef.current;
@@ -222,32 +606,77 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                 drag.pendingRestore = false;
                 setWin({ ...drag.base, maximized: false });
             }
-            const nextX = Math.max(boundsLeft, Math.min(boundsRight - 120, drag.base.x + dx));
-            const nextY = Math.max(boundsTop, Math.min(boundsBottom - 40, drag.base.y + dy));
-            setWin((previous) => ({ ...previous, x: nextX, y: nextY, maximized: false }));
+            drag.nextX = Math.max(boundsLeft, Math.min(boundsRight - 120, drag.base.x + dx));
+            drag.nextY = Math.max(boundsTop, Math.min(boundsBottom - 40, drag.base.y + dy));
+            if (!frame) frame = window.requestAnimationFrame(applyFrame);
         };
         const onUp = () => {
+            if (frame) window.cancelAnimationFrame(frame);
+            const drag = dragRef.current;
             dragRef.current = null;
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
+            if (drag?.moved) {
+                setWin({ ...drag.base, x: drag.nextX, y: drag.nextY, w: drag.base.w, h: drag.base.h, maximized: false });
+            }
         };
         window.addEventListener('mousemove', onMove);
         window.addEventListener('mouseup', onUp);
     };
 
-    const load = useCallback(async () => {
+    const startWindowResize = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (win.maximized) return;
+        const hostRect = containerRef?.current?.getBoundingClientRect?.();
+        const boundsLeft = hostRect?.left ?? 0;
+        const boundsTop = hostRect?.top ?? 0;
+        const boundsRight = hostRect ? hostRect.left + hostRect.width : window.innerWidth;
+        const boundsBottom = hostRect ? hostRect.top + hostRect.height : window.innerHeight;
+        const left = Math.max(0, Math.min(boundsRight - boundsLeft - win.w, win.x - boundsLeft));
+        const top = Math.max(0, Math.min(boundsBottom - boundsTop - win.h, win.y - boundsTop));
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const baseW = win.w;
+        const baseH = win.h;
+        const maxW = Math.max(760, boundsRight - boundsLeft - left);
+        const maxH = Math.max(420, boundsBottom - boundsTop - top);
+        const latest = { w: baseW, h: baseH };
+        let frame = null;
+        const applyFrame = () => {
+            frame = null;
+            if (!modalRef.current) return;
+            modalRef.current.style.width = `${latest.w}px`;
+            modalRef.current.style.height = `${latest.h}px`;
+        };
+        const onMove = (moveEvent) => {
+            latest.w = Math.max(760, Math.min(maxW, baseW + moveEvent.clientX - startX));
+            latest.h = Math.max(420, Math.min(maxH, baseH + moveEvent.clientY - startY));
+            if (!frame) frame = window.requestAnimationFrame(applyFrame);
+        };
+        const onUp = () => {
+            if (frame) window.cancelAnimationFrame(frame);
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+            setWin((previous) => ({ ...previous, w: latest.w, h: latest.h, maximized: false }));
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+    };
+
+    const load = useCallback(async (skipRefresh = false) => {
         if (!runId) return;
         try {
-            await window.electronAPI.runRefresh(runId);
+            if (!skipRefresh) await window.electronAPI.runRefresh(runId);
             const res = await window.electronAPI.runGet(runId);
-            if (!res?.success) throw new Error(res?.error || '读取运行状态失败');
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.loadRunFailed'));
             setDetail(res.detail);
             setError('');
             if (res.detail?.session?.status === 'running') {
                 window.dispatchEvent(new CustomEvent('bioslurm-run-stage-active'));
             }
         } catch (e) {
-            setError(e.message || '读取运行状态失败');
+            setError(e.message || t('runProgressFiles.loadRunFailed'));
         }
     }, [runId]);
 
@@ -258,12 +687,19 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
             await load();
         };
         queueMicrotask(() => { void tick(); });
-        const timer = setInterval(() => { void tick(); }, 2000);
+        const timer = setInterval(() => { void tick(); }, 5000);
         const onStageRefresh = () => { void load(); };
         window.addEventListener('bioslurm-run-stage-refresh', onStageRefresh);
+        let eventTimer = null;
+        const unsubscribe = window.electronAPI?.onRunChanged?.(() => {
+            if (eventTimer) clearTimeout(eventTimer);
+            eventTimer = setTimeout(() => { void load(true); }, 250);
+        });
         return () => {
             disposed = true;
             clearInterval(timer);
+            if (eventTimer) clearTimeout(eventTimer);
+            unsubscribe?.();
             window.removeEventListener('bioslurm-run-stage-refresh', onStageRefresh);
         };
     }, [load]);
@@ -276,14 +712,14 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         setLogLoading(true);
         try {
             const res = await window.electronAPI.runLogs(targetId, task.id);
-            if (!res?.success) throw new Error(res?.error || '读取日志失败');
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.loadLogFailed'));
             const nextLogs = res.logs || { stdout: '', stderr: '' };
             setLogs(nextLogs);
             if (!String(nextLogs.stdout || '').trim() && String(nextLogs.stderr || '').trim()) {
                 setLogTab('stderr');
             }
         } catch (e) {
-            setLogs({ stdout: '', stderr: `读取日志失败: ${e.message}` });
+            setLogs({ stdout: '', stderr: t('runProgressFiles.logFailed', { error: e.message }) });
         } finally {
             setLogLoading(false);
         }
@@ -306,24 +742,25 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     const hasRunningWork = running > 0 || tasks.some((task) => ['running', 'starting'].includes(task.status));
     const canTerminate = !!active || hasRunningWork;
     const startBlocked = !!active || starting || hasRunningWork;
-    const isCompleted = session?.status === 'completed';
+    const hasUnfinishedTasks = (detail?.tasks || []).some((task) => !['completed', 'skipped'].includes(task.status));
+    const isCompleted = session?.status === 'completed' && !hasUnfinishedTasks;
+    const sessionTerminal = ['completed', 'failed', 'canceled', 'pending', 'queued'].includes(session?.status);
     const current = useMemo(() => {
         const task = tasks.find((item) => item.status === 'running');
-        if (task) return { label: task.logical_path || task.node_id, sample: samples.find((item) => item.id === task.sample_id) };
+        if (task) return { label: localizeLogicalPath(task.logical_path || task.node_id, t), sample: samples.find((item) => item.id === task.sample_id) };
         const sample = samples.find((item) => ['running', 'starting'].includes(item.status));
         return sample ? { label: sample.sample_key, sample } : null;
     }, [tasks, samples]);
-    const statusSummary = useMemo(() => parseStatusSummary(filePreview), [filePreview]);
 
     const control = async (action) => {
         setBusy(action);
         try {
             const targetId = detail?.session?.id || runId;
             const res = await window.electronAPI[action](targetId);
-            if (!res?.success) throw new Error(res?.error || '操作失败');
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.operationFailed'));
             await load();
         } catch (e) {
-            setError(e.message || '操作失败');
+            setError(e.message || t('runProgressFiles.operationFailed'));
         } finally {
             setBusy('');
         }
@@ -335,10 +772,10 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         setBusy(`sample:${sampleKey}`);
         try {
             const res = await window.electronAPI.runCancelSample(targetId, sampleKey);
-            if (!res?.success) throw new Error(res?.error || '终止样本失败');
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.terminateSampleFailed'));
             await load();
         } catch (e) {
-            setError(e.message || '终止样本失败');
+            setError(e.message || t('runProgressFiles.terminateSampleFailed'));
         } finally {
             setBusy('');
         }
@@ -350,12 +787,162 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         setBusy(`retry:${sampleKey}`);
         try {
             const res = await window.electronAPI.runRetrySample(targetId, sampleKey);
-            if (!res?.success) throw new Error(res?.error || '重试样本失败');
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.retrySampleFailed'));
             await load();
         } catch (e) {
-            setError(e.message || '重试样本失败');
+            setError(e.message || t('runProgressFiles.retrySampleFailed'));
         } finally {
             setBusy('');
+        }
+    };
+
+    const rerunFlowAction = async (sample, task) => {
+        const targetId = detail?.session?.id || runId;
+        if (!targetId || !sample?.sample_key || !task?.task_key) return;
+        setBusy('rerun-flow');
+        setError('');
+        try {
+            const res = await window.electronAPI.runRerunFlow(targetId, sample.sample_key, task.task_key);
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.rerunFlowFailed'));
+            await load();
+        } catch (e) {
+            setError(e.message || t('runProgressFiles.rerunFlowFailed'));
+        } finally {
+            setBusy('');
+        }
+    };
+
+    const cancelFlowAction = async (sample, task) => {
+        const targetId = detail?.session?.id || runId;
+        if (!targetId || !sample?.sample_key || !task?.task_key) return;
+        setBusy('cancel-flow');
+        setError('');
+        try {
+            const res = await window.electronAPI.runCancelFlow(targetId, sample.sample_key, task.task_key);
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.flowCancelFailed'));
+            await load();
+        } catch (e) {
+            setError(e.message || t('runProgressFiles.flowCancelFailed'));
+        } finally {
+            setBusy('');
+        }
+    };
+
+    const cancelTaskAction = async (sample, task) => {
+        const targetId = detail?.session?.id || runId;
+        if (!targetId || !sample?.sample_key || !task?.task_key) return;
+        setBusy('cancel-task');
+        setError('');
+        try {
+            const res = await window.electronAPI.runCancelTask(targetId, sample.sample_key, task.task_key);
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.rerunStepFailed'));
+            await load();
+            await refreshPlanStatus();
+        } catch (e) {
+            setError(e.message || t('runProgressFiles.rerunStepFailed'));
+        } finally {
+            setBusy('');
+        }
+    };
+
+    const clearTaskDirAction = async (sample, task) => {
+        const targetId = detail?.session?.id || runId;
+        if (!targetId || !sample?.sample_key || !task?.task_key) return;
+        setBusy('clear-task');
+        setError('');
+        try {
+            const res = await window.electronAPI.runClearTaskDir(targetId, sample.sample_key, task.task_key);
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.rerunStepFailed'));
+            setDetail((previous) => {
+                if (!previous) return previous;
+                return {
+                    ...previous,
+                    tasks: (previous.tasks || []).map((item) => (item.task_key === task.task_key
+                        ? { ...item, status: 'pending', error: null, exit_code: null, started_at: null, finished_at: null }
+                        : item)),
+                };
+            });
+            await load();
+        } catch (e) {
+            setError(e.message || t('runProgressFiles.rerunStepFailed'));
+        } finally {
+            setBusy('');
+        }
+    };
+
+    const refreshPlanStatus = useCallback(async () => {
+        if (!runId) return;
+        try {
+            const res = await window.electronAPI.runPlanStatus(runId);
+            if (res?.success) setPlanStatus(res.planStatus || null);
+        } catch { /* best-effort */ }
+    }, [runId]);
+
+    useEffect(() => {
+        void refreshPlanStatus();
+        const timer = setInterval(() => { void refreshPlanStatus(); }, 5000);
+        return () => clearInterval(timer);
+    }, [refreshPlanStatus]);
+
+    useEffect(() => {
+        const session = detail?.session;
+        if (!session?.id || !session?.source_run_id) return undefined;
+        if (!['completed', 'failed', 'canceled', 'pending', 'queued'].includes(session.status)) return undefined;
+        if (!planStatus?.valid) return undefined;
+        if (planStatus?.changed) return undefined;
+        if (autoReloadedRef.current === session.id) return undefined;
+        autoReloadedRef.current = session.id;
+        let cancelled = false;
+        void (async () => {
+            setReloadingPlan(true);
+            try {
+                const res = await window.electronAPI.runReloadPlan(session.id);
+                if (!cancelled && res?.success) { await load(); await refreshPlanStatus(); }
+            } catch { /* best-effort */ }
+            finally {
+                if (!cancelled) setReloadingPlan(false);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [detail?.session?.id, detail?.session?.status, load, planStatus?.valid, planStatus?.changed, refreshPlanStatus]);
+
+    const deleteStaleTaskAction = async (task) => {
+        const targetId = detail?.session?.id || runId;
+        if (!targetId || !task?.task_key) return;
+        setBusy('delete-stale');
+        setError('');
+        try {
+            const res = await window.electronAPI.runDeleteStaleTaskDir(targetId, task.task_key);
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.rerunStepFailed'));
+            await load();
+        } catch (e) {
+            setError(e.message || t('runProgressFiles.rerunStepFailed'));
+        } finally {
+            setBusy('');
+        }
+    };
+
+    const openReloadPlanConfirm = async () => {
+        if (reloadingPlan || !sessionTerminal || !planStatus?.valid) return;
+        await refreshPlanStatus();
+        setConfirmReloadPlan(true);
+    };
+
+    const reloadPlanAction = async () => {
+        if (reloadingPlan) return;
+        const targetId = detail?.session?.id || runId;
+        if (!targetId) return;
+        setReloadingPlan(true);
+        setError('');
+        try {
+            const res = await window.electronAPI.runReloadPlan(targetId);
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.rerunStepFailed'));
+            await load();
+            await refreshPlanStatus();
+        } catch (e) {
+            setError(e.message || t('runProgressFiles.rerunStepFailed'));
+        } finally {
+            setReloadingPlan(false);
         }
     };
 
@@ -366,26 +953,36 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         setError('');
         try {
             const res = await window.electronAPI.runRerunSample(targetId, sample.sample_key);
-            if (!res?.success) throw new Error(res?.error || '重新运行样本失败');
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.rerunSampleFailed'));
             await load();
         } catch (e) {
-            setError(e.message || '重新运行样本失败');
+            setError(e.message || t('runProgressFiles.rerunSampleFailed'));
         } finally {
             setBusy('');
         }
     };
 
-    const rerunTaskAction = async (sample, task) => {
+    const rerunTaskAction = async (sample, task, includeDownstream = false) => {
         const targetId = detail?.session?.id || runId;
         if (!targetId || !sample?.sample_key || !task?.task_key) return;
         setBusy('rerun-task');
         setError('');
         try {
-            const res = await window.electronAPI.runRerunTask(targetId, sample.sample_key, task.task_key);
-            if (!res?.success) throw new Error(res?.error || '重新运行步骤失败');
+            const res = await window.electronAPI.runRerunTask(targetId, sample.sample_key, task.task_key, includeDownstream);
+            if (!res?.success) throw new Error(res?.error || t('runProgressFiles.rerunStepFailed'));
+            setDetail((previous) => {
+                if (!previous) return previous;
+                return {
+                    ...previous,
+                    samples: (previous.samples || []).map((item) => (item.id === sample.id ? { ...item, status: 'pending' } : item)),
+                    tasks: (previous.tasks || []).map((item) => (item.task_key === task.task_key
+                        ? { ...item, status: 'pending', error: null, exit_code: null, started_at: null, finished_at: null, attempt: (Number(item.attempt) || 0) + 1 }
+                        : item)),
+                };
+            });
             await load();
         } catch (e) {
-            setError(e.message || '重新运行步骤失败');
+            setError(e.message || t('runProgressFiles.rerunStepFailed'));
         } finally {
             setBusy('');
         }
@@ -410,6 +1007,16 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         document.addEventListener('mousedown', close, true);
         return () => document.removeEventListener('mousedown', close, true);
     }, [taskMenu]);
+
+    useEffect(() => {
+        if (!flowMenu) return undefined;
+        const close = (event) => {
+            if (flowMenuRef.current?.contains(event.target)) return;
+            setFlowMenu(null);
+        };
+        document.addEventListener('mousedown', close, true);
+        return () => document.removeEventListener('mousedown', close, true);
+    }, [flowMenu]);
 
     useEffect(() => {
         if (!contentMenu) return undefined;
@@ -453,9 +1060,9 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         setFilePreview(null);
         setDirBrowse((previous) => ({ ...(previous || {}), path: remotePath, loading: true, error: '', notice: '' }));
         try {
-            if (!window.electronAPI?.sshListFiles) throw new Error('当前版本没有目录浏览接口');
+            if (!window.electronAPI?.sshListFiles) throw new Error(t('runProgressFiles.noDirApi'));
             const res = await window.electronAPI.sshListFiles(remotePath);
-            if (!res?.success) throw new Error(res?.message || res?.error || '读取目录失败');
+            if (!res?.success) throw new Error(res?.message || res?.error || t('runProgressFiles.readDirFailed'));
             const files = (Array.isArray(res.files) ? res.files : [])
                 .filter((file) => !String(file.name || '').startsWith('.'))
                 .sort((a, b) => {
@@ -467,7 +1074,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         } catch (e) {
             const missing = /no such file/i.test(String(e.message || ''));
             if (missing) missingDirRef.current.set(remotePath, Date.now());
-            const message = missing ? '目录尚未创建' : (e.message || '读取目录失败');
+            const message = missing ? t('runProgressFiles.missingDir') : (e.message || t('runProgressFiles.readDirFailed'));
             setDirBrowse({ path: remotePath, files: [], loading: false, error: message, notice: '' });
         }
     }, []);
@@ -488,6 +1095,9 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     );
     const selectedTask = tasks.find((task) => task.id === selectedTaskId) || null;
     const selectedSplitTask = selectedSampleTasks.find((task) => Number(task.branch_no) > 0) || null;
+    const displayStatusSummary = taskStatusSummary || buildTaskFallbackSummary(selectedTask, selectedSplitTask);
+    const logicalTaskTree = useMemo(() => buildLogicalTaskTree(selectedSampleTasks, t), [selectedSampleTasks, t]);
+    const logicalTaskRows = useMemo(() => flattenLogicalTaskTree(logicalTaskTree, collapsedLogicalPaths), [logicalTaskTree, collapsedLogicalPaths]);
 
     const pathUnderRoot = (relative) => {
         const rel = String(relative || '').replace(/^\/+/, '');
@@ -504,23 +1114,92 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
             && (item.node_id === task.node_id || item.logical_path === task.logical_path)
         )) || null;
     };
-    const selectedFileTask = selectedTask ? resolveTaskFileTask(selectedTask) : null;
+    const selectedFileTask = selectedTask;
     const taskDirReady = !!selectedFileTask
         && ['running', 'starting', 'completed', 'failed', 'canceled'].includes(selectedFileTask.status);
     const sampleStarted = !!selectedSample && !['pending', 'queued'].includes(selectedSample.status);
-    const isReferenceTask = selectedTask?.kind === 'reference';
-    const stepDirBase = isReferenceTask
+    const stepDirBase = selectedFileTask
         ? (taskDirReady ? pathUnderRoot(selectedFileTask.workdir) : '')
-        : (selectedFileTask
-            ? (taskDirReady ? pathUnderRoot(selectedFileTask.workdir) : '')
-            : (sampleStarted && selectedSample?.workdir ? pathUnderRoot(selectedSample.workdir) : ''));
+        : (sampleStarted && selectedSample?.workdir ? pathUnderRoot(selectedSample.workdir) : '');
     const stepDirNotice = selectedTask && !stepDirBase
         ? (selectedTask.status === 'skipped'
-            ? '该步骤已跳过，没有执行文件'
+            ? t('runProgressFiles.skippedStep')
             : (selectedTask.kind === 'reference'
-                ? `引用 ${selectedTask.referenceSampleKey || 'sample_1'}，对应步骤尚未生成文件`
-                : (selectedSample?.status === 'pending' ? '样本尚未开始，暂无文件' : '该步骤尚未开始，暂无文件')))
+                ? t('runProgressFiles.referencePending', { key: selectedTask.referenceSampleKey || 'sample_1' })
+                : (selectedSample?.status === 'pending' ? t('runProgressFiles.samplePending') : t('runProgressFiles.stepPending'))))
         : '';
+
+    useEffect(() => {
+        let cancelled = false;
+        setTaskStatusSummary(null);
+        if (!stepDirBase) {
+            setStatusSummaryLoading(false);
+            return () => { cancelled = true; };
+        }
+        const statusPath = `${stepDirBase}/status.json`;
+        setStatusSummaryLoading(true);
+        (async () => {
+            try {
+                const res = await window.electronAPI.sshExec(`head -c 1048576 -- ${shellQuoteValue(statusPath)} 2>/dev/null`);
+                if (cancelled) return;
+                if (res?.success) {
+                    setTaskStatusSummary(parseStatusSummary({
+                        name: 'status.json',
+                        path: statusPath,
+                        content: res.stdout || '',
+                        loading: false,
+                        error: '',
+                    }));
+                }
+            } catch {
+                if (!cancelled) setTaskStatusSummary(null);
+            } finally {
+                if (!cancelled) setStatusSummaryLoading(false);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [stepDirBase]);
+
+    useEffect(() => {
+        let cancelled = false;
+        setAuxFileSummaries(null);
+        if (!stepDirBase) {
+            setAuxSummariesLoading(false);
+            return () => { cancelled = true; };
+        }
+        const dir = String(stepDirBase).replace(/\/+$/, '');
+        const script = [
+            `for f in cmd.sh stdout.log stderr.log placeholders.json outputs.json; do`,
+            `  printf '\\n@@BIOSLURM_FILE:%s\\n' "$f"`,
+            `  head -c 1048576 -- ${shellQuoteValue(dir)}/"$f" 2>/dev/null`,
+            `done`,
+        ].join('\n');
+        setAuxSummariesLoading(true);
+        (async () => {
+            try {
+                const res = await window.electronAPI.sshExec(script);
+                if (cancelled) return;
+                if (res?.success) setAuxFileSummaries(parseAuxFiles(res.stdout || ''));
+            } catch {
+                if (!cancelled) setAuxFileSummaries(null);
+            } finally {
+                if (!cancelled) setAuxSummariesLoading(false);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [stepDirBase]);
+
+    useEffect(() => {
+        if (!selectedTask) return;
+        if (!['pending', 'queued'].includes(selectedTask.status)) return;
+        setTaskStatusSummary(null);
+        setAuxFileSummaries(null);
+        setStatusSummaryLoading(false);
+        setAuxSummariesLoading(false);
+        setFilePreview(null);
+        setSelectedFilePath('');
+        setDirBrowse({ path: '', files: [], loading: false, error: '', notice: t('runProgressFiles.stepPending') });
+    }, [selectedTask?.id, selectedTask?.status, t]);
 
     const openStepDir = () => {
         if (stepDirBase) void loadDirectory(stepDirBase);
@@ -540,15 +1219,16 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         && dirBrowse.path.startsWith(`${stepDirBase}/`);
     const visibleDirFiles = (dirBrowse?.files || []).filter((file) => {
         if (!isStepRoot) return true;
-        return !TASK_AUX_FILES.some((aux) => aux.name === file.name);
+        return !TASK_AUX_FILES.some((aux) => aux.name === file.name) && !HIDDEN_STEP_FILES.includes(file.name);
     });
 
     const renderAuxFileButton = (aux) => {
         const auxPath = `${stepDirBase}/${aux.name}`;
         const auxFile = (dirBrowse?.files || []).find((file) => file.name === aux.name);
         const exists = isStepRoot ? !!auxFile : true;
+        if (!exists) return null;
         const isEmpty = isStepRoot && !!auxFile && !auxFile.isDirectory && Number(auxFile.size) === 0;
-        const disabled = !exists || isEmpty;
+        const disabled = isEmpty;
         return (
             <button
                 key={aux.name}
@@ -560,10 +1240,10 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                     : (disabled
                         ? 'bg-[#f7f7f7] border-[#ececec] text-[#bbb] cursor-not-allowed'
                         : 'bg-white border-[#e2e2e2] text-[#555] hover:bg-[#eef5ff]')}`}
-                title={`${auxPath}${isEmpty ? '\n空文件' : ''}\n${aux.description}`}
+                title={`${auxPath}${isEmpty ? `\n${t('runProgressFiles.emptyFile')}` : ''}${aux.descKey ? `\n${t(aux.descKey)}` : ''}`}
             >
                 <span className="min-w-0 flex items-center justify-center gap-1">
-                    <span className="truncate">{aux.label}</span>
+                    <span className="truncate">{aux.label || t(aux.labelKey)}</span>
                 </span>
             </button>
         );
@@ -571,14 +1251,14 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
 
     const openTaskFiles = (task) => {
         if (!task || !remoteRoot) return;
-        const target = resolveTaskFileTask(task);
+        const target = task;
         const ready = target && ['running', 'starting', 'completed', 'failed', 'canceled'].includes(target.status);
         if (!ready) {
             const notice = task.status === 'skipped'
-                ? '该步骤已跳过，没有执行文件'
+                ? t('runProgressFiles.skippedStep')
                 : (task.kind === 'reference'
-                    ? `引用 ${task.referenceSampleKey || 'sample_1'}，对应步骤尚未生成文件`
-                    : '该步骤尚未开始，暂无文件');
+                    ? t('runProgressFiles.referencePending', { key: task.referenceSampleKey || 'sample_1' })
+                    : t('runProgressFiles.stepPending'));
             setDirBrowse({ path: '', files: [], loading: false, error: '', notice });
             return;
         }
@@ -615,13 +1295,15 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
             error: '',
         });
         try {
-            const res = await window.electronAPI.sshExec(`head -c 262144 -- ${shellQuoteValue(filePath)} 2>/dev/null`);
+            const previewLimit = 1024 * 1024;
+            const res = await window.electronAPI.sshExec(`head -c ${previewLimit} -- ${shellQuoteValue(filePath)} 2>/dev/null`);
             setFilePreview({
                 path: filePath,
                 name: file?.name || filePath.split('/').pop() || '',
                 content: String(res?.stdout || ''),
+                truncated: Number(file?.size) > previewLimit,
                 loading: false,
-                error: res?.success === false ? (res?.error || '读取文件失败') : '',
+                error: res?.success === false ? (res?.error || t('runProgressFiles.readDirFailed')) : '',
             });
         } catch (e) {
             setFilePreview({
@@ -629,7 +1311,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                 name: file?.name || filePath.split('/').pop() || '',
                 content: '',
                 loading: false,
-                error: e.message || '读取文件失败',
+                error: e.message || t('runProgressFiles.readDirFailed'),
             });
         }
     };
@@ -662,12 +1344,12 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
 
     const slurmJobLabel = (job) => {
         if (!job) return '';
-        if (job.status === 'queued') return '等待提交';
-        if (job.status === 'submitted') return 'Slurm 排队';
-        if (job.status === 'running') return 'Slurm 运行';
-        if (job.status === 'completed') return 'Slurm 完成';
-        if (job.status === 'failed') return 'Slurm 失败';
-        if (job.status === 'canceled') return 'Slurm 已取消';
+        if (job.status === 'queued') return t('runProgressFiles.waitingSubmit');
+        if (job.status === 'submitted') return t('runProgressFiles.slurmQueued');
+        if (job.status === 'running') return t('runProgressFiles.slurmRunning');
+        if (job.status === 'completed') return t('runProgressFiles.slurmCompleted');
+        if (job.status === 'failed') return t('runProgressFiles.slurmFailed');
+        if (job.status === 'canceled') return t('runProgressFiles.slurmCanceled');
         return job.status || '';
     };
 
@@ -689,6 +1371,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
             onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}
         >
             <div
+                ref={modalRef}
                 className="absolute bg-white border border-[#b8b8b8] shadow-2xl flex flex-col overflow-hidden"
                 style={{
                     left: win.maximized ? 0 : Math.max(0, Math.min(bounds.width - win.w, win.x - bounds.left)),
@@ -705,7 +1388,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                     onDoubleClick={toggleMaximize}
                 >
                     <div className="min-w-0 flex items-center gap-2">
-                        <span className="text-[13px] font-semibold text-[#555] shrink-0">执行进度</span>
+                        <span className="text-[13px] font-semibold text-[#555] shrink-0">{t('runProgress.progress')}</span>
                         {session?.name && (
                             <span className="max-w-[240px] truncate text-[12px] text-[#2f6fd0]" title={session.name}>
                                 [{session.name}]
@@ -718,23 +1401,23 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                             disabled={!session?.source_run_id || !onEditRun}
                             onClick={() => onEditRun?.(session?.source_run_id)}
                             className="h-6 px-2 text-[11px] rounded border border-[#c8c8c8] bg-white text-[#555] hover:bg-[#e5e5e5] disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="编辑作业定义"
-                        >编辑作业</button>
+                            title={t('runProgress.editRunTitle')}
+                        >{t('runProgress.editRun')}</button>
                         <button
                             type="button"
                             disabled={!session?.source_run_id || !onClean || canTerminate}
                             onClick={() => onClean?.(session?.source_run_id, session?.id)}
                             className="h-6 px-2 text-[11px] rounded border border-[#e3c98f] bg-[#fff9ee] text-[#8a5a12] hover:bg-[#fff1d6] disabled:opacity-40 disabled:cursor-not-allowed"
-                            title={canTerminate ? '当前仍有运行中的任务，全部结束或终止后才能清空' : '停止当前运行并清空远端任务文件夹，不会自动启动'}
-                        >清空任务文件夹</button>
-                        <button type="button" onClick={toggleMaximize} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title={win.maximized ? '还原' : '最大化'}>
+                            title={canTerminate ? t('runProgress.clearDisabled') : t('runProgress.clearTitle')}
+                        >{t('runProgress.clearDir')}</button>
+                        <button type="button" onClick={toggleMaximize} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title={win.maximized ? t('runProgress.restore') : t('runProgress.maximize')}>
                             {win.maximized ? (
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg>
                             ) : (
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
                             )}
                         </button>
-                        <button type="button" onClick={onClose} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666]" title="关闭">
+                        <button type="button" onClick={onClose} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666]" title={t('runProgress.close')}>
                             <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
                         </button>
                     </div>
@@ -746,16 +1429,28 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                     <div className="flex-1 min-h-0 flex">
                         {/* 样本列表 */}
                         <aside className="w-[165px] shrink-0 border-r border-[#e5e5e5] flex flex-col min-h-0 bg-[#fcfcfc]">
-                            <div className="p-1.5 border-b border-[#eee] flex items-center gap-1 flex-shrink-0">
+                            <div className="px-1.5 pt-1.5 pb-0.5 flex-shrink-0">
                                 <button
                                     type="button"
-                                    disabled={!!busy || !session?.source_run_id || startBlocked || isCompleted}
-                                    title={isCompleted ? '本次运行已完成；如需重新运行请先点“清空任务文件夹”' : '开始执行：失败/取消时继续未完成任务；需要全量重跑请先点“清空任务文件夹”'}
+                                    disabled={reloadingPlan || !sessionTerminal || !planStatus?.valid}
+                                    onClick={() => { void openReloadPlanConfirm(); }}
+                                    className="w-full h-[24px] text-[11px] rounded border border-[#b9d4f0] bg-[#f3f8ff] text-[#2f6fd0] hover:bg-[#e8f2ff] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1"
+                                    title={planStatus?.valid === false ? (planStatus.errors || []).join('；') : t('runProgressFiles.reloadPlan')}
+                                >
+                                    {planStatus?.valid === false && <WarningIcon className="w-3.5 h-3.5 text-[#e6a700]" />}
+                                    <span>{reloadingPlan ? t('runProgressFiles.reloadingPlan') : t('runProgressFiles.reloadPlan')}{planStatus?.changed ? ' [new]' : ''}</span>
+                                </button>
+                            </div>
+                            <div className="px-1.5 pt-0.5 pb-1.5 border-b border-[#eee] flex items-center gap-1 flex-shrink-0">
+                                <button
+                                    type="button"
+                                    disabled={!!busy || (!session?.source_run_id && !runId) || startBlocked || isCompleted}
+                                    title={isCompleted ? t('runProgress.startCompleted') : t('runProgress.startTitle')}
                                     onClick={async () => {
                                         if (startBlocked) return;
                                         setStarting(true);
                                         try {
-                                            await onStartRun?.(session?.source_run_id);
+                                            await onStartRun?.(session?.source_run_id || runId);
                                         } finally {
                                             setStarting(false);
                                         }
@@ -763,29 +1458,29 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                     className="flex-1 h-[24px] text-[11px] rounded border border-[#8fc5a8] bg-[#eef9f2] text-[#2f7d4a] hover:bg-[#e2f4e9] disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
                                     {isCompleted
-                                        ? '已完成'
+                                        ? t('runProgress.startCompleted')
                                         : startBlocked
                                             ? ((starting || session?.status === 'preparing')
-                                                ? '准备中...'
-                                                : (['pausing', 'paused', 'canceling'].includes(session?.status) ? '处理中...' : '执行中...'))
-                                            : '开始执行'}
+                                                ? t('runProgress.startPreparing')
+                                                : (['pausing', 'paused', 'canceling'].includes(session?.status) ? t('runProgress.startProcessing') : t('runProgress.startExecuting')))
+                                            : t('runProgress.start')}
                                 </button>
                                 <button
                                     type="button"
                                     disabled={!!busy || !canTerminate}
                                     onClick={() => setConfirmTerminate(true)}
                                     className="flex-1 h-[24px] text-[11px] rounded border border-[#e0b0b0] bg-white text-[#b03030] hover:bg-[#fdf0ee] disabled:opacity-40 disabled:cursor-not-allowed"
-                                >全部终止</button>
+                                >{t('runProgress.stopAll')}</button>
                             </div>
                             <div className="px-2 py-1 border-b border-[#eee] flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] flex-shrink-0">
-                                <span className="text-[#2f7d4a]">完成 {completed}</span>
-                                <span className="text-[#2f6fd0]">运行中 {running}</span>
-                                <span className="text-[#b03030]">失败 {failed}</span>
+                                <span className="text-[#2f7d4a]">{t('runProgress.summaryCompleted', { count: completed })}</span>
+                                <span className="text-[#2f6fd0]">{t('runProgress.summaryRunning', { count: running })}</span>
+                                <span className="text-[#b03030]">{t('runProgress.summaryFailed', { count: failed })}</span>
                             </div>
                             <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar">
                                 {samples.map((sample) => {
                                     const sampleTasks = tasks.filter((task) => task.sample_id === sample.id);
-                                    const done = sampleTasks.filter((task) => task.status === 'completed' && task.kind !== 'reference').length;
+                                    const done = sampleTasks.filter((task) => task.status === 'completed').length;
                                     const active = sample.id === selectedSampleId;
                                     const cancelling = session?.status === 'canceling'
                                         && !['completed', 'failed', 'canceled'].includes(sample.status);
@@ -804,28 +1499,86 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                             <div className="flex items-center justify-between gap-1">
                                                 <span className="font-mono text-[12px] text-[#333] truncate">{sample.sample_key}</span>
                                                 {cancelling ? (
-                                                    <span className="inline-flex px-1.5 py-[1px] rounded border text-[11px] whitespace-nowrap bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]">终止中</span>
+                                                    <span className="inline-flex px-1.5 py-[1px] rounded border text-[11px] whitespace-nowrap bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]">{t('runProgress.terminating')}</span>
                                                 ) : <Badge status={sample.status} />}
                                             </div>
                                             <div className="mt-0.5 flex items-center justify-between text-[10px] text-[#999]">
                                                 <span>{done}/{sampleTasks.length}</span>
-                                                <span className="truncate">{cancelling ? '终止中' : (sample.status === 'completed' ? '完成' : sample.status === 'running' ? '运行中' : '')}</span>
+                                                <span className="truncate">{cancelling ? t('runProgress.terminating') : (sample.status === 'completed' ? t('runProgress.statuses.completed') : sample.status === 'running' ? t('runProgress.statuses.running') : '')}</span>
                                             </div>
                                         </button>
                                     );
                                 })}
-                                {samples.length === 0 && <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">暂无样本</div>}
+                                {samples.length === 0 && <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">{t('runProgress.noSamples')}</div>}
                             </div>
                         </aside>
 
                         {/* 当前样本节点进度 */}
                         <aside className="w-[285px] shrink-0 border-r border-[#e5e5e5] flex flex-col min-h-0 bg-white">
                             <div className="h-8 px-2 flex items-center justify-between border-b border-[#eee] flex-shrink-0 text-[11px] text-[#888] select-none">
-                                <span className="truncate">节点进度</span>
-                                <span className="font-mono">{selectedSampleTasks.length}</span>
+                                <span className="truncate">{t('runProgress.nodeProgress')}</span>
+                                <span className="font-mono">{selectedSampleTasks.filter((task) => task.kind !== 'flow').length}</span>
                             </div>
                             <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar">
-                                {selectedSampleTasks.map((task) => {
+                                {logicalTaskRows.map((row) => {
+                                    if (row.type === 'group') {
+                                        const collapsed = collapsedLogicalPaths.has(row.key);
+                                        return (
+                                            <button
+                                                key={`group:${row.key}`}
+                                                type="button"
+                                                onClick={() => {
+                                                    if (row.task) selectTask(row.task);
+                                                }}
+                                                onContextMenu={(event) => {
+                                                    if (!row.task) return;
+                                                    event.preventDefault();
+                                                    event.stopPropagation();
+                                                    if (row.task.kind === 'flow') {
+                                                        setFlowMenu({ x: event.clientX, y: event.clientY, task: row.task, sample: selectedSample });
+                                                    } else {
+                                                        setTaskMenu({ x: event.clientX, y: event.clientY, task: row.task, sample: selectedSample });
+                                                    }
+                                                }}
+                                                className={`w-full pr-2 py-1 text-left border-b border-[#f4f4f4] transition-colors ${row.task && row.task.id === selectedTaskId ? 'bg-[#eef5ff]' : 'hover:bg-[#f8fbff]'}`}
+                                                style={{ paddingLeft: 8 + row.depth * 14 }}
+                                            >
+                                                <div className="flex items-center gap-1">
+                                                    <span className="shrink-0 text-[#8a6d1d]"><SoftwareFlowIcon className="w-3.5 h-3.5" /></span>
+                                                    <span
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        aria-label={collapsed ? 'expand' : 'collapse'}
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            setCollapsedLogicalPaths((prev) => {
+                                                                const next = new Set(prev);
+                                                                if (next.has(row.key)) next.delete(row.key);
+                                                                else next.add(row.key);
+                                                                return next;
+                                                            });
+                                                        }}
+                                                        onKeyDown={(event) => {
+                                                            if (event.key !== 'Enter' && event.key !== ' ') return;
+                                                            event.preventDefault();
+                                                            event.stopPropagation();
+                                                            setCollapsedLogicalPaths((prev) => {
+                                                                const next = new Set(prev);
+                                                                if (next.has(row.key)) next.delete(row.key);
+                                                                else next.add(row.key);
+                                                                return next;
+                                                            });
+                                                        }}
+                                                        className={`shrink-0 px-0.5 -mx-0.5 cursor-pointer text-[13px] leading-none text-[#888] transition-transform hover:text-[#4a90d9] ${collapsed ? '' : 'rotate-90'}`}
+                                                    >▸</span>
+                                                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-[#555]" title={row.key}>{row.label}</span>
+                                                    <Badge status={row.task?.status || row.status} />
+                                                    <span className="shrink-0 font-mono text-[10px] text-[#aaa]">{row.count}</span>
+                                                </div>
+                                            </button>
+                                        );
+                                    }
+                                    const task = row.task;
                                     const active = task.id === selectedTaskId;
                                     const isReference = task.kind === 'reference';
                                     const branchNo = Number(task.branch_no) || 0;
@@ -834,7 +1587,16 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                         .split('/')
                                         .filter(Boolean)
                                         .pop() || '';
-                                    const isMergeRow = String(task.logical_path || '').includes('汇合');
+                                    const isMergeRow = task.kind === 'merge' || String(task.logical_path || '').toLowerCase().includes('merge');
+                                    const fallbackRouteValue = String(selectedSplitTask?.branch_value || '')
+                                        .replace(/\\/g, '/')
+                                        .split('/')
+                                        .filter(Boolean)
+                                        .pop() || '';
+                                    const selectedRouteNo = branchNo > 0
+                                        ? branchNo
+                                        : (task.kind === 'branch' ? Number(selectedSplitTask?.branch_no) || 0 : 0);
+                                    const selectedRouteValue = branchValue || (task.kind === 'branch' ? fallbackRouteValue : '');
                                     return (
                                         <button
                                             key={task.id}
@@ -845,38 +1607,37 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                                 event.stopPropagation();
                                                 setTaskMenu({ x: event.clientX, y: event.clientY, task, sample: selectedSample });
                                             }}
-                                            className={`w-full px-2 py-1.5 text-left border-b border-[#f4f4f4] transition-colors ${active ? 'bg-[#eef5ff]' : 'hover:bg-[#f8fbff]'}`}
-                                            title={task.logical_path || task.node_id}
+                                            className={`w-full pr-2 py-1.5 text-left border-b border-[#f4f4f4] transition-colors ${active ? 'bg-[#eef5ff]' : 'hover:bg-[#f8fbff]'}`}
+                                            style={{ paddingLeft: 8 + row.depth * 14 }}
+                                            title={localizeLogicalPath(task.logical_path || task.node_id, t)}
                                         >
                                             <div className="flex items-start gap-1.5">
-                                                <span className="min-w-0 flex-1 text-[12px] text-[#333] leading-5 break-words">{task.logical_path || task.node_id}</span>
+                                                <span className="shrink-0 text-[#78909c]">{task.kind === 'merge' ? <RouteMergeIcon className="w-3.5 h-3.5" /> : task.kind === 'branch' ? <RouteSplitIcon className="w-3.5 h-3.5" /> : task.kind === 'extractor' ? <ExtractorIcon className="w-3.5 h-3.5" /> : <SoftwareCommandIcon className="w-3.5 h-3.5" />}</span>
+                                                <span className="min-w-0 flex-1 text-[12px] text-[#333] leading-5 break-words">{row.label}</span>
+                                                {task.referenceBroken && (
+                                                    <span className="shrink-0 text-[#b03030]" title={t('runProgressFiles.referenceLinkBroken')}>
+                                                        <WarningIcon className="w-3.5 h-3.5" />
+                                                    </span>
+                                                )}
+                                                {task.stepChanged && (
+                                                    <span className="shrink-0 text-[#e6a700]" title={t('runProgressFiles.stepParametersChanged')}>
+                                                        <WarningIcon className="w-3.5 h-3.5" />
+                                                    </span>
+                                                )}
                                                 {isReference ? (
                                                     <span className="inline-flex px-1.5 py-[1px] rounded border text-[11px] whitespace-nowrap bg-[#f4f8ff] text-[#4a90d9] border-[#cfe3fb]">
-                                                        引用 {task.referenceSampleKey || 'sample_1'}
+                                                        {t('runProgress.reference', { key: task.referenceSampleKey || 'sample_1' })}
                                                     </span>
-                                                ) : <Badge status={task.status} />}
+                                                ) : <Badge status={task.autoRetry && ['running', 'starting'].includes(task.status) ? 'retrying' : task.status} />}
                                             </div>
-                                            {!isReference && branchNo > 0 && (
-                                                <div className="mt-0.5 flex items-center gap-1 text-[11px]" title={task.branch_value || ''}>
-                                                    <span className="text-[#4a90d9]">已选路线 {branchNo}</span>
-                                                    {branchValue && <span className="truncate text-[#999]">· {branchValue}</span>}
-                                                </div>
-                                            )}
-                                            {branchNo === 0 && isMergeRow && selectedSplitTask && (
-                                                <div className="mt-0.5 flex items-center gap-1 text-[11px]" title={selectedSplitTask.branch_value || ''}>
-                                                    <span className="text-[#4a90d9]">汇入路线 {selectedSplitTask.branch_no}</span>
-                                                    {selectedSplitTask.branch_value && (
-                                                        <span className="truncate text-[#999]">
-                                                            · {String(selectedSplitTask.branch_value).replace(/\\/g, '/').split('/').filter(Boolean).pop()}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            )}
+
+
+
                                         </button>
                                     );
                                 })}
-                                {!selectedSample && <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">选择样本</div>}
-                                {selectedSample && selectedSampleTasks.length === 0 && <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">暂无节点</div>}
+                                {!selectedSample && <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">{t('runProgressExtra.selectSample')}</div>}
+                                {selectedSample && selectedSampleTasks.length === 0 && <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">{t('runProgressExtra.noNodes')}</div>}
                             </div>
                         </aside>
 
@@ -885,26 +1646,29 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                             <div className="h-7 px-1.5 flex items-center gap-1 flex-shrink-0">
                                 <button
                                     type="button"
-                                    onClick={() => setAuxTab('shell')}
-                                    className={`relative h-4 px-1 text-[11px] transition-colors ${auxTab === 'shell' ? 'text-[#4a90d9]' : 'text-[#888] hover:text-[#555]'}`}
+                                    onClick={() => {
+                                        setFilePreview(null);
+                                        setSelectedFilePath('');
+                                        setAuxTab((prev) => (prev === 'summary' ? 'closed' : 'summary'));
+                                    }}
+                                    className={`relative h-5 px-1.5 rounded text-[11px] transition-colors ${auxTab === 'summary' ? 'bg-[#4a90d9] text-white' : 'text-[#888] hover:text-[#555]'}`}
                                 >
-                                    shell
-                                    {auxTab === 'shell' && <span className="absolute left-0 right-0 -bottom-[2px] h-[2px] rounded-full bg-[#4a90d9]" />}
+                                    {t('runProgressFiles.summaryTab')}
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => setAuxTab('flow')}
-                                    className={`relative h-4 px-1 text-[11px] transition-colors ${auxTab === 'flow' ? 'text-[#4a90d9]' : 'text-[#888] hover:text-[#555]'}`}
+                                    onClick={() => setAuxTab('detail')}
+                                    className={`relative h-4 px-1 text-[11px] transition-colors ${auxTab === 'detail' ? 'text-[#4a90d9]' : 'text-[#888] hover:text-[#555]'}`}
                                 >
-                                    流程标记
-                                    {auxTab === 'flow' && <span className="absolute left-0 right-0 -bottom-[2px] h-[2px] rounded-full bg-[#4a90d9]" />}
+                                    {t('runProgressFiles.detailTab')}
+                                    {auxTab === 'detail' && <span className="absolute left-0 right-0 -bottom-[2px] h-[2px] rounded-full bg-[#4a90d9]" />}
                                 </button>
                                 <span className="flex-1" />
                                 <button
                                     type="button"
                                     onClick={() => dirBrowse?.path && loadDirectory(dirBrowse.path)}
                                     className="w-6 h-6 flex items-center justify-center rounded text-[#4a90d9] hover:bg-[#e5e5e5]"
-                                    title="刷新"
+                                    title={t('runProgressFiles.refresh')}
                                 >
                                     <svg viewBox="0 0 1026 1024" className="w-4 h-4" fill="currentColor" aria-hidden="true">
                                         <path d="M103.78571416 338.42857168a392.78571416 392.78571416 0 0 0 185.78571416 529.07142832L242 962 512 897.71428584 390.5 666.28571416l-49.5 98.35714336a299.57142832 299.57142832 0 0 1-143.35714248-177.42857168A270.64285752 270.64285752 0 0 1 216.28571416 383.42857168a321.42857168 321.42857168 0 0 1 251.35714336-167.78571416L411.71428584 109.57142832A443.57142832 443.57142832 0 0 0 103.14285752 338.42857168z m578.57142832-82.92857168a298.28571416 298.28571416 0 0 1 146.5714292 178.07142832 270.64285752 270.64285752 0 0 1-18.64285752 201.21428584 321.42857168 321.42857168 0 0 1-257.14285664 171l55.9285708 106.71428584a444.21428584 444.21428584 0 0 0 314.35714336-230.14285752 379.92857168 379.92857168 0 0 0 25.71428584-278.35714248 418.5 418.5 0 0 0-217.28571504-252l45.64285752-90L505.57142832 126.28571416l122.78571416 232.71428584 51.42857168-104.14285752z" />
@@ -914,25 +1678,25 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                     type="button"
                                     onClick={openInFileManager}
                                     className="w-6 h-6 flex items-center justify-center rounded text-[#4a90d9] hover:bg-[#e5e5e5]"
-                                    title="在文件管理器中打开当前目录"
+                                    title={t('runProgressFiles.openDir')}
                                 >
                                     <ExternalFileManagerIcon className="w-3 h-3" />
                                 </button>
                             </div>
                             <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar">
-                                {!!stepDirBase && (
-                                    <div className="p-1 border-b border-[#eee] grid grid-cols-3 gap-1">
-                                        {TASK_AUX_FILES.filter((aux) => aux.group === auxTab).map(renderAuxFileButton)}
+                                {!!stepDirBase && auxTab === 'detail' && (
+                                    <div className="p-1 grid grid-cols-3 gap-1">
+                                        {TASK_AUX_FILES.map(renderAuxFileButton)}
                                     </div>
                                 )}
                                 <div className="px-2 pt-1 pb-0 flex items-center gap-1 text-[10px] text-[#aaa] select-none">
-                                    <span>文件</span>
+                                    <span>{t('runProgressFiles.files')}</span>
                                     {isInSubdir && (
                                         <button
                                             type="button"
                                             onClick={() => loadDirectory(parentRemotePath(dirBrowse.path))}
                                             className="w-5 h-5 flex items-center justify-center rounded text-[#4a90d9] hover:bg-[#eef5ff]"
-                                            title="返回上一级"
+                                            title={t('runProgressFiles.back')}
                                         >
                                             <svg viewBox="0 0 20 20" className="w-4 h-4" fill="currentColor" aria-hidden="true">
                                                 <path d="M10.6 4.2 4.8 10l5.8 5.8v-4.1h7.2V8.3h-7.2V4.2z" />
@@ -940,7 +1704,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                         </button>
                                     )}
                                 </div>
-                                {dirBrowse?.loading && <div className="px-2 py-2 text-[11px] text-[#999]">加载中...</div>}
+                                {dirBrowse?.loading && <div className="px-2 py-2 text-[11px] text-[#999]">{t('runProgressFiles.loading')}</div>}
                                 {!dirBrowse?.loading && dirBrowse?.error && <div className="px-2 py-2 text-[11px] text-[#b03030]">{dirBrowse.error}</div>}
                                 {!dirBrowse?.loading && !dirBrowse?.error && dirBrowse?.notice && (
                                     <div className="px-2 py-4 text-center text-[11px] leading-5 text-[#999]">{dirBrowse.notice}</div>
@@ -949,7 +1713,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                     <div className="px-2 py-4 text-center text-[11px] leading-5 text-[#999]">{stepDirNotice}</div>
                                 )}
                                 {!dirBrowse?.loading && !dirBrowse?.error && !dirBrowse?.notice && !stepDirNotice && visibleDirFiles.length === 0 && (
-                                    <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">空目录</div>
+                                    <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">{t('runProgressFiles.emptyDir')}</div>
                                 )}
                                 {!dirBrowse?.loading && !dirBrowse?.error && !dirBrowse?.notice && visibleDirFiles.map((file) => {
                                     const filePath = file.path || `${String(dirBrowse.path || '').replace(/\/+$/, '')}/${file.name}`;
@@ -962,14 +1726,14 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                                 else void openFilePreview(file, filePath);
                                             }}
                                             className={`w-full px-2 py-1 text-left text-[12px] flex items-center gap-1.5 ${selectedFilePath === filePath ? 'bg-[#e8f0fb]' : 'hover:bg-[#eef5ff]'}`}
-                                            title={filePath}
+                                            title={file.isLink ? `${filePath} -> ${file.linkTarget}` : filePath}
                                         >
                                             <span className="w-4 flex items-center justify-center flex-shrink-0">
                                                 {file.isDirectory
                                                     ? <FolderIcon className="w-4 h-4" />
                                                     : <NewFileIcon className="w-3.5 h-3.5" />}
                                             </span>
-                                            <span className={`min-w-0 flex-1 truncate ${selectedFilePath === filePath ? 'text-[#2f6fd0] font-medium' : 'text-[#555]'}`}>{file.name}</span>
+                                            <span className={`min-w-0 flex-1 truncate ${selectedFilePath === filePath ? 'text-[#2f6fd0] font-medium' : (file.isLink ? 'text-[#2f6fd0]' : 'text-[#555]')}`}>{file.name}</span>
                                             <span className="text-[10px] text-[#aaa] shrink-0">{file.isDirectory ? '' : formatFileSize(file.size)}</span>
                                         </button>
                                     );
@@ -978,13 +1742,19 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                         </aside>
 
                         {/* 内容区域 */}
-                        <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-white">
+                        <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-white select-text">
+                            {auxTab === 'summary' && !filePreview ? (
+                                <div className="flex-1 min-h-0 overflow-auto thin-scrollbar bg-white select-text">
+                                    <StatusSummaryTable summary={displayStatusSummary} loading={statusSummaryLoading} auxFiles={auxFileSummaries} auxLoading={auxSummariesLoading} command={selectedTask?.command || ''} />
+                                </div>
+                            ) : (auxTab === 'detail' || filePreview) ? (
+                                <>
                             <div className="h-8 px-2 flex items-center gap-1.5 border-b border-[#eee] flex-shrink-0 bg-[#fafafa]">
                                 <span
                                     className="min-w-0 flex-1 truncate text-[11px] text-[#555]"
                                     title={filePreview?.path || filePreview?.name || ''}
                                 >
-                                    {filePreview?.name || '内容区域'}
+                                    {filePreview?.name || t('runProgressFiles.contentArea')}
                                 </span>
                                 {filePreview && (
                                     <button
@@ -994,14 +1764,14 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                             setSelectedFilePath('');
                                         }}
                                         className="w-5 h-5 flex items-center justify-center rounded text-[#888] hover:bg-[#e5e5e5] hover:text-[#333]"
-                                        title="关闭内容"
+                                        title={t('runProgressFiles.closeContent')}
                                     >✕</button>
                                 )}
                             </div>
                             {filePreview ? (
                                 <div
                                     ref={previewRef}
-                                    className="flex-1 min-h-0 overflow-auto thin-scrollbar bg-white"
+                                    className="flex-1 min-h-0 overflow-auto thin-scrollbar bg-white select-text"
                                     onContextMenu={(event) => {
                                         event.preventDefault();
                                         setContentMenu({
@@ -1010,63 +1780,27 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                         });
                                     }}
                                 >
-                                    <pre className="m-0 p-2 text-[#333] text-[12px] leading-5 whitespace-pre-wrap">
+                                    {filePreview.truncated && (
+                                        <div className="px-2 pt-2 text-[11px] text-[#a66a12]">{t('runProgressFiles.previewTruncated')}</div>
+                                    )}
+                                    <pre className="m-0 p-2 text-[#333] text-[12px] leading-5 whitespace-pre-wrap select-text">
                                         {filePreview.loading
-                                            ? '读取文件...'
+                                            ? t('runProgressFiles.readingFile')
                                             : (filePreview.error
                                                 ? <span className="text-[#b03030]">{filePreview.error}</span>
                                                 : (filePreview.content
                                                     ? filePreview.content
-                                                    : <span className="text-[#aaaaaa]">空文件</span>))}
+                                                    : <span className="text-[#aaaaaa]">{t('runProgressFiles.emptyFile')}</span>))}
                                     </pre>
-                                    {statusSummary && !filePreview.loading && !filePreview.error && (
-                                        <div className="px-2 pb-3">
-                                            <div className="mb-1 mt-1 text-[11px] font-medium text-[#666]">状态摘要</div>
-                                            <table className="border-collapse text-[11px] leading-5 text-[#333]">
-                                                <tbody>
-                                                    <tr>
-                                                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">状态</th>
-                                                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{STATUS_LABEL[statusSummary.status] || statusSummary.status || '-'}</td>
-                                                    </tr>
-                                                    <tr>
-                                                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">开始时间</th>
-                                                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{formatStageTime(statusSummary.startedAt)}</td>
-                                                    </tr>
-                                                    <tr>
-                                                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">完成时间</th>
-                                                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{formatStageTime(statusSummary.finishedAt)}</td>
-                                                    </tr>
-                                                    <tr>
-                                                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">耗时</th>
-                                                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{formatStageDuration(statusSummary.startedAt, statusSummary.finishedAt)}</td>
-                                                    </tr>
-                                                    <tr>
-                                                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">退出码</th>
-                                                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{statusSummary.exitCode ?? '-'}</td>
-                                                    </tr>
-                                                    <tr>
-                                                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">尝试次数</th>
-                                                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{statusSummary.attempt ?? '-'}</td>
-                                                    </tr>
-                                                    <tr>
-                                                        <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap">PID</th>
-                                                        <td className="border border-[#e5e5e5] px-2 py-0.5 whitespace-nowrap">{statusSummary.pid ?? '-'}</td>
-                                                    </tr>
-                                                    {statusSummary.error && (
-                                                        <tr>
-                                                            <th className="border border-[#e5e5e5] bg-[#fafafa] px-2 py-0.5 text-left font-normal text-[#888] whitespace-nowrap align-top">错误</th>
-                                                            <td className="border border-[#e5e5e5] px-2 py-0.5 text-[#b03030] whitespace-pre-wrap break-all">{statusSummary.error}</td>
-                                                        </tr>
-                                                    )}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    )}
                                 </div>
                             ) : (
                                 <div className="flex-1 min-h-0 flex items-center justify-center text-[12px] text-[#aaa]">
-                                    点击文件查看内容
+                                    {t('runProgressFiles.clickFile')}
                                 </div>
+                            )}
+                                </>
+                            ) : (
+                                <div className="flex-1 min-h-0 bg-white" />
                             )}
                         </section>
                     </div>
@@ -1083,17 +1817,17 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                             type="button"
                             onClick={() => { selectAllPreview(); setContentMenu(null); }}
                             className="w-full text-left px-3 py-1 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                        >全选</button>
+                        >{t('runProgressFiles.selectAll')}</button>
                         <button
                             type="button"
                             onClick={() => { void copyPreview(false); setContentMenu(null); }}
                             className="w-full text-left px-3 py-1 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                        >复制</button>
+                        >{t('runProgressFiles.copy')}</button>
                         <button
                             type="button"
                             onClick={() => { void copyPreview(true); setContentMenu(null); }}
                             className="w-full text-left px-3 py-1 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                        >复制全部</button>
+                        >{t('runProgressFiles.copyAll')}</button>
                     </div>
                 )}
 
@@ -1112,7 +1846,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                     disabled={!!busy}
                                     onClick={() => { setSampleMenu(null); setConfirmRerunSample(sample); }}
                                     className="w-full text-left px-3 py-1.5 text-[12px] text-[#a66a12] hover:bg-[#fff7e8] disabled:opacity-40 disabled:cursor-not-allowed"
-                                >重新运行该样本</button>
+                                >{t('runProgressFiles.rerunSample')}</button>
                             )}
                             {['failed', 'canceled'].includes(sample.status) && (
                                 <button
@@ -1120,14 +1854,41 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                     disabled={!!busy}
                                     onClick={() => { setSampleMenu(null); retrySample(sample.sample_key); }}
                                     className="w-full text-left px-3 py-1.5 text-[12px] text-[#2f6fd0] hover:bg-[#eef5ff] disabled:opacity-40 disabled:cursor-not-allowed"
-                                >重试该样本</button>
+                                >{t('runProgressFiles.retrySample')}</button>
                             )}
                             <button
                                 type="button"
                                 disabled={!!busy || ['completed', 'canceled', 'failed'].includes(sample.status)}
                                 onClick={() => { setSampleMenu(null); setConfirmTerminateSample(sample); }}
                                 className="w-full text-left px-3 py-1.5 text-[12px] text-[#c0392b] hover:bg-[#fdf0ee] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                            >终止该样本</button>
+                            >{sample.status === 'pending' ? t('runProgressFiles.cancelPendingSample') : t('runProgressFiles.terminateSample')}</button>
+                        </div>
+                    );
+                })()}
+
+                {flowMenu && (() => {
+                    const task = flowMenu.task;
+                    const terminal = ['completed', 'failed', 'canceled', 'skipped'].includes(task?.status);
+                    const running = ['running', 'starting'].includes(task?.status);
+                    return (
+                        <div
+                            ref={flowMenuRef}
+                            className="fixed z-[230] w-[150px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0"
+                            style={{ left: Math.min(flowMenu.x, window.innerWidth - 160), top: Math.min(flowMenu.y, window.innerHeight - 80) }}
+                            onMouseDown={(event) => event.stopPropagation()}
+                        >
+                            <button
+                                type="button"
+                                disabled={!!busy || running}
+                                onClick={() => { setFlowMenu(null); setConfirmRerunFlow(flowMenu); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#a66a12] hover:bg-[#fff7e8] disabled:opacity-40 disabled:cursor-not-allowed"
+                            >{t('runProgressFiles.rerunFlow')}</button>
+                            <button
+                                type="button"
+                                disabled={!!busy || !terminal || task?.status === 'completed'}
+                                onClick={() => { setFlowMenu(null); setConfirmCancelFlow(flowMenu); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#c0392b] hover:bg-[#fdf0ee] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                            >{t('runProgressFiles.cancelFlow')}</button>
                         </div>
                     );
                 })()}
@@ -1135,35 +1896,53 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                 {taskMenu && (
                     <div
                         ref={taskMenuRef}
-                        className="fixed z-[230] w-[160px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0"
+                        className="fixed z-[230] w-[190px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0"
                         style={{ left: Math.min(taskMenu.x, window.innerWidth - 170), top: Math.min(taskMenu.y, window.innerHeight - 50) }}
                         onMouseDown={(event) => event.stopPropagation()}
                     >
-                        {taskMenu.task?.status === 'completed'
-                            && taskMenu.task?.kind !== 'reference'
-                            && ['completed', 'running', 'starting'].includes(taskMenu.sample?.status) && (
+                        {taskMenu.task?.stale && (
                             <button
                                 type="button"
                                 disabled={!!busy}
-                                onClick={() => { setTaskMenu(null); setConfirmRerunTask(taskMenu); }}
-                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#a66a12] hover:bg-[#fff7e8] disabled:opacity-40 disabled:cursor-not-allowed"
-                            >重新运行该步骤</button>
+                                onClick={() => { setConfirmDeleteStale(taskMenu); setTaskMenu(null); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#b03030] hover:bg-[#fdf0ee] disabled:opacity-40 disabled:cursor-not-allowed"
+                            >{t('runProgressFiles.deleteStaleDir')}</button>
                         )}
-                        {!(taskMenu.task?.status === 'completed'
+                        {!taskMenu.task?.stale && ['completed', 'failed', 'canceled', 'pending'].includes(taskMenu.task?.status)
+                            && taskMenu.task?.kind !== 'flow' && (
+                            <button
+                                type="button"
+                                disabled={!!busy}
+                                onClick={() => { setTaskMenu(null); setRerunIncludeDownstream(false); setConfirmRerunTask(taskMenu); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#a66a12] hover:bg-[#fff7e8] disabled:opacity-40 disabled:cursor-not-allowed"
+                            >{t('runProgressFiles.rerunStep')}</button>
+                        )}
+                        {!taskMenu.task?.stale && ['running', 'starting'].includes(taskMenu.task?.status)
                             && taskMenu.task?.kind !== 'reference'
-                            && ['completed', 'running', 'starting'].includes(taskMenu.sample?.status)) && (
-                            <div className="px-3 py-1.5 text-[11px] text-[#aaa]">
-                                {taskMenu.task?.kind === 'reference' ? '引用步骤无需重跑' : '该步骤暂不能重跑'}
-                            </div>
+                            && taskMenu.task?.kind !== 'flow' && (
+                            <button
+                                type="button"
+                                disabled={!!busy}
+                                onClick={() => { const target = taskMenu; setTaskMenu(null); void cancelTaskAction(target.sample, target.task); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#c0392b] hover:bg-[#fdf0ee] disabled:opacity-40 disabled:cursor-not-allowed"
+                            >{t('runProgressFiles.cancelTask')}</button>
+                        )}
+                        {!taskMenu.task?.stale && taskMenu.task?.kind !== 'flow' && (
+                            <button
+                                type="button"
+                                disabled={!!busy}
+                                onClick={() => { setConfirmClearTask(taskMenu); setTaskMenu(null); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#555] hover:bg-[#f2f2f2] disabled:opacity-40 disabled:cursor-not-allowed"
+                            >{t('runProgressFiles.clearStepDir')}</button>
                         )}
                     </div>
                 )}
 
                 {confirmRerunSample && (
                     <ConfirmDialog
-                        title="重新运行样本"
-                        message={`将删除样本 ${confirmRerunSample.sample_key} 的全部生成文件，并重新运行该样本的所有步骤。确定继续吗？`}
-                        confirmText="重新运行"
+                        title={t('runProgressFiles.replaySampleTitle')}
+                        message={t('runProgressFiles.replaySampleMessage', { key: confirmRerunSample.sample_key })}
+                        confirmText={t('runProgressFiles.replayConfirm')}
                         danger
                         onCancel={() => setConfirmRerunSample(null)}
                         onConfirm={() => {
@@ -1174,26 +1953,176 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                     />
                 )}
 
+                {confirmRerunFlow && (
+                    <ConfirmDialog
+                        title={t('runProgressFiles.rerunFlow')}
+                        message={t('runProgressFiles.rerunFlowMessage', { flow: confirmRerunFlow.task?.flowName || confirmRerunFlow.task?.logical_path || '' })}
+                        confirmText={t('runProgressFiles.replayConfirm')}
+                        danger
+                        onCancel={() => setConfirmRerunFlow(null)}
+                        onConfirm={() => {
+                            const target = confirmRerunFlow;
+                            setConfirmRerunFlow(null);
+                            void rerunFlowAction(target.sample, target.task);
+                        }}
+                    />
+                )}
+
+                {confirmCancelFlow && (
+                    <ConfirmDialog
+                        title={t('runProgressFiles.cancelFlow')}
+                        message={t('runProgressFiles.cancelFlowMessage', { flow: confirmCancelFlow.task?.flowName || confirmCancelFlow.task?.logical_path || '' })}
+                        confirmText={t('runProgressFiles.terminateConfirm')}
+                        danger
+                        onCancel={() => setConfirmCancelFlow(null)}
+                        onConfirm={() => {
+                            const target = confirmCancelFlow;
+                            setConfirmCancelFlow(null);
+                            void cancelFlowAction(target.sample, target.task);
+                        }}
+                    />
+                )}
+
+                {confirmReloadPlan && (
+                    <ConfirmDialog
+                        wide
+                        title={t('runProgressFiles.reloadPlan')}
+                        message={t('runProgressFiles.reloadPlanMessage')}
+                        confirmText={t('runProgressFiles.reloadPlanConfirm')}
+                        content={(
+                            <div className="mt-2 border-t border-[#eee] pt-2">
+                                <div className="mb-1 text-[11px] font-medium text-[#666]">
+                                    {t('runProgressFiles.diffTitle')}
+                                    {Array.isArray(planStatus?.changes) && planStatus.changes.length > 0 ? ` (${planStatus.changes.length})` : ''}
+                                </div>
+                                {Array.isArray(planStatus?.changes) && planStatus.changes.length > 0 ? (
+                                    <div className="max-h-[280px] overflow-y-auto thin-scrollbar pr-1">
+                                        {(() => {
+                                            const categoryOf = (change) => change.category || (change.type === 'config'
+                                                ? (String(change.label || '').startsWith('commands.') ? 'software' : 'runmode')
+                                                : 'flow');
+                                            return [
+                                                { key: 'flow', label: t('runProgressFiles.diffCategoryFlow') },
+                                                { key: 'software', label: t('runProgressFiles.diffCategorySoftware') },
+                                                { key: 'inputs', label: t('runProgressFiles.diffCategoryInputs') },
+                                                { key: 'runmode', label: t('runProgressFiles.diffCategoryRunMode') },
+                                            ].map((group) => ({
+                                                ...group,
+                                                items: planStatus.changes.filter((change) => categoryOf(change) === group.key),
+                                            })).filter((group) => group.items.length > 0).map((group) => (
+                                                <div key={group.key} className="mb-2 last:mb-0">
+                                                    <div className="flex items-center gap-1.5 h-5 text-[11px] font-semibold text-[#444] whitespace-nowrap">
+                                                        <span className="h-3 w-[2px] bg-[#4a90d9]" />
+                                                        <span>{group.label}</span>
+                                                        <span className="font-normal text-[#999]">{group.items.length}</span>
+                                                    </div>
+                                                    <div className="pl-2 border-l border-[#e5e5e5]">
+                                                        {group.items.map((change, index) => {
+                                                            const typeLabel = change.type === 'added'
+                                                                ? t('runProgressFiles.diffAdded')
+                                                                : change.type === 'removed'
+                                                                    ? t('runProgressFiles.diffRemoved')
+                                                                    : change.type === 'config'
+                                                                        ? t('runProgressFiles.diffConfig')
+                                                                        : t('runProgressFiles.diffChanged');
+                                                            const typeClass = change.type === 'added'
+                                                                ? 'bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]'
+                                                                : change.type === 'removed'
+                                                                    ? 'bg-[#fdecec] text-[#b03030] border-[#f0c8c8]'
+                                                                    : 'bg-[#fff7e8] text-[#a66a12] border-[#f1d7ab]';
+                                                            const text = `${change.sampleKey ? `${change.sampleKey} / ` : ''}${change.label}`
+                                                                + (Array.isArray(change.fields) && change.fields.length > 0 ? `  ·  ${change.fields.join(' / ')}` : '');
+                                                            return (
+                                                                <div
+                                                                    key={`${change.type}:${change.sampleKey || ''}:${change.label}:${index}`}
+                                                                    className="flex items-center gap-1.5 h-5 text-[11px] leading-5 whitespace-nowrap"
+                                                                    title={text}
+                                                                >
+                                                                    <span className={`shrink-0 px-1 rounded border text-[10px] ${typeClass}`}>{typeLabel}</span>
+                                                                    <span className="min-w-0 flex-1 truncate text-[#333]">{text}</span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            ));
+                                        })()}
+                                    </div>
+                                ) : (
+                                    <div className="text-[11px] text-[#888]">{t('runProgressFiles.diffEmpty')}</div>
+                                )}
+                            </div>
+                        )}
+                        onCancel={() => setConfirmReloadPlan(false)}
+                        onConfirm={() => {
+                            setConfirmReloadPlan(false);
+                            void reloadPlanAction();
+                        }}
+                    />
+                )}
+
+                {confirmDeleteStale && (
+                    <ConfirmDialog
+                        title={t('runProgressFiles.deleteStaleDir')}
+                        message={t('runProgressFiles.deleteStaleDirMessage')}
+                        confirmText={t('runProgressFiles.deleteStaleConfirm')}
+                        danger
+                        onCancel={() => setConfirmDeleteStale(null)}
+                        onConfirm={() => {
+                            const target = confirmDeleteStale;
+                            setConfirmDeleteStale(null);
+                            void deleteStaleTaskAction(target.task);
+                        }}
+                    />
+                )}
+
+                {confirmClearTask && (
+                    <ConfirmDialog
+                        title={t('runProgressFiles.clearStepDirTitle')}
+                        message={t('runProgressFiles.clearStepDirMessage')}
+                        confirmText={t('runProgressFiles.clearStepConfirm')}
+                        danger
+                        onCancel={() => setConfirmClearTask(null)}
+                        onConfirm={() => {
+                            const target = confirmClearTask;
+                            setConfirmClearTask(null);
+                            void clearTaskDirAction(target.sample, target.task);
+                        }}
+                    />
+                )}
+
                 {confirmRerunTask && (
                     <ConfirmDialog
-                        title="重新运行步骤"
-                        message={`将删除步骤「${confirmRerunTask.task?.logical_path || confirmRerunTask.task?.node_id || ''}」以及依赖它的后续步骤生成的文件，并重新运行。确定继续吗？`}
-                        confirmText="重新运行"
+                        title={t('runProgressFiles.replayStepTitle')}
+                        message={t('runProgressFiles.replayStepMessageOnly', { step: localizeLogicalPath(confirmRerunTask.task?.logical_path || confirmRerunTask.task?.node_id || '', t) })}
+                        confirmText={t('runProgressFiles.replayConfirm')}
                         danger
+                        content={(
+                            <label className="mt-3 flex items-start gap-2 text-[12px] text-[#555] cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={rerunIncludeDownstream}
+                                    onChange={(event) => setRerunIncludeDownstream(event.target.checked)}
+                                    className="mt-0.5 accent-[#4a90d9]"
+                                />
+                                <span>{t('runProgressFiles.replayStepIncludeDownstream')}</span>
+                            </label>
+                        )}
                         onCancel={() => setConfirmRerunTask(null)}
                         onConfirm={() => {
                             const target = confirmRerunTask;
+                            const includeDownstream = rerunIncludeDownstream;
                             setConfirmRerunTask(null);
-                            void rerunTaskAction(target.sample, target.task);
+                            void rerunTaskAction(target.sample, target.task, includeDownstream);
                         }}
                     />
                 )}
 
                 {confirmTerminateSample && (
                     <ConfirmDialog
-                        title="终止样本"
-                        message={`确定终止样本 ${confirmTerminateSample.sample_key} 吗？该样本正在执行的任务也会被终止。`}
-                        confirmText="终止"
+                        title={t('runProgressFiles.terminateSampleTitle')}
+                        message={t('runProgressFiles.terminateSampleMessage', { key: confirmTerminateSample.sample_key })}
+                        confirmText={t('runProgressFiles.terminateConfirm')}
                         danger
                         onCancel={() => setConfirmTerminateSample(null)}
                         onConfirm={() => {
@@ -1206,9 +2135,9 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
 
                 {confirmTerminate && (
                     <ConfirmDialog
-                        title="终止运行"
-                        message="确定终止整次运行吗？正在执行的样本任务也会被终止。"
-                        confirmText="终止"
+                        title={t('runProgressFiles.terminateTitle')}
+                        message={t('runProgressFiles.terminateMessage')}
+                        confirmText={t('runProgressFiles.terminateConfirm')}
                         danger
                         onCancel={() => setConfirmTerminate(false)}
                         onConfirm={() => {
@@ -1218,6 +2147,22 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                     />
                 )}
 
+                {!win.maximized && (
+                    <>
+                        <div
+                            className="absolute right-0 top-0 bottom-2 w-2 cursor-ew-resize z-[5]"
+                            onMouseDown={startWindowResize}
+                        />
+                        <div
+                            className="absolute left-2 right-0 bottom-0 h-2 cursor-ns-resize z-[5]"
+                            onMouseDown={startWindowResize}
+                        />
+                        <div
+                            className="absolute right-0 bottom-0 w-3 h-3 cursor-se-resize z-[6]"
+                            onMouseDown={startWindowResize}
+                        />
+                    </>
+                )}
             </div>
         </div>
     );

@@ -1,5 +1,7 @@
 // src/components/Navigate/softwareBase/EditorWindow/FlowEditor/NodePalette.jsx
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../../../i18n';
 import { createPortal } from 'react-dom';
 import useSoftwareCommandStore from '../../../../../store/softwareCommandStore';
 import useQuickUseStore from '../../../../../store/quickUseStore';
@@ -27,6 +29,7 @@ function kindOf(contentJson) {
 }
 
 export default function NodePalette({ currentFlowId, width = 240 }) {
+    const { t } = useTranslation();
     const { commands, fetchCommands } = useSoftwareCommandStore();
     const quickItems = useQuickUseStore((s) => s.items);
     const toggleQuick = useQuickUseStore((s) => s.toggle);
@@ -73,7 +76,7 @@ export default function NodePalette({ currentFlowId, width = 240 }) {
                 name: c.name,
                 kind: kindOf(c.content_json),
                 category: c.category || '',
-                hierarchy: [c.name || '未命名'],
+                hierarchy: [c.name || i18n.t('flowPaletteMeta.untitled')],
             });
         }
 
@@ -173,7 +176,7 @@ export default function NodePalette({ currentFlowId, width = 240 }) {
                 }}
                 className="group flex items-center gap-1.5 pl-1.5 pr-0 py-1.5 rounded cursor-grab active:cursor-grabbing hover:bg-[#e9eef5] transition-colors select-none"
             >
-                <span className="flex-shrink-0 flex items-center gap-[1px]" title={item.nodeId ? '内部节点' : undefined}>
+                <span className="flex-shrink-0 flex items-center gap-[1px]" title={item.nodeId ? t('flowPaletteMeta.internalNode') : undefined}>
                     {item.nodeId && <ArrowRightIcon className="w-2.5 h-2.5" />}
                     <Icon className="w-3 h-3" />
                 </span>
@@ -197,7 +200,7 @@ export default function NodePalette({ currentFlowId, width = 240 }) {
                             toggleQuick(item._quick);
                         }}
                         className="w-0 h-4 flex-shrink-0 overflow-hidden opacity-0 group-hover:w-4 group-hover:opacity-100 flex items-center justify-center rounded text-[10px] bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white transition-all"
-                        title="从快速使用移除"
+                        title={t('flowPaletteMeta.removeQuick')}
                     >
                         ✕
                     </button>
@@ -221,14 +224,14 @@ export default function NodePalette({ currentFlowId, width = 240 }) {
                                 runSearch();
                             }
                         }}
-                        placeholder="搜索素材..."
+                        placeholder={t('flowPaletteMeta.searchMaterial')}
                         className="flex-1 min-w-0 px-2 py-1 text-[12px] bg-white border border-[#d0d0d0] rounded focus:outline-none focus:border-[#4a90d9]"
                     />
                     <button
                         onClick={runSearch}
                         className="flex-shrink-0 px-2 py-1 text-[12px] rounded bg-[#4a90d9] text-white hover:bg-[#3a7bc8] transition-colors"
                     >
-                        搜索
+                        {t('flowPaletteMeta.search')}
                     </button>
                 </div>
                 {keyword.trim().length > 0 && (
@@ -238,22 +241,22 @@ export default function NodePalette({ currentFlowId, width = 240 }) {
                             checked={includeInside}
                             onChange={(e) => setIncludeInside(e.target.checked)}
                         />
-                        搜索内部节点
+                        {t('flowPaletteMeta.searchInternal')}
                     </label>
                 )}
             </div>
 
             {/* 标题行 */}
             <div className="px-2 py-1 flex items-center justify-between flex-shrink-0">
-                <span className="text-[11px] font-semibold text-[#666] tracking-wide uppercase truncate" title="拖拽元素到画布上生效，保存后可编辑节点内容">
-                    {results !== null ? `搜索结果（${results.length}）` : '素材库 · 快速使用'}
+                <span className="text-[11px] font-semibold text-[#666] tracking-wide uppercase truncate" title={t('flowPaletteMeta.dragHint')}>
+                    {results !== null ? t('flowPaletteMeta.searchResults', { count: results.length }) : t('flowPaletteMeta.libraryQuickUse')}
                 </span>
                 {results !== null && (
                     <button
                         onClick={() => { setResults(null); setKeyword(''); }}
                         className="flex-shrink-0 text-[11px] text-[#4a90d9] hover:underline"
                     >
-                        返回
+                        {t('flowPaletteMeta.back')}
                     </button>
                 )}
             </div>
@@ -263,8 +266,8 @@ export default function NodePalette({ currentFlowId, width = 240 }) {
                 {viewItems.length === 0 ? (
                     <div className="px-2 py-6 text-center text-[11px] text-gray-400 leading-relaxed whitespace-pre-line">
                         {results !== null
-                            ? '没有匹配的素材'
-                            : '还没有快速使用的素材，\n在卡片右上角或列表最后一列点星标加入'}
+                            ? t('flowPaletteMeta.noMatchMaterial')
+                            : t('flowPaletteMeta.noQuickMaterials')}
                     </div>
                 ) : (
                     <div className="flex flex-col gap-0.5">

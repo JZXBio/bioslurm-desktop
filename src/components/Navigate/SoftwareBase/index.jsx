@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/index.jsx
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import useQuickUseStore from '../../../store/quickUseStore';
 import { createPortal } from 'react-dom';
 
@@ -19,6 +20,7 @@ import { getSaveHandler } from './EditorWindow/saveRegistry';
 import useSoftwareCommandStore from '../../../store/softwareCommandStore';
 
 export default function SoftwareBase({ pageVisible = true, pageActive = true }) {
+    const { t } = useTranslation();
     const {
         filterTab, setFilterTab,
         viewMode, setViewMode,
@@ -99,7 +101,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
         if (editorTabs.length > 0) setEditorMinimized(false);
     }, [editorTabs.length]);
 
-    // ---- 关闭编辑器：有未保存内容时先确认 ----
+    // ---- {t('softwareBaseUi.closeEditor')}：有未保存内容时先确认 ----
     const [closePrompt, setClosePrompt] = useState(false);
     const [savingAll, setSavingAll] = useState(false);
     const savingTimerRef = useRef(null);
@@ -139,7 +141,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
         if (savingTimerRef.current) clearTimeout(savingTimerRef.current);
         savingTimerRef.current = setTimeout(() => {
             setSavingAll(false);
-            showToast('部分内容未能保存，请检查后再关闭');
+            showToast(t('softwareBaseUi.savePartialFailed'));
         }, 4000);
     }, [editorTabs, showToast]);
 
@@ -260,18 +262,18 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
     const handleDuplicate = useCallback(async (row) => {
         if (!row) return;
         if (row.isInside) {
-            showToast('内部节点暂不支持直接复制');
+            showToast(t('softwareBaseUi.copyInternal'));
             return;
         }
         const res = await duplicateCommand(row.id);
         if (res?.success) {
-            showToast('已复制', 'success');
+            showToast(t('softwareBaseUi.copied'), 'success');
             try {
                 const isFlow = String(row?.command_type || row?.kind || '') === 'flow';
                 const store = useSoftwareCommandStore.getState();
                 if (store.markRecordSaved) store.markRecordSaved(res.id, isFlow);
                 const created = (store.commands || []).find((c) => c.id === res.id);
-                const name = created?.name || `${row.name || '未命名'} (副本)`;
+                const name = created?.name || `${row.name || t('softwareBaseUi.untitled')}${t('softwareBaseUi.copySuffix')}`;
                 pushHistory({
                     rootId: res.id,
                     rootName: name,
@@ -283,7 +285,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                     title: name,
                 });
             } catch (_) { /* ignore */ }
-        } else showToast(res?.error || '复制失败');
+        } else showToast(res?.error || t('softwareBaseUi.copyFailed'));
     }, [duplicateCommand, showToast]);
 
     // 重命名：同步到素材库收藏
@@ -403,7 +405,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
             .filter(Boolean);
         const deletable = targets.filter((item) => !item.isInside);
         if (deletable.length === 0) {
-            showToast('内部节点请从父流程编辑器中删除');
+            showToast(t('softwareBaseUi.deleteInternal'));
             return;
         }
         let deleted = 0;
@@ -424,10 +426,10 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
             const deletedKeys = deletable.map((item) => item.rowKey || item.id);
             setSelectedRowIds((prev) => prev.filter((key) => !deletedKeys.includes(key)));
             if (deletedKeys.includes(lastSelectedRowId)) setLastSelectedRowId(null);
-            showToast(deleted > 1 ? `已删除 ${deleted} 项` : '已删除', 'success');
+            showToast(deleted > 1 ? t('softwareBaseUi.deletedCount', { count: deleted }) : t('softwareBaseUi.deleted'), 'success');
             if (deletedKeys.includes(activeRowId)) setActiveRowId(null);
         } else {
-            showToast('删除失败');
+            showToast(t('softwareBaseUi.deleteFailed'));
         }
     }, [deleteCommand, showToast, activeRowId, rows, removeHistoryRecord, lastSelectedRowId]);
 
@@ -449,10 +451,10 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
     const minimizedPill = hasEditor && editorMinimized && pageVisible ? (
         <button
             onClick={() => setEditorMinimized(false)}
-            title={`${editorTabs.length} 个正在编辑，点击恢复编辑器`}
+            title={t('softwareBaseUi.editingCount', { count: editorTabs.length })}
             className="h-6 px-3 rounded-full bg-[#4a90d9] text-white text-[11px] leading-none shadow hover:bg-[#3a7bc8] whitespace-nowrap"
         >
-            编辑器 · {editorTabs.length} 个正在编辑
+            {t('softwareBaseUi.editorsEditing', { count: editorTabs.length })}
         </button>
     ) : null;
 
@@ -537,10 +539,10 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                 <div className="fixed inset-0 z-[1000001] bg-black/40 flex items-center justify-center">
                     <div className="bg-white rounded-lg shadow-2xl w-[420px] max-w-[calc(100vw-40px)] overflow-hidden">
                         <div className="px-4 py-3 border-b border-[#e0e0e0] text-sm font-semibold text-[#333]">
-                            关闭编辑器
+                            {t('softwareBaseUi.closeEditor')}
                         </div>
                         <div className="px-4 py-4 text-[13px] text-[#555] leading-relaxed">
-                            有 <span className="text-[#d9534f] font-semibold">{dirtyTabs.length}</span> 个标签有未保存的修改，关闭前要保存吗？
+                            {t('softwareBaseUi.unsavedBefore')}<span className="text-[#d9534f] font-semibold">{dirtyTabs.length}</span>{t('softwareBaseUi.unsavedAfter')}
                         </div>
                         <div className="px-4 py-2.5 border-t border-[#e0e0e0] flex justify-end gap-2 bg-[#fafafa]">
                             <button
@@ -548,21 +550,21 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                                 disabled={savingAll}
                                 className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0] disabled:opacity-50"
                             >
-                                取消
+                                {t('softwareBaseUi.cancel')}
                             </button>
                             <button
                                 onClick={handleDiscardAll}
                                 disabled={savingAll}
                                 className="px-4 py-1.5 text-sm rounded text-white bg-[#d9534f] hover:bg-[#c9302c] disabled:opacity-50"
                             >
-                                舍弃全部
+                                {t('softwareBaseUi.discardAll')}
                             </button>
                             <button
                                 onClick={handleSaveAll}
                                 disabled={savingAll}
                                 className="px-4 py-1.5 text-sm rounded text-white bg-[#4a90d9] hover:bg-[#3a7bc8] disabled:opacity-50"
                             >
-                                {savingAll ? '保存中…' : '保存全部'}
+                                {savingAll ? t('softwareBaseUi.savingAll') : t('softwareBaseUi.saveAll')}
                             </button>
                         </div>
                     </div>
@@ -583,7 +585,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                         type="button"
                         onClick={() => { setBlankContextMenu(null); setLastSelectedRowId(null); refetch(); }}
                         className="w-full text-left px-3 py-1 text-[13px] leading-5 hover:bg-[#4a90d9] hover:text-white"
-                    >刷新</button>
+                    >{t('softwareBaseUi.refresh')}</button>
                 </div>,
                 document.body
             )}

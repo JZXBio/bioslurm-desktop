@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ParamVarList/DefaultValueInput.jsx
 import { useEffect, useRef, useState, useCallback, useMemo, useLayoutEffect } from 'react';
+import i18n from '../../../../../../../i18n';
 import { normalizeColor, colorToCss } from '../../utils';
 import { normalizeDefaultValue, cloneDefaultValue } from '../../utils';
 
@@ -131,13 +132,13 @@ function DefaultValueInput({ value, onChange, placeholders, onMount, hidePlaceho
             if (!p || !p.name) continue;
             const mode = String(p.mode || 'free');
             const choices = Array.isArray(p.choices) ? p.choices : [];
-            const label = (v) => (v === '__EMPTY__' ? '<空值>' : v === '__UNSELECTED__' ? '<未选择>' : String(v ?? ''));
+            const label = (v) => (v === '__EMPTY__' ? i18n.t('commandEditorComponents.emptyValue') : v === '__UNSELECTED__' ? i18n.t('commandEditorComponents.unselected') : String(v ?? ''));
             if (mode === 'free') {
                 map[p.name] = p.display || '';
             } else if (mode === 'auto_match') {
-                map[p.name] = choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
+                map[p.name] = choices.length ? `[ ${choices.map(label).join(' / ')} ]` : `[ ${i18n.t('commandEditorComponents.unselected')} ]`;
             } else {
-                map[p.name] = `{ ${choices.length ? choices.map(label).join(' / ') : '<未选择>'} }`;
+                map[p.name] = `{ ${choices.length ? choices.map(label).join(' / ') : i18n.t('commandEditorComponents.unselected')} }`;
             }
         }
         return map;
@@ -280,7 +281,7 @@ function DefaultValueInput({ value, onChange, placeholders, onMount, hidePlaceho
                 return (
                     <div className="absolute left-1 top-1/2 -translate-y-1/2
                                     text-xs text-[#aaaaaa] pointer-events-none">
-                        默认输入
+                        {i18n.t('paramVarList.defaultValue')}
                     </div>
                 );
             })()}

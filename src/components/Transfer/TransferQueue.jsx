@@ -1,11 +1,13 @@
 // src/components/Transfer/TransferQueue.jsx
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import TransferItem from './TransferItem';
 import useTransferStore, { TRANSFER_STATUS } from '../../store/transferStore';
 import useTransferDialogStore from '../../store/transferDialogStore';
 import { useConfirm } from './hooks/useConfirm';
 
 function TransferQueue({ onClose, showClose = true }) {
+    const { t } = useTranslation();
     // ============================================================
     // 分开订阅，避免整个 store 变化导致全量重渲染
     // ============================================================
@@ -140,10 +142,10 @@ function TransferQueue({ onClose, showClose = true }) {
     }, [sortedTasks]);
 
     const filterButtons = [
-        { key: 'all', label: '全部', count: stats.all },
-        { key: 'running', label: '进行中', count: stats.running },
-        { key: 'completed', label: '已完成', count: stats.completed },
-        { key: 'failed', label: '失败', count: stats.failed },
+        { key: 'all', label: t('transferQueue.all'), count: stats.all },
+        { key: 'running', label: t('transferQueue.running'), count: stats.running },
+        { key: 'completed', label: t('transferQueue.completed'), count: stats.completed },
+        { key: 'failed', label: t('transferQueue.failed'), count: stats.failed },
     ];
 
     // ============================================================
@@ -163,10 +165,10 @@ function TransferQueue({ onClose, showClose = true }) {
 
             const res = await window.electronAPI.transferResume({ taskId });
             if (!res.success) {
-                pushToast(`恢复失败: ${res.error || '未知错误'}`, 'error');
+                pushToast(t('transferQueue.restoreFailed', { error: res.error || t('transferQueue.unknownError') }), 'error');
             }
         } catch (e) {
-            pushToast(`恢复异常: ${e.message}`, 'error');
+            pushToast(t('transferQueue.restoreError', { error: e.message }), 'error');
         }
     }, [pushToast]);
 
@@ -175,10 +177,10 @@ function TransferQueue({ onClose, showClose = true }) {
     // ============================================================
     const handleDiscardTask = useCallback(async (taskId) => {
         const ok = await confirm({
-            title: '放弃任务',
-            message: '未完成的临时文件将被删除，任务记录会保留（状态变为「已取消」）。',
-            confirmText: '放弃',
-            cancelText: '返回',
+            title: t('transferQueue.abandonTitle'),
+            message: t('transferQueue.abandonMessage'),
+            confirmText: t('transferQueue.abandon'),
+            cancelText: t('transferQueue.back'),
             danger: true,
         });
         if (!ok) return;
@@ -188,10 +190,10 @@ function TransferQueue({ onClose, showClose = true }) {
             if (res.success) {
                 useTransferStore.getState().cancelTask(taskId);
             } else {
-                pushToast(`放弃失败: ${res.error || '未知错误'}`, 'error');
+                pushToast(t('transferQueue.abandonFailed', { error: res.error || t('transferQueue.unknownError') }), 'error');
             }
         } catch (e) {
-            pushToast(`放弃异常: ${e.message}`, 'error');
+            pushToast(t('transferQueue.abandonError', { error: e.message }), 'error');
         }
     }, [confirm, pushToast]);
 
@@ -240,10 +242,10 @@ function TransferQueue({ onClose, showClose = true }) {
     const handleTerminateAll = useCallback(async () => {
         setMenuOpen(false);
         const ok = await confirm({
-            title: '终止所有传输',
-            message: '未完成的临时文件将被删除，任务记录会保留（状态变为「已取消」）。',
-            confirmText: '终止所有',
-            cancelText: '返回',
+            title: t('transferQueue.terminateAllTitle'),
+            message: t('transferQueue.abandonMessage'),
+            confirmText: t('transferQueue.terminateAll'),
+            cancelText: t('transferQueue.back'),
             danger: true,
         });
         if (!ok) return;
@@ -273,10 +275,10 @@ function TransferQueue({ onClose, showClose = true }) {
     const handleTerminateAndClearAll = useCallback(async () => {
         setMenuOpen(false);
         const ok = await confirm({
-            title: '⚠️ 终止并清空',
-            message: '未完成的临时文件将被删除，已完成的文件会保留。此操作不可恢复。',
-            confirmText: '终止并清空',
-            cancelText: '返回',
+            title: t('transferQueue.terminateClearTitle'),
+            message: t('transferQueue.terminateClearMessage'),
+            confirmText: t('transferQueue.terminateClear'),
+            cancelText: t('transferQueue.back'),
             danger: true,
         });
         if (!ok) return;
@@ -362,9 +364,9 @@ function TransferQueue({ onClose, showClose = true }) {
                                 ? 'bg-[#3d3d3d] text-white'
                                 : 'text-gray-400 hover:text-white hover:bg-[#3d3d3d]'
                         }`}
-                        title="鼠标悬停展开"
+                        title={t('transferQueue.hoverExpand')}
                     >
-                        <span>清空记录</span>
+                        <span>{t('transferQueue.clearRecords')}</span>
                         <svg
                             viewBox="0 0 16 16"
                             className={`w-2.5 h-2.5 transition-transform ${menuOpen ? 'rotate-180' : ''}`}
@@ -385,20 +387,20 @@ function TransferQueue({ onClose, showClose = true }) {
                             style={{ boxShadow: '0 10px 30px rgba(0,0,0,0.4)' }}
                         >
                             <MenuItem onClick={handleClearCompleted}>
-                                🗑️ 清空已完成
+                                {t('transferQueue.clearCompleted')}
                             </MenuItem>
                             <MenuItem onClick={handleClearFailed}>
-                                🗑️ 清空失败
+                                {t('transferQueue.clearFailed')}
                             </MenuItem>
                             <div className="border-t border-[#3d3d3d] my-1" />
                             <MenuItem onClick={handleTerminateAll}>
-                                ⏹️ 终止所有
+                                {t('transferQueue.stopAll')}
                             </MenuItem>
                             <MenuItem
                                 onClick={handleTerminateAndClearAll}
                                 danger
                             >
-                                ⚠️ 终止并清空所有
+                                {t('transferQueue.stopClearAll')}
                             </MenuItem>
                         </div>
                     )}
@@ -410,7 +412,7 @@ function TransferQueue({ onClose, showClose = true }) {
                     <div className="flex items-center justify-center h-full text-gray-600 text-xs">
                         <div className="text-center">
                             <div className="text-2xl mb-1">📭</div>
-                            <div>暂无任务</div>
+                            <div>{t('transferQueue.noTasks')}</div>
                         </div>
                     </div>
                 ) : (

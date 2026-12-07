@@ -1,5 +1,6 @@
 // src/components/Navigate/LocalCodeManager/FileTree/LocalPathBar.jsx
 import { useState, useEffect, useRef, useCallback } from 'react';
+import i18n from '../../../../i18n';
 import { createPortal } from 'react-dom';
 import {
     WinDisk,
@@ -266,7 +267,7 @@ function LocalPathBar({ rootPath, onNavigate }) {
         >
             {dropdownItems.length === 0 ? (
                 <div className="px-3 py-2 text-xs text-[#888888] select-none">
-                    暂无可跳转位置
+                    {i18n.t('codeManagerMisc.noJumpTarget')}
                 </div>
             ) : (
                 dropdownItems.map((item) => {
@@ -331,9 +332,9 @@ function LocalPathBar({ rootPath, onNavigate }) {
                                    cursor-text whitespace-nowrap overflow-hidden
                                    hover:text-[var(--cm-node-text)] transition-colors
                                    px-1 py-0.5"
-                        title={rootPath || '(未设置根路径)'}
+                        title={rootPath || i18n.t('codeManagerMisc.noRootPath')}
                     >
-                        {rootPath || '(未设置根路径)'}
+                        {rootPath || i18n.t('codeManagerMisc.noRootPath')}
                     </div>
 
                     {/* 🔥 下拉箭头 */}
@@ -346,7 +347,7 @@ function LocalPathBar({ rootPath, onNavigate }) {
                                 ? 'text-[var(--cm-accent)] bg-[var(--cm-accent)]/15'
                                 : 'text-[var(--cm-pathbar-text)] hover:text-[var(--cm-node-text)] hover:bg-black/10'
                         }`}
-                        title={isDropdownOpen ? '收起快捷跳转' : '展开快捷跳转'}
+                        title={isDropdownOpen ? i18n.t('finalUi.collapseJump') : i18n.t('finalUi.expandJump')}
                     >
                         <svg
                             viewBox="0 0 16 16"

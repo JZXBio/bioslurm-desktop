@@ -1,17 +1,18 @@
 // src/components/MiddlePanel/SoftwareManager/common/PathManagerBar.jsx
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 
 function PathManagerBar({
-    title = '引擎',
-    addLabel = '添加引擎',
+    title,
+    addLabel,
     addButtonClass = 'text-xs text-[#4a90d9] hover:underline',
     extraTagClass = '',
     extraActiveTagClass = '',
     showValidStatus = false,
     selectable = true,
     embedded = false,
-    refreshLabel = '刷新',
-    placeholder = '引擎名、路径或 module load/ml 命令',
+    refreshLabel,
+    placeholder,
     statusMap = null,
     defaults = [],
     extra = [],
@@ -29,6 +30,11 @@ function PathManagerBar({
     onDropdownItemClick,
     activeItem = null,            
 }) {
+    const { t } = useTranslation();
+    title = title || t('softwareShared.engine');
+    addLabel = addLabel || t('softwareShared.addEngine');
+    refreshLabel = refreshLabel || t('softwareShared.refresh');
+    placeholder = placeholder || t('softwareShared.enginePlaceholder');
     const [adding, setAdding] = useState(false);
     const [input, setInput] = useState('');
     const [addError, setAddError] = useState('');
@@ -92,11 +98,11 @@ function PathManagerBar({
         try {
             result = await onAdd?.(p);
         } catch (_) {
-            setAddError('添加失败，请稍后重试');
+            setAddError(t('softwareShared.addFailed'));
             return;
         }
         if (result === false) {
-            setAddError('添加失败，请检查路径或稍后重试');
+            setAddError(t('softwareShared.addFailedCheck'));
             return;
         }
         setAddError('');
@@ -125,7 +131,7 @@ function PathManagerBar({
                             <button 
                                 onClick={() => setDropdownOpen(!dropdownOpen)}
                                 className="flex items-center justify-center w-4 h-4 text-[#666666] hover:text-[#333333] hover:bg-[#e0e0e0] rounded transition-colors focus:outline-none"
-                                title="展开路径详情"
+                                title={t('softwareShared.expandPath')}
                             >
                                 <svg viewBox="0 0 16 16" className={`w-3 h-3 transition-transform ${dropdownOpen ? 'rotate-90' : ''}`} fill="currentColor">
                                     <path d="M6 4l4 4-4 4V4z" />
@@ -165,7 +171,7 @@ function PathManagerBar({
                     <span className={`${embedded ? 'w-[104px] shrink-0 text-[12px]' : 'text-xs'} text-[#666666]`}>{title}:</span>
                 </div>
 
-                {all.length === 0 && <span className="text-xs text-[#999999]">暂无引擎</span>}
+                {all.length === 0 && <span className="text-xs text-[#999999]">{t('softwareShared.noEngine')}</span>}
 
                 {all.map((p) => {
                     const isExtra = extra.includes(p);
@@ -203,7 +209,7 @@ function PathManagerBar({
                     const displayLabel = nameSource.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() || nameSource;
                     
                     // 🔥 hover 时显示完整路径
-                    const titleText = `${fullPath}${invalidExtra ? '（路径不存在）' : ''}`;
+                    const titleText = `${fullPath}${invalidExtra ? `（${t('softwareShared.pathNotExist')}）` : ''}`;
 
                     const engineStatus = statusMap?.[p];
 
@@ -233,22 +239,22 @@ function PathManagerBar({
                         >
                             <span className="truncate max-w-[180px]">{displayLabel}</span>
                             {invalidExtra && (
-                                <span className="text-[9px] text-[#d9534f]">路径不存在</span>
+                                <span className="text-[9px] text-[#d9534f]">{t('softwareShared.pathNotExist')}</span>
                             )}
                             {showValidStatus && engineStatus?.found && (
-                                <span className="text-[9px] text-[#2f7d4a]">有效</span>
+                                <span className="text-[9px] text-[#2f7d4a]">{t('softwareShared.valid')}</span>
                             )}
                             {statusMap && engineStatus?.checking && (
-                                <span className="text-[9px] text-[#999999]">检测中...</span>
+                                <span className="text-[9px] text-[#999999]">{t('softwareShared.checking')}</span>
                             )}
                             {statusMap && engineStatus && !engineStatus.checking && !engineStatus.found && (
-                                <span className="text-[9px] text-[#d9534f]">无效</span>
+                                <span className="text-[9px] text-[#d9534f]">{t('softwareShared.invalid')}</span>
                             )}
                             {isExtra && (
                                 <button
                                     onClick={(e) => { e.stopPropagation(); onRemove?.(p); }}
                                     className="text-[#999999] hover:text-[#d33] ml-1"
-                                    title="移除"
+                                    title={t('softwareShared.remove')}
                                 >
                                     ✕
                                 </button>
@@ -276,8 +282,8 @@ function PathManagerBar({
                             }}
                             placeholder={placeholder} className={`px-1.5 py-0.5 border border-[#4a90d9] rounded ${embedded ? 'text-[11px]' : 'text-xs'} w-[260px] focus:outline-none`} spellCheck={false}
                         />
-                        <button type="button" onClick={handleAdd} className="text-xs text-[#4a90d9] hover:underline">添加</button>
-                        <button type="button" onClick={() => { setAdding(false); setInput(''); setAddError(''); }} className="text-xs text-[#999999] hover:text-[#333]">取消</button>
+                        <button type="button" onClick={handleAdd} className="text-xs text-[#4a90d9] hover:underline">{t('softwareShared.add')}</button>
+                        <button type="button" onClick={() => { setAdding(false); setInput(''); setAddError(''); }} className="text-xs text-[#999999] hover:text-[#333]">{t('softwareShared.cancel')}</button>
                         {addError && <span className="text-[10px] text-[#d9534f]">{addError}</span>}
                     </span>
                 ) : (
@@ -286,7 +292,7 @@ function PathManagerBar({
 
                 {onRefresh && (
                     <button onClick={onRefresh} disabled={loading} className={`${embedded ? 'text-[11px]' : 'text-xs'} px-1.5 py-0.5 rounded border ${loading ? 'text-[#bbbbbb] border-[#ddd] cursor-not-allowed' : 'text-[#4a90d9] border-[#d8d8d8] hover:border-[#4a90d9]'}`}>
-                        {loading ? '扫描中...' : refreshLabel}
+                        {loading ? t('softwareShared.scanning') : refreshLabel}
                     </button>
                 )}
 

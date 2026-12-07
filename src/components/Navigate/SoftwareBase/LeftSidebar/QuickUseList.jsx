@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/LeftSidebar/QuickUseList.jsx
 import { ArrowRightIcon, SoftwareCommandIcon, SoftwareFlowIcon } from '../../../icons/Navigate';
+import { useTranslation } from 'react-i18next';
 import useQuickUseStore from '../../../../store/quickUseStore';
 import EllipsisText from '../shared/EllipsisText';
 
@@ -8,15 +9,16 @@ import EllipsisText from '../shared/EllipsisText';
  * props: onSelect(item)
  */
 export default function QuickUseList({ onSelect }) {
+    const { t } = useTranslation();
     const items = useQuickUseStore((s) => s.items);
     const remove = useQuickUseStore((s) => s.remove);
 
     if (!Array.isArray(items) || items.length === 0) {
         return (
             <div className="flex flex-col items-center justify-center h-full text-gray-400 select-none py-6 px-3">
-                <div className="text-[12px]">还没有快速使用的素材</div>
+                <div className="text-[12px]">{t('softwareBaseUi.noQuickMaterials')}</div>
                 <div className="text-[11px] text-gray-400 mt-1 text-center leading-relaxed">
-                    在卡片右上角或列表最后一列点星标加入
+                    {t('softwareBaseUi.quickHint')}
                 </div>
             </div>
         );
@@ -34,7 +36,7 @@ export default function QuickUseList({ onSelect }) {
                             onClick={() => onSelect?.(item)}
                             className="group px-3 py-1.5 flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-black/5"
                         >
-                            <span className="flex-shrink-0 flex items-center gap-[1px]" title={item.nodeId ? '内部节点' : undefined}>
+                            <span className="flex-shrink-0 flex items-center gap-[1px]" title={item.nodeId ? t('flowPaletteMeta.internalNode') : undefined}>
                                 {item.nodeId && <ArrowRightIcon className="w-2.5 h-2.5" />}
                                 <Icon className="w-3 h-3" />
                             </span>
@@ -48,7 +50,7 @@ export default function QuickUseList({ onSelect }) {
                                     remove(item.key);
                                 }}
                                 className="flex-shrink-0 w-4 h-4 flex items-center justify-center rounded text-[10px] opacity-0 group-hover:opacity-100 bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white transition-all"
-                                title="从快速使用移除"
+                                title={t('flowPaletteMeta.removeQuick')}
                             >
                                 ✕
                             </button>

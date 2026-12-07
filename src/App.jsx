@@ -1,5 +1,6 @@
 // src/App.jsx
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import TitleBar from './components/TitleBar';
 import ServerManager from './components/ServerSelect/ServerManager';
 import Settings from './components/SystemSetting/Settings';
@@ -18,6 +19,7 @@ import ConnectionModal from './components/ConnectionModal';
 import './index.css';
 
 function App() {
+    const { t } = useTranslation();
     const [connected, setConnected] = useState(false);
     const [currentServer, setCurrentServer] = useState(null);
     const [isConnecting, setIsConnecting] = useState(false);
@@ -349,13 +351,13 @@ function App() {
                 setQuickConnection({ status: 'success', error: '' });
             } else {
                 setIsConnecting(false);
-                setQuickConnection({ status: 'error', error: result?.error || '连接失败' });
+                setQuickConnection({ status: 'error', error: result?.error || t('appShell.connectFailed') });
             }
         } catch (error) {
             if (token !== quickConnectionTokenRef.current) return;
             console.error('快速启动连接失败:', error);
             setIsConnecting(false);
-            setQuickConnection({ status: 'error', error: error?.message || '连接失败' });
+            setQuickConnection({ status: 'error', error: error?.message || t('appShell.connectFailed') });
         }
     }, [quickConnection.status, isConnecting]);
 
@@ -390,21 +392,35 @@ function App() {
             if (data?.reason === 'user-disconnect') return;
             if (!connectedRef.current) return;
 
+            if (data?.autoReconnect) {
+                setDisconnectBanner({
+                    message: t('appShell.reconnecting'),
+                    at: Date.now(),
+                });
+                return;
+            }
+
             cleanupConnectionState();
 
             const reasonText =
-                data?.reason === 'ssh-close' ? '连接已断开' : '连接异常';
+                data?.reason === 'ssh-close' ? t('appShell.disconnected') : t('appShell.connectionError');
 
             setDisconnectBanner({
-                message: `${reasonText}，请重新选择服务器`,
+                message: t('appShell.reconnectHint', { reason: reasonText }),
                 at: Date.now(),
             });
         };
 
+        const handleSshReconnected = () => {
+            setDisconnectBanner(null);
+        };
+
         window.electronAPI?.onSshDisconnected?.(handleSshDisconnected);
+        window.electronAPI?.onSshReconnected?.(handleSshReconnected);
 
         return () => {
             window.electronAPI?.offSshDisconnected?.();
+            window.electronAPI?.offSshReconnected?.();
         };
     }, [cleanupConnectionState]);
 
@@ -510,8 +526,9 @@ function App() {
         <HomePage
             onOpenServerManager={handleOpenServerManagerFromBase}
             onQuickStart={handleQuickStart}
+            connecting={quickConnection.status === 'connecting'}
         />
-    ), [handleOpenServerManagerFromBase, handleQuickStart]);
+    ), [handleOpenServerManagerFromBase, handleQuickStart, quickConnection.status]);
 
     return (
         <div
@@ -530,12 +547,12 @@ function App() {
                         className="px-2.5 py-0.5 rounded bg-[#9d4a4a] hover:bg-[#b85555]
                                    text-white text-xs transition-colors"
                     >
-                        选择服务器
+                        {t('appShell.chooseServer')}
                     </button>
                     <button
                         onClick={() => setDisconnectBanner(null)}
                         className="text-[#e6a8a8] hover:text-white transition-colors"
-                        title="关闭"
+                        title={t('appShell.close')}
                     >
                         ✕
                     </button>
@@ -629,10 +646,10 @@ function App() {
                                         shadow-2xl">
                             <div className="text-6xl">📥</div>
                             <div className="text-xl font-semibold text-white">
-                                松开以传输文件
+                                {t('appShell.dropTransfer')}
                             </div>
                             <div className="text-sm text-gray-400">
-                                将自动打开文件传输页面
+                                {t('appShell.autoOpenTransfer')}
                             </div>
                         </div>
                     ) : (
@@ -643,10 +660,10 @@ function App() {
                                         shadow-2xl">
                             <ConnectionIcon className="w-14 h-8" />
                             <div className="text-xl font-semibold text-orange-200">
-                                需要先连接远程服务器
+                                {t('appShell.needServer')}
                             </div>
                             <div className="text-sm text-gray-400">
-                                从本地传输文件到远程，请先连接服务器
+                                {t('appShell.transferNeedsServer')}
                             </div>
                         </div>
                     )}

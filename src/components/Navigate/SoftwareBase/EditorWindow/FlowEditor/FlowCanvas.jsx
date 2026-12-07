@@ -2,6 +2,8 @@
 // flow canvas
 import { useRef, useState, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../../../i18n';
 import { findNodeById } from '../../utils/tree';
 import { ArrowRightIcon, ExtractRecordIcon, EditPageIcon, SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon, BranchMergeIcon, BranchSplitIcon, RouteMergeIcon, RouteSplitIcon } from '../../../../icons/Navigate';
 import IOSlotsPanel from './IOSlotsPanel';
@@ -28,17 +30,17 @@ const isBranchNode = (n) => n?.node_type === 'branch' || n?.snapshot?.kind === '
 const branchModeOf = (n) => n?.snapshot?.branchMode || n?.source?.branchMode || 'generator';
 const branchKindOf = (n) => n?.snapshot?.branchKind || n?.source?.branchKind || (branchModeOf(n) === 'merger' ? 'branch_merge' : 'branch_split');
 const branchLabelOf = (kind) => ({
-    route_split: '路线分歧',
-    route_merge: '分歧汇合',
-    branch_split: '分支产生',
-    branch_merge: '分支合并',
-}[kind] || '分支');
+    route_split: i18n.t('flowEditor.routeSplit'),
+    route_merge: i18n.t('flowEditor.routeMerge'),
+    branch_split: i18n.t('flowEditor.branchSplit'),
+    branch_merge: i18n.t('flowEditor.branchMerge'),
+}[kind] || i18n.t('flowCanvas.branch'));
 const routeBranchOptions = (node) => {
     const branches = Array.isArray(node?.snapshot?.extractor?.branches) ? node.snapshot.extractor.branches : [];
     const branch = branches[0];
     const ex = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
     const judgments = Array.isArray(ex?.judgments) ? ex.judgments : [];
-    const nodeName = node?.snapshot?.name || '路线分歧';
+    const nodeName = node?.snapshot?.name || i18n.t('flowEditor.routeSplit');
     return judgments.map((jd, index) => ({
         value: index + 1,
         label: `${nodeName}${index + 1}${jd?.note ? ` · ${jd.note}` : ''}`,
@@ -198,6 +200,7 @@ const outDot = (n, index = 0) => {
 };
 
 export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], flowOutputList = [], flowPlaceholders = [], onBeforeStructureChange, onAddBlankAt, registerViewportCenter, isActive = true }) {
+    const { t } = useTranslation();
     const {
         nodes, edges, addNode, updateNodesPositions, addEdge,
         setSelectedNode, setSelectedEdge, clearSelection,
@@ -324,17 +327,17 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         const sourceNode = (nodes || []).find((n) => n.id === fromNodeId);
         const targetNode = (nodes || []).find((n) => n.id === toNodeId);
         if (sourceNode?.node_type === 'input' && targetNode?.node_type === 'output') {
-            showFlowToast('输入元素不能直接连接输出元素');
+            showFlowToast(t('flowCanvas.directInputOutput'));
             return false;
         }
         if (sourceNode?.node_type === 'input' && isBranchNode(targetNode) && branchKindOf(targetNode) === 'route_merge') {
-            showFlowToast('输入元素不能直接连接分歧汇合');
+            showFlowToast(t('flowCanvas.directInputMerge'));
             return false;
         }
         const directRouteEdge = isBranchNode(sourceNode) && branchKindOf(sourceNode) === 'route_split'
             && isBranchNode(targetNode) && branchKindOf(targetNode) === 'route_merge';
         if (isBranchNode(sourceNode) && isBranchNode(targetNode) && !directRouteEdge) {
-            showFlowToast('分歧节点不能直接连接另一个分歧节点');
+            showFlowToast(t('flowCanvas.mergeDirectMerge'));
             return false;
         }
         if (isBranchNode(sourceNode) && branchKindOf(sourceNode) === 'route_split'
@@ -344,31 +347,31 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 const otherFrom = (nodes || []).find((n) => n.id === edge.from_node_id);
                 return isBranchNode(otherFrom) && branchKindOf(otherFrom) === 'route_split';
             })) {
-            showFlowToast('一个普通元素不能同时接收两条路线分歧出线');
+            showFlowToast(t('flowCanvas.normalTwoRoutes'));
             return false;
         }
         if (targetNode?.node_type === 'extractor') {
             if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow' && sourceNode?.node_type !== 'input') {
-                showFlowToast('解析器只能连接普通命令、Flow 元素或输入元素');
+                showFlowToast(t('flowCanvas.parserOnlyNormal'));
                 return false;
             }
             if ((edges || []).some((e) => e.to_node_id === toNodeId)) {
-                showFlowToast('解析器只能有一个输入连线');
+                showFlowToast(t('flowCanvas.parserOneInput'));
                 return false;
             }
         }
         if (sourceNode?.node_type === 'extractor' && targetNode?.node_type === 'extractor') {
-            showFlowToast('解析器不能连接另一个解析器');
+            showFlowToast(t('flowCanvas.parserNoParser'));
             return false;
         }
         if (isBranchNode(targetNode) && branchModeOf(targetNode) === 'generator'
             && (edges || []).some((e) => e.to_node_id === toNodeId)) {
-            showFlowToast('分支生成器只能有一个输入');
+            showFlowToast(t('flowCanvas.generatorOneInput'));
             return false;
         }
         if (isBranchNode(sourceNode) && branchModeOf(sourceNode) === 'merger'
             && (edges || []).some((e) => e.from_node_id === fromNodeId)) {
-            showFlowToast('分支合并器只能有一个输出');
+            showFlowToast(t('flowCanvas.mergerOneOutput'));
             return false;
         }
         return addEdge(fromNodeId, fromSlot, toNodeId, toSlot);
@@ -700,8 +703,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 const content_json = kind === 'extractor'
                     ? {
                         kind: 'extractor',
-                        name: '参数解析器',
-                        inputList: [{ type: 'literal', value: '', name: '输入', shape: 'scalar', slotId: makeSlotId('in') }],
+                        name: t('flowEditor.extractor'),
+                        inputList: [{ type: 'literal', value: '', name: t('flowIOSlotsExtra.inputLabel'), shape: 'scalar', slotId: makeSlotId('in') }],
                         outputList: [],
                     }
                     : (kind === 'flow'
@@ -709,7 +712,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                         : { kind: 'command', raw_command: '', tags: [], placeholders: [], inputList: [], outputList: [], scripts: [] });
                 await addNode({
                     id: null,
-                    name: kind === 'extractor' ? '参数解析器' : (kind === 'flow' ? '空白流程' : '空白命令'),
+                    name: kind === 'extractor' ? t('flowEditor.extractor') : (kind === 'flow' ? t('flowEditor.blankFlow') : t('flowEditor.blankCommand')),
                     category: '',
                     content_json,
                 }, p.x - (kind === 'extractor' ? EXTRACTOR_NODE_W : NODE_W) / 2, p.y - NODE_H / 2);
@@ -805,7 +808,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         if (!node) return;
         try {
             const snapshot = JSON.parse(JSON.stringify(node.snapshot || {}));
-            const nextName = `${snapshot.name || '未命名'} (复制)`;
+            const nextName = `${snapshot.name || t('flowEditor.untitled')}${t('flowEditor.copiedName')}`;
             const res = await saveCommandRecord({
                 id: undefined,
                 name: nextName,
@@ -1373,10 +1376,10 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     const panelDirectFromNode = panelDirectIncomingEdge ? nodeMap.get(panelDirectIncomingEdge.from_node_id) : null;
     const panelDirectToNode = panelDirectOutgoingEdge ? nodeMap.get(panelDirectOutgoingEdge.to_node_id) : null;
     const panelDirectFromLabel = panelDirectFromNode?.node_type === 'input'
-        ? '输入'
+        ? t('flowIOSlotsExtra.inputLabel')
         : (panelDirectFromNode?.snapshot?.name || 'A');
     const panelDirectToLabel = panelDirectToNode?.node_type === 'output'
-        ? '输出'
+        ? t('flowIOSlotsExtra.outputLabel')
         : (panelDirectToNode?.snapshot?.name || 'B');
     const panelViaNode = panelRouteMergeNode || panelRouteSplitNode || null;
     const panelBranchSelect = panelRouteSplitNode ? {
@@ -1400,7 +1403,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
     } : null;
     const panelFromSlots = panelDirectRoute
         ? ((panelDirectFromNode?.node_type === 'input' && (flowInputList || []).length === 0)
-            ? [{ slotId: '__direct_input__', name: '输入', type: 'literal', shape: 'path' }]
+            ? [{ slotId: '__direct_input__', name: t('flowIOSlotsExtra.inputLabel'), type: 'literal', shape: 'path' }]
             : outputSlotsOf(panelDirectFromNode, flowInputList))
         : (panelEdge ? outputSlotsOf(panelFromNode, flowInputList) : inputSlotsOf(panelNode, flowOutputList));
     const panelToSlots = panelDirectRoute
@@ -1513,7 +1516,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 <button
                     onClick={() => setSettingsOpen((v) => !v)}
                     className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${settingsOpen ? 'bg-[#e6eefb] text-[#4a90d9]' : 'text-[#555] hover:bg-[#eee]'}`}
-                    title="画布设置"
+                    title={t('flowCanvas.canvasSettings')}
                 >
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                         <circle cx="12" cy="12" r="3.2" />
@@ -1528,7 +1531,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 >
                     <button
                         className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${shortcutOpen ? 'bg-[#e6eefb] text-[#4a90d9]' : 'text-[#555] hover:bg-[#eee]'}`}
-                        title="快捷键"
+                        title={t('flowCanvas.shortcuts')}
                     >
                         <KeyboardIcon className="w-4 h-4" />
                     </button>
@@ -1540,17 +1543,17 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             onMouseDown={(e) => e.stopPropagation()}
                         >
                             {[
-                                ['双击元素', '查看输入/输出信息'],
-                                ['右键菜单 · 编辑', '打开元素编辑器'],
-                                ['双击输入/输出组件', '查看(再次双击关闭)'],
-                                ['双击连线', '查看对应关系'],
-                                ['单击连线', '选中；Delete 删除'],
-                                ['右键元素 / 连线 / 圆点', '删除相关'],
-                                ['Delete / Backspace', '删除选中'],
-                                ['Shift + 左键拖拽空白', '框选'],
-                                ['左键拖拽空白', '平移画布'],
-                                ['Ctrl + 滚轮', '缩放 20%–200%'],
-                                ['Esc', '关闭菜单 / 取消'],
+                                [t('flowCanvas.scDoubleNode'), t('flowCanvas.scDoubleNodeDesc')],
+                                [t('flowCanvas.scRightEdit'), t('flowCanvas.scRightEditDesc')],
+                                [t('flowCanvas.scDoubleIO'), t('flowCanvas.scDoubleIODesc')],
+                                [t('flowCanvas.scDoubleEdge'), t('flowCanvas.scDoubleEdgeDesc')],
+                                [t('flowCanvas.scClickEdge'), t('flowCanvas.scClickEdgeDesc')],
+                                [t('flowCanvas.scRightDelete'), t('flowCanvas.scRightDeleteDesc')],
+                                [t('flowCanvas.scDelete'), t('flowCanvas.scDeleteDesc')],
+                                [t('flowCanvas.scBoxSelect'), t('flowCanvas.scBoxSelectDesc')],
+                                [t('flowCanvas.leftDragPan'), t('flowCanvas.leftDragPanDesc')],
+                                [t('flowCanvas.ctrlWheel'), t('flowCanvas.ctrlWheelDesc')],
+                                [t('flowCanvas.escClose'), t('flowCanvas.escCloseDesc')],
                             ].map(([k, v]) => (
                                 <div key={k} className="flex items-start justify-between gap-2 py-[3px]">
                                     <span className="text-[#666]">{k}</span>
@@ -1567,7 +1570,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     onClick={() => applyScale(scale - SCALE_STEP)}
                     disabled={scale <= MIN_SCALE}
                     className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#eee] text-[#555] disabled:opacity-40"
-                    title="缩小"
+                    title={t('flowCanvasExtra.zoomOut')}
                 >
                     −
                 </button>
@@ -1578,16 +1581,16 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     onClick={() => applyScale(scale + SCALE_STEP)}
                     disabled={scale >= MAX_SCALE}
                     className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#eee] text-[#555] disabled:opacity-40"
-                    title="放大"
+                    title={t('flowCanvasExtra.zoomIn')}
                 >
                     ＋
                 </button>
                 <button
                     onClick={() => applyScale(1)}
                     className="px-2 h-6 flex items-center justify-center rounded hover:bg-[#eee] text-[11px] text-[#555]"
-                    title="还原到 100%"
+                    title={t('flowCanvasExtra.reset100')}
                 >
-                    还原
+                    {t('flowCanvasExtra.reset')}
                 </button>
             </div>
 
@@ -1603,14 +1606,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             checked={showGrid}
                             onChange={(e) => setShowGrid(e.target.checked)}
                         />
-                        显示星点
+                        {t('flowCanvasExtra.showStars')}
                     </label>
 
                     {showGrid && (
                         <>
                             <div className="mt-2">
                                 <div className="flex items-center justify-between text-[11px] text-[#666]">
-                                    <span>星点间距</span>
+                                    <span>{t('flowCanvasExtra.starSpacing')}</span>
                                     <span className="font-mono text-[#888]">{gridSize}px</span>
                                 </div>
                                 <input
@@ -1626,7 +1629,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
 
                             <div className="mt-2">
                                 <div className="flex items-center justify-between text-[11px] text-[#666]">
-                                    <span>星点大小</span>
+                                    <span>{t('flowCanvasExtra.starSize')}</span>
                                     <span className="font-mono text-[#888]">{gridDot}px</span>
                                 </div>
                                 <input
@@ -1641,24 +1644,24 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             </div>
 
                             <div className="mt-2 flex items-center justify-between text-[11px] text-[#666]">
-                                <span>星点颜色</span>
+                                <span>{t('flowCanvasExtra.starColor')}</span>
                                 <input
                                     type="color"
                                     value={gridColor}
                                     onChange={(e) => setGridColor(e.target.value)}
                                     className="w-9 h-5 p-0 border border-[#d0d0d0] rounded bg-white cursor-pointer"
-                                    title="星点颜色"
+                                    title={t('flowCanvasExtra.starColor')}
                                 />
                             </div>
 
                             <div className="mt-2 flex items-center justify-between text-[11px] text-[#666]">
-                                <span>背景颜色</span>
+                                <span>{t('flowCanvasExtra.bgColor')}</span>
                                 <input
                                     type="color"
                                     value={bgColor}
                                     onChange={(e) => setBgColor(e.target.value)}
                                     className="w-9 h-5 p-0 border border-[#d0d0d0] rounded bg-white cursor-pointer"
-                                    title="画布背景颜色"
+                                    title={t('flowCanvasExtra.bgColor')}
                                 />
                             </div>
 
@@ -1676,7 +1679,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             }}
                             className="px-2 py-0.5 text-[11px] rounded border border-[#d0d0d0] bg-white text-[#555] hover:bg-[#f0f0f0]"
                         >
-                            恢复默认
+                            {t('flowCanvasExtra.restoreDefault')}
                         </button>
                     </div>
                 </div>
@@ -1931,7 +1934,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 onContextMenu={(e) => handleNodeContextMenu(e, node)}
                             >
                                 <div className="flex-1 min-h-0 flex items-center justify-center rounded-t-[6px] bg-[#669999] text-white text-[13px] font-semibold">
-                                    输入
+                                    {t('flowCanvasExtra.wholeInput')}
                                 </div>
                                 <div
                                     className="flex items-center justify-end px-[6px] border-t border-[#e5e5e5] bg-white rounded-b-[6px] cursor-pointer"
@@ -1941,7 +1944,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         className={`w-3 h-3 rounded-full cursor-crosshair border ${(dragConn && dragConn.nodeId === node.id) || armedFrom === node.id
                                             ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
                                             : 'bg-blue-300 border-blue-500'}`}
-                                        title="整个流程输入（按住拖出连线，或单击选中后再点目标元素；右键删除该点连线）"
+                                        title={t('flowCanvasExtra.wholeInputTitle')}
                                         onMouseDown={(e) => handleOutputMouseDown(e, node)}
                                         onClick={(e) => e.stopPropagation()}
                                         onContextMenu={(e) => {
@@ -1979,7 +1982,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 onContextMenu={(e) => handleNodeContextMenu(e, node)}
                             >
                                 <div className="flex-1 min-h-0 flex items-center justify-center rounded-t-[6px] bg-[#cc6666] text-white text-[13px] font-semibold">
-                                    输出
+                                    {t('flowCanvasExtra.wholeOutput')}
                                 </div>
                                 <div
                                     className="flex items-center justify-start px-[6px] border-t border-[#e5e5e5] bg-white rounded-b-[6px] cursor-pointer"
@@ -1992,7 +1995,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                 ? 'bg-green-300 border-green-600'
                                                 : 'bg-[#d8d8d8] border-[#9a9a9a]'
                                         }`}
-                                        title="整个流程输出（把别的元素的输出连到这里；右键删除该点连线）"
+                                        title={t('flowCanvasExtra.wholeOutputTitle')}
                                         onMouseDown={(e) => {
                                             e.stopPropagation();
                                             if (armedRef.current && armedRef.current !== node.id) {
@@ -2075,7 +2078,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         <span
                                             className={`absolute w-3 h-3 rounded-full border cursor-crosshair ${inputTone}`}
                                             style={{ left: 14, top: BRANCH_NODE_H / 2 - 6 }}
-                                            title="分支输入"
+                                            title={t('flowCanvas.branchInput')}
                                             onMouseDown={(e) => {
                                                 e.stopPropagation();
                                                 if (armedRef.current && armedRef.current !== node.id) {
@@ -2096,7 +2099,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                 ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
                                                 : 'bg-blue-300 border-blue-500'}`}
                                             style={{ right: 14, top: BRANCH_NODE_H / 2 - 6 }}
-                                            title="分支输出"
+                                            title={t('flowCanvas.branchOutput')}
                                             onMouseDown={(e) => handleOutputMouseDown(e, node, 0)}
                                             onClick={(e) => e.stopPropagation()}
                                             onContextMenu={(e) => {
@@ -2130,7 +2133,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                         <div
                                             className="flex-1 min-h-0 flex items-center justify-center bg-[#ede9fe] rounded-t-[6px] cursor-move"
                                             onDoubleClick={(e) => handleRow2Click(e, node)}
-                                            title="参数解析器"
+                                            title={t('flowCanvas.parserTitle')}
                                         >
                                             <ExtractorIcon className="w-5 h-5" />
                                         </div>
@@ -2143,7 +2146,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                 className={`w-3 h-3 rounded-full cursor-crosshair border ${hasInput
                                                     ? 'bg-[#34c46a] border-[#1f8f4c] ring-2 ring-[#34c46a]/25'
                                                     : 'bg-gray-300 border-gray-500'}`}
-                                                title="输入（解析器只能接一条输入连线）"
+                                                title={t('flowCanvas.inputOneLine')}
                                                 onMouseDown={(e) => {
                                                     e.stopPropagation();
                                                     if (armedRef.current && armedRef.current !== node.id) {
@@ -2170,7 +2173,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                         ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
                                                         : 'bg-blue-300 border-blue-500'}`}
                                                 style={{ right: 6, top: '50%', marginTop: -6 }}
-                                                title="输出（按住拖出连线）"
+                                                title={t('flowCanvas.outputDrag')}
                                                 onMouseDown={(e) => handleOutputMouseDown(e, node, 0)}
                                                 onClick={(e) => e.stopPropagation()}
                                                 onDoubleClick={(e) => e.stopPropagation()}
@@ -2214,12 +2217,12 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                     : <SoftwareCommandIcon className="w-3.5 h-3.5" />}
                                         </span>
                                         <EllipsisText
-                                            text={node.snapshot?.name || node.source?.name || '未知名称'}
+                                            text={node.snapshot?.name || node.source?.name || t('flowCanvas.unknownName')}
                                             className="text-xs font-bold text-[#333] flex-1 min-w-0 cursor-move"
                                         />
                                         <span
                                             className="text-[10px] text-gray-500 bg-white px-1 rounded border whitespace-nowrap flex-shrink-0 cursor-pointer hover:text-[#4a90d9] hover:border-[#4a90d9] inline-flex items-center gap-0.5"
-                                            title="单击进入编辑"
+                                            title={t('flowCanvas.clickEdit')}
                                             onMouseDown={(e) => e.stopPropagation()}
                                             onClick={(e) => {
                                                 e.stopPropagation();
@@ -2247,7 +2250,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                                     ? 'bg-[#34c46a] border-[#1f8f4c] ring-2 ring-[#34c46a]/25'
                                                     : 'bg-gray-300 border-gray-500';
                                             })()}`}
-                                            title="输入（只能接收连线；右键删除该点连线）"
+                                            title={t('flowCanvas.inputReceive')}
                                             onMouseDown={(e) => {
                                                 e.stopPropagation();
                                                 if (armedRef.current && armedRef.current !== node.id) {
@@ -2272,7 +2275,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                             className={`w-3 h-3 rounded-full cursor-crosshair border ${(dragConn && dragConn.nodeId === node.id) || armedFrom === node.id
                                                 ? 'bg-[#4a90d9] border-[#2d6bb3] ring-2 ring-[#4a90d9]/30'
                                                 : 'bg-blue-300 border-blue-500'}`}
-                                            title={armedFrom === node.id ? '已选中：点击另一个元素完成连线' : '输出（按住拖出连线，或单击选中后再点目标元素；右键删除该点连线）'}
+                                            title={armedFrom === node.id ? t('flowCanvas.outputArmed') : t('flowCanvas.outputIdle')}
                                             onMouseDown={(e) => handleOutputMouseDown(e, node)}
                                             onClick={(e) => e.stopPropagation()}
                                             onDoubleClick={(e) => e.stopPropagation()}
@@ -2293,8 +2296,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
             {/* 输入/输出浮窗 */}
                     {isActive && ioPanel?.mode === 'branch-merge' && (
                 <BranchInfoPanel
-                    title="分歧汇合"
-                    description="收集所有分歧，任意一条被执行过即进入下一步。"
+                    title={t('flowCanvas.mergeTitle')}
+                    description={t('flowCanvas.mergeDesc')}
                     anchor={{ x: ioPanel.x, y: ioPanel.y }}
                     getBounds={() => {
                         const el = containerRef.current;
@@ -2447,9 +2450,9 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     {menu.type === 'canvas' ? (
                         <>
                             {[
-                                ['command', '新建空白命令'],
-                                ['flow', '新建空白流程'],
-                                ['extractor', '新建参数解析器'],
+                                ['command', t('flowCanvas.newBlankCommand')],
+                                ['flow', t('flowCanvas.newBlankFlow')],
+                                ['extractor', t('flowCanvas.newExtractor')],
                             ].map(([kind, label]) => (
                                 <button
                                     key={kind}
@@ -2472,8 +2475,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                             ))}
                             <div className="h-px bg-[#d0d0d0] my-1" />
                             {[
-                                ['route_split', '路线分歧'],
-                                ['route_merge', '分歧汇合'],
+                                ['route_split', t('flowEditor.routeSplit')],
+                                ['route_merge', t('flowEditor.routeMerge')],
                             ].map(([kind, label]) => (
                                 <button
                                     key={kind}
@@ -2508,14 +2511,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
-                                信息
+                                {t('flowCanvas.info')}
                             </button>
                             <button
                                 onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
-                                删除
+                                {t('flowCanvas.delete')}
                             </button>
                         </>
                     ) : menu.type === 'output-node' ? (
@@ -2529,14 +2532,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
-                                信息（双击）
+                                {t('flowCanvas.info')}
                             </button>
                             <button
                                 onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
                                 className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
-                                删除
+                                {t('flowCanvas.delete')}
                             </button>
                         </>
                     ) : menu.type === 'input-node' ? (
@@ -2550,14 +2553,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
-                                信息（双击）
+                                {t('flowCanvas.info')}
                             </button>
                             <button
                                 onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
                                 className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
-                                删除
+                                {t('flowCanvas.delete')}
                             </button>
                         </>
                     ) : menu.type === 'port' ? (
@@ -2572,7 +2575,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
-                                删除该圆点的所有连线
+                                {t('flowCanvas.deletePinLinks')}
                             </button>
                         </>
                     ) : menu.type === 'branch' ? (
@@ -2586,14 +2589,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
-                                信息
+                                {t('flowCanvas.info')}
                             </button>
                             <button
                                 onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
                                 className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#b03030] hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
-                                删除
+                                {t('flowCanvas.delete')}
                             </button>
                         </>
                     ) : menu.type === 'edge' ? (
@@ -2615,7 +2618,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 }}
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
-                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><ArrowRightIcon className="w-3.5 h-3.5" /></span> 查看对应关系
+                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><ArrowRightIcon className="w-3.5 h-3.5" /></span> {t('flowCanvas.viewMapping')}
                             </button>
                             <button
                                 onClick={() => {
@@ -2627,7 +2630,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 }}
                                 className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
                             >
-                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span> 删除连线
+                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span> {t('flowCanvas.deleteEdge')}
                             </button>
                         </>
                     ) : menu.type === 'selection' ? (
@@ -2640,13 +2643,13 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span>
-                                删除选中（{selectedIds.length} 元素 / {selectedEdgeIds.length} 连线）
+                                {t('flowCanvas.deleteSelected', { nodes: selectedIds.length, edges: selectedEdgeIds.length })}
                             </button>
                             <button
                                 onClick={() => { setMenu(null); setSelectedIds([]); setSelectedEdgeIds([]); clearSelection(); }}
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
-                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center">✕</span> 取消选择
+                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center">✕</span> {t('flowCanvas.deselect')}
                             </button>
                         </>
                     ) : (
@@ -2659,7 +2662,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 }}
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
-                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><EditPageIcon className="w-3.5 h-3.5" /></span> 编辑
+                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><EditPageIcon className="w-3.5 h-3.5" /></span> {t('flowCanvas.edit')}
                             </button>
                             <button
                                 onClick={() => {
@@ -2676,13 +2679,13 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
                                 <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><PropertiesIcon className="w-3.5 h-3.5" /></span>
-                                信息（双击）
+                                {t('flowCanvas.info')}
                             </button>
                             <button
                                 onClick={() => { const id = menu.nodeId; setMenu(null); duplicateNode(id); }}
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
-                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><CopyIcon className="w-3.5 h-3.5" /></span> 复制
+                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><CopyIcon className="w-3.5 h-3.5" /></span> {t('flowCanvas.copy')}
                             </button>
                             <button
                                 onClick={() => {
@@ -2692,7 +2695,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 }}
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
-                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><ExtractRecordIcon className="w-3.5 h-3.5" /></span> 提取为单独记录
+                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><ExtractRecordIcon className="w-3.5 h-3.5" /></span> {t('flowCanvas.extractRecord')}
                             </button>
                                                         {!isBranchNode(nodeMap.get(menu.nodeId)) && (
                                 <button
@@ -2712,14 +2715,14 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                             <path d="M966.503263 454.09939L1028.038724 392.490498 635.2545 0l-60.874579 61.608892 50.741054 50.741054-357.610613 311.055145-80.774471-80.774471-61.535461 61.535461 422.009896 422.009896 76.809179 76.88261 61.608892-61.608892-80.774471-80.774471 313.478379-354.453066z m-423.037935 245.260667L329.192686 485.013984 686.436142 174.03227l170.507565 170.434134zM3.524704 1020.769021L0 1023.926569l386.54256-307.310147-75.78114-76.074866z m0 0" />
                                         </svg>
                                     </span>
-                                    {nodeMap.get(menu.nodeId)?.is_reference ? '取消参考节点' : '设置为参考节点'}
+                                    {nodeMap.get(menu.nodeId)?.is_reference ? t('flowCanvas.unsetReference') : t('flowCanvas.setReference')}
                                 </button>
                             )}
 <button
                                 onClick={() => { const id = menu.nodeId; setMenu(null); setPendingDelete({ type: 'nodes', ids: [id] }); }}
                                 className="w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 text-[#333] hover:bg-[#4a90d9] hover:text-white"
                             >
-                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span> 删除
+                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><DeleteIcon className="w-3.5 h-3.5" /></span> {t('flowCanvas.delete')}
                             </button>
                         </>
                     )}
@@ -2729,16 +2732,16 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
 
             {pendingDelete && (
                 <ConfirmDialog
-                    title={pendingDelete.type === 'edge' ? '删除连线' : '删除元素'}
+                    title={pendingDelete.type === 'edge' ? t('flowCanvas.confirmDeleteEdgeTitle') : t('flowCanvas.confirmDeleteNodeTitle')}
                     message={pendingDelete.type === 'port'
-                        ? '确定删除这个圆点上的所有连线吗？\n对应的输入/输出关系会一起删除。'
+                        ? t('flowCanvas.confirmDeletePin')
                         : pendingDelete.type === 'edge'
-                        ? '确定删除这条连线吗？\n它上面记录的输入/输出对应关系也会一起删除。'
+                        ? t('flowCanvas.confirmDeleteEdge')
                         : pendingDelete.type === 'selection'
-                            ? `确定删除选中的 ${(pendingDelete.nodeIds || []).length} 个元素、${(pendingDelete.edgeIds || []).length} 条连线吗？\n删除顺序：先删连线，再删元素，最后清理被删元素上的遗留连线。`
-                            : `确定删除选中的 ${(pendingDelete.ids || []).length} 个元素吗？\n与它们相连的连线会一起删除。`}
-                    confirmText="删除"
-                    cancelText="取消"
+                            ? t('flowCanvas.confirmDeleteMultiple', { nodes: (pendingDelete.nodeIds || []).length, edges: (pendingDelete.edgeIds || []).length })
+                            : t('flowCanvas.confirmDeleteNodes', { count: (pendingDelete.ids || []).length })}
+                    confirmText={t('flowCanvas.confirmDelete')}
+                    cancelText={t('flowCanvas.cancel')}
                     danger
                     onCancel={() => setPendingDelete(null)}
                     onConfirm={() => {

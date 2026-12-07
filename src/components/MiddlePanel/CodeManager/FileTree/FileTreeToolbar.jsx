@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/CodeManager/FileTree/FileTreeToolbar.jsx
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useFileTreeStore from '../../../../store/codeManager/fileTreeStore';
 
@@ -137,6 +138,7 @@ function MenuItem({ onClick, children, disabled }) {
 // 主工具栏
 // ============================================================
 function FileTreeToolbar({ onNewFile, onNewFolder, onRefresh }) {
+    const { t } = useTranslation();
     const rootPath = useFileTreeStore((s) => s.rootPath);
     const goToParent = useFileTreeStore((s) => s.goToParent);
     const expandAll = useFileTreeStore((s) => s.expandAll);
@@ -162,7 +164,7 @@ function FileTreeToolbar({ onNewFile, onNewFolder, onRefresh }) {
                 className={`${btnBase} ${canGoUp ? btnEnabled : btnDisabled}`}
             >
                 <span className="relative top-[1px] flex items-center whitespace-nowrap">↑</span>
-                <span className="whitespace-nowrap">上一级</span>
+                <span className="whitespace-nowrap">{t('codeFileTree.parentDir')}</span>
             </button>
 
             {/* 刷新 */}
@@ -173,13 +175,13 @@ function FileTreeToolbar({ onNewFile, onNewFolder, onRefresh }) {
                 className={`${btnBase} ${hasRoot ? btnEnabled : btnDisabled}`}
             >
                 <span className="relative top-[1px] flex items-center whitespace-nowrap">↻</span>
-                <span className="whitespace-nowrap">刷新</span>
+                <span className="whitespace-nowrap">{t('codeFileTree.refresh')}</span>
             </button>
 
             {/* 新建 */}
             <DropdownBtn
                 icon={<span className="whitespace-nowrap">＋</span>}
-                label="新建"
+                label={t('codeFileTree.new')}
                 disabled={!hasRoot}
             >
                 {(close) => (
@@ -188,13 +190,13 @@ function FileTreeToolbar({ onNewFile, onNewFolder, onRefresh }) {
                             onClick={() => { close(); onNewFile?.(); }}
                         >
                             <span className="whitespace-nowrap">📄</span>
-                            <span className="whitespace-nowrap">新建文件</span>
+                            <span className="whitespace-nowrap">{t('codeFileTree.newFile')}</span>
                         </MenuItem>
                         <MenuItem
                             onClick={() => { close(); onNewFolder?.(); }}
                         >
                             <span className="whitespace-nowrap">📁</span>
-                            <span className="whitespace-nowrap">新建文件夹</span>
+                            <span className="whitespace-nowrap">{t('codeFileTree.newFolder')}</span>
                         </MenuItem>
                     </>
                 )}
@@ -217,7 +219,7 @@ function FileTreeToolbar({ onNewFile, onNewFolder, onRefresh }) {
                         <polyline points="15 7 18 10 15 13" />
                     </svg>
                 }
-                label="视图"
+                label={t('codeFileTree.view')}
                 disabled={!hasRoot}
             >
                 {(close) => (
@@ -225,12 +227,12 @@ function FileTreeToolbar({ onNewFile, onNewFolder, onRefresh }) {
                         <MenuItem
                             onClick={() => { close(); expandAll(); }}
                         >
-                            <span className="whitespace-nowrap">展开全部</span>
+                            <span className="whitespace-nowrap">{t('codeFileTree.expandAll')}</span>
                         </MenuItem>
                         <MenuItem
                             onClick={() => { close(); collapseAll(); }}
                         >
-                            <span className="whitespace-nowrap">收起全部</span>
+                            <span className="whitespace-nowrap">{t('codeFileTree.collapseAll')}</span>
                         </MenuItem>
                     </>
                 )}

@@ -5,6 +5,7 @@
 //    订阅被重复注册和清理，终端白屏。
 //
 import { useState, useEffect, useRef, useCallback, forwardRef, useImperativeHandle } from 'react';
+import i18n from '../../../i18n';
 import { createPortal } from 'react-dom';
 import { Terminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
@@ -918,7 +919,7 @@ const TerminalContent = forwardRef(({
         if (shellReady) return;
         const timer = setTimeout(() => {
             console.warn(`⚠️ [终端 ${terminalId}] shell ready 超时`);
-            setShellError((prev) => prev || `Shell 初始化超时（${Math.round(shellTimeoutMs / 1000)} 秒）`);
+            setShellError((prev) => prev || `SHELL_INIT_TIMEOUT:${Math.round(shellTimeoutMs / 1000)}`);
             setShellReady(true);
         }, shellTimeoutMs);
         return () => clearTimeout(timer);
@@ -1172,7 +1173,7 @@ const TerminalContent = forwardRef(({
                 const helperTextarea = el.querySelector('.xterm-helper-textarea');
                 if (helperTextarea) {
                     helperTextarea.removeAttribute('aria-hidden');
-                    helperTextarea.setAttribute('aria-label', '终端输入');
+                    helperTextarea.setAttribute('aria-label', i18n.t('terminalContent.terminal', { id: terminalId }));
                 }
             } catch (err) {
                 console.error(`❌ [TerminalContent ${terminalId}] xterm 初始化失败:`, err);
@@ -1412,9 +1413,9 @@ const TerminalContent = forwardRef(({
                             { forceExec: forceExecShell }
                         ).then((result) => {
                             if (!result?.success) {
-                                const errMsg = result?.error || '未知错误';
+                                const errMsg = result?.error || i18n.t('terminalContent.unknownError');
                                 term.current?.writeln(
-                                    `\r\n\x1b[31m❌ Shell 创建失败: ${errMsg}\x1b[0m\r\n`
+                                    `\r\n\x1b[31m❌ ${i18n.t('terminalContent.shellCreateFailed', { error: errMsg })}\x1b[0m\r\n`
                                 );
                                 setShellError(errMsg);
                                 setShellReady(true);
@@ -1442,9 +1443,9 @@ const TerminalContent = forwardRef(({
                             console.error(
                                 `❌ [TerminalContent ${terminalId}] createShell 异常:`, err
                             );
-                            const errMsg = err.message || 'Shell 创建异常';
+                            const errMsg = err.message || i18n.t('terminalContent.shellCreateError', { error: '' });
                             term.current?.writeln(
-                                `\r\n\x1b[31m❌ Shell 创建异常: ${errMsg}\x1b[0m\r\n`
+                                `\r\n\x1b[31m❌ ${i18n.t('terminalContent.shellCreateError', { error: errMsg })}\x1b[0m\r\n`
                             );
                             setShellError(errMsg);
                             setShellReady(true);
@@ -1481,7 +1482,7 @@ const TerminalContent = forwardRef(({
             setIsTerminalReady(true);
 
             if (!sshConnected) {
-                t.writeln('\x1b[31m⚠️ 未连接到服务器\x1b[0m');
+                t.writeln(`\x1b[31m⚠️ ${i18n.t('terminalContent.notConnected')}\x1b[0m`);
             }
 
             t.focus();
@@ -1714,19 +1715,19 @@ const TerminalContent = forwardRef(({
                 onMouseDown={(e) => e.stopPropagation()}
                 onContextMenu={(e) => e.preventDefault()}
             >
-                <ContextMenuItem Icon={CopyIcon} onClick={handleCopy} disabled={!hasSelection} hint={hasSelection ? '' : '（无选中）'}>
-                    复制
+                <ContextMenuItem Icon={CopyIcon} onClick={handleCopy} disabled={!hasSelection} hint={hasSelection ? '' : i18n.t('terminalContent.noSelection')}>
+                    {i18n.t('terminalContent.copy')}
                 </ContextMenuItem>
-                <ContextMenuItem Icon={PasteIcon} onClick={handlePaste} disabled={!hasClipboardText} hint={hasClipboardText ? '' : '（剪贴板为空）'}>
-                    粘贴
+                <ContextMenuItem Icon={PasteIcon} onClick={handlePaste} disabled={!hasClipboardText} hint={hasClipboardText ? '' : i18n.t('terminalContent.clipboardEmpty')}>
+                    {i18n.t('terminalContent.paste')}
                 </ContextMenuItem>
                 <div className="border-t border-[#3d3d3d] my-0" />
                 <ContextMenuItem Icon={SelectAllIcon} onClick={() => { term.current?.selectAll?.(); setContextMenu(null); }}>
-                    全选
+                    {i18n.t('terminalContent.selectAll')}
                 </ContextMenuItem>
                 <div className="border-t border-[#3d3d3d] my-0" />
                 <ContextMenuItem Icon={ClearIcon} onClick={handleClear}>
-                    清空
+                    {i18n.t('terminalContent.clear')}
                 </ContextMenuItem>
             </div>,
             document.body
@@ -1737,7 +1738,7 @@ const TerminalContent = forwardRef(({
     const isAgentShellTimeout =
         agentMode === 'agent' &&
         typeof shellError === 'string' &&
-        shellError.startsWith('Shell 初始化超时');
+        shellError.startsWith('SHELL_INIT_TIMEOUT:');
 
     // ============================================================
     // 外壳配色
@@ -1789,7 +1790,7 @@ const TerminalContent = forwardRef(({
             >
                 <div className="flex items-center gap-2 text-sm min-w-0">
                     <span className="truncate">
-                        终端 {displayNumber ?? terminalId}
+                        {i18n.t('terminalContent.terminal', { id: displayNumber ?? terminalId })}
                         {cwdShort && (
                             <span className="ml-2" style={{ color: ui.titleSubText }}>
                                 · {cwdShort}
@@ -1797,18 +1798,18 @@ const TerminalContent = forwardRef(({
                         )}
                         <span className="ml-2 text-xs" style={{ color: ui.titleSubText }}>
                             {shellType}
-                            {shellSource === 'forced' && ' (强制)'}
-                            {shellSource === 'forced-fallback' && ' (回退)'}
-                            {shellSource === 'bashrc-exec' && ' (来自 .bashrc)'}
-                            {shellSource === 'ssh-fallback' && ' (SSH 降级)'}
+                            {shellSource === 'forced' && i18n.t('terminalContent.forced')}
+                            {shellSource === 'forced-fallback' && i18n.t('terminalContent.fallback')}
+                            {shellSource === 'bashrc-exec' && i18n.t('terminalContent.fromBashrc')}
+                            {shellSource === 'ssh-fallback' && i18n.t('terminalContent.sshFallback')}
                         </span>
                         {inAltBuffer && (
                             <span
                                 className="ml-2 text-xs cursor-help"
                                 style={{ color: ui.titleSubText }}
-                                title="当前处于全屏程序（vim/less/man/tmux），命令跳转按钮已隐藏"
+                                title={i18n.t('terminalContent.fullscreenTitle')}
                             >
-                                · 全屏
+                                · {i18n.t('terminalContent.fullscreen')}
                             </span>
                         )}
                     </span>
@@ -1827,16 +1828,16 @@ const TerminalContent = forwardRef(({
                     {/* 🔥 全屏程序（vim/less/man/tmux）中，命令跳转按钮 + 分隔线整体隐藏 */}
                     {!inAltBuffer && (
                         <>
-                            {['上一条', '下一条', '最新']
-                                .filter((label) => !(shellSource === 'ssh-fallback' && label !== '最新'))
-                                .map((label) => (
+                            {[{ key: 'prev', label: i18n.t('terminalContent.prevCmd'), title: i18n.t('terminalContent.prevCmdTitle') }, { key: 'next', label: i18n.t('terminalContent.nextCmd'), title: i18n.t('terminalContent.nextCmdTitle') }, { key: 'latest', label: i18n.t('terminalContent.latest'), title: i18n.t('terminalContent.latestTitle') }]
+                                .filter((item) => !(shellSource === 'ssh-fallback' && item.key !== 'latest'))
+                                .map((item) => (
                                 <button
-                                    key={label}
+                                    key={item.key}
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         handleActivateWindow();
-                                        if (label === '上一条') jumpToPrevCommand();
-                                        else if (label === '下一条') jumpToNextCommand();
+                                        if (item.key === 'prev') jumpToPrevCommand();
+                                        else if (item.key === 'next') jumpToNextCommand();
                                         else jumpToBottom();
                                     }}
                                     className="px-2 h-6 flex items-center justify-center rounded
@@ -1850,15 +1851,9 @@ const TerminalContent = forwardRef(({
                                         e.currentTarget.style.background = 'transparent';
                                         e.currentTarget.style.color = ui.btnText;
                                     }}
-                                    title={
-                                        label === '上一条'
-                                            ? '上一条命令 (Ctrl+滚轮上)'
-                                            : label === '下一条'
-                                                ? '下一条命令 (Ctrl+滚轮下)'
-                                                : '回到最新'
-                                    }
+                                    title={item.title}
                                 >
-                                    {label}
+                                    {item.label}
                                 </button>
                             ))}
 
@@ -1885,7 +1880,7 @@ const TerminalContent = forwardRef(({
                             e.currentTarget.style.background = 'transparent';
                             e.currentTarget.style.color = ui.btnText;
                         }}
-                        title="设置"
+                        title={i18n.t('terminalContent.settings')}
                     >
                         <FileSettingIcon className="w-4 h-4" />
                     </button>
@@ -1893,7 +1888,7 @@ const TerminalContent = forwardRef(({
                     {[
                         {
                             key: 'min',
-                            title: '最小化',
+                            title: i18n.t('terminalContent.minimize'),
                             onClick: () => onWindowMinimize?.(),
                             icon: (
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
@@ -1903,7 +1898,7 @@ const TerminalContent = forwardRef(({
                         },
                         {
                             key: 'max',
-                            title: isWindowMaximized ? '还原' : '最大化',
+                            title: isWindowMaximized ? i18n.t('terminalContent.restore') : i18n.t('terminalContent.maximize'),
                             onClick: () => onWindowMaximize?.(),
                             icon: isWindowMaximized ? (
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
@@ -1918,7 +1913,7 @@ const TerminalContent = forwardRef(({
                         },
                         {
                             key: 'close',
-                            title: '关闭',
+                            title: i18n.t('terminalContent.close'),
                             onClick: () => onWindowClose?.(),
                             icon: (
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none">
@@ -2005,7 +2000,7 @@ const TerminalContent = forwardRef(({
                                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                             </svg>
                             <span className="text-sm" style={{ color: ui.titleSubText }}>
-                                正在初始化终端...
+                                {i18n.t('terminalContent.initializing')}
                             </span>
                         </div>
                     </div>
@@ -2016,13 +2011,13 @@ const TerminalContent = forwardRef(({
                         <div className="flex items-center gap-3 px-3 py-2 rounded-lg
                                         bg-[#2d2d30]/95 border border-[#4a4a4a]
                                         shadow-lg text-xs text-gray-300">
-                            <span>Agent 终端启动较慢，可继续等待，或退回到 EXEC</span>
+                            <span>{i18n.t('terminalContent.agentSlow')}</span>
                             <button
                                 onClick={() => retryShell(120000, true)}
                                 className="px-2 py-1 rounded bg-[#3d6b4a] hover:bg-[#4d8058]
                                            text-white transition-colors"
                             >
-                                退回到 EXEC
+                                {i18n.t('terminalContent.backToExec')}
                             </button>
                         </div>
                     </div>
@@ -2036,7 +2031,7 @@ const TerminalContent = forwardRef(({
                     >
                         <div className="text-center max-w-[80%]">
                             <div className="text-red-400 text-sm mb-3 break-all">
-                                ❌ {shellError}
+                                ❌ {shellError.startsWith('SHELL_INIT_TIMEOUT:') ? i18n.t('statusCodes.shellInitTimeout', { seconds: shellError.split(':')[1] }) : shellError}
                             </div>
                             <div className="flex items-center justify-center gap-2">
                                 {isAgentShellTimeout ? (
@@ -2046,14 +2041,14 @@ const TerminalContent = forwardRef(({
                                             className="px-3 py-1 text-xs bg-[#4a90d9] hover:bg-[#3a7bc8]
                                                        text-white rounded transition-colors"
                                         >
-                                            重试（120秒）
+                                            {i18n.t('terminalContent.retry120')}
                                         </button>
                                         <button
                                             onClick={() => retryShell(120000, true)}
                                             className="px-3 py-1 text-xs bg-[#3d6b4a] hover:bg-[#4d8058]
                                                        text-white rounded transition-colors"
                                         >
-                                            换至 exec 模式
+                                            {i18n.t('terminalContent.switchToExec')}
                                         </button>
                                     </>
                                 ) : (
@@ -2062,7 +2057,7 @@ const TerminalContent = forwardRef(({
                                         className="px-3 py-1 text-xs bg-[#4a90d9] hover:bg-[#3a7bc8]
                                                    text-white rounded transition-colors"
                                     >
-                                        重试
+                                        {i18n.t('terminalContent.retry')}
                                     </button>
                                 )}
                                 <button
@@ -2073,11 +2068,11 @@ const TerminalContent = forwardRef(({
                                     className="px-3 py-1 text-xs bg-[#3d3d3d] hover:bg-[#4d4d4d]
                                                text-gray-300 rounded transition-colors"
                                 >
-                                    关闭
+                                    {i18n.t('terminalContent.close')}
                                 </button>
                             </div>
                             <div className="text-xs text-gray-500 mt-3">
-                                提示：若重试仍失败，请检查 SSH 连接 / agent 是否就绪
+                                {i18n.t('terminalContent.retryHint')}
                             </div>
                         </div>
                     </div>
@@ -2103,7 +2098,7 @@ const TerminalContent = forwardRef(({
                 >
                     <div className="px-3 py-2">
                         <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-xs text-[#777777]">主题</span>
+                            <span className="text-xs text-[#777777]">{i18n.t('terminalContent.theme')}</span>
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
                             {TERMINAL_THEME_LIST.map((t) => {
@@ -2149,7 +2144,7 @@ const TerminalContent = forwardRef(({
 
                     <div className="px-3 py-2">
                         <div className="flex items-center justify-between mb-0.5">
-                            <span className="text-xs text-[#777777]">字体大小</span>
+                            <span className="text-xs text-[#777777]">{i18n.t('terminalContent.fontSize')}</span>
                             <span className="text-xs text-[#4a90d9] font-medium">{fontSize}px</span>
                         </div>
                         <input
@@ -2177,7 +2172,7 @@ const TerminalContent = forwardRef(({
                             className="w-full px-2 py-1.5 text-xs text-[#555555]
                                        bg-[#e8e8e8] hover:bg-[#d8d8d8] rounded transition-colors"
                         >
-                            回到默认
+                            {i18n.t('terminalContent.resetDefault')}
                         </button>
                     </div>
 
@@ -2191,7 +2186,7 @@ const TerminalContent = forwardRef(({
                                     className="w-full px-2 py-1.5 text-xs text-[#9d4a4a]
                                                bg-[#f5e8e8] hover:bg-[#ebd4d4] rounded transition-colors"
                                 >
-                                    SSH 降级到 exec 模式
+                                    {i18n.t('terminalContent.sshDegrade')}
                                 </button>
                             </div>
                         </>
@@ -2204,10 +2199,10 @@ const TerminalContent = forwardRef(({
                 <div className="fixed inset-0 z-[10000000] bg-black/60 flex items-center justify-center">
                     <div className="w-[380px] rounded-lg bg-[#2d2d30] p-5 shadow-2xl">
                         <h3 className="text-sm font-semibold text-gray-200 mb-2">
-                            切换到 exec 模式
+                            {i18n.t('terminalContent.switchExecTitle')}
                         </h3>
                         <p className="text-xs text-gray-400 leading-relaxed mb-5">
-                            将舍弃当前终端窗口中的 Agent 连接，并切换为 SSH exec 模式。是否继续？
+                            {i18n.t('terminalContent.switchMessage')}
                         </p>
                         <div className="flex justify-end gap-2">
                             <button
@@ -2215,14 +2210,14 @@ const TerminalContent = forwardRef(({
                                 className="px-3 py-1.5 text-xs rounded bg-[#3d3d3d]
                                            hover:bg-[#4d4d4d] text-gray-300 transition-colors"
                             >
-                                取消
+                                {i18n.t('terminalContent.cancel')}
                             </button>
                             <button
                                 onClick={confirmExecFallback}
                                 className="px-3 py-1.5 text-xs rounded bg-[#9d4a4a]
                                            hover:bg-[#b85555] text-white transition-colors"
                             >
-                                确认切换
+                                {i18n.t('terminalContent.confirmSwitch')}
                             </button>
                         </div>
                     </div>

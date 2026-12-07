@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileManager/FileBreadcrumb/index.jsx
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import ViewToolbar from './ViewToolbar';
 
 function FileBreadcrumb({
@@ -35,6 +36,7 @@ function FileBreadcrumb({
   pageSize = 100,
   onPageSizeChange,
 }) {
+  const { t } = useTranslation();
   const [inputValue, setInputValue] = useState(searchQuery || '');
   const [isPathMode, setIsPathMode] = useState(false);
   const [pathError, setPathError] = useState('');
@@ -322,12 +324,12 @@ function FileBreadcrumb({
           clearSearchInput();
           onNavigate(targetPath);
         } else {
-          setPathError(`路径不存在: ${targetPath}`);
+          setPathError(t('fileManager.path.notFound', { path: targetPath }));
           setTimeout(() => setPathError(''), 3000);
         }
       } catch (error) {
         console.error('检查路径失败:', error);
-        setPathError(`路径检查失败: ${error.message}`);
+        setPathError(t('fileManager.path.checkFailed', { message: error.message }));
         setTimeout(() => setPathError(''), 3000);
       }
       return;
@@ -350,9 +352,9 @@ function FileBreadcrumb({
 
   const getPlaceholder = () => {
     if (isInputFocused) {
-      return '跳转(绝对路径)/搜索(名称)';
+      return t('fileManager.path.placeholderFocused');
     }
-    return '跳转/搜索';
+    return t('fileManager.path.placeholder');
   };
 
   const handleThumbMouseDown = (e) => {
@@ -505,24 +507,24 @@ function FileBreadcrumb({
       >
         <div className="px-3 py-1.5 text-xs text-[#888888] border-b border-[#d0d0d0] bg-[#e8e8e8] flex items-center justify-between flex-shrink-0">
           <span className="truncate">📁 {path}</span>
-          <span className="text-[10px] flex-shrink-0 ml-2">{total} 个子目录</span>
+          <span className="text-[10px] flex-shrink-0 ml-2">{t('fileManager.path.subdirCount', { count: total })}</span>
         </div>
         <div className="flex-1 overflow-y-auto min-h-[40px]">
           {loading ? (
-            <div className="px-4 py-3 text-sm text-[#888888] text-center">加载中...</div>
+            <div className="px-4 py-3 text-sm text-[#888888] text-center">{t('fileManager.path.loading')}</div>
           ) : tooMany ? (
             <div className="px-4 py-3 text-sm text-[#888888] text-center">
-              📂 子目录过多 ({total} 个)
+              {t('fileManager.path.tooMany', { count: total })}
               <br />
               <button
                 className="mt-1 text-blue-500 hover:text-blue-700 text-xs underline"
                 onClick={() => handleFolderSelect(path)}
               >
-                直接跳转到此目录 →
+                {t('fileManager.path.directJump')}
               </button>
             </div>
           ) : total === 0 ? (
-            <div className="px-4 py-3 text-sm text-[#888888] text-center">此目录下没有子文件夹</div>
+            <div className="px-4 py-3 text-sm text-[#888888] text-center">{t('fileManager.path.empty')}</div>
           ) : (
             folders.map((folder) => (
               <div
@@ -554,7 +556,7 @@ function FileBreadcrumb({
         className={`w-7 h-7 flex items-center justify-center rounded transition-colors flex-shrink-0 z-10 no-drag ${
           canGoBack ? 'hover:bg-[#e0e0e0] text-[#555555] hover:text-[#1a1a1a]' : 'text-[#bbbbbb] cursor-not-allowed'
         }`}
-        title="后退"
+        title={t('fileManager.nav.back')}
       >
         <svg viewBox="0 0 16 16" className="w-4 h-4" fill="currentColor">
           <path d="M10 12.5L5.5 8 10 3.5l.8.8L7.1 8l3.7 3.7-.8.8z" />
@@ -568,7 +570,7 @@ function FileBreadcrumb({
         className={`w-7 h-7 flex items-center justify-center rounded transition-colors flex-shrink-0 z-10 no-drag ${
           canGoForward ? 'hover:bg-[#e0e0e0] text-[#555555] hover:text-[#1a1a1a]' : 'text-[#bbbbbb] cursor-not-allowed'
         }`}
-        title="前进"
+        title={t('fileManager.nav.forward')}
       >
         <svg viewBox="0 0 16 16" className="w-4 h-4" fill="currentColor">
           <path d="M6 3.5L10.5 8 6 12.5l-.8-.8L8.9 8 5.2 4.3l.8-.8z" />
@@ -579,7 +581,7 @@ function FileBreadcrumb({
       <button
         onClick={handleHome}
         className="w-7 h-7 flex items-center justify-center rounded hover:bg-[#e0e0e0] text-[#555555] hover:text-[#1a1a1a] transition-colors flex-shrink-0 z-10 no-drag"
-        title="主目录"
+        title={t('fileManager.nav.home')}
       >
         <svg viewBox="0 0 16 16" className="w-4 h-4" fill="currentColor">
           <path d="M8 1L1 7v8h4V9h6v6h4V7L8 1z" />
@@ -622,7 +624,7 @@ function FileBreadcrumb({
                 <button
                   className="w-5 h-5 flex items-center justify-center text-[#888888] hover:text-[#1a1a1a] hover:bg-[#e0e0e0] rounded transition-colors no-drag"
                   onClick={(e) => handleDropdownClick(e, parentPath || '/')}
-                  title="查看子目录"
+                  title={t('fileManager.nav.subdirs')}
                 >
                   <svg viewBox="0 0 16 16" className="w-3 h-3" fill="currentColor">
                     <path d="M5 3l5 5-5 5V3z" />
@@ -746,7 +748,7 @@ function FileBreadcrumb({
             onWindowMinimize?.();
           }}
           className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
-          title="最小化"
+          title={t('fileManager.nav.minimize')}
         >
           <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
             <rect width="10" height="1" y="4.5" />
@@ -759,7 +761,7 @@ function FileBreadcrumb({
             onWindowMaximize?.();
           }}
           className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
-          title="最大化"
+          title={t('fileManager.nav.maximize')}
         >
           <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none">
             <rect x="0.5" y="0.5" width="9" height="9" />
@@ -772,7 +774,7 @@ function FileBreadcrumb({
             onWindowClose?.();
           }}
           className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 text-[#666666] hover:text-white transition-colors"
-          title="关闭"
+          title={t('fileManager.nav.close')}
         >
           <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none">
             <line x1="1.5" y1="1.5" x2="8.5" y2="8.5" />

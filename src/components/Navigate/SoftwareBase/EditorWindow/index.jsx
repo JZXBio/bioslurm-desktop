@@ -235,6 +235,17 @@ export default function EditorWindow({
         const sx = e.clientX;
         const sy = e.clientY;
         const orig = { ...rect };
+        const latest = { ...orig };
+        let frame = 0;
+        const apply = () => {
+            frame = 0;
+            const el = wrapperRef.current;
+            if (!el) return;
+            el.style.left = `${latest.x}px`;
+            el.style.top = `${latest.y}px`;
+            el.style.width = `${latest.w}px`;
+            el.style.height = `${latest.h}px`;
+        };
         document.body.style.userSelect = 'none';
         const onMove = (ev) => {
             const dx = ev.clientX - sx;
@@ -250,12 +261,18 @@ export default function EditorWindow({
             if (y < 0) { h += y; y = 0; }
             w = clamp(w, MIN_W, hostSize.w - x);
             h = clamp(h, MIN_H, hostSize.h - y);
-            setRect({ x, y, w, h });
+            latest.x = x;
+            latest.y = y;
+            latest.w = w;
+            latest.h = h;
+            if (!frame) frame = requestAnimationFrame(apply);
         };
         const onUp = () => {
+            if (frame) cancelAnimationFrame(frame);
             document.body.style.userSelect = '';
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
+            setRect({ x: latest.x, y: latest.y, w: latest.w, h: latest.h });
         };
         window.addEventListener('mousemove', onMove);
         window.addEventListener('mouseup', onUp);

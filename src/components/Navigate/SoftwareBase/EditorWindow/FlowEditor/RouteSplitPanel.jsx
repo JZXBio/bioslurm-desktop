@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../../../i18n';
 
 let seq = 0;
 const uid = (prefix) => `${prefix}_${Date.now().toString(36)}_${(seq += 1).toString(36)}`;
@@ -36,12 +38,13 @@ function isNameReadMode(branch, fileMode) {
 }
 
 function fileModeLabel(mode) {
-    if (mode === FILE_CONTENT) return '名称读取';
-    if (mode === FILE_READ) return '文件读取';
+    if (mode === FILE_CONTENT) return i18n.t('flowRouteSplit.nameRead');
+    if (mode === FILE_READ) return i18n.t('flowRouteSplit.fileRead');
     return '';
 }
 
 export default function RouteSplitPanel({ node, sourceNode, onChange }) {
+    const { t } = useTranslation();
     const config = node?.snapshot?.extractor || {};
     const sourceItems = useMemo(() => {
         const isInputSource = sourceNode?.node_type === 'input';
@@ -192,30 +195,30 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
         <div className="h-full flex flex-col gap-2">
             <div className="flex items-center gap-2 bg-white border border-[#e1e1e1] rounded-lg p-2">
                 <span className={`w-1.5 h-1.5 rounded-full ${hasSource ? 'bg-[#34c46a]' : 'bg-[#d9534f]'}`} />
-                <span className="text-[11px] text-[#666]">{hasSource ? '已有数据来源' : '无数据来源'}</span>
-                <span className="text-[11px] text-[#666] ml-2">数据来源：</span>
+                <span className="text-[11px] text-[#666]">{hasSource ? t('flowRouteSplit.hasSource') : t('flowRouteSplit.noSource')}</span>
+                <span className="text-[11px] text-[#666] ml-2">{t('flowRouteSplit.sourceLabel')}</span>
                 <select
                     value={sourceKey}
                     onChange={(e) => setSourceKey(e.target.value)}
                     className="h-[24px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white min-w-[180px]"
                 >
-                    <option value={SOURCE_NONE}>未选择</option>
-                    {hasSource && <option value="directory">目录文件列表</option>}
-                    {hasSource && sourceNode?.node_type !== 'input' && <option value="stdout">标准输出（stdout）</option>}
-                    {hasSource && sourceNode?.node_type !== 'input' && <option value="stderr">标准错误（stderr）</option>}
+                    <option value={SOURCE_NONE}>{t('flowRouteSplit.none')}</option>
+                    {hasSource && <option value="directory">{t('flowRouteSplit.directoryList')}</option>}
+                    {hasSource && sourceNode?.node_type !== 'input' && <option value="stdout">{t('flowRouteSplit.stdout')}</option>}
+                    {hasSource && sourceNode?.node_type !== 'input' && <option value="stderr">{t('flowRouteSplit.stderr')}</option>}
                     {hasSource && sourceItems.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
                 </select>
                 {sourceIsFile && (
                     <>
-                        <span className="text-[11px] text-[#666]">文件条目：</span>
+                        <span className="text-[11px] text-[#666]">{t('flowRouteSplit.fileEntry')}</span>
                         <select
                             value={fileMode}
                             onChange={(e) => setFileMode(e.target.value)}
                             className="h-[24px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white"
                         >
-                            <option value={FILE_NONE}>未选择</option>
-                            <option value={FILE_CONTENT}>名称读取</option>
-                            <option value={FILE_READ}>文件读取</option>
+                            <option value={FILE_NONE}>{t('flowRouteSplit.none')}</option>
+                            <option value={FILE_CONTENT}>{t('flowRouteSplit.nameRead')}</option>
+                            <option value={FILE_READ}>{t('flowRouteSplit.fileRead')}</option>
                         </select>
                     </>
                 )}
@@ -226,26 +229,26 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                     className={`ml-auto px-2 py-0.5 text-[11px] rounded border ${branches.length > 0 || sourceKey === SOURCE_NONE || (sourceIsFile && fileMode === FILE_NONE)
                         ? 'border-[#ddd] text-[#bbb] cursor-not-allowed bg-[#f7f7f7]'
                         : 'border-[#4a90d9] text-white bg-[#4a90d9] hover:bg-[#3a7bc8]'}`}
-                >新建</button>
+                >{t('flowRouteSplit.new')}</button>
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar flex flex-col gap-2 pr-1">
                 {branches.length === 0 ? (
                     <div className="px-2 py-8 text-center text-[11px] text-[#999] bg-white border border-dashed border-[#d8d8d8] rounded-lg">
-                        选择数据来源后点「新建」
+                        {t('flowRouteSplit.selectSourceFirst')}
                     </div>
                 ) : branches.slice(0, 1).map((branch) => (
                     <div key={branch.id} className="border border-[#d8d8d8] rounded-lg bg-white p-2 shadow-sm">
                         <div className="flex items-center gap-2">
                             <span className="px-2 py-1 rounded border border-[#c8d8ea] bg-[#eef5ff] text-[#4a90d9] text-[11px] font-medium">
-                                数据来源 {branch.sourceKey === 'stdout' ? '标准输出（stdout）' : branch.sourceKey === 'stderr' ? '标准错误（stderr）' : branch.sourceKey === 'directory' ? '目录文件列表' : sourceItems.find((item) => item.key === branch.sourceKey)?.label || branch.sourceKey}
+                                {t('flowRouteSplit.source', { source: branch.sourceKey === 'stdout' ? t('flowRouteSplit.stdout') : branch.sourceKey === 'stderr' ? t('flowRouteSplit.stderr') : branch.sourceKey === 'directory' ? t('flowRouteSplit.directoryList') : sourceItems.find((item) => item.key === branch.sourceKey)?.label || branch.sourceKey })}
                                 {branch.fileMode ? ` · ${fileModeLabel(branch.fileMode)}` : ''}
                             </span>
                             <button
                                 type="button"
                                 onClick={() => removeBranch(branch.id)}
                                 className="ml-auto text-[12px] text-[#c0392b] hover:text-[#922b21]"
-                                title="删除路线分歧"
+                                title={t('flowRouteSplit.deleteSplit')}
                             >×</button>
                         </div>
 
@@ -253,24 +256,24 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                             <div key={ex.id} className="mt-2 flex items-start gap-2">
                                 <div className="w-[235px] flex flex-col gap-1 border-l-2 border-[#d5e3f7] pl-2">
                                 <div className="flex items-center gap-1">
-                                    <span className="text-[10px] text-[#777] shrink-0">数据提取</span>
+                                    <span className="text-[10px] text-[#777] shrink-0">{t('flowRouteSplit.extraction')}</span>
                                     <select
                                         value={ex.method}
                                         onChange={(e) => updateExtraction(branch.id, ex.id, { method: e.target.value })}
                                         className="h-[22px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white flex-1 min-w-0"
                                     >
-                                        <option value={METHOD_NONE}>未选择</option>
+                                        <option value={METHOD_NONE}>{t('flowRouteSplit.none')}</option>
                                         {sourceKey === 'directory' ? (
                                             <>
-                                                <option value="root_dir">根目录</option>
-                                                <option value="sub_dir">子目录</option>
-                                                <option value="specific_file">特定文件</option>
+                                                <option value="root_dir">{t('flowRouteSplit.rootDir')}</option>
+                                                <option value="sub_dir">{t('flowRouteSplit.subDir')}</option>
+                                                <option value="specific_file">{t('flowRouteSplit.specificFile')}</option>
                                             </>
                                         ) : (
                                             <>
-                                                <option value="all">全部</option>
-                                                <option value="rowcol">行列</option>
-                                                <option value="regex">正则</option>
+                                                <option value="all">{t('flowRouteSplit.all')}</option>
+                                                <option value="rowcol">{t('flowRouteSplit.rowcol')}</option>
+                                                <option value="regex">{t('flowRouteSplit.regex')}</option>
                                             </>
                                         )}
                                     </select>
@@ -278,21 +281,21 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                 {ex.method === 'rowcol' && (
                                     <div className="flex items-center gap-1 pl-10">
                                         <select value={ex.separator} onChange={(e) => updateExtraction(branch.id, ex.id, { separator: e.target.value })} className="h-[20px] text-[10px] border rounded px-0.5 bg-white">
-                                            <option value="space">空格</option>
-                                            <option value="comma">逗号</option>
+                                            <option value="space">{t('flowRouteSplit.space')}</option>
+                                            <option value="comma">{t('flowRouteSplit.comma')}</option>
                                             <option value="tab">tab</option>
                                         </select>
-                                        <input value={isNameReadMode(branch, fileMode) ? 1 : ex.row} disabled={isNameReadMode(branch, fileMode)} onChange={(e) => updateExtraction(branch.id, ex.id, { row: e.target.value })} placeholder="行" className="w-10 h-[20px] text-[10px] border rounded px-1 disabled:bg-[#f0f0f0] disabled:text-[#999] disabled:cursor-not-allowed" />
-                                        <span className="text-[10px] text-[#999]">行</span>
-                                        <input value={ex.col} onChange={(e) => updateExtraction(branch.id, ex.id, { col: e.target.value })} placeholder="列" className="w-10 h-[20px] text-[10px] border rounded px-1" />
-                                        <span className="text-[10px] text-[#999]">列</span>
+                                        <input value={isNameReadMode(branch, fileMode) ? 1 : ex.row} disabled={isNameReadMode(branch, fileMode)} onChange={(e) => updateExtraction(branch.id, ex.id, { row: e.target.value })} placeholder={t('flowRouteSplit.row')} className="w-10 h-[20px] text-[10px] border rounded px-1 disabled:bg-[#f0f0f0] disabled:text-[#999] disabled:cursor-not-allowed" />
+                                        <span className="text-[10px] text-[#999]">{t('flowRouteSplit.row')}</span>
+                                        <input value={ex.col} onChange={(e) => updateExtraction(branch.id, ex.id, { col: e.target.value })} placeholder={t('flowRouteSplit.col')} className="w-10 h-[20px] text-[10px] border rounded px-1" />
+                                        <span className="text-[10px] text-[#999]">{t('flowRouteSplit.col')}</span>
                                     </div>
                                 )}
                                 {ex.method === 'regex' && (
                                     <input
                                         value={ex.pattern}
                                         onChange={(e) => updateExtraction(branch.id, ex.id, { pattern: e.target.value })}
-                                        placeholder="仅取第一个返回值"
+                                        placeholder={t('flowRouteSplit.firstReturn')}
                                         className="ml-10 h-[22px] text-[10px] border rounded px-1 font-mono"
                                     />
                                 )}
@@ -300,7 +303,7 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                     <input
                                         value={ex.subPath || ''}
                                         onChange={(e) => updateExtraction(branch.id, ex.id, { subPath: e.target.value })}
-                                        placeholder="子目录路径"
+                                        placeholder={t('flowRouteSplit.subDirPath')}
                                         className="ml-10 h-[22px] text-[10px] border rounded px-1 font-mono"
                                     />
                                 )}
@@ -308,7 +311,7 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                     <input
                                         value={ex.filePattern || ''}
                                         onChange={(e) => updateExtraction(branch.id, ex.id, { filePattern: e.target.value })}
-                                        placeholder="文件名，例如 *.bam"
+                                        placeholder={t('flowRouteSplit.filenameExample')}
                                         className="ml-10 h-[22px] text-[10px] border rounded px-1 font-mono"
                                     />
                                 )}
@@ -319,7 +322,7 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                         <div key={jd.id} className="flex items-start gap-2">
                                             <div className="w-[210px] flex flex-col gap-1">
                                                 <div className="flex items-center gap-1">
-                                                    <span className="text-[10px] text-[#777] shrink-0">{sourceKey === 'directory' ? '选文件数量' : '数据判断'}</span>
+                                                    <span className="text-[10px] text-[#777] shrink-0">{sourceKey === 'directory' ? t('flowRouteSplit.fileCount') : t('flowRouteSplit.decision')}</span>
                                                     <select
                                                         value={jd.mode}
                                                         onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { mode: e.target.value })}
@@ -329,27 +332,27 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                                             <>
                                                                 <option value="count0">0</option>
                                                                 <option value="count1">1</option>
-                                                                <option value="formula">公式</option>
+                                                                <option value="formula">{t('flowRouteSplit.formula')}</option>
                                                             </>
                                                         ) : (
                                                             <>
-                                                                <option value={JUDGE_NONE}>未选择</option>
-                                                                <option value="exists">有值</option>
-                                                                <option value="empty">无值</option>`r`n                                                                    <option value="contains">包含</option>`r`n                                                                    <option value="notContains">不包含</option>
-                                                                {ex.method === 'regex' && <option value="mismatch">匹配失败</option>}
-                                                                <option value="formula">公式</option>
+                                                                <option value={JUDGE_NONE}>{t('flowRouteSplit.none')}</option>
+                                                                <option value="exists">{t('flowRouteSplit.exists')}</option>
+                                                                <option value="empty">{t('flowRouteSplit.empty')}</option>`r`n                                                                    <option value="contains">{t('flowRouteSplit.contains')}</option>`r`n                                                                    <option value="notContains">{t('flowRouteSplit.notContains')}</option>
+                                                                {ex.method === 'regex' && <option value="mismatch">{t('flowRouteSplit.mismatch')}</option>}
+                                                                <option value="formula">{t('flowRouteSplit.formula')}</option>
                                                             </>
                                                         )}
                                                     </select>
-                                                    <button type="button" className="w-4 h-4 text-[9px] text-[#4a90d9]" onClick={() => moveJudgmentUp(branch.id, ex.id, jd.id)} title="上移判断条件">▲</button>
-                                                    <button type="button" className="w-4 h-4 text-[12px] text-[#4a90d9]" onClick={() => addJudgment(branch.id, ex.id)} title="增加分歧">＋</button>
-                                                    <button type="button" className="w-4 h-4 text-[12px] text-[#c0392b]" onClick={() => removeJudgment(branch.id, ex.id, jd.id)} title="删除分歧">－</button>
+                                                    <button type="button" className="w-4 h-4 text-[9px] text-[#4a90d9]" onClick={() => moveJudgmentUp(branch.id, ex.id, jd.id)} title={t('flowRouteSplit.moveUp')}>▲</button>
+                                                    <button type="button" className="w-4 h-4 text-[12px] text-[#4a90d9]" onClick={() => addJudgment(branch.id, ex.id)} title={t('flowRouteSplit.addBranch')}>＋</button>
+                                                    <button type="button" className="w-4 h-4 text-[12px] text-[#c0392b]" onClick={() => removeJudgment(branch.id, ex.id, jd.id)} title={t('flowRouteSplit.deleteBranch')}>－</button>
                                                 </div>
                                                 {jd.mode === 'formula' && (
                                                     <input
                                                         value={jd.expr}
                                                         onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { expr: e.target.value })}
-                                                        placeholder="如 <value> > 100"
+                                                        placeholder={t('flowRouteSplit.formulaPlaceholder')}
                                                         className="ml-10 h-[22px] text-[10px] border rounded px-1 font-mono"
                                                     />
                                                 )}
@@ -358,14 +361,14 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
         <input
             value={jd.value || ''}
             onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { value: e.target.value })}
-            placeholder="包含文本"
+            placeholder={t('flowRouteSplit.containsText')}
             className="h-[22px] min-w-0 flex-1 text-[10px] border rounded px-1"
         />
         <button
     type="button"
     aria-pressed={jd.caseSensitive !== false}
     onClick={() => updateJudgment(branch.id, ex.id, jd.id, { caseSensitive: jd.caseSensitive === false })}
-    title={jd.caseSensitive === false ? '不区分大小写' : '区分大小写'}
+    title={jd.caseSensitive === false ? t('flowRouteSplit.caseInsensitive') : t('flowRouteSplit.caseSensitive')}
     className="shrink-0 h-[22px] px-1 rounded border border-[#d8d8d8] bg-white text-[10px] font-semibold leading-none text-black inline-flex items-center gap-0.5"
 ><span className="text-[12px] font-semibold leading-none"><span className={jd.caseSensitive === false ? 'text-[#333]' : 'text-[#4a90d9]'}>A</span><span className={jd.caseSensitive === false ? 'text-[#333]' : 'text-[#e67e22]'}>a</span></span></button>
     </div>
@@ -373,11 +376,11 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                             </div>
                                             <div className="flex-1 min-w-0 border-l-2 border-[#d5e3f7] pl-2">
                                                 <div className="flex items-center gap-1">
-                                                    <span className="text-[10px] font-medium text-[#4a90d9] shrink-0">分歧{jdIndex + 1}</span>
+                                                    <span className="text-[10px] font-medium text-[#4a90d9] shrink-0">{t('flowRouteSplit.branch', { index: jdIndex + 1 })}</span>
                                                     <input
                                                         value={jd.note || ''}
                                                         onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { note: e.target.value })}
-                                                        placeholder="备注"
+                                                        placeholder={t('flowRouteSplit.note')}
                                                         className="h-[22px] min-w-0 flex-1 text-[11px] border border-[#d8d8d8] rounded px-1 bg-white"
                                                     />
                                                 </div>

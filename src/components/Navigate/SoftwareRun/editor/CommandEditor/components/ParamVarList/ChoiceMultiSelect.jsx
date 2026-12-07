@@ -1,5 +1,7 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ParamVarList/ChoiceMultiSelect.jsx
 import { useEffect, useRef, useState, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../../../../../i18n';
 import { createPortal } from 'react-dom';
 
 // 数据库里用替代符，界面显示中文
@@ -7,19 +9,20 @@ const UNSELECTED = '__UNSELECTED__';
 const EMPTY_LABEL = '__EMPTY__';
 
 const choiceLabel = (v) => {
-    if (v === EMPTY_LABEL) return '<空值>';
-    if (v === UNSELECTED) return '<未选择>';
+    if (v === EMPTY_LABEL) return i18n.t('editorChrome.emptyValue');
+    if (v === UNSELECTED) return i18n.t('editorChrome.unselected');
     return v;
 };
 
 function ChoiceMultiSelect({
     choices,
     onChange,
-    placeholder = '<未选择>',
+    placeholder = '',
     allowEmpty = true,
     mode,
     embedded = false,
 }) {
+    const { t } = useTranslation();
     const isAutoMatch = mode === 'auto_match';
     const [open, setOpen] = useState(false);
     const [input, setInput] = useState('');
@@ -161,9 +164,9 @@ function ChoiceMultiSelect({
                     className={`flex-1 min-w-0 truncate text-[11px] font-mono ${
                         sortedList.length === 0 ? 'text-[#aaaaaa]' : 'text-[#333333]'
                     }`}
-                    title={displayText || placeholder}
+                    title={displayText || placeholder || t('editorChrome.unselected')}
                 >
-                    {displayText || placeholder}
+                    {displayText || placeholder || t('editorChrome.unselected')}
                 </span>
                 <span className="flex-shrink-0 text-[#999999] text-[10px]">▾</span>
             </div>
@@ -178,13 +181,13 @@ function ChoiceMultiSelect({
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
                             onKeyDown={handleInputKeyDown}
-                            placeholder="输入后回车加入…"
+                            placeholder={t('editorChrome.addPlaceholder')}
                             className="w-full px-1.5 py-0.5 text-[11px] font-mono border border-[#d8d8d8] rounded focus:outline-none focus:border-[#4a90d9]"
                         />
                     </div>
                     <div className="max-h-[150px] overflow-y-auto thin-scrollbar py-0.5">
                         {allowEmpty && !hasEmpty && (
-                            <button type="button" onClick={() => addChoice(EMPTY_LABEL)} className="w-full text-left px-2 py-1 text-[11px] hover:bg-[#eef5fd]">&lt;空值&gt;</button>
+                            <button type="button" onClick={() => addChoice(EMPTY_LABEL)} className="w-full text-left px-2 py-1 text-[11px] hover:bg-[#eef5fd]">&lt;{t('editorChrome.emptyValue')}&gt;</button>
                         )}
                         {sortedList.map((v, i) => (
                             <div key={`embedded_${v}`} className="flex items-center gap-1 px-2 py-1 text-[11px] hover:bg-[#eef5fd]">
@@ -206,7 +209,7 @@ function ChoiceMultiSelect({
                                 )}
                                 <span className="flex-1 truncate">{choiceLabel(v)}</span>
                                 {!isAutoMatch && i === 0 && (
-                                    <span className="px-1 text-[9px] text-[#4a90d9] border border-[#4a90d9] rounded shrink-0">默认</span>
+                                    <span className="px-1 text-[9px] text-[#4a90d9] border border-[#4a90d9] rounded shrink-0">{t('editorChrome.defaultLabel')}</span>
                                 )}
                                 <button
                                     type="button"
@@ -239,7 +242,7 @@ function ChoiceMultiSelect({
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
                             onKeyDown={handleInputKeyDown}
-                            placeholder="输入后回车加入…"
+                            placeholder={t('editorChrome.addPlaceholder')}
                             className="w-full px-1.5 py-0.5 text-[11px] font-mono
                                        border border-[#d8d8d8] rounded
                                        focus:outline-none focus:border-[#4a90d9]"
@@ -262,14 +265,14 @@ function ChoiceMultiSelect({
                                 <span className="w-3 h-3 flex items-center justify-center text-[10px]">
                                     {hasEmpty ? '✓' : '＋'}
                                 </span>
-                                <span className="italic">&lt;空值&gt;</span>
+                                <span className="italic">&lt;{t('editorChrome.emptyValue')}&gt;</span>
                             </button>
                         )}
 
                         {sortedList.length > 0 && (
                             <>
                                 <div className="px-2 py-0.5 text-[10px] text-[#999999] bg-[#fafafa]">
-                                    {isAutoMatch ? '已选（自动按首字母排序）' : '已选（拖动排序，第一个为默认）'}
+                                    {isAutoMatch ? t('editorChrome.selectedAuto') : t('editorChrome.selectedDrag')}
                                 </div>
                                 <div className="relative" style={{ height: sortedList.length * 28 }}>
                                     {sortedList.map((v, i) => (
@@ -290,7 +293,7 @@ function ChoiceMultiSelect({
                                                     disabled={i === 0}
                                                     className={`w-4 h-4 flex items-center justify-center rounded text-[10px]
                                                         ${i === 0 ? 'text-[#cccccc]' : 'text-[#666] hover:bg-[#e0e0e0]'}`}
-                                                    title="上移"
+                                                    title={t('editorChrome.moveUp')}
                                                 >
                                                     <span style={{ fontSize: 10, lineHeight: 1 }}>▲</span>
                                                 </button>
@@ -299,7 +302,7 @@ function ChoiceMultiSelect({
                                                     disabled={i === sortedList.length - 1}
                                                     className={`w-4 h-4 flex items-center justify-center rounded text-[10px]
                                                         ${i === sortedList.length - 1 ? 'text-[#cccccc]' : 'text-[#666] hover:bg-[#e0e0e0]'}`}
-                                                    title="下移"
+                                                    title={t('editorChrome.moveDown')}
                                                 >
                                                     <span style={{ fontSize: 10, lineHeight: 1 }}>▼</span>
                                                 </button>
@@ -309,12 +312,12 @@ function ChoiceMultiSelect({
                                             </span>
                                             {i === defaultIndex && !isAutoMatch && (
                                                 <span className="flex-shrink-0 text-[9px] leading-4 px-1 rounded border border-[#4a90d9] text-[#4a90d9] whitespace-nowrap">
-                                                    默认
+                                                    {t('editorChrome.defaultLabel')}
                                                 </span>
                                             )}
                                             {isAutoMatch && (
                                                 <span className="flex-shrink-0 text-[9px] leading-4 px-1 rounded border border-[#999] text-[#777] whitespace-nowrap">
-                                                    自动
+                                                    {t('editorChrome.auto')}
                                                 </span>
                                             )}
                                             <button
@@ -322,7 +325,7 @@ function ChoiceMultiSelect({
                                                 disabled={sortedList.length <= 1}
                                                 className={`w-4 h-4 flex-shrink-0 flex items-center justify-center rounded text-[10px]
                                                     ${sortedList.length <= 1 ? 'text-[#dddddd]' : 'text-[#999] hover:bg-[#e0e0e0] hover:text-[#333]'}`}
-                                                title={sortedList.length <= 1 ? '至少保留一个选项' : '移除'}
+                                                title={sortedList.length <= 1 ? t('editorChrome.atLeastOne') : t('editorChrome.remove')}
                                             >
                                                 ✕
                                             </button>

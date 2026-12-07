@@ -9,7 +9,7 @@ export const NETWORK_INFO_COMMAND = `${PREAMBLE}
 echo 'IP:'
 hostname -I 2>/dev/null
 echo
-echo '接口:'
+echo 'Interface:'
 if command -v ip >/dev/null 2>&1; then
   ip -brief addr 2>/dev/null || ip addr 2>/dev/null || cat /proc/net/dev 2>/dev/null
 elif [ -x /sbin/ip ]; then
@@ -26,7 +26,7 @@ else
   cat /proc/net/dev 2>/dev/null
 fi
 echo
-echo '路由:'
+echo 'Route:'
 if command -v ip >/dev/null 2>&1; then
   (ip route 2>/dev/null || cat /proc/net/route 2>/dev/null) | head -20
 elif [ -x /sbin/ip ]; then
@@ -48,7 +48,7 @@ cat /etc/resolv.conf 2>/dev/null | head -20
 export const STORAGE_INFO_COMMAND = `${PREAMBLE}
 df -hT 2>/dev/null
 echo
-echo '挂载点:'
+echo 'Mounts:'
 mount 2>/dev/null | head -30
 `;
 
@@ -484,7 +484,7 @@ function parseQueue(lines) {
         if (state === 'RUNNING') counts.running += 1;
         else if (state === 'PENDING') {
             counts.pending += 1;
-            const key = (reason || '未知').trim();
+            const key = (reason || 'Unknown').trim();
             reasons[key] = (reasons[key] || 0) + 1;
         }
     }

@@ -12,8 +12,32 @@ import {
 import { TerminalIcon } from '../../icons/system';
 import { useTimezone } from '../../../hooks/useTimezone';
 import { useToast } from './hooks/useToast';
+import { useTranslation } from 'react-i18next';
 
 const CMD_SEPARATOR = '@2j0z2x6fqq;';
+
+const OPERATION_TKEY = {
+    rename: 'fileContextMenu.rename',
+    delete: 'fileContextMenu.delete',
+    copy: 'fileContextMenu.copyAction',
+    move: 'commandHistory.move',
+    compress: 'fileContextMenu.compress',
+    extract: 'fileContextMenu.extract',
+    change_permission: 'commandHistory.changePermission',
+    upload: 'commandHistory.upload',
+    download: 'fileContextMenu.download',
+    new_folder: 'fileContextMenu.newFolder',
+    new_file: 'fileContextMenu.newFile',
+};
+
+const STATUS_TKEY = {
+    pending: 'commandHistory.pending',
+    running: 'commandHistory.running',
+    success: 'commandHistory.success',
+    failed: 'commandHistory.failed',
+    cancelled: 'commandHistory.cancelled',
+    partial: 'commandHistory.partial',
+};
 
 function dispatchEvent(name, detail) {
     window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -66,6 +90,7 @@ function HistoryAction({ label, disabled = false, onClick }) {
 }
 
 function CommandHistoryItem({ record }) {
+    const { t } = useTranslation();
     const [expanded, setExpanded] = useState(false);
     // 🔥 订阅时区
     const tz = useTimezone();
@@ -92,7 +117,7 @@ function CommandHistoryItem({ record }) {
                 <div
                     className="flex items-start justify-between gap-2 cursor-pointer select-none"
                     onClick={handleHeaderClick}
-                    title={expanded ? '点击收起' : '点击展开'}
+                    title={expanded ? t('commandHistory.collapse') : t('commandHistory.expand')}
                 >
                     <div className="flex items-start gap-2 flex-1 min-w-0">
                         {isH1 ? <H1Head record={record} /> : <H2Head record={record} />}
@@ -137,8 +162,9 @@ function CommandHistoryItem({ record }) {
 // history1 头部
 // ============================================================
 function H1Head({ record }) {
+    const { t } = useTranslation();
     const icon = OPERATION_ICONS[record.operation_type] || '📄';
-    const label = OPERATION_LABELS[record.operation_type] || record.operation_type;
+    const label = OPERATION_TKEY[record.operation_type] ? t(OPERATION_TKEY[record.operation_type]) : record.operation_type;
 
     return (
         <>
@@ -152,7 +178,7 @@ function H1Head({ record }) {
                         {record.operation_name}
                     </span>
                     <span className="text-[10px] text-[#4a90d9] bg-[#e8f0fe] px-1.5 rounded">
-                        文件操作
+                        {t('commandHistory.fileOp')}
                     </span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-[#888888] mt-0.5 flex-wrap">
@@ -166,7 +192,7 @@ function H1Head({ record }) {
                                 });
                             }}
                             className="truncate max-w-[280px] text-left hover:text-[#1a2a4a] hover:underline"
-                            title={`在文件管理器中打开: ${parentPath(record.source_path)}`}
+                            title={t('commandHistory.openInFM', { path: parentPath(record.source_path) })}
                         >
                             📁 {record.source_path}
                         </button>
@@ -181,7 +207,7 @@ function H1Head({ record }) {
                                 });
                             }}
                             className="truncate max-w-[280px] text-left hover:text-[#1a2a4a] hover:underline"
-                            title={`在文件管理器中打开: ${parentPath(record.target_path)}`}
+                            title={t('commandHistory.openInFM', { path: parentPath(record.target_path) })}
                         >
                             → {record.target_path}
                         </button>
@@ -196,6 +222,7 @@ function H1Head({ record }) {
 // history2 头部
 // ============================================================
 function H2Head({ record }) {
+    const { t } = useTranslation();
     const exitCode = record.exit_code;
     const exitOk = exitCode === 0 || exitCode === null || exitCode === undefined;
     const exitColor = exitOk ? 'text-green-600' : 'text-red-600';
@@ -214,11 +241,11 @@ function H2Head({ record }) {
             <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm font-mono text-[#1a1a1a] break-all">
-                        {record.command || '(空命令)'}
+                        {record.command || t('commandHistory.emptyCommand')}
                     </span>
                     {displayId && (
                         <span className="text-[10px] text-[#666666] bg-[#f0f0f0] px-1.5 rounded flex-shrink-0">
-                            终端 {displayId}
+                            {t('commandHistory.terminal', { id: displayId })}
                         </span>
                     )}
                 </div>
@@ -231,7 +258,7 @@ function H2Head({ record }) {
                                 dispatchEvent('bioslurm-open-new-filemanager', { cwd: record.cwd });
                             }}
                             className="truncate max-w-[280px] text-left hover:text-[#1a2a4a] hover:underline"
-                            title={`在文件管理器中打开: ${record.cwd}`}
+                            title={t('commandHistory.openInFM', { path: record.cwd })}
                         >
                             📂 {record.cwd}
                         </button>
@@ -249,9 +276,10 @@ function H2Head({ record }) {
 // 状态徽标
 // ============================================================
 function StatusBadge({ status }) {
+    const { t } = useTranslation();
     if (!status) return null;
     const color = STATUS_COLORS[status] || 'text-gray-400';
-    const label = STATUS_LABELS[status] || status;
+    const label = STATUS_TKEY[status] ? t(STATUS_TKEY[status]) : status;
     return <span className={`text-xs whitespace-nowrap ${color}`}>{label}</span>;
 }
 
@@ -259,38 +287,39 @@ function StatusBadge({ status }) {
 // 展开详情
 // ============================================================
 function DetailPanel({ record, isH1, tz }) {
+    const { t } = useTranslation();
     const toast = useToast();
     const rows = [];
 
     if (isH1) {
-        rows.push({ label: '操作', isActions: true });
+        rows.push({ label: t('commandHistory.op'), isActions: true });
         if (record.file_count) {
-            rows.push({ label: '文件数', value: record.file_count });
+            rows.push({ label: t('commandHistory.fileCount'), value: record.file_count });
         }
         if (record.total_size) {
-            rows.push({ label: '总大小', value: formatSize(record.total_size) });
+            rows.push({ label: t('commandHistory.totalSize'), value: formatSize(record.total_size) });
         }
         if (record.duration_ms) {
-            rows.push({ label: '耗时', value: formatDuration(record.duration_ms) });
+            rows.push({ label: t('commandHistory.duration'), value: formatDuration(record.duration_ms) });
         }
         if (record.pid) {
             rows.push({ label: 'PID', value: record.pid, mono: true });
         }
         if (record.started_at) {
             rows.push({
-                label: '开始',
+                label: t('commandHistory.start'),
                 value: formatTimeWithTimezoneSync(record.started_at, tz),
             });
         }
         if (record.completed_at) {
             rows.push({
-                label: '完成',
+                label: t('commandHistory.end'),
                 value: formatTimeWithTimezoneSync(record.completed_at, tz),
             });
         }
         if (record.message) {
             rows.push({
-                label: '消息',
+                label: t('commandHistory.message'),
                 value: record.message,
                 selectable: true,
                 multiline: true,
@@ -298,7 +327,7 @@ function DetailPanel({ record, isH1, tz }) {
         }
         if (record.error) {
             rows.push({
-                label: '错误',
+                label: t('commandHistory.error'),
                 value: record.error,
                 danger: true,
                 selectable: true,
@@ -313,7 +342,7 @@ function DetailPanel({ record, isH1, tz }) {
 
             if (cmdList.length > 0) {
                 rows.push({
-                    label: '命令',
+                    label: t('commandHistory.command'),
                     isCommandList: true,
                     cmdList,
                 });
@@ -323,19 +352,19 @@ function DetailPanel({ record, isH1, tz }) {
         // ============================================================
         // 🔥 h2（终端命令）：操作 / 耗时 / 开始 / 结束 / 命令
         // ============================================================
-        rows.push({ label: '操作', isActions: true });
+        rows.push({ label: t('commandHistory.op'), isActions: true });
         if (record.duration_ms) {
-            rows.push({ label: '耗时', value: formatDuration(record.duration_ms) });
+            rows.push({ label: t('commandHistory.duration'), value: formatDuration(record.duration_ms) });
         }
         if (record.started_at) {
             rows.push({
-                label: '开始',
+                label: t('commandHistory.start'),
                 value: formatTimeWithTimezoneSync(record.started_at, tz),
             });
         }
         if (record.finished_at) {
             rows.push({
-                label: '结束',
+                label: t('commandHistory.endShort'),
                 value: formatTimeWithTimezoneSync(record.finished_at, tz),
             });
         }
@@ -345,7 +374,7 @@ function DetailPanel({ record, isH1, tz }) {
             const cmd = String(record.command).trim();
             if (cmd) {
                 rows.push({
-                    label: '命令',
+                    label: t('commandHistory.command'),
                     isCommandList: true,
                     cmdList: [cmd],
                 });
@@ -357,7 +386,7 @@ function DetailPanel({ record, isH1, tz }) {
         ? parentPath(record.source_path || record.target_path)
         : record.cwd;
     const handleCopyCommand = async () => {
-        if (await copyText(record.command)) toast.success('已复制');
+        if (await copyText(record.command)) toast.success(t('commandHistory.copied'));
     };
 
     if (rows.length === 0) {
@@ -389,17 +418,17 @@ function DetailPanel({ record, isH1, tz }) {
                     ) : r.isActions ? (
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                             <HistoryAction
-                                label="复制命令"
+                                label={t('commandHistory.copyCommand')}
                                 disabled={!record.command}
                                 onClick={handleCopyCommand}
                             />
                             <HistoryAction
-                                label="打开目录"
+                                label={t('commandHistory.openDir')}
                                 disabled={!actionCwd}
                                 onClick={() => dispatchEvent('bioslurm-open-new-filemanager', { cwd: actionCwd })}
                             />
                             <HistoryAction
-                                label="重新执行"
+                                label={t('commandHistory.rerun')}
                                 disabled={!record.command}
                                 onClick={() => dispatchEvent('bioslurm-open-terminal', {
                                     cwd: actionCwd,
@@ -408,7 +437,7 @@ function DetailPanel({ record, isH1, tz }) {
                                 })}
                             />
                             <HistoryAction
-                                label="复制到终端"
+                                label={t('commandHistory.copyToTerminal')}
                                 disabled={!record.command}
                                 onClick={() => dispatchEvent('bioslurm-open-terminal', {
                                     cwd: actionCwd,

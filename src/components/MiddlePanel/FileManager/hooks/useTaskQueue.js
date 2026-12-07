@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileManager/hooks/useTaskQueue.js
 
 import { useCallback, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import useTaskStore, { TASK_STATUS, TASK_TYPE } from '../../../../store/taskStore';
 import {
     createHistoryRecord,
@@ -36,6 +37,7 @@ const OPERATION_TYPE_MAP = {
 };
 
 export function useTaskQueue() {
+    const { t } = useTranslation();
     const taskStore = useTaskStore();
     const {
         addTask, updateTask, updateProgress,
@@ -71,7 +73,7 @@ export function useTaskQueue() {
             fileCount: taskConfig.total || 0,
             totalSize: extra.totalSize || 0,
             status: STATUS.PENDING,
-            message: '等待开始...',
+            message: t('fileTaskQueue.waitingStart'),
             startedAt: now,
             pid: null,
             execId: null,
@@ -185,7 +187,7 @@ export function useTaskQueue() {
             updateTask(taskId, { status: TASK_STATUS.RUNNING });
             await updateHistory(taskId, {
                 status: STATUS.RUNNING,
-                message: '执行中...'
+                message: t('fileTaskQueue.executing')
             });
 
             runningTasks.current.add(taskId);
@@ -205,14 +207,14 @@ export function useTaskQueue() {
             }
 
             if (result && result.partial) {
-                const partialMessage = result.message || '⚠️ 部分完成';
+                const partialMessage = result.message || t('fileTaskQueue.partialDone');
                 partialTask(taskId, partialMessage);
                 await partialHistory(taskId, partialMessage);
                 runningTasks.current.delete(taskId);
                 return { success: false, taskId, partial: true, result };
             }
 
-            const successMessage = result?.message || '✅ 完成';
+            const successMessage = result?.message || t('fileTaskQueue.done');
             completeTask(taskId, true, successMessage);
             await completeHistory(taskId, successMessage);
 
@@ -221,12 +223,12 @@ export function useTaskQueue() {
         } catch (error) {
             runningTasks.current.delete(taskId);
             if (error.message === 'CANCELLED') {
-                const cancelMsg = '已取消';
+                const cancelMsg = t('fileTaskQueue.canceled');
                 cancelAndRemove(taskId, cancelMsg);
                 await cancelHistory(taskId, cancelMsg);
-                return { success: false, taskId, cancelled: true, error: '已取消' };
+                return { success: false, taskId, cancelled: true, error: t('fileTaskQueue.canceled') };
             }
-            const errorMsg = error.message || '❌ 失败';
+            const errorMsg = error.message || t('fileTaskQueue.failed');
             completeTask(taskId, false, errorMsg);
             await failHistory(taskId, errorMsg);
             return { success: false, taskId, error: errorMsg };
@@ -249,13 +251,13 @@ export function useTaskQueue() {
         if (isAppend) {
             await updateHistory(taskId, {
                 status: STATUS.RUNNING,
-                message: '命令执行中...',
+                message: t('fileTaskQueue.commandExecuting'),
                 appendCommand: command,
             });
         } else {
             await updateHistory(taskId, {
                 status: STATUS.RUNNING,
-                message: '命令执行中...',
+                message: t('fileTaskQueue.commandExecuting'),
                 command: command,
             });
         }
@@ -273,7 +275,7 @@ export function useTaskQueue() {
                     await updateHistory(taskId, { exec_id: execId });
                 }
                 if (code !== undefined && code !== 0) {
-                    let errorMsg = `命令执行失败 (退出码: ${code})`;
+                    let errorMsg = t('fileTaskQueue.cmdFailedExit', { code });
                     try {
                         const stderrResult = await window.electronAPI.sshGetProcessStderr(execId);
                         if (stderrResult?.success && stderrResult.stderr) {
@@ -286,7 +288,7 @@ export function useTaskQueue() {
                 await new Promise(resolve => setTimeout(resolve, 500));
             }
         } else {
-            throw new Error(result.error || '后台命令执行失败');
+            throw new Error(result.error || t('fileTaskQueue.bgCmdFailed'));
         }
 
         if (onComplete) await onComplete();
@@ -343,7 +345,7 @@ export function useTaskQueue() {
                         } catch (e) {}
 
                         if (exitCode !== null && exitCode !== 0) {
-                            reject(new Error(errorMsg || `命令执行失败 (退出码: ${exitCode})`));
+                            reject(new Error(errorMsg || t('fileTaskQueue.cmdFailedExit', { code: exitCode })));
                             return;
                         }
                         if (errorMsg) {
@@ -361,7 +363,7 @@ export function useTaskQueue() {
                         clearInterval(processCheckIntervals.current[taskId]);
                         delete processCheckIntervals.current[taskId];
                     }
-                    reject(new Error('执行超时（1小时）'));
+                    reject(new Error(t('fileTaskQueue.execTimeout')));
                 }
             };
 
@@ -375,12 +377,12 @@ export function useTaskQueue() {
     // ================================================================
     const deleteFiles = useCallback(async (files, path, onProgress) => {
         if (!files || files.length === 0) {
-            return { success: false, error: '没有要删除的文件' };
+            return { success: false, error: t('fileTaskQueue.noFilesDelete') };
         }
 
         return executeBackgroundTask({
             type: TASK_TYPE.DELETE,
-            name: `删除 ${files.length} 项`,
+            name: t('fileTaskQueue.deleteN', { count: files.length }),
             source: path,
             total: files.length,
         }, async (updateProgress, taskId) => {
@@ -407,9 +409,9 @@ export function useTaskQueue() {
                     results.push({ file: fileName, success: true });
                 } catch (error) {
                     if (error.message === 'CANCELLED') throw error;
-                    const errorMsg = error.message || '删除失败';
+                    const errorMsg = error.message || t('fileTaskQueue.deleteFailed');
                     errors.push({ file: fileName, error: errorMsg });
-                    await updateHistory(taskId, { message: `❌ 删除 ${fileName} 失败: ${errorMsg}` });
+                    await updateHistory(taskId, { message: t('fileTaskQueue.deleteFileFailed', { name: fileName, error: errorMsg }) });
                 }
 
                 updateProgress(i + 1, files.length);
@@ -425,15 +427,15 @@ export function useTaskQueue() {
                 if (results.length > 0) {
                     return {
                         partial: true,
-                        message: `⚠️ 部分成功：${results.length} 项成功，${errors.length} 项失败 (${errorSummary})`,
+                        message: t('fileTaskQueue.partialSuccess', { ok: results.length, failed: errors.length, summary: errorSummary }),
                         results, errors,
                     };
                 } else {
-                    throw new Error(`全部失败：${errorSummary}`);
+                    throw new Error(t('fileTaskQueue.allFailed', { summary: errorSummary }));
                 }
             }
 
-            return { message: `✅ 已删除 ${results.length} 项` };
+            return { message: t('fileTaskQueue.deletedN', { count: results.length }) };
         });
     }, [executeBackgroundTask, executeBackgroundCommand, isCancelled, updateHistory]);
 
@@ -442,7 +444,7 @@ export function useTaskQueue() {
     // ================================================================
     const compressFiles = useCallback(async (files, sourcePath, archiveName, format, onProgress, conflictAction = 'overwrite') => {
         if (!files || files.length === 0) {
-            return { success: false, error: '没有要压缩的文件' };
+            return { success: false, error: t('fileTaskQueue.noFilesCompress') };
         }
 
         const fullPaths = files.map(f => f.path || (sourcePath === '/' ? `/${f.name}` : `${sourcePath}/${f.name}`));
@@ -486,7 +488,7 @@ export function useTaskQueue() {
 
         if (targetExists) {
             if (conflictAction === 'skip' || conflictAction === 'cancel') {
-                return { success: false, message: `⏭️ 已跳过 ${archiveName}.${ext}` };
+                return { success: false, message: t('fileTaskQueue.skippedArchive', { name: archiveName, ext }) };
             }
             if (conflictAction === 'rename') {
                 const now = new Date();
@@ -504,13 +506,13 @@ export function useTaskQueue() {
                 `test -e ${shellQuote(path)} && echo "exists" || echo "not exists"`
             );
             if (!check.success || check.stdout.trim() !== 'exists') {
-                return { success: false, error: `文件不存在: ${path}` };
+                return { success: false, error: t('fileTaskQueue.fileMissing', { path }) };
             }
         }
 
         return executeBackgroundTask({
             type: TASK_TYPE.COMPRESS,
-            name: `压缩 ${files.length} 项`,
+            name: t('fileTaskQueue.compressN', { count: files.length }),
             source: sourcePath,
             target: targetPath,
             total: 1,
@@ -534,7 +536,7 @@ export function useTaskQueue() {
             } else if (ext === 'tar') {
                 cmd = `tar -cf ${targetQuoted} -C ${parentQuoted} ${fileNames}`;
             } else if (ext === 'gz') {
-                if (files.length !== 1) throw new Error('gzip 格式仅支持单个文件');
+                if (files.length !== 1) throw new Error(t('fileTaskQueue.gzipSingle'));
                 const srcPath = fullPaths[0];
                 cmd = `gzip -c ${shellQuote(srcPath)} > ${targetQuoted}`;
             } else {
@@ -554,7 +556,7 @@ export function useTaskQueue() {
             );
             const size = parseInt(verifyResult.stdout.trim()) || 0;
 
-            if (size === 0) throw new Error('压缩失败: 生成的文件大小为 0');
+            if (size === 0) throw new Error(t('fileTaskQueue.emptyArchive'));
 
             const sizeStr = size < 1024 ? `${size} B` :
                             size < 1048576 ? `${(size / 1024).toFixed(1)} KB` :
@@ -565,7 +567,7 @@ export function useTaskQueue() {
             if (onProgress) onProgress(1, 1);
 
             return {
-                message: `✅ 已压缩为 ${archiveName}.${ext} (${sizeStr})`,
+                message: t('fileTaskQueue.compressedAs', { name: archiveName, ext, size: sizeStr }),
                 size, targetPath,
             };
         });
@@ -575,11 +577,11 @@ export function useTaskQueue() {
     // 解压文件
     // ================================================================
     const extractFiles = useCallback(async (file, sourcePath, targetPath, onProgress, conflictAction = 'overwrite') => {
-        if (!file) return { success: false, error: '没有要解压的文件' };
+        if (!file) return { success: false, error: t('fileTaskQueue.noFilesExtract') };
 
         return executeBackgroundTask({
             type: TASK_TYPE.EXTRACT,
-            name: `解压 ${file.name}`,
+            name: t('fileTaskQueue.extractN', { name: file.name }),
             source: `${sourcePath}/${file.name}`,
             target: targetPath,
             total: 1,
@@ -597,7 +599,7 @@ export function useTaskQueue() {
 
             let finalTargetPath = targetPath;
             if (targetExists) {
-                if (conflictAction === 'skip') return { message: `⏭️ 已跳过 ${file.name}` };
+                if (conflictAction === 'skip') return { message: t('fileTaskQueue.skippedFile', { name: file.name }) };
                 if (conflictAction === 'rename') {
                     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
                     finalTargetPath = `${targetPath}_${timestamp}`;
@@ -638,7 +640,7 @@ export function useTaskQueue() {
             }
             else if (ext === '7z') cmd = `7z x ${filePathQuoted} -o${finalTargetQuoted} -y`;
             else if (ext === 'rar') cmd = `unrar x -y ${filePathQuoted} ${finalTargetQuoted}`;
-            else throw new Error(`不支持的压缩格式: ${ext}`);
+            else throw new Error(t('fileTaskQueue.unsupportedFormat', { ext }));
 
             // 🔥 sourcePath 也用 shellQuote
             const fullCmd = `cd ${shellQuote(sourcePath)} && ${cmd}`;
@@ -653,7 +655,7 @@ export function useTaskQueue() {
             if (onProgress) onProgress(1, 1);
 
             return {
-                message: `✅ 已解压 ${file.name} 到 ${finalTargetPath}`,
+                message: t('fileTaskQueue.extractedTo', { name: file.name, path: finalTargetPath }),
                 targetPath: finalTargetPath,
                 itemCount: count,
             };
@@ -673,7 +675,7 @@ export function useTaskQueue() {
         bits = [],
     ) => {
         if (!filePaths || filePaths.length === 0) {
-            return { success: false, error: '没有要修改的文件' };
+            return { success: false, error: t('fileTaskQueue.noFilesChmod') };
         }
 
         const hasPermChange = permNum && permNum.length === 3 && permNum !== '';
@@ -683,7 +685,7 @@ export function useTaskQueue() {
 
         if (!hasPermChange && !hasBitsChange && !hasOwnerChange && !hasGroupChange) {
             console.log('ℹ️ [changePermissions] 权限没有变化，跳过执行');
-            return { success: true, message: '没有需要修改的权限', skipped: true };
+            return { success: true, message: t('fileTaskQueue.noPermChange'), skipped: true };
         }
 
         const commands = [];
@@ -696,7 +698,7 @@ export function useTaskQueue() {
         if (hasPermChange) {
             const recursiveFlag = recursive ? '-R ' : '';
             commands.push(`chmod ${recursiveFlag}${permNum} ${quotedPaths}`);
-            commandLabels.push(`修改权限为 ${permNum}`);
+            commandLabels.push(t('fileTaskQueue.chmodTo', { perm: permNum }));
         }
 
         if (hasBitsChange) {
@@ -725,23 +727,23 @@ export function useTaskQueue() {
         if (hasOwnerChange) {
             const recursiveFlag = recursive ? '-R ' : '';
             commands.push(`chown ${recursiveFlag}${owner.trim()} ${quotedPaths}`);
-            commandLabels.push(`修改所有者为 ${owner.trim()}`);
+            commandLabels.push(t('fileTaskQueue.chownTo', { owner: owner.trim() }));
         }
 
         if (hasGroupChange) {
             const recursiveFlag = recursive ? '-R ' : '';
             commands.push(`chgrp ${recursiveFlag}${group.trim()} ${quotedPaths}`);
-            commandLabels.push(`修改用户组为 ${group.trim()}`);
+            commandLabels.push(t('fileTaskQueue.chgrpTo', { group: group.trim() }));
         }
 
         const totalCommands = commands.length;
         const fileCount = filePaths.length;
 
-        let operationName = `修改权限 ${fileCount} 项`;
+        let operationName = t('fileTaskQueue.chmodN', { count: fileCount });
         if (totalCommands === 1) {
-            operationName = `${commandLabels[0]} (${fileCount} 项)`;
+            operationName = t('fileTaskQueue.labelWithCount', { label: commandLabels[0], count: fileCount });
         } else {
-            operationName = `${commandLabels.join('、')} (${fileCount} 项)`;
+            operationName = t('fileTaskQueue.labelWithCount', { label: commandLabels.join(t('fileTaskQueue.listSeparator')), count: fileCount });
         }
 
         return executeBackgroundTask({
@@ -758,7 +760,7 @@ export function useTaskQueue() {
                 if (isCancelled(taskId)) throw new Error('CANCELLED');
 
                 const cmd = commands[i];
-                const label = commandLabels[i] || `命令 ${i + 1}`;
+                const label = commandLabels[i] || t('fileTaskQueue.cmdN', { index: i + 1 });
                 executedCommands.push(cmd);
                 console.log(`🔒 执行权限命令 (${i + 1}/${totalCommands}): ${label} - ${cmd}`);
 
@@ -770,7 +772,7 @@ export function useTaskQueue() {
                     const stderrText = (result.stderr || '').trim();
 
                     if (exitCode !== 0) {
-                        throw new Error(stderrText || `命令执行失败 (退出码: ${exitCode})`);
+                        throw new Error(stderrText || t('fileTaskQueue.cmdFailedExit', { code: exitCode }));
                     }
                     if (stderrText) {
                         throw new Error(stderrText);
@@ -780,10 +782,10 @@ export function useTaskQueue() {
                     console.log(`✅ 权限命令成功: ${label}`);
                 } catch (error) {
                     if (error.message === 'CANCELLED') throw error;
-                    const errorMsg = error.message || '执行失败';
+                    const errorMsg = error.message || t('fileTaskQueue.actionFailed');
                     errors.push({ label, error: errorMsg, cmd });
                     console.error(`❌ 权限命令失败: ${label} - ${errorMsg}`);
-                    await updateHistory(taskId, { message: `❌ ${label} 失败: ${errorMsg}` });
+                    await updateHistory(taskId, { message: t('fileTaskQueue.deleteFileFailed', { name: label, error: errorMsg }) });
                 }
 
                 updateProgress(i + 1, totalCommands);
@@ -800,16 +802,16 @@ export function useTaskQueue() {
                 if (results.length > 0) {
                     return {
                         partial: true,
-                        message: `⚠️ 部分成功：${results.length} 项成功，${errors.length} 项失败 (${errorSummary})`,
+                        message: t('fileTaskQueue.partialSuccess', { ok: results.length, failed: errors.length, summary: errorSummary }),
                         results, errors,
                     };
                 } else {
-                    throw new Error(`全部失败：${errorSummary}`);
+                    throw new Error(t('fileTaskQueue.allFailed', { summary: errorSummary }));
                 }
             }
 
             return {
-                message: `✅ 已修改 ${fileCount} 项权限（${results.length} 个操作全部成功）`,
+                message: t('fileTaskQueue.chmodDone', { count: fileCount, ok: results.length }),
                 results,
             };
         });
@@ -828,7 +830,7 @@ export function useTaskQueue() {
             clearInterval(processCheckIntervals.current[taskId]);
             delete processCheckIntervals.current[taskId];
         }
-        await cancelHistory(taskId, '已取消');
+        await cancelHistory(taskId, t('fileTaskQueue.canceled'));
     }, [taskStore, requestCancel, cancelHistory]);
 
     const cancelAllTasks = useCallback(async () => {

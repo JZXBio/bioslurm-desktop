@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/FileManager/hooks/useFileManager.js
 import { useRef, useCallback, useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useDirectory } from './useDirectory';
 import { useSearch } from './useSearch';
 import { useDialogs } from './useDialogs';
@@ -101,6 +102,7 @@ function getUserContext() {
 }
 
 export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
+    const { t } = useTranslation();
     const containerRef = useRef(null);
 
     // ============================================================
@@ -327,7 +329,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 fileCount: fileCount,
                 totalSize: totalSize,
                 status: STATUS.RUNNING,
-                message: '执行中...',
+                message: t('fileManagerActions.executing'),
                 startedAt: now,
                 durationMs: 0,
                 pid: null,
@@ -369,14 +371,14 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     // ============================================================
     const executePaste = useCallback(async (files, targetPath, sourcePath, action, conflictAction = 'overwrite') => {
         if (!files || files.length === 0) {
-            return { success: false, error: '没有要粘贴的文件' };
+            return { success: false, error: t('fileManagerActions.noPasteFiles') };
         }
 
         const CMD_SEPARATOR = '@2j0z2x6fqq;';
 
         const taskId = addTask({
             type: action === CLIPBOARD_ACTION.COPY ? TASK_TYPE.COPY : TASK_TYPE.MOVE,
-            name: `${action === CLIPBOARD_ACTION.COPY ? '复制' : '移动'} ${files.length} 项`,
+            name: action === CLIPBOARD_ACTION.COPY ? t('fileManagerActions.copyN', { count: files.length }) : t('fileManagerActions.moveN', { count: files.length }),
             source: sourcePath,
             target: targetPath,
             total: files.length,
@@ -387,12 +389,12 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
         const { historyId, startTime } = await createHistoryForOperation(
             opType,
-            `${action === CLIPBOARD_ACTION.COPY ? '复制' : '移动'} ${files.length} 项`,
+            action === CLIPBOARD_ACTION.COPY ? t('fileManagerActions.copyN', { count: files.length }) : t('fileManagerActions.moveN', { count: files.length }),
             sourcePath,
             targetPath,
             files.length,
             totalSize,
-            '执行中...'
+            t('fileManagerActions.executing')
         );
 
         updateTask(taskId, { status: TASK_STATUS.RUNNING });
@@ -428,16 +430,16 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
                 if (action === CLIPBOARD_ACTION.CUT && fileParentPath === targetPath) {
                     console.log(`⛔ 跳过: ${file.name} 已在目标目录中`);
-                    warnings.push(`⛔ "${file.name}" 已在目标目录中，已跳过`);
+                    warnings.push(t('fileManagerActions.alreadyInDest', { name: file.name }));
                     skippedCount++;
                     continue;
                 }
 
                 const srcExists = await pathExists(srcPath);
                 if (!srcExists) {
-                    const warnMsg = `⚠️ 源文件不存在: ${srcPath}`;
+                    const warnMsg = t('fileManagerActions.sourceMissing', { path: srcPath });
                     console.warn(warnMsg);
-                    warnings.push(`⚠️ "${file.name}" 源文件不存在 (${srcPath})`);
+                    warnings.push(t('fileManagerActions.sourceMissingName', { name: file.name, path: srcPath }));
                     notFoundCount++;
                     continue;
                 }
@@ -453,7 +455,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                     && remoteBasename(destPath) === remoteBasename(srcPath);
                 if (mergeUp) {
                     if (conflictAction === 'skip') {
-                        warnings.push(`⏭️ "${file.name}" 已跳过`);
+                        warnings.push(t('fileManagerActions.skipped', { name: file.name }));
                         skippedCount++;
                         continue;
                     }
@@ -474,7 +476,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
                     if (conflictAction === 'skip') {
                         console.log(`⏭️ 跳过: ${file.name}`);
-                        warnings.push(`⏭️ "${file.name}" 已存在，已跳过`);
+                        warnings.push(t('fileManagerActions.existsSkipped', { name: file.name }));
                         skippedCount++;
                         continue;
                     } else if (conflictAction === 'rename') {
@@ -482,24 +484,24 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                         destName = uniqueName;
                         destPath = targetPath === '/' ? `/${destName}` : `${targetPath}/${destName}`;
                         console.log(`📝 重命名为: ${destName}`);
-                        warnings.push(`📝 "${file.name}" 已存在，重命名为 "${destName}"`);
+                        warnings.push(t('fileManagerActions.renamedTo', { name: file.name, dest: destName }));
                     } else {
                         // 覆盖前必须确认目标不是源目录本身或它的祖先，否则会先删掉源。
                         if (isSameOrInsidePath(srcPath, destPath) || isSameOrInsidePath(destPath, srcPath)) {
-                            warnings.push(`⚠️ "${file.name}" 不能覆盖到自身或子目录中`);
+                            warnings.push(t('fileManagerActions.cannotOverwriteSelf', { name: file.name }));
                             skippedCount++;
                             continue;
                         }
                         // 🔥 覆盖时用 rm -f（软链接直接删链接本身；-rf 也行，防止目标是目录）
                         await window.electronAPI.sshExec(`rm -rf "${destPath}"`);
                         console.log(`🔄 覆盖: ${destPath}`);
-                        warnings.push(`🔄 "${file.name}" 已存在，已覆盖`);
+                        warnings.push(t('fileManagerActions.overwritten', { name: file.name }));
                     }
                 }
 
                 // 复制到自身子目录、或在重命名后仍然形成自嵌套时，直接跳过。
                 if (isSameOrInsidePath(srcPath, destPath) || isSameOrInsidePath(destPath, srcPath)) {
-                    warnings.push(`⚠️ "${file.name}" 不能移动到自身或子目录中`);
+                    warnings.push(t('fileManagerActions.cannotMoveSelf', { name: file.name }));
                     skippedCount++;
                     continue;
                 }
@@ -510,14 +512,14 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
             let warningMessage = '';
             if (notFoundCount > 0) {
-                warningMessage += `⚠️ ${notFoundCount} 个文件不存在，已跳过`;
+                warningMessage += t('fileManagerActions.notFoundCount', { count: notFoundCount });
             }
             if (skippedCount > 0) {
-                warningMessage += warningMessage ? `；⏭️ ${skippedCount} 个文件已跳过` : `⏭️ ${skippedCount} 个文件已跳过`;
+                warningMessage += t('fileManagerActions.skippedCount', { count: skippedCount });
             }
 
             if (resolvedFiles.length === 0) {
-                const finalMessage = warningMessage || '⏭️ 所有文件已跳过或已在目标目录';
+                const finalMessage = warningMessage || t('fileManagerActions.allSkipped');
                 completeTask(taskId, false, finalMessage);
                 await completeHistoryForOperation(historyId, finalMessage, false, startTime);
                 return {
@@ -567,14 +569,14 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
                 if (!ok) {
                     errorCount++;
-                    warnings.push(`❌ "${file.name}" 操作失败: ${stderrText || `退出码 ${exitCode}`}`);
+                    warnings.push(t('fileManagerActions.opFailed', { name: file.name, error: stderrText || t('fileManagerActions.exitCode', { code: exitCode }) }));
                 }
 
                 results.push({
                     name: file.name,
                     destName: file.destName,
                     success: ok,
-                    error: ok ? null : (stderrText || `退出码 ${exitCode}`),
+                    error: ok ? null : (stderrText || t('fileManagerActions.exitCode', { code: exitCode })),
                 });
                 updateProgress(taskId, i + 1, resolvedFiles.length);
             }
@@ -605,18 +607,18 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
             let isSuccess = false;
 
             if (hasErrors) {
-                finalMessage = `❌ ${failed.length} 项失败，${successCount} 项成功`;
+                finalMessage = t('fileManagerActions.failedAndSuccess', { failed: failed.length, ok: successCount });
                 if (warningMessage) finalMessage += ` (${warningMessage})`;
                 isSuccess = false;
             } else if (hasWarnings) {
-                finalMessage = `⚠️ 部分完成：${successCount} 项${action === CLIPBOARD_ACTION.COPY ? '复制' : '移动'}成功`;
+                finalMessage = t('fileManagerActions.partialDone', { ok: successCount, action: action === CLIPBOARD_ACTION.COPY ? t('fileManagerActions.actionCopy') : t('fileManagerActions.actionMove') });
                 if (warningMessage) finalMessage += ` (${warningMessage})`;
                 isSuccess = false;
             } else if (hasSuccess) {
-                finalMessage = `✅ 已${action === CLIPBOARD_ACTION.COPY ? '复制' : '移动'} ${successCount} 项`;
+                finalMessage = t('fileManagerActions.actionDone', { action: action === CLIPBOARD_ACTION.COPY ? t('fileManagerActions.actionCopy') : t('fileManagerActions.actionMove'), ok: successCount });
                 isSuccess = true;
             } else {
-                finalMessage = '⚠️ 无文件被操作';
+                finalMessage = t('fileManagerActions.noFilesOp');
                 isSuccess = false;
             }
 
@@ -639,8 +641,8 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 commands: allCommands,
             };
         } catch (error) {
-            completeTask(taskId, false, `❌ 失败: ${error.message}`);
-            await completeHistoryForOperation(historyId, `❌ 失败: ${error.message}`, false, startTime);
+            completeTask(taskId, false, `❌ ${t('fileTaskQueue.failed')}: ${error.message}`);
+            await completeHistoryForOperation(historyId, `❌ ${t('fileTaskQueue.failed')}: ${error.message}`, false, startTime);
             return { success: false, error: error.message };
         }
     }, [addTask, updateTask, updateProgress, completeTask, clipboard, directory, createHistoryForOperation, completeHistoryForOperation, updateHistoryRecord]);
@@ -659,19 +661,19 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
         if (!clipboard.hasContent()) {
             console.log('📭 剪贴板为空');
-            pushToast('剪贴板为空，请先复制或剪切文件', 'warning');
-            return { success: false, error: '剪贴板为空' };
+            pushToast(t('fileManagerActions.clipboardEmpty'), 'warning');
+            return { success: false, error: t('fileManagerActions.clipboardEmpty') };
         }
 
         if (isPastingRef.current) {
-            return { success: false, error: '正在粘贴中，请稍候' };
+            return { success: false, error: t('fileManagerActions.pastingWait') };
         }
 
         const { files, action, sourcePath } = clipboard;
 
         if (!files || files.length === 0) {
-            pushToast('剪贴板中没有文件', 'warning');
-            return { success: false, error: '剪贴板中没有文件' };
+            pushToast(t('fileManagerActions.noFileClipboard'), 'warning');
+            return { success: false, error: t('fileManagerActions.noFileClipboard') };
         }
 
         if (action === CLIPBOARD_ACTION.CUT) {
@@ -683,11 +685,11 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
             if (sameDirFiles.length > 0) {
                 const names = sameDirFiles.map(f => f.name).join('、');
                 const displayNames = sameDirFiles.length > 3
-                    ? sameDirFiles.slice(0, 3).map(f => f.name).join('、') + ` 等 ${sameDirFiles.length} 项`
+                    ? t('fileManagerActions.sameDirNames', { names: sameDirFiles.slice(0, 3).map(f => f.name).join(', '), count: sameDirFiles.length })
                     : names;
-                pushToast(`⚠️ 以下文件已在目标目录中，不能剪切到自身：${displayNames}`, 'warning');
+                pushToast(t('fileManagerActions.sameDirWarning', { names: displayNames }), 'warning');
                 console.log('⛔ 禁止同一目录剪切，文件:', sameDirFiles.map(f => f.name));
-                return { success: false, error: '禁止同一目录剪切', cancelled: true };
+                return { success: false, error: t('fileManagerActions.forbidSameDirCut'), cancelled: true };
             }
         }
 
@@ -714,12 +716,12 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                             setSelectedFiles(newIds);
                         }
                     } else if (result.error) {
-                        pushToast(`粘贴失败: ${result.error}`, 'error');
+                        pushToast(t('fileManagerActions.pasteFailed', { error: result.error }), 'error');
                     }
                     return result;
                 } catch (error) {
                     console.error('❌ 粘贴异常:', error);
-                    pushToast(`粘贴异常: ${error.message}`, 'error');
+                    pushToast(t('fileManagerActions.pasteError', { error: error.message }), 'error');
                     return { success: false, error: error.message };
                 } finally {
                     isPastingRef.current = false;
@@ -777,7 +779,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                         setSelectedFiles(newIds);
                     }
                 } else if (result.error) {
-                    pushToast(`粘贴失败: ${result.error}`, 'error');
+                    pushToast(t('fileManagerActions.pasteFailed', { error: result.error }), 'error');
                 }
                 return result;
             }
@@ -795,12 +797,12 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                     setSelectedFiles(newIds);
                 }
             } else if (result.error) {
-                pushToast(`粘贴失败: ${result.error}`, 'error');
+                pushToast(t('fileManagerActions.pasteFailed', { error: result.error }), 'error');
             }
             return result;
         } catch (error) {
             console.error('❌ 粘贴异常:', error);
-            pushToast(`粘贴异常: ${error.message}`, 'error');
+            pushToast(t('fileManagerActions.pasteError', { error: error.message }), 'error');
             return { success: false, error: error.message };
         } finally {
             isPastingRef.current = false;
@@ -894,7 +896,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     // ============================================================
     const handleRenameStart = useCallback((file) => {
         if (selectedFiles.length > 1) {
-            pushToast('请只选择一个文件进行重命名', 'warning');
+            pushToast(t('fileManagerActions.selectOneRename'), 'warning');
             return;
         }
         if (!selectedFiles.includes(file.id)) {
@@ -916,7 +918,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         if (newName === file.name) return;
 
         if (newName.includes('/')) {
-            pushToast('文件名不能包含 "/"', 'warning');
+            pushToast(t('fileManagerActions.nameSlash'), 'warning');
             return;
         }
 
@@ -925,13 +927,13 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
         const checkResult = await window.electronAPI.sshExec(`test -e "${newPath}" && echo "exists" || echo "not exists"`);
         if (checkResult.success && checkResult.stdout.trim() === 'exists') {
-            pushToast(`文件 "${newName}" 已存在`, 'warning');
+            pushToast(t('fileManagerActions.nameExistsFile', { name: newName }), 'warning');
             return;
         }
 
         const taskId = addTask({
             type: TASK_TYPE.RENAME,
-            name: `重命名 ${file.name} → ${newName}`,
+            name: t('fileManagerActions.renameTask', { from: file.name, to: newName }),
             source: oldPath,
             target: newPath,
             total: 1,
@@ -940,7 +942,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         const command = `mv "${oldPath}" "${newPath}"`;
         const { historyId, startTime } = await createHistoryForOperation(
             OPERATION_TYPE.RENAME,
-            `重命名 ${file.name} → ${newName}`,
+            t('fileManagerActions.renameTask', { from: file.name, to: newName }),
             oldPath,
             newPath,
             1,
@@ -959,20 +961,20 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 console.log('✅ 重命名成功:', oldPath, '→', newPath);
                 await directory.loadDirectory(directory.currentPath);
                 setSelectedFiles([]);
-                completeTask(taskId, true, `✅ 已重命名为 ${newName}`);
-                await completeHistoryForOperation(historyId, `✅ 已重命名为 ${newName}`, true, startTime);
+                completeTask(taskId, true, t('fileManagerActions.renamedOk', { name: newName }));
+                await completeHistoryForOperation(historyId, t('fileManagerActions.renamedOk', { name: newName }), true, startTime);
             } else {
-                const errorMsg = stderrText || `退出码 ${exitCode}`;
+                const errorMsg = stderrText || t('fileManagerActions.exitCode', { code: exitCode });
                 console.error('重命名失败:', errorMsg);
-                completeTask(taskId, false, `❌ 重命名失败: ${errorMsg}`);
-                await completeHistoryForOperation(historyId, `❌ 重命名失败: ${errorMsg}`, false, startTime);
-                pushToast(`重命名失败: ${errorMsg}`, 'error');
+                completeTask(taskId, false, t('fileManagerActions.renameFailed', { error: errorMsg }));
+                await completeHistoryForOperation(historyId, t('fileManagerActions.renameFailed', { error: errorMsg }), false, startTime);
+                pushToast(t('fileManagerActions.renameFailed', { error: errorMsg }), 'error');
             }
         } catch (error) {
             console.error('重命名异常:', error);
-            completeTask(taskId, false, `❌ 重命名失败: ${error.message}`);
-            await completeHistoryForOperation(historyId, `❌ 重命名失败: ${error.message}`, false, startTime);
-            pushToast(`重命名失败: ${error.message}`, 'error');
+            completeTask(taskId, false, t('fileManagerActions.renameFailed', { error: error.message }));
+            await completeHistoryForOperation(historyId, t('fileManagerActions.renameFailed', { error: error.message }), false, startTime);
+            pushToast(t('fileManagerActions.renameFailed', { error: error.message }), 'error');
         }
     }, [renamingFile, directory, getFileById, addTask, updateTask, completeTask, createHistoryForOperation, completeHistoryForOperation, pushToast]);
 
@@ -981,16 +983,16 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     // ============================================================
     const confirmNewItem = useCallback(async (name, type) => {
         if (!name || !name.trim()) {
-            pushToast('名称不能为空', 'warning');
+            pushToast(t('fileManagerActions.nameEmpty'), 'warning');
             return;
         }
         const trimmedName = name.trim();
         if (trimmedName.includes('/')) {
-            pushToast('名称不能包含 "/"', 'warning');
+            pushToast(t('fileManagerActions.nameSlashNew'), 'warning');
             return;
         }
         if (trimmedName.includes('\\')) {
-            pushToast('名称不能包含 "\\"', 'warning');
+            pushToast(t('fileManagerActions.nameBackslash'), 'warning');
             return;
         }
 
@@ -998,13 +1000,13 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
         const checkResult = await window.electronAPI.sshExec(`test -e "${targetPath}" && echo "exists" || echo "not exists"`);
         if (checkResult.success && checkResult.stdout.trim() === 'exists') {
-            pushToast(`"${trimmedName}" 已存在`, 'warning');
+            pushToast(t('fileManagerActions.nameExists', { name: trimmedName }), 'warning');
             return;
         }
 
         const isFolder = type === 'folder';
         const opType = isFolder ? OPERATION_TYPE.NEW_FOLDER : OPERATION_TYPE.NEW_FILE;
-        const opLabel = isFolder ? '新建文件夹' : '新建文件';
+        const opLabel = isFolder ? t('fileManagerActions.newFolder') : t('fileManagerActions.newFile');
         const command = isFolder ? `mkdir "${targetPath}"` : `touch "${targetPath}"`;
 
         const taskId = addTask({
@@ -1045,20 +1047,20 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 if (newFile) {
                     setSelectedFiles([newFile.id]);
                 }
-                completeTask(taskId, true, `✅ ${opLabel} ${trimmedName} 成功`);
-                await completeHistoryForOperation(historyId, `✅ ${opLabel} ${trimmedName} 成功`, true, startTime);
+                completeTask(taskId, true, t('fileManagerActions.createdOk', { action: opLabel, name: trimmedName }));
+                await completeHistoryForOperation(historyId, t('fileManagerActions.createdOk', { action: opLabel, name: trimmedName }), true, startTime);
             } else {
-                const errorMsg = stderrText || `退出码 ${exitCode}`;
+                const errorMsg = stderrText || t('fileManagerActions.exitCode', { code: exitCode });
                 console.error(`${opLabel}失败:`, errorMsg);
-                completeTask(taskId, false, `❌ ${opLabel}失败: ${errorMsg}`);
-                await completeHistoryForOperation(historyId, `❌ ${opLabel}失败: ${errorMsg}`, false, startTime);
-                pushToast(`创建失败: ${errorMsg}`, 'error');
+                completeTask(taskId, false, t('fileManagerActions.createFailed', { error: errorMsg }));
+                await completeHistoryForOperation(historyId, t('fileManagerActions.createFailed', { error: errorMsg }), false, startTime);
+                pushToast(t('fileManagerActions.createFailed', { error: errorMsg }), 'error');
             }
         } catch (error) {
             console.error(`${opLabel}异常:`, error);
-            completeTask(taskId, false, `❌ ${opLabel}失败: ${error.message}`);
-            await completeHistoryForOperation(historyId, `❌ ${opLabel}失败: ${error.message}`, false, startTime);
-            pushToast(`创建失败: ${error.message}`, 'error');
+            completeTask(taskId, false, t('fileManagerActions.createFailed', { error: error.message }));
+            await completeHistoryForOperation(historyId, t('fileManagerActions.createFailed', { error: error.message }), false, startTime);
+            pushToast(t('fileManagerActions.createFailed', { error: error.message }), 'error');
         }
     }, [directory, addTask, updateTask, completeTask, createHistoryForOperation, completeHistoryForOperation, pushToast]);
 
@@ -1120,11 +1122,11 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 clearSelection();
             } else {
                 console.error('删除失败:', result.error);
-                pushToast(`删除失败: ${result.error}`, 'error');
+                pushToast(t('fileManagerActions.deleteFailed', { error: result.error }), 'error');
             }
         } catch (error) {
             console.error('删除异常:', error);
-            pushToast(`删除失败: ${error.message}`, 'error');
+            pushToast(t('fileManagerActions.deleteFailed', { error: error.message }), 'error');
         }
     }, [directory, dialogs, taskQueue, clearSelection, pushToast]);
 
@@ -1158,11 +1160,11 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 clearSelection();
             } else {
                 console.error('压缩失败:', result.error);
-                pushToast(`压缩失败: ${result.error}`, 'error');
+                pushToast(t('fileManagerActions.compressFailed', { error: result.error }), 'error');
             }
         } catch (error) {
             console.error('压缩异常:', error);
-            pushToast(`压缩失败: ${error.message}`, 'error');
+            pushToast(t('fileManagerActions.compressFailed', { error: error.message }), 'error');
         }
     }, [directory, dialogs, taskQueue, clearSelection, pushToast]);
 
@@ -1196,11 +1198,11 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 clearSelection();
             } else {
                 console.error('解压失败:', result.error);
-                pushToast(`解压失败: ${result.error}`, 'error');
+                pushToast(t('fileManagerActions.extractFailed', { error: result.error }), 'error');
             }
         } catch (error) {
             console.error('解压异常:', error);
-            pushToast(`解压失败: ${error.message}`, 'error');
+            pushToast(t('fileManagerActions.extractFailed', { error: error.message }), 'error');
         }
     }, [directory, dialogs, taskQueue, clearSelection, pushToast]);
 
@@ -1247,7 +1249,9 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         if (file.isSearchResult && file.isDirectory) {
             search.setSearchResults([]);
             search.setSearchQuery('');
-            directory.navigateTo(file.path);
+            const targetPath = file.isLink && file.realTargetPath ? file.realTargetPath : file.path;
+            if (file.isLink) useFileManagerToastStore.getState().pushToast(`${t('propertiesDialog.linkTarget')}: ${file.linkTarget || targetPath}`, 'info');
+            directory.navigateTo(targetPath);
             return;
         }
 
@@ -1268,7 +1272,11 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
         if (file.isDirectory) {
             const newPath = directory.currentPath === '/' ? `/${file.name}` : `${directory.currentPath}/${file.name}`;
-            directory.navigateTo(newPath);
+            const targetPath = file.isLink && file.realTargetPath ? file.realTargetPath : newPath;
+            if (file.isLink) {
+                useFileManagerToastStore.getState().pushToast(`${t('propertiesDialog.linkTarget')}: ${file.linkTarget || targetPath}`, 'info');
+            }
+            directory.navigateTo(targetPath);
             return;
         }
 
@@ -1467,7 +1475,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
             case 'downloadToLocal': {
                 const filesToDownload = getSelectedFilesList(file);
                 if (filesToDownload.length === 0) {
-                    pushToast('请先选择要下载的文件', 'warning');
+                    pushToast(t('fileManagerActions.selectDownload'), 'warning');
                     return;
                 }
 

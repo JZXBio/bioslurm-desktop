@@ -1,9 +1,10 @@
+import i18n from '../../../../../../i18n';
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/SectionBox.jsx
 export default function SectionBox({
     title,
     count,
     onAdd,
-    addTitle = '添加',
+    addTitle = i18n.t('finalUi.addTitle'),
     children,
     className = '',
     style,

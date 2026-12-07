@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ParamVarList/PlaceholderRow.jsx
 import { useCallback, useMemo, memo, useState, useRef, useEffect } from 'react';
+import i18n from '../../../../../../../i18n';
 import { normalizeColor, colorToCss, randomSaturatedColor } from '../../utils';
 import {
     PLACEHOLDER_MODE,
@@ -79,14 +80,14 @@ const PlaceholderRow = memo(function PlaceholderRow({
 
     const displayText = item.name || '...';
     const valueLabel = mode === PLACEHOLDER_MODE.FREE
-        ? '提示内容：'
-        : (mode === PLACEHOLDER_MODE.PRE_SELECT ? '可选内容：' : '自动匹配：');
+        ? i18n.t('paramVarList.hintContent')
+        : (mode === PLACEHOLDER_MODE.PRE_SELECT ? i18n.t('paramVarList.optionalContent') : i18n.t('paramVarList.autoMatch'));
 
     const tagTitle = item.name
         ? (showChoices
-            ? `${item.name} ∈ {${choices.map(v => v === '' ? '(空)' : v).join(', ')}}`
+            ? `${item.name} ∈ {${choices.map(v => v === '' ? i18n.t('paramVarList.empty') : v).join(', ')}}`
             : `${item.name}`)
-        : '(待分配)';
+        : i18n.t('paramVarList.pendingAssignShort');
 
     return (
         <>
@@ -124,7 +125,7 @@ const PlaceholderRow = memo(function PlaceholderRow({
                     className={`flex-shrink-0 ${selectWidthClass} bg-white border border-[#d8d8d8] rounded
                                px-0.5 py-0.5 text-[10px] text-[#333333] truncate
                                focus:outline-none focus:border-[#4a90d9] transition-colors duration-200`}
-                    title="占位符模式"
+                    title={i18n.t('paramVarList.placeholderMode')}
                 >
                     {PLACEHOLDER_MODE_OPTIONS.map(opt => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -138,7 +139,7 @@ const PlaceholderRow = memo(function PlaceholderRow({
                             <input
                                 value={item.display || ''}
                                 onChange={(e) => onUpdatePlaceholderDisplay?.(item.id, e.target.value)}
-                                placeholder="展示内容"
+                                placeholder={i18n.t('paramVarList.displayContent')}
                                 className="flex-1 h-[22px] px-1.5 text-[11px] bg-white border border-[#d8d8d8] rounded focus:outline-none focus:border-[#4a90d9]"
                             />
                         </div>
@@ -146,7 +147,7 @@ const PlaceholderRow = memo(function PlaceholderRow({
                         <input
                             value={item.display || ''}
                             onChange={(e) => onUpdatePlaceholderDisplay?.(item.id, e.target.value)}
-                            placeholder="展示内容"
+                            placeholder={i18n.t('paramVarList.displayContent')}
                             className="flex-1 min-w-[60px] h-[22px] px-1.5 text-[11px] bg-white border border-[#d8d8d8] rounded focus:outline-none focus:border-[#4a90d9]"
                         />
                     )
@@ -162,7 +163,7 @@ const PlaceholderRow = memo(function PlaceholderRow({
                                     <ChoiceMultiSelect
                                         choices={choices}
                                         onChange={(next) => onUpdatePlaceholderChoices?.(item.id, next)}
-                                        placeholder="选择候选值…"
+                                        placeholder={i18n.t('paramVarList.chooseCandidate')}
                                         allowEmpty={true}
                                         mode={mode}
                                         embedded={embeddedMenus}
@@ -175,7 +176,7 @@ const PlaceholderRow = memo(function PlaceholderRow({
                             <ChoiceMultiSelect
                                 choices={choices}
                                 onChange={(next) => onUpdatePlaceholderChoices?.(item.id, next)}
-                                placeholder="选择候选值…"
+                                placeholder={i18n.t('paramVarList.chooseCandidate')}
                                 allowEmpty={true}
                                 mode={mode}
                                 embedded={embeddedMenus}
@@ -187,7 +188,7 @@ const PlaceholderRow = memo(function PlaceholderRow({
                 <button
                     onClick={() => onRemovePlaceholder?.(item.id)}
                     className={`flex-shrink-0 text-red-400 hover:text-red-600 text-[10px] w-4 h-4 flex items-center justify-center ${embeddedMenus ? 'order-1 ml-auto' : ''}`}
-                    title="删除"
+                    title={i18n.t('paramVarList.delete')}
                 >
                     ✕
                 </button>

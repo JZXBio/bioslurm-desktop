@@ -50,6 +50,22 @@ export async function updateRunTask(id, patch = {}) {
     return getRunTask(id);
 }
 
+export async function deleteRunTaskDepsByRunId(runId) {
+    await execute(
+        'DELETE FROM run_task_dep WHERE task_id IN (SELECT id FROM run_task WHERE run_id = ?) OR depends_on_task_id IN (SELECT id FROM run_task WHERE run_id = ?)',
+        [runId, runId]
+    );
+}
+
+export async function deleteRunTasksByIds(ids = []) {
+    const list = [...new Set(ids.filter(Boolean))];
+    if (list.length === 0) return;
+    await execute(
+        `DELETE FROM run_task WHERE id IN (${list.map(() => '?').join(', ')})`,
+        list
+    );
+}
+
 export async function getRunTask(id) {
     return queryOne('SELECT * FROM run_task WHERE id = ?', [id]);
 }

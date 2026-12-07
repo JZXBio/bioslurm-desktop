@@ -12,12 +12,26 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const net = require('net');
+const crypto = require('crypto');
 const { readJson, writeJsonAtomic, appendLine } = require('./lib/fsx');
-const { loadState, saveState } = require('./lib/state');
+const { loadState, saveState, setStateSavedListener } = require('./lib/state');
 const { runScheduler } = require('./lib/scheduler');
 const { SlurmManager } = require('./lib/slurm-manager');
 
-const VERSION = '1.12.17';
+const VERSION = '1.56.0';
+const MAX_SCHEDULER_LOG_BYTES = 5 * 1024 * 1024;
+const DEFAULT_SCHEDULER_CONFIG = { idleExitSeconds: 60, logMaxBytes: MAX_SCHEDULER_LOG_BYTES };
+let schedulerLogMaxBytes = MAX_SCHEDULER_LOG_BYTES;
+
+function appendSchedulerLog(file, line) {
+    try {
+        if (fs.existsSync(file) && fs.statSync(file).size > schedulerLogMaxBytes) {
+            fs.renameSync(file, `${file}.1`);
+        }
+    } catch { /* ignore rotation errors */ }
+    appendLine(file, line);
+}
 
 function arg(name) {
     const index = process.argv.indexOf(`--${name}`);
@@ -99,6 +113,8 @@ class RunRuntime {
         this.plan = spec.plan;
         this.config = spec.config || {};
         this.mode = String(spec.mode || 'direct');
+        this.onlySampleKeys = Array.isArray(spec.onlySampleKeys) ? spec.onlySampleKeys : [];
+        this.onlyTaskKeys = Array.isArray(spec.onlyTaskKeys) ? spec.onlyTaskKeys : [];
         this.sampleCpus = Math.max(0, Number(spec.sampleCpus) || 0);
         this.cpuBudgetTotal = Math.max(0, Number(spec.cpuBudgetTotal) || 0);
         this.stateFile = path.resolve(String(spec.stateFile || path.join(this.root, 'state.json')));
@@ -122,7 +138,9 @@ class RunRuntime {
         this.validate();
         if (this.promise) return this;
         fs.mkdirSync(this.root, { recursive: true });
-        if (!fs.existsSync(this.controlFile)) writeJsonAtomic(this.controlFile, { action: '', revision: 0 });
+        // 新的一次 runtime 启动必须清空旧的 cancel/cancel-sample 控制动作，
+        // 否则重试/重跑后控制器会立刻再次读到上一次的取消命令。
+        writeJsonAtomic(this.controlFile, { action: '', revision: 0 });
         const previous = readJson(this.lockFile, null);
         if (previous?.pid && previous.pid !== process.pid && isPidAlive(previous.pid)) {
             // 旧 controller 或旧 orchestrator 仍在运行。新运行应由调用方选择新 runRoot；
@@ -153,6 +171,10 @@ class RunRuntime {
             controlFile: this.controlFile,
             logFile: this.logFile,
             children: new Map(),
+            onlySampleKeys: this.onlySampleKeys,
+            taskScope: this.onlyTaskKeys.length > 0
+                ? { sampleKey: this.onlySampleKeys[0] || '', keys: new Set(this.onlyTaskKeys) }
+                : null,
             cancelled: false,
             cancelledSamples: new Set(),
             lastSampleCancelRevision: 0,
@@ -169,6 +191,8 @@ class RunRuntime {
             ctx.slurmManager = manager;
         }
         this.ctx = ctx;
+        appendSchedulerLog(this.orchestrator.logFile, `run started id=${this.runId} mode=${this.mode} root=${this.root}`);
+        this.orchestrator.logEvent('run', 'started', { runId: this.runId, mode: this.mode, root: this.root });
 
         const writeHeartbeat = () => {
             try {
@@ -267,6 +291,7 @@ class RunRuntime {
 class Orchestrator {
     constructor(controlDir, instance) {
         this.controlDir = path.resolve(controlDir);
+        this.logFile = path.join(this.controlDir, 'orchestrator.log');
         this.instance = String(instance || 'default');
         this.commandsDir = path.join(this.controlDir, 'commands');
         this.responsesDir = path.join(this.controlDir, 'responses');
@@ -279,9 +304,143 @@ class Orchestrator {
         this.watcher = null;
         this.heartbeat = null;
         this.stopped = false;
+        this.eventsFile = path.join(this.controlDir, 'events.port');
+        this.eventServer = null;
+        this.eventClients = new Set();
+        this.eventToken = '';
+        this.eventPort = 0;
+        this.pendingEvents = new Map();
+        this.eventTimer = null;
+        this.eventSeq = 0;
+        this.eventHistory = [];
+        this.eventSeqFile = path.join(this.controlDir, 'event-seq.json');
+        this.eventHistoryFile = path.join(this.controlDir, 'event-history.json');
+        this.structuredLogFile = path.join(this.controlDir, 'orchestrator-events.jsonl');
+        this.lastActivity = Date.now();
+        this.idleTimer = null;
+        this.startedAt = 0;
+        this.configFile = path.join(this.controlDir, 'scheduler-config.json');
+        this.schedulerConfig = { ...DEFAULT_SCHEDULER_CONFIG };
+    }
+
+    broadcastRunState(state) {
+        if (!state?.runId || this.eventClients.size === 0) return;
+        this.pendingEvents.set(String(state.runId), state);
+        if (this.eventTimer) return;
+        this.eventTimer = setTimeout(() => {
+            this.eventTimer = null;
+            const events = [...this.pendingEvents.values()];
+            this.pendingEvents.clear();
+            const payloads = [];
+            for (const item of events) {
+                this.eventSeq += 1;
+                const event = { type: 'run', runId: item.runId, state: item, seq: this.eventSeq };
+                this.eventHistory.push(event);
+                if (this.eventHistory.length > 200) this.eventHistory.shift();
+                payloads.push(JSON.stringify(event));
+            }
+            try { writeJsonAtomic(this.eventSeqFile, { seq: this.eventSeq, updatedAt: Date.now() }); } catch { /* ignore */ }
+            try { writeJsonAtomic(this.eventHistoryFile, { seq: this.eventSeq, events: this.eventHistory }); } catch { /* ignore */ }
+            const payload = payloads.join('\n') + '\n';
+            for (const socket of this.eventClients) {
+                try { socket.write(payload); } catch { /* ignore */ }
+            }
+        }, 200);
+        this.eventTimer.unref?.();
+    }
+
+    logEvent(component, action, fields = {}) {
+        try {
+            const line = JSON.stringify({
+                ts: new Date().toISOString(),
+                pid: process.pid,
+                version: VERSION,
+                instance: this.instance,
+                component,
+                action,
+                ...fields,
+            });
+            appendSchedulerLog(this.structuredLogFile, line);
+        } catch { /* ignore */ }
+    }
+
+    startEventServer() {
+        try {
+            const savedHistory = readJson(this.eventHistoryFile, null);
+            if (savedHistory && Array.isArray(savedHistory.events)) {
+                this.eventHistory = savedHistory.events.slice(-200);
+                this.eventSeq = Math.max(Number(savedHistory.seq) || 0, this.eventSeq);
+            }
+        } catch { /* ignore */ }
+        try { this.eventSeq = Math.max(this.eventSeq, Number(readJson(this.eventSeqFile, {}).seq) || 0); } catch { /* ignore */ }
+        this.eventToken = crypto.randomBytes(24).toString('hex');
+        this.eventServer = net.createServer((socket) => {
+            let authed = false;
+            let buffer = '';
+            let closed = false;
+            const close = () => {
+                if (closed) return;
+                closed = true;
+                this.eventClients.delete(socket);
+            };
+            socket.on('close', close);
+            socket.on('error', close);
+            socket.on('data', (chunk) => {
+                buffer += chunk.toString('utf8');
+                let index = buffer.indexOf('\n');
+                while (index >= 0) {
+                    const line = buffer.slice(0, index).trim();
+                    buffer = buffer.slice(index + 1);
+                    if (line) {
+                        try {
+                            const message = JSON.parse(line);
+                            if (!authed) {
+                                if (message?.type === 'auth' && String(message.token || '') === this.eventToken) {
+                                    authed = true;
+                                    this.eventClients.add(socket);
+                                    socket.write(JSON.stringify({ type: 'ready', version: VERSION, pid: process.pid, seq: this.eventSeq }) + '\n');
+                                    const lastSeq = Number(message.lastSeq) || 0;
+                                    for (const event of this.eventHistory) {
+                                        if (event.seq > lastSeq) socket.write(JSON.stringify(event) + '\n');
+                                    }
+                                    for (const runtime of this.runtimes.values()) {
+                                        const state = runtime.ctx?.state;
+                                        if (state) socket.write(JSON.stringify({ type: 'run', runId: state.runId, state }) + '\n');
+                                    }
+                                } else {
+                                    socket.destroy();
+                                }
+                            }
+                        } catch { /* ignore malformed line */ }
+                    }
+                    index = buffer.indexOf('\n');
+                }
+            });
+        });
+        this.eventServer.on('error', (error) => {
+            appendSchedulerLog(this.logFile, `event server error: ${error.message}`);
+        });
+        this.eventServer.listen(0, '127.0.0.1', () => {
+            this.eventPort = this.eventServer.address().port;
+            writeJsonAtomic(this.eventsFile, {
+                port: this.eventPort,
+                token: this.eventToken,
+                pid: process.pid,
+                version: VERSION,
+                updatedAt: Date.now(),
+            });
+        });
     }
 
     init() {
+        this.startedAt = Date.now();
+        try {
+            const saved = readJson(this.configFile, null) || {};
+            const idleExitSeconds = Math.max(10, Math.min(3600, Number(saved.idleExitSeconds) || DEFAULT_SCHEDULER_CONFIG.idleExitSeconds));
+            const logMaxBytes = Math.max(1024 * 1024, Math.min(100 * 1024 * 1024, Number(saved.logMaxBytes) || DEFAULT_SCHEDULER_CONFIG.logMaxBytes));
+            this.schedulerConfig = { idleExitSeconds, logMaxBytes };
+            schedulerLogMaxBytes = logMaxBytes;
+        } catch { /* use defaults */ }
         fs.mkdirSync(this.commandsDir, { recursive: true });
         fs.mkdirSync(this.responsesDir, { recursive: true });
         fs.mkdirSync(this.runsDir, { recursive: true });
@@ -296,11 +455,15 @@ class Orchestrator {
             instance: this.instance,
             startedAt: Date.now(),
         });
+        try { fs.unlinkSync(path.join(this.controlDir, 'orchestrator.stopped.json')); } catch { /* ignore */ }
+        appendSchedulerLog(this.logFile, `orchestrator started pid=${process.pid} version=${VERSION} instance=${this.instance}`);
+        this.logEvent('orchestrator', 'started', { controlDir: this.controlDir });
         writeJsonAtomic(this.readyFile, {
             pid: process.pid,
             version: VERSION,
             instance: this.instance,
             controlDir: this.controlDir,
+            codeHash,
             startedAt: Date.now(),
         });
         const writeHeartbeat = () => {
@@ -309,7 +472,10 @@ class Orchestrator {
                     pid: process.pid,
                     version: VERSION,
                     instance: this.instance,
+                    codeHash,
                     updatedAt: Date.now(),
+                    lastActivity: this.lastActivity,
+                    idleExitSeconds: this.schedulerConfig.idleExitSeconds,
                     runs: [...this.runtimes.values()].map((runtime) => runtime.statusSnapshot()),
                 });
             } catch {
@@ -318,6 +484,23 @@ class Orchestrator {
         };
         writeHeartbeat();
         this.heartbeat = setInterval(writeHeartbeat, 3000);
+        this.idleTimer = setInterval(() => {
+            if (this.stopped) return;
+            if (this.runtimes.size > 0) {
+                this.lastActivity = Date.now();
+                return;
+            }
+            if (Date.now() - this.lastActivity < this.schedulerConfig.idleExitSeconds * 1000) return;
+            appendSchedulerLog(this.logFile, 'orchestrator idle timeout, exiting');
+        this.logEvent('orchestrator', 'idle_timeout', { idleExitSeconds: this.schedulerConfig.idleExitSeconds });
+            clearInterval(this.idleTimer);
+            this.idleTimer = null;
+            Promise.resolve()
+                .then(() => this.shutdown())
+                .catch(() => {})
+                .finally(() => process.exit(0));
+        }, 15000);
+        this.idleTimer.unref?.();
     }
 
     async recoverRuns() {
@@ -347,6 +530,7 @@ class Orchestrator {
 
     async handleCommand(requestId) {
         const file = path.join(this.commandsDir, `${requestId}.json`);
+        const markerFile = path.join(this.commandsDir, `${requestId}.running`);
         if (!fs.existsSync(file)) return;
         const command = readJson(file, null);
         if (!command) {
@@ -360,6 +544,9 @@ class Orchestrator {
             try { fs.unlinkSync(file); } catch { /* ignore */ }
             return;
         }
+        try {
+            writeJsonAtomic(markerFile, { requestId, action: command.action || '', pid: process.pid, startedAt: Date.now() });
+        } catch { /* ignore */ }
         let response;
         try {
             response = await this.execute(command);
@@ -374,10 +561,15 @@ class Orchestrator {
             finishedAt: Date.now(),
         });
         try { fs.unlinkSync(file); } catch { /* ignore */ }
+        try { fs.unlinkSync(markerFile); } catch { /* ignore */ }
     }
 
     async execute(command) {
+        this.lastActivity = Date.now();
         const action = String(command.action || '');
+        const commandMode = String(command.payload?.spec?.mode || command.payload?.mode || '');
+        appendSchedulerLog(this.logFile, `command action=${action}${commandMode ? ` mode=${commandMode}` : ''}`);
+        this.logEvent('command', action, { mode: commandMode, requestId: command.requestId || '' });
         const payload = command.payload || {};
         if (this.stopped) throw new Error('orchestrator stopping');
         if (action === 'run.start' || action === 'run.restart') {
@@ -439,7 +631,27 @@ class Orchestrator {
         for (const name of names) {
             const requestId = name.slice(0, -5);
             if (this.processing.has(requestId)) continue;
-            if (fs.existsSync(path.join(this.responsesDir, name))) continue;
+            if (fs.existsSync(path.join(this.responsesDir, name))) {
+                try { fs.unlinkSync(path.join(this.commandsDir, name)); } catch { /* ignore */ }
+                continue;
+            }
+            const marker = path.join(this.commandsDir, `${requestId}.running`);
+            if (fs.existsSync(marker)) {
+                // 上一个进程在命令执行中断。可以安全重试的动作直接重新执行，其余返回未知状态。
+                const command = readJson(path.join(this.commandsDir, name), null) || {};
+                const action = String(command.action || '');
+                const safeActions = new Set(['run.start', 'run.restart', 'run.stop', 'run.clean', 'orchestrator.ping', 'rerun-sample', 'rerun-task', 'rerun-flow', 'cancel-flow', 'retry-sample']);
+                try { fs.unlinkSync(marker); } catch { /* ignore */ }
+                if (!safeActions.has(action)) {
+                    try {
+                        writeJsonAtomic(path.join(this.responsesDir, name), { requestId, ok: false, data: null, error: '上一条命令执行中断，结果未知', finishedAt: Date.now() });
+                        fs.unlinkSync(path.join(this.commandsDir, name));
+                    } catch { /* ignore */ }
+                    appendLine(this.logFile, `command interrupted and unknown: ${requestId} ${action}`);
+                    continue;
+                }
+                appendLine(this.logFile, `command interrupted, retry: ${requestId} ${action}`);
+            }
             this.processing.add(requestId);
             void this.handleCommand(requestId).finally(() => this.processing.delete(requestId));
         }
@@ -448,6 +660,8 @@ class Orchestrator {
     start() {
         fs.mkdirSync(this.controlDir, { recursive: true });
         this.init();
+        this.startEventServer();
+        setStateSavedListener((_file, state) => this.broadcastRunState(state));
         try {
             this.watcher = fs.watch(this.commandsDir, () => { void this.scanCommands(); });
             this.watcher.on('error', () => { /* fallback interval below */ });
@@ -463,10 +677,26 @@ class Orchestrator {
         if (runtime?.runId && this.runtimes.get(runtime.runId) === runtime) {
             this.runtimes.delete(runtime.runId);
         }
+        this.lastActivity = Date.now();
+        appendSchedulerLog(this.logFile, `runtime finished run=${runtime?.runId || ''} mode=${runtime?.mode || ''} status=${runtime?.ctx?.state?.status || ''}`);
+        this.logEvent('run', 'finished', { runId: runtime?.runId || '', mode: runtime?.mode || '', status: runtime?.ctx?.state?.status || '' });
     }
 
     async shutdown() {
         this.stopped = true;
+        appendSchedulerLog(this.logFile, `orchestrator stopping pid=${process.pid}`);
+        this.logEvent('orchestrator', 'stopping', {});
+        if (this.idleTimer) {
+            clearInterval(this.idleTimer);
+            this.idleTimer = null;
+        }
+        if (this.eventTimer) clearTimeout(this.eventTimer);
+        for (const socket of this.eventClients) {
+            try { socket.destroy(); } catch { /* ignore */ }
+        }
+        this.eventClients.clear();
+        try { this.eventServer?.close(); } catch { /* ignore */ }
+        try { fs.unlinkSync(this.eventsFile); } catch { /* ignore */ }
         if (this.heartbeat) clearInterval(this.heartbeat);
         if (this.fallback) clearInterval(this.fallback);
         try { this.watcher?.close(); } catch { /* ignore */ }
@@ -479,6 +709,13 @@ class Orchestrator {
             }
         }
         await Promise.allSettled(stops);
+        writeJsonAtomic(path.join(this.controlDir, 'orchestrator.stopped.json'), {
+            pid: process.pid,
+            version: VERSION,
+            instance: this.instance,
+            startedAt: this.startedAt || Date.now(),
+            stoppedAt: Date.now(),
+        });
         try { fs.unlinkSync(this.lockFile); } catch { /* ignore */ }
         try { fs.unlinkSync(this.readyFile); } catch { /* ignore */ }
     }
@@ -486,6 +723,7 @@ class Orchestrator {
 
 const controlDir = String(arg('control-dir') || process.env.BIOSLURM_ORCHESTRATOR_DIR || '');
 const instance = String(arg('instance') || process.env.BIOSLURM_ORCHESTRATOR_INSTANCE || 'default');
+const codeHash = String(arg('code-hash') || '');
 if (!controlDir) {
     console.error('missing --control-dir');
     process.exit(1);

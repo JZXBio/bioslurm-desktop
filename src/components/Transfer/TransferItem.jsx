@@ -8,6 +8,8 @@ import useTransferStore, {
 import { useTimezone } from '../../hooks/useTimezone';
 import { useConfirm } from './hooks/useConfirm';
 import { useToast } from './hooks/useToast';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../i18n';
 
 function formatSize(bytes) {
     if (bytes === undefined || bytes === null) return '—';
@@ -24,7 +26,7 @@ function formatStartTime(isoString, tz) {
         const date = new Date(isoString);
         if (isNaN(date.getTime())) return '—';
 
-        return date.toLocaleString('zh-CN', {
+        return date.toLocaleString(i18n.language, {
             year: 'numeric',
             month: '2-digit',
             day: '2-digit',
@@ -45,7 +47,7 @@ function formatClockTime(ms, tz) {
     try {
         const date = new Date(ms);
         if (isNaN(date.getTime())) return '';
-        return date.toLocaleTimeString('zh-CN', {
+        return date.toLocaleTimeString(i18n.language, {
             hour: '2-digit',
             minute: '2-digit',
             second: '2-digit',
@@ -60,18 +62,18 @@ function formatClockTime(ms, tz) {
 function formatDuration(ms) {
     if (ms === null || ms === undefined || ms < 0) return '—';
     const s = Math.floor(ms / 1000);
-    if (s < 60) return `${s}秒`;
+    if (s < 60) return i18n.t('transferItem.seconds', { count: s });
     if (s < 3600) {
         const m = Math.floor(s / 60);
         const sec = s % 60;
-        return sec === 0 ? `${m}分` : `${m}分${sec}秒`;
+        return sec === 0 ? i18n.t('transferItem.minutes', { mins: m }) : i18n.t('transferItem.minutesSeconds', { mins: m, secs: sec });
     }
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
     const sec = s % 60;
-    if (sec === 0 && m === 0) return `${h}小时`;
-    if (sec === 0) return `${h}小时${m}分`;
-    return `${h}小时${m}分${sec}秒`;
+    if (sec === 0 && m === 0) return i18n.t('transferItem.hours', { hours: h });
+    if (sec === 0) return i18n.t('transferItem.hoursMinutes', { hours: h, mins: m });
+    return i18n.t('transferItem.hoursMinutesSeconds', { hours: h, mins: m, secs: sec });
 }
 
 function formatSpeed(bytesPerSec) {
@@ -84,9 +86,9 @@ function formatSpeed(bytesPerSec) {
 function formatETA(remainingBytes, bytesPerSec) {
     if (!bytesPerSec || bytesPerSec === 0 || remainingBytes <= 0) return '';
     const seconds = Math.round(remainingBytes / bytesPerSec);
-    if (seconds < 60) return `${seconds}秒`;
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
-    return `${Math.floor(seconds / 3600)}小时${Math.floor((seconds % 3600) / 60)}分`;
+    if (seconds < 60) return i18n.t('transferItem.seconds', { count: seconds });
+    if (seconds < 3600) return i18n.t('transferItem.minutesSeconds', { mins: Math.floor(seconds / 60), secs: seconds % 60 });
+    return i18n.t('transferItem.hoursMinutes', { hours: Math.floor(seconds / 3600), mins: Math.floor((seconds % 3600) / 60) });
 }
 
 const FILE_STATUS_ICON = {
@@ -121,14 +123,14 @@ const TASK_STATUS_ICON = {
     [TRANSFER_STATUS.PAUSED]: '⏸️',
 };
 
-const TASK_STATUS_TEXT = {
-    [TRANSFER_STATUS.PENDING]: '等待中',
-    [TRANSFER_STATUS.RUNNING]: '进行中',
-    [TRANSFER_STATUS.SUCCESS]: '已完成',
-    [TRANSFER_STATUS.PARTIAL]: '部分完成',
-    [TRANSFER_STATUS.FAILED]: '失败',
-    [TRANSFER_STATUS.CANCELLED]: '已取消',
-    [TRANSFER_STATUS.PAUSED]: '已暂停',
+const TASK_STATUS_KEY = {
+    [TRANSFER_STATUS.PENDING]: 'pending',
+    [TRANSFER_STATUS.RUNNING]: 'running',
+    [TRANSFER_STATUS.SUCCESS]: 'completed',
+    [TRANSFER_STATUS.PARTIAL]: 'partial',
+    [TRANSFER_STATUS.FAILED]: 'failed',
+    [TRANSFER_STATUS.CANCELLED]: 'canceled',
+    [TRANSFER_STATUS.PAUSED]: 'paused',
 };
 
 function TransferSpinner({ size = 12 }) {
@@ -368,14 +370,14 @@ const ChildRow = memo(function ChildRow({
         if (isFinalStatus(child.status)) {
             const ts = child.completedAt
                 || (child.updatedAt ? new Date(child.updatedAt).getTime() : null);
-            const t = formatClockTime(ts, tz);
+            const timeText = formatClockTime(ts, tz);
             return (
                 <span
                     className="text-gray-400 self-center text-right whitespace-nowrap"
                     style={{ fontSize: '10px' }}
-                    title={t ? `完成于 ${t}` : ''}
+                    title={timeText ? i18n.t('transferItem.completedAt', { time: timeText }) : ''}
                 >
-                    {t || ''}
+                    {timeText || ''}
                 </span>
             );
         }
@@ -434,7 +436,7 @@ const ChildRow = memo(function ChildRow({
                 className="text-gray-400 self-center text-right whitespace-nowrap"
                 style={{ fontSize: '10px' }}
             >
-                {child.isDirectory ? '目录' : formatSize(childSize)}
+                {child.isDirectory ? i18n.t('transferItem.directory') : formatSize(childSize)}
             </span>
 
             {/* 🔥 完成时间 / 进度 */}
@@ -456,7 +458,7 @@ const ChildRow = memo(function ChildRow({
                     <button
                         onClick={handlePauseChild}
                         className="text-yellow-300 hover:text-yellow-200"
-                        title="暂停此文件"
+                        title={i18n.t('transferItem.pauseFile')}
                     >
                         <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="currentColor">
                             <rect x="2" y="1.5" width="2.2" height="7" rx="0.6" />
@@ -468,7 +470,7 @@ const ChildRow = memo(function ChildRow({
                     <button
                         onClick={handleResumeChild}
                         className="text-green-400 hover:text-green-300"
-                        title="继续此文件"
+                        title={i18n.t('transferItem.resumeFile')}
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
                             <path d="M2 1.2l6.8 3.8-6.8 3.8V1.2z" />
@@ -479,7 +481,7 @@ const ChildRow = memo(function ChildRow({
                     <button
                         onClick={handleRetryChild}
                         className="text-emerald-300 hover:text-emerald-200"
-                        title="重新传输此文件"
+                        title={i18n.t('transferItem.retransferFile')}
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="square" strokeLinejoin="miter">
                             <path d="M8.2 8.2V2H1.8V7.8" />
@@ -491,7 +493,7 @@ const ChildRow = memo(function ChildRow({
                     <button
                         onClick={handleCancelChild}
                         className="text-red-400 hover:text-red-300"
-                        title="取消此文件"
+                        title={i18n.t('transferItem.cancelFile')}
                     >
                         ✕
                     </button>
@@ -593,10 +595,10 @@ const EntryBlock = memo(function EntryBlock({
 
     const handleCancelEntry = useCallback(async () => {
         const ok = await confirm({
-            title: '取消该条目',
-            message: `确定要取消 "${entry.name}" 的传输？`,
-            confirmText: '取消传输',
-            cancelText: '返回',
+            title: i18n.t('transferItem.cancelEntryTitle'),
+            message: i18n.t('transferItem.cancelEntryMessage', { name: entry.name }),
+            confirmText: i18n.t('transferItem.cancelTransfer'),
+            cancelText: i18n.t('transferItem.back'),
             danger: true,
         });
         if (!ok) return;
@@ -662,7 +664,7 @@ const EntryBlock = memo(function EntryBlock({
                         className="w-3 h-3 flex items-center justify-center flex-shrink-0
                                    text-gray-400 hover:text-white transition-colors
                                    -mr-2"
-                        title={expanded ? '收起' : '展开'}
+                        title={expanded ? i18n.t('transferItem.collapse') : i18n.t('transferItem.expand')}
                     >
                         <svg
                             viewBox="0 0 16 16"
@@ -695,7 +697,7 @@ const EntryBlock = memo(function EntryBlock({
 
                 {isDir ? (
                     <span className="text-[10px] text-gray-500 flex-shrink-0">
-                        {childCount} 项 · {formatSize(entry.size)}
+                        {i18n.t('transferItem.childCount', { count: childCount })} · {formatSize(entry.size)}
                     </span>
                 ) : (
                     <span className="text-[10px] text-gray-500 flex-shrink-0">
@@ -719,7 +721,7 @@ const EntryBlock = memo(function EntryBlock({
                         className="flex-shrink-0 text-yellow-300 hover:text-yellow-200
                                    w-4 h-4 flex items-center justify-center rounded
                                    hover:bg-yellow-500/20 transition-colors"
-                        title="暂停此文件"
+                        title={i18n.t('transferItem.pauseFile')}
                     >
                         <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="currentColor">
                             <rect x="2" y="1.5" width="2.2" height="7" rx="0.6" />
@@ -733,7 +735,7 @@ const EntryBlock = memo(function EntryBlock({
                         className="flex-shrink-0 text-green-400 hover:text-green-300
                                    w-4 h-4 flex items-center justify-center rounded
                                    hover:bg-green-500/20 transition-colors"
-                        title="继续此文件"
+                        title={i18n.t('transferItem.resumeFile')}
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
                             <path d="M2 1.2l6.8 3.8-6.8 3.8V1.2z" />
@@ -746,7 +748,7 @@ const EntryBlock = memo(function EntryBlock({
                         className="flex-shrink-0 text-emerald-300 hover:text-emerald-200
                                    w-4 h-4 flex items-center justify-center rounded
                                    hover:bg-emerald-500/20 transition-colors"
-                        title="重新传输此文件"
+                        title={i18n.t('transferItem.retransferFile')}
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="square" strokeLinejoin="miter">
                             <path d="M8.2 8.2V2H1.8V7.8" />
@@ -760,7 +762,7 @@ const EntryBlock = memo(function EntryBlock({
                         className="flex-shrink-0 text-red-400 hover:text-red-300 text-xs
                                    w-4 h-4 flex items-center justify-center rounded
                                    hover:bg-red-500/20 transition-colors"
-                        title="取消此条目"
+                        title={i18n.t('transferItem.cancelEntry')}
                     >
                         ✕
                     </button>
@@ -811,7 +813,7 @@ const EntryBlock = memo(function EntryBlock({
                                        rounded py-1 transition-colors"
                             style={{ gridColumn: '1 / -1' }}
                         >
-                            显示更多（剩余 {childCount - visibleChildCount} 项）
+                            {i18n.t('transferItem.showMore', { count: childCount - visibleChildCount })}
                         </button>
                     )}
                 </div>
@@ -840,6 +842,7 @@ const EntryBlock = memo(function EntryBlock({
 // TransferItem
 // ============================================================
 function TransferItem({ task, onResume, onDiscard }) {
+    const { t } = useTranslation();
     const cancelTask = useTransferStore((s) => s.cancelTask);
     const pauseTask = useTransferStore((s) => s.pauseTask);
     const retryTask = useTransferStore((s) => s.retryTask);
@@ -902,7 +905,7 @@ function TransferItem({ task, onResume, onDiscard }) {
     }, [completedAt, createdAt]);
 
     const isDownload = direction === 'download';
-    const directionText = isDownload ? '下载到本地' : '上传到远程';
+    const directionText = isDownload ? t('transferItem.downloadToLocal') : t('transferItem.uploadToRemote');
 
     const headerBgClass = isDownload
         ? 'bg-sky-500/25'
@@ -911,6 +914,45 @@ function TransferItem({ task, onResume, onDiscard }) {
     const headerTextClass = isDownload ? 'text-sky-100' : 'text-orange-100';
     const headerSubTextClass = isDownload ? 'text-sky-200/80' : 'text-orange-200/80';
     const pathTextClass = isDownload ? 'text-sky-300' : 'text-orange-300';
+    const renderDirPath = (kind, dirPath) => (dirPath ? (
+        <span
+            role="button"
+            tabIndex={0}
+            onClick={() => openPath(kind, dirPath)}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    openPath(kind, dirPath);
+                }
+            }}
+            className={`inline break-all align-baseline hover:underline cursor-pointer ${pathTextClass}`}
+            title={kind === 'local'
+                ? t('transferItem.openLocal', { path: dirPath })
+                : t('transferItem.openRemote', { path: dirPath })}
+        >
+            {dirPath}
+        </span>
+    ) : <span className={pathTextClass}>—</span>);
+    const renderSourcePath = (kind, dirPath) => (dirPath ? (
+        <span
+            role="button"
+            tabIndex={0}
+            onClick={() => openPath(kind, dirPath)}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    openPath(kind, dirPath);
+                }
+            }}
+            className={`inline break-all align-baseline hover:underline cursor-pointer ${pathTextClass}`}
+            title={kind === 'local'
+                ? t('transferItem.openLocal', { path: dirPath })
+                : t('transferItem.openRemote', { path: dirPath })}
+        >
+            {dirPath}
+            <span className={`inline whitespace-nowrap ${pathTextClass}`}>{'\u2060\u00a0→ '}</span>
+        </span>
+    ) : <span className={pathTextClass}>—</span>);
     const speedTextClass = isDownload ? 'text-sky-400/80' : 'text-orange-400/80';
 
     const isRunning = status === TRANSFER_STATUS.RUNNING || status === TRANSFER_STATUS.PENDING;
@@ -920,10 +962,10 @@ function TransferItem({ task, onResume, onDiscard }) {
 
     const handleCancelTask = useCallback(async () => {
         const ok = await confirm({
-            title: '取消传输任务',
-            message: '未完成的临时文件将被删除，已完成的文件会保留。',
-            confirmText: '取消任务',
-            cancelText: '再想想',
+            title: t('transferItem.cancelTaskTitle'),
+            message: t('transferItem.cancelTaskMessage'),
+            confirmText: t('transferItem.cancelTask'),
+            cancelText: t('transferItem.thinkAgain'),
             danger: true,
         });
         if (!ok) return;
@@ -936,21 +978,21 @@ function TransferItem({ task, onResume, onDiscard }) {
         try {
             const res = await window.electronAPI.transferPause({ taskId: id });
             if (!res?.success) {
-                toast.error(`暂停失败: ${res?.error || '未知错误'}`);
+                toast.error(t('transferItem.pauseFailed', { error: res?.error || t('transferQueue.unknownError') }));
                 return;
             }
             pauseTask(id);
         } catch (e) {
-            toast.error(`暂停异常: ${e.message}`);
+            toast.error(t('transferItem.pauseError', { error: e.message }));
         }
     }, [id, pauseTask, toast]);
 
     const handleRetryTask = useCallback(async () => {
         const ok = await confirm({
-            title: '重新传输',
-            message: '将重新传输该任务的全部文件，并用源文件覆盖目标目录中的同名文件。\n\n确定继续吗？',
-            confirmText: '覆盖并重新传输',
-            cancelText: '取消',
+            title: t('transferItem.retransferTitle'),
+            message: t('transferItem.retransferMessage'),
+            confirmText: t('transferItem.overwriteRetransfer'),
+            cancelText: t('transferItem.cancel'),
             danger: true,
         });
         if (!ok) return;
@@ -958,12 +1000,12 @@ function TransferItem({ task, onResume, onDiscard }) {
         try {
             const res = await window.electronAPI.transferRetry({ taskId: id });
             if (!res?.success) {
-                toast.error(`重新传输失败: ${res?.error || '未知错误'}`);
+                toast.error(t('transferItem.retransferFailed', { error: res?.error || t('transferQueue.unknownError') }));
                 return;
             }
             retryTask(id);
         } catch (e) {
-            toast.error(`重新传输异常: ${e.message}`);
+            toast.error(t('transferItem.retransferError', { error: e.message }));
         }
     }, [id, retryTask, toast, confirm]);
 
@@ -997,8 +1039,8 @@ function TransferItem({ task, onResume, onDiscard }) {
         (hasSuccessFile && isFinished);
 
     const summaryParts = [];
-    if (hasSuccessFile) summaryParts.push(`✅ 已完成 ${successCount} 项`);
-    if (hasCancelledFile) summaryParts.push(`⏹️ 已取消 ${cancelledCount} 项`);
+    if (hasSuccessFile) summaryParts.push(t('transferItem.summaryCompleted', { count: successCount }));
+    if (hasCancelledFile) summaryParts.push(t('transferItem.summaryCancelled', { count: cancelledCount }));
     const summaryText = summaryParts.join('，');
 
     const summarySize =
@@ -1032,7 +1074,7 @@ function TransferItem({ task, onResume, onDiscard }) {
 
                 <span
                     className={`text-[10px] flex-shrink-0 ${headerSubTextClass}`}
-                    title="开始时间"
+                    title={t('transferItem.startTime')}
                 >
                     {startTimeText}
                 </span>
@@ -1045,7 +1087,7 @@ function TransferItem({ task, onResume, onDiscard }) {
 
                 <span
                     className="text-base flex-shrink-0 flex items-center justify-center"
-                    title={TASK_STATUS_TEXT[status] || status}
+                    title={TASK_STATUS_KEY[status] ? t(`transferItem.${TASK_STATUS_KEY[status]}`) : status}
                 >
                     {status === TRANSFER_STATUS.RUNNING
                         ? <TransferSpinner size={14} />
@@ -1063,7 +1105,7 @@ function TransferItem({ task, onResume, onDiscard }) {
                                                ? 'text-sky-100 hover:text-white hover:bg-sky-500/30'
                                                : 'text-orange-100 hover:text-white hover:bg-orange-500/30'
                                        }`}
-                            title="暂停任务"
+                            title={t('transferItem.pauseTask')}
                         >
                             <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="currentColor">
                                 <rect x="2" y="1.5" width="2.2" height="7" rx="0.6" />
@@ -1079,7 +1121,7 @@ function TransferItem({ task, onResume, onDiscard }) {
                                                ? 'text-sky-100 hover:text-white hover:bg-sky-500/30'
                                                : 'text-orange-100 hover:text-white hover:bg-orange-500/30'
                                        }`}
-                            title="取消整个任务"
+                            title={t('transferItem.cancelWholeTask')}
                         >
                             ✕
                         </button>
@@ -1092,7 +1134,7 @@ function TransferItem({ task, onResume, onDiscard }) {
                             onClick={handleResume}
                             className="w-5 h-5 flex items-center justify-center flex-shrink-0 rounded
                                        text-green-400 hover:text-green-300 bg-green-500/10 hover:bg-green-500/20 transition-colors"
-                            title="继续传输"
+                            title={t('transferItem.resumeTransfer')}
                         >
                             <svg viewBox="0 0 10 10" className="w-4 h-4" fill="currentColor">
                                 <path d="M2 1.2l6.8 3.8-6.8 3.8V1.2z" />
@@ -1102,7 +1144,7 @@ function TransferItem({ task, onResume, onDiscard }) {
                             onClick={handleDiscard}
                             className="w-5 h-5 flex items-center justify-center flex-shrink-0 rounded
                                        text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 transition-colors"
-                            title="放弃任务"
+                            title={t('transferItem.discardTask')}
                         >
                             <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
                                 <path d="M2 2l6 6M8 2L2 8" />
@@ -1123,7 +1165,7 @@ function TransferItem({ task, onResume, onDiscard }) {
                                                    ? 'text-sky-200/70 hover:text-white hover:bg-sky-500/30'
                                                    : 'text-orange-200/70 hover:text-white hover:bg-orange-500/30'
                                            }`}
-                                title="重新传输任务（会覆盖目标文件）"
+                                title={t('transferItem.retransferTask')}
                             >
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="square" strokeLinejoin="miter">
                                     <path d="M8.2 8.2V2H1.8V7.8" />
@@ -1140,7 +1182,7 @@ function TransferItem({ task, onResume, onDiscard }) {
                                                ? 'text-sky-200/70 hover:text-white hover:bg-sky-500/30'
                                                : 'text-orange-200/70 hover:text-white hover:bg-orange-500/30'
                                        }`}
-                            title="从列表移除"
+                            title={t('transferItem.removeFromList')}
                         >
                             ✕
                         </button>
@@ -1149,31 +1191,19 @@ function TransferItem({ task, onResume, onDiscard }) {
             </div>
 
             <div className="px-2 pt-1">
-                <div className="select-text text-[10px] leading-tight flex flex-wrap items-center gap-x-1">
-                    {localDirPath ? (
-                        <button
-                            type="button"
-                            onClick={() => openPath('local', localDirPath)}
-                            className={`text-left break-all hover:underline cursor-pointer ${pathTextClass}`}
-                            title={`在本地主机打开：${localDirPath}`}
-                        >
-                            {localDirPath}
-                        </button>
+                <div className="select-text text-[10px] leading-tight break-all whitespace-normal">
+                    {isDownload ? (
+                        <>
+                            {renderDirPath('remote', remoteDirPath)}
+                            <span className={`inline whitespace-nowrap ${pathTextClass}`}>{'\u2060\u00a0→ '}</span>
+                            {renderDirPath('local', localDirPath)}
+                        </>
                     ) : (
-                        <span className={pathTextClass}>—</span>
-                    )}
-                    <span className={pathTextClass}>→</span>
-                    {remoteDirPath ? (
-                        <button
-                            type="button"
-                            onClick={() => openPath('remote', remoteDirPath)}
-                            className={`text-left break-all hover:underline cursor-pointer ${pathTextClass}`}
-                            title={`在远程主机打开：${remoteDirPath}`}
-                        >
-                            {remoteDirPath}
-                        </button>
-                    ) : (
-                        <span className={pathTextClass}>—</span>
+                        <>
+                            {renderDirPath('local', localDirPath)}
+                            <span className={`inline whitespace-nowrap ${pathTextClass}`}> → </span>
+                            {renderDirPath('remote', remoteDirPath)}
+                        </>
                     )}
                 </div>
             </div>
@@ -1181,26 +1211,26 @@ function TransferItem({ task, onResume, onDiscard }) {
             <div className="px-2 pt-0.5 pb-1">
                 {showSummary ? (
                     <div className={`text-[10px] leading-tight ${speedTextClass} break-all`}>
-                        {summaryText || (isCancelledTask ? '⏹️ 已取消' : '')}
+                        {summaryText || (isCancelledTask ? t('transferItem.canceledLabel') : '')}
                         {summarySize && (
                             <span className="ml-1 opacity-70">{summarySize}</span>
                         )}
                         {durationMs !== null && (
                             <span className="ml-1 opacity-70">
-                                · 用时 {formatDuration(durationMs)}
+                                · {t('transferItem.durationLabel', { duration: formatDuration(durationMs) })}
                             </span>
                         )}
                     </div>
                 ) : effectiveTotal > 0 ? (
                     <div className={`text-[10px] leading-tight ${speedTextClass} break-all`}>
-                        <span title="已传输 / 总大小">
+                        <span title={t('transferItem.transferredTotal')}>
                             {formatSize(effectiveTransferred)} / {formatSize(effectiveTotal)}
                         </span>
                         {isRunning && (bytesPerSecond > 0 || eta) && (
                             <span>
                                 （
                                 {formatSpeed(bytesPerSecond)}
-                                {eta && `, 剩余 ${eta}`}
+                                {eta && t('transferItem.remaining', { eta })}
                                 ）
                             </span>
                         )}

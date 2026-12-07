@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/DesktopConfig/DesktopConfigContent.jsx
 import { useRef, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import useDesktopConfigStore, { PRESET_WALLPAPERS } from '../../../store/desktopConfigStore';
 
 import {
@@ -12,24 +13,25 @@ import {
 } from '../../icons/System/software_scanner';
 
 const APP_CONFIGS = [
-    { id: 'conda',  label: 'Conda 环境',       Icon: CondaIcon },
-    { id: 'python', label: 'Python 环境',      Icon: PythonIcon },
-    { id: 'r',      label: 'R 包',             Icon: RIcon },
-    { id: 'module', label: 'Module 模块',      Icon: ModuleIcon },
+    { id: 'conda',  labelKey: 'desktopConfig.conda',       Icon: CondaIcon },
+    { id: 'python', labelKey: 'desktopConfig.python',      Icon: PythonIcon },
+    { id: 'r',      labelKey: 'desktopConfig.r',             Icon: RIcon },
+    { id: 'module', labelKey: 'desktopConfig.module',      Icon: ModuleIcon },
     { id: 'sif',    label: 'Apptainer (.sif)', Icon: SifIcon },
-    { id: 'docker', label: 'Docker 镜像',      Icon: DockerIcon },
+    { id: 'docker', labelKey: 'desktopConfig.docker',      Icon: DockerIcon },
 ];
 
 const FONT_COLOR_PRESETS = [
-    { value: '#ffffff', label: '白色' },
-    { value: '#1a1a1a', label: '黑色' },
-    { value: '#4a90d9', label: '蓝色' },
-    { value: '#4ade80', label: '绿色' },
-    { value: '#fbbf24', label: '黄色' },
-    { value: '#f87171', label: '红色' },
+    { value: '#ffffff', labelKey: 'desktopConfig.white' },
+    { value: '#1a1a1a', labelKey: 'desktopConfig.black' },
+    { value: '#4a90d9', labelKey: 'desktopConfig.blue' },
+    { value: '#4ade80', labelKey: 'desktopConfig.green' },
+    { value: '#fbbf24', labelKey: 'desktopConfig.yellow' },
+    { value: '#f87171', labelKey: 'desktopConfig.red' },
 ];
 
 function WallpaperCard({ wallpaper, isActive, onClick, onRemove }) {
+    const { t } = useTranslation();
     const { fontColors, setFontColor } = useDesktopConfigStore();
     const currentColor = fontColors[wallpaper.id] || '#ffffff';
 
@@ -76,7 +78,7 @@ function WallpaperCard({ wallpaper, isActive, onClick, onRemove }) {
                     <button
                         onClick={(e) => { e.stopPropagation(); onRemove(wallpaper.id); }}
                         className="absolute top-6 left-1 w-5 h-5 flex items-center justify-center rounded-full bg-red-500 hover:bg-red-600 text-white opacity-0 group-hover:opacity-100 transition-opacity z-10"
-                        title="删除"
+                        title={t('desktopConfig.delete')}
                     >
                         ✕
                     </button>
@@ -91,7 +93,7 @@ function WallpaperCard({ wallpaper, isActive, onClick, onRemove }) {
                                 currentColor === c.value ? 'ring-2 ring-white' : ''
                             }`}
                             style={{ backgroundColor: c.value }}
-                            title={`字体：${c.label}`}
+                            title={t('desktopConfig.fontLabel', { label: t(c.labelKey) })}
                         />
                     ))}
                 </div>
@@ -101,12 +103,14 @@ function WallpaperCard({ wallpaper, isActive, onClick, onRemove }) {
 }
 
 function DesktopConfigContent({
+    // props
     onMinimize,
     onClose,
     onWindowDragStart,
     onWindowDoubleClick,
     onWindowMaximize,
 }) {
+    const { t } = useTranslation();
     const {
         wallpaperId,
         customWallpapers,
@@ -144,7 +148,7 @@ function DesktopConfigContent({
                         const localUrl = `bioslurm-wallpaper://local/?path=${encodedPath}`;
                         addCustomWallpaper(localUrl, file.name, res.filePath);
                     } else {
-                        alert('保存壁纸失败: ' + res.error);
+                        alert(t('desktopConfig.saveFailed', { error: res.error }));
                     }
                 }
             };
@@ -163,16 +167,16 @@ function DesktopConfigContent({
                 onDoubleClick={onWindowDoubleClick}
             >
                 <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-[#333333]">⚙️ 桌面配置</span>
+                    <span className="text-sm font-semibold text-[#333333]">{t('desktopConfig.title')}</span>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0 no-drag">
-                    <button onClick={(e) => { e.stopPropagation(); onMinimize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] transition-colors" title="最小化">
+                    <button onClick={(e) => { e.stopPropagation(); onMinimize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] transition-colors" title={t('desktopConfig.minimize')}>
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg>
                     </button>
-                    <button onClick={(e) => { e.stopPropagation(); onWindowMaximize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] transition-colors" title="最大化/还原">
+                    <button onClick={(e) => { e.stopPropagation(); onWindowMaximize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] transition-colors" title={t('desktopConfig.maximize')}>
                         <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
                     </button>
-                    <button onClick={(e) => { e.stopPropagation(); onClose?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666666] transition-colors" title="关闭">
+                    <button onClick={(e) => { e.stopPropagation(); onClose?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666666] transition-colors" title={t('desktopConfig.close')}>
                         <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
                     </button>
                 </div>
@@ -184,8 +188,8 @@ function DesktopConfigContent({
                     {/* 预设壁纸 */}
                     <div>
                         <h3 className="text-sm font-semibold text-[#333333] mb-2 flex items-center justify-between">
-                            <span>🖼️ 预设壁纸</span>
-                            <span className="text-[10px] text-[#999999] font-normal">鼠标悬浮 → 切换字体颜色</span>
+                            <span>{t('desktopConfig.presetWallpapers')}</span>
+                            <span className="text-[10px] text-[#999999] font-normal">{t('desktopConfig.hoverFontHint')}</span>
                         </h3>
                         <div className="grid grid-cols-5 gap-3">
                             {PRESET_WALLPAPERS.map((p) => (
@@ -202,7 +206,7 @@ function DesktopConfigContent({
                     {/* 自定义壁纸 */}
                     <div>
                         <h3 className="text-sm font-semibold text-[#333333] mb-2 flex items-center justify-between">
-                            <span>📷 自定义壁纸（{customWallpapers.length}/5）</span>
+                            <span>{t('desktopConfig.customWallpapers', { count: customWallpapers.length })}</span>
                             <button
                                 onClick={() => fileInputRef.current?.click()}
                                 disabled={customWallpapers.length >= 5}
@@ -212,7 +216,7 @@ function DesktopConfigContent({
                                         : 'bg-[#4a90d9] hover:bg-[#3a7bc8] text-white'
                                 }`}
                             >
-                                + 上传
+                                {t('desktopConfig.upload')}
                             </button>
                         </h3>
                         <div className="grid grid-cols-5 gap-3">
@@ -230,7 +234,7 @@ function DesktopConfigContent({
                                     key={`placeholder_${i}`}
                                     className="aspect-video rounded-lg border-2 border-dashed border-[#d0d0d0] flex items-center justify-center text-[#cccccc] text-xs"
                                 >
-                                    {customWallpapers.length + i === 0 ? '点击 + 上传' : ''}
+                                    {customWallpapers.length + i === 0 ? t('desktopConfig.clickUpload') : ''}
                                 </div>
                             ))}
                         </div>
@@ -248,7 +252,7 @@ function DesktopConfigContent({
                     <div>
                         <div className="mb-2 border-b border-[#e0e0e0] pb-2 flex items-center gap-6">
                             <div className="flex items-center gap-2 flex-1 min-w-0">
-                                <span className="text-sm font-semibold text-[#333333] flex-shrink-0">🌫️ 虚化</span>
+                                <span className="text-sm font-semibold text-[#333333] flex-shrink-0">{t('desktopConfig.blur')}</span>
                                 <input
                                     type="range"
                                     min={0}
@@ -271,10 +275,10 @@ function DesktopConfigContent({
                     {/* 软件入口 */}
                     <div>
                         <h3 className="text-sm font-semibold text-[#333333] mb-2 border-b border-[#e0e0e0] pb-2">
-                            📱 显示软件快捷入口
+                            {t('desktopConfig.showShortcuts')}
                         </h3>
                         <div className="grid grid-cols-3 gap-3">
-                            {APP_CONFIGS.map(({ id, label, Icon }) => (
+                            {APP_CONFIGS.map(({ id, labelKey, Icon }) => (
                                 <label
                                     key={id}
                                     className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
@@ -292,7 +296,7 @@ function DesktopConfigContent({
                                     <span className="w-5 h-5 flex items-center justify-center flex-shrink-0">
                                         <Icon className="w-5 h-5" />
                                     </span>
-                                    <span className="text-sm text-[#333333] select-none">{label}</span>
+                                    <span className="text-sm text-[#333333] select-none">{t(labelKey)}</span>
                                 </label>
                             ))}
                         </div>
@@ -306,13 +310,13 @@ function DesktopConfigContent({
                     onClick={reset}
                     className="px-4 py-1.5 text-sm text-[#666666] hover:text-[#d33] transition-colors"
                 >
-                    恢复默认设置
+                    {t('desktopConfig.resetDefaults')}
                 </button>
                 <button
                     onClick={onClose}
                     className="px-6 py-2 text-sm bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded transition-colors"
                 >
-                    完成并关闭
+                    {t('desktopConfig.done')}
                 </button>
             </div>
         </div>

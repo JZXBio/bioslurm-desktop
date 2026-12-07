@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import EditorWindow from './editor';
+import i18n from '../../../i18n';
 
 function updateAtPath(content, path, snapshot) {
     if (path.length === 0) return snapshot;
@@ -27,7 +28,7 @@ function snapshotAtPath(content, path) {
 
 function buildInitialTabs(content, name, initialPath) {
     const rootKind = Array.isArray(content?.nodes) ? 'flow' : 'command';
-    const rootName = name || content?.name || '未命名';
+    const rootName = name || content?.name || i18n.t('softwareRunMisc.untitled');
     const rootTab = {
         id: 'root',
         kind: rootKind,
@@ -49,7 +50,7 @@ function buildInitialTabs(content, name, initialPath) {
         if (!node?.snapshot) break;
         path.push(nodeId);
         const kind = Array.isArray(node.snapshot.nodes) ? 'flow' : 'command';
-        const childName = node.snapshot.name || node.source?.name || '未命名';
+        const childName = node.snapshot.name || node.source?.name || i18n.t('softwareRunMisc.untitled');
         segments = [...segments, { name: childName, kind }];
         current = node.snapshot;
     }
@@ -61,8 +62,8 @@ function buildInitialTabs(content, name, initialPath) {
                 tabs: [{
                     id: targetId,
                     kind: Array.isArray(target.nodes) ? 'flow' : 'command',
-                    title: target.name || '未命名',
-                    name: target.name || '未命名',
+                    title: target.name || i18n.t('softwareRunMisc.untitled'),
+                    name: target.name || i18n.t('softwareRunMisc.untitled'),
                     segments,
                     editData: target,
                     rootFlowId: null,
@@ -92,7 +93,7 @@ export default function RunFlowViewer({ content, name, titleBarSlot, initialRect
         if (!child) return;
         const tabId = `node_${path.join('_')}`;
         const kind = detail.kind === 'flow' ? 'flow' : 'command';
-        const childName = child.name || '未命名';
+        const childName = child.name || i18n.t('softwareRunMisc.untitled');
         setTabs((prev) => (
             prev.some((item) => item.id === tabId)
                 ? prev
@@ -158,8 +159,8 @@ export default function RunFlowViewer({ content, name, titleBarSlot, initialRect
             setTabs((prev) => [...prev, {
                 id: targetId,
                 kind: Array.isArray(target.nodes) ? 'flow' : 'command',
-                title: target.name || '未命名',
-                name: target.name || '未命名',
+                title: target.name || i18n.t('softwareRunMisc.untitled'),
+                name: target.name || i18n.t('softwareRunMisc.untitled'),
                 segments: (tab.segments || []).slice(0, segmentIndex + 1),
                 editData: target,
                 rootFlowId: null,
@@ -233,7 +234,7 @@ export default function RunFlowViewer({ content, name, titleBarSlot, initialRect
                         onClick={() => setMinimized(false)}
                         className={`h-6 px-3 rounded-full bg-[#4a90d9] text-white text-[11px] leading-none shadow hover:bg-[#3a7bc8] whitespace-nowrap ${titleBarSlot ? '' : 'absolute top-1.5 left-1/2 -translate-x-1/2 z-[80001]'}`}
                     >
-                        命令流程视图 · {tabs[0]?.name}
+                        {i18n.t('softwareRunMisc.flowViewTitle')} · {tabs[0]?.name}
                     </button>
                 );
                 return titleBarSlot ? createPortal(pill, titleBarSlot) : pill;

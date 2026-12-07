@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/components/LeftSidebar/SearchBar.jsx
 import { useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 
 export default function SearchBar({
     keyword,
@@ -7,6 +8,7 @@ export default function SearchBar({
     depthMode = 'deep',
     onDepthChange,
 }) {
+    const { t } = useTranslation();
     const handleInput = useCallback((e) => {
         onKeywordChange?.(e.target.value);
     }, [onKeywordChange]);
@@ -23,7 +25,7 @@ export default function SearchBar({
             <div className="relative">
                 <input
                     type="text"
-                    placeholder="搜索命令 / 流程..."
+                    placeholder={t('softwareBaseUi.searchPlaceholder')}
                     value={keyword}
                     onChange={handleInput}
                     className="w-full bg-white border border-[#d0d0d0] rounded px-2 py-1 pr-7 text-sm focus:outline-none focus:border-[#4a90d9]"
@@ -32,7 +34,7 @@ export default function SearchBar({
                     <button
                         onClick={handleClear}
                         className="absolute right-1 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center rounded text-[11px] text-[#888] hover:bg-[#e0e0e0] hover:text-[#333] transition-colors"
-                        title="清空"
+                        title={t('softwareBaseUi.clear')}
                     >
                         ✕
                     </button>
@@ -48,7 +50,7 @@ export default function SearchBar({
                     }`}
                     onClick={() => onDepthChange?.('shallow')}
                 >
-                    浅层
+                    {t('softwareBaseUi.shallow')}
                 </span>
 
                 <button
@@ -57,7 +59,7 @@ export default function SearchBar({
                     className={`relative flex-shrink-0 w-9 h-4 rounded-full transition-colors ${
                         isShallow ? 'bg-[#b8cfe8]' : 'bg-[#4a90d9]'
                     }`}
-                    title={isShallow ? '当前：浅层（最外层 + 内部一层）' : '当前：深层（全局）'}
+                    title={isShallow ? t('softwareBaseUi.shallowTitle') : t('softwareBaseUi.deepTitle')}
                 >
                     <span
                         className={`absolute top-[1px] w-[14px] h-[14px] rounded-full bg-white shadow transition-transform ${
@@ -72,7 +74,7 @@ export default function SearchBar({
                     }`}
                     onClick={() => onDepthChange?.('deep')}
                 >
-                    深层
+                    {t('softwareBaseUi.deep')}
                 </span>
             </div>
             )}

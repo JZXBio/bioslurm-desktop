@@ -1,3 +1,4 @@
+import i18n from '../../../../i18n';
 const DEFAULT_REGISTER_HELP_ARGS = ['-h', '--help'];
 const REGISTER_MARKER = '# BioSlurm Software Register';
 const REGISTER_JSON_FORMAT = 'bioslurm-software-register';
@@ -78,8 +79,8 @@ function registerRowFromCells(cells = []) {
 
 function validateRegisterRow(row) {
     const name = String(row.command_name || '').trim();
-    if (!name) return { ...row, error: '缺少主命令名' };
-    if (!/^[^\s/\\]+$/.test(name)) return { ...row, error: '主命令不能包含空格、斜杠或反斜杠' };
+    if (!name) return { ...row, error: i18n.t('softwareInterfaceActions.missingCommandName') };
+    if (!/^[^\s/\\]+$/.test(name)) return { ...row, error: i18n.t('softwareInterfaceActions.invalidCommandName') };
     return { ...row, command_name: name, error: '' };
 }
 
@@ -89,7 +90,7 @@ export function parseSoftwareRegisterText(text) {
     if (source.startsWith('[') || source.startsWith('{')) {
         const parsed = JSON.parse(source);
         if (Array.isArray(parsed) || parsed?.format !== REGISTER_JSON_FORMAT) {
-            throw new Error(`JSON 缺少登记库标识，需要 "${REGISTER_JSON_FORMAT}"`);
+            throw new Error(i18n.t('softwareInterfaceActions.missingRegisterFormat', { format: REGISTER_JSON_FORMAT }));
         }
         const list = Array.isArray(parsed.records) ? parsed.records : [];
         return list.map((item) => validateRegisterRow({
@@ -104,7 +105,7 @@ export function parseSoftwareRegisterText(text) {
     const rawLines = source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     const marker = rawLines.shift() || '';
     if (!/^#\s*BioSlurm\s+Software\s+Register$/i.test(marker)) {
-        throw new Error(`缺少登记库标识，首行必须是 "${REGISTER_MARKER}"`);
+        throw new Error(i18n.t('softwareInterfaceActions.missingRegisterMarker', { marker: REGISTER_MARKER }));
     }
     const lines = rawLines.filter((line) => !line.startsWith('#'));
     if (lines.length === 0) return [];

@@ -1,4 +1,5 @@
 // src/store/taskStore.js
+import i18n from '../i18n';
 import { create } from 'zustand';
 
 // 任务状态常量
@@ -26,28 +27,28 @@ export const TASK_TYPE = {
 
 // 任务图标映射
 export const TASK_ICON = {
-    [TASK_TYPE.COPY]: '📋',
-    [TASK_TYPE.MOVE]: '📦',
-    [TASK_TYPE.DELETE]: '🗑️',
-    [TASK_TYPE.RENAME]: '✏️',
-    [TASK_TYPE.COMPRESS]: '📦',
-    [TASK_TYPE.EXTRACT]: '📂',
-    [TASK_TYPE.UPLOAD]: '⬆️',
-    [TASK_TYPE.DOWNLOAD]: '⬇️',
-    [TASK_TYPE.CHANGE_PERMISSION]: '🔒',
+    get [TASK_TYPE.COPY]() { return i18n.t('servicesCommon.opCopy'); },
+    get [TASK_TYPE.MOVE]() { return i18n.t('servicesCommon.opMove'); },
+    get [TASK_TYPE.DELETE]() { return i18n.t('servicesCommon.opDelete'); },
+    get [TASK_TYPE.RENAME]() { return i18n.t('servicesCommon.opRename'); },
+    get [TASK_TYPE.COMPRESS]() { return i18n.t('servicesCommon.opCompress'); },
+    get [TASK_TYPE.EXTRACT]() { return i18n.t('servicesCommon.opExtract'); },
+    get [TASK_TYPE.UPLOAD]() { return i18n.t('servicesCommon.opUpload'); },
+    get [TASK_TYPE.DOWNLOAD]() { return i18n.t('servicesCommon.opDownload'); },
+    get [TASK_TYPE.CHANGE_PERMISSION]() { return i18n.t('servicesCommon.opChmod'); },
 };
 
 // 任务标签映射
 export const TASK_LABEL = {
-    [TASK_TYPE.COPY]: '复制',
-    [TASK_TYPE.MOVE]: '移动',
-    [TASK_TYPE.DELETE]: '删除',
-    [TASK_TYPE.RENAME]: '重命名',
-    [TASK_TYPE.COMPRESS]: '压缩',
-    [TASK_TYPE.EXTRACT]: '解压',
-    [TASK_TYPE.UPLOAD]: '上传',
-    [TASK_TYPE.DOWNLOAD]: '下载',
-    [TASK_TYPE.CHANGE_PERMISSION]: '修改权限',
+    get [TASK_TYPE.COPY]() { return i18n.t('servicesCommon.opCopy'); },
+    get [TASK_TYPE.MOVE]() { return i18n.t('servicesCommon.opMove'); },
+    get [TASK_TYPE.DELETE]() { return i18n.t('servicesCommon.opDelete'); },
+    get [TASK_TYPE.RENAME]() { return i18n.t('servicesCommon.opRename'); },
+    get [TASK_TYPE.COMPRESS]() { return i18n.t('servicesCommon.opCompress'); },
+    get [TASK_TYPE.EXTRACT]() { return i18n.t('servicesCommon.opExtract'); },
+    get [TASK_TYPE.UPLOAD]() { return i18n.t('servicesCommon.opUpload'); },
+    get [TASK_TYPE.DOWNLOAD]() { return i18n.t('servicesCommon.opDownload'); },
+    get [TASK_TYPE.CHANGE_PERMISSION]() { return i18n.t('servicesCommon.opChmod'); },
 };
 
 const useTaskStore = create((set, get) => ({
@@ -60,7 +61,7 @@ const useTaskStore = create((set, get) => ({
         const newTask = {
             id: Date.now().toString() + '_' + Math.random().toString(36).substr(2, 6),
             type: task.type || TASK_TYPE.COPY,
-            name: task.name || '未知任务',
+            name: task.name || i18n.t('taskStore.unknownTask'),
             source: task.source || '',
             target: task.target || '',
             total: task.total || 1,
@@ -123,7 +124,7 @@ const useTaskStore = create((set, get) => ({
             const updatedTask = {
                 ...task,
                 status: success ? TASK_STATUS.SUCCESS : TASK_STATUS.FAILED,
-                message: message || (success ? '✅ 完成' : '❌ 失败'),
+                message: message || (success ? i18n.t('taskStore.completed') : i18n.t('taskStore.failed')),
                 completed: task.total,
                 updatedAt: new Date().toISOString(),
             };
@@ -150,7 +151,7 @@ const useTaskStore = create((set, get) => ({
             const updatedTask = {
                 ...task,
                 status: TASK_STATUS.PARTIAL,
-                message: message || '⚠️ 部分完成',
+                message: message || i18n.t('taskStore.partialCompleted'),
                 completed: task.total,
                 updatedAt: new Date().toISOString(),
             };
@@ -176,7 +177,7 @@ const useTaskStore = create((set, get) => ({
             },
             tasks: state.tasks.map((task) =>
                 task.id === id && (task.status === TASK_STATUS.PENDING || task.status === TASK_STATUS.RUNNING)
-                    ? { ...task, status: TASK_STATUS.CANCELLED, message: '⏹️ 正在取消...', updatedAt: new Date().toISOString() }
+                    ? { ...task, status: TASK_STATUS.CANCELLED, message: i18n.t('taskStore.canceling'), updatedAt: new Date().toISOString() }
                     : task
             ),
         }));
@@ -187,7 +188,7 @@ const useTaskStore = create((set, get) => ({
         return state.cancelRequested[id] === true;
     },
 
-    cancelAndRemove: (id, message = '已取消') => {
+    cancelAndRemove: (id, message = i18n.t('taskStore.canceled')) => {
         set((state) => {
             const task = state.tasks.find((t) => t.id === id);
             if (!task) return state;

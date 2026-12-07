@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileManager/dialogs/DialogPermissions.jsx
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { useTaskQueue } from '../hooks';
 
 // ============================================================
@@ -45,6 +46,7 @@ function DialogPermissions({
     onConfirm,
     onCancel,
 }) {
+    const { t } = useTranslation();
     // ============================================================
     // 状态
     // ============================================================
@@ -430,10 +432,10 @@ function DialogPermissions({
             useNumericMode,
             numericTouched,
             multiAllConsistent,
-            permNum: finalPermNum || '(未使用数字)',
-            bits: finalBits.length ? finalBits : '(未使用精确位)',
-            owner: finalOwnerVal || '(未修改)',
-            group: finalGroupVal || '(未修改)',
+            permNum: finalPermNum || t('editorCommon.permissionsUnusedNum'),
+            bits: finalBits.length ? finalBits : t('editorCommon.permissionsUnusedBits'),
+            owner: finalOwnerVal || t('editorCommon.permissionsUnchanged'),
+            group: finalGroupVal || t('editorCommon.permissionsUnchanged'),
             recursive: recursive && hasDirectory,
         });
 
@@ -490,18 +492,18 @@ function DialogPermissions({
     };
 
     const ownerPlaceholder = originalOwner
-        ? `原始: ${originalOwner}`
-        : (isMulti ? '多文件不一致' : '如: root');
+        ? t('permissionsDialog.placeholderOriginal', { value: originalOwner })
+        : (isMulti ? t('permissionsDialog.multiInconsistent') : t('permissionsDialog.exampleOwner'));
 
     const groupPlaceholder = originalGroup
-        ? `原始: ${originalGroup}`
-        : (isMulti ? '多文件不一致' : '如: staff');
+        ? t('permissionsDialog.placeholderOriginal', { value: originalGroup })
+        : (isMulti ? t('permissionsDialog.multiInconsistent') : t('permissionsDialog.exampleGroup'));
 
     const numericPlaceholder = !isMulti && originalPermNumeric
         ? `${originalPermNumeric} (${originalPerm})`
         : (isMulti && multiAllConsistent && originalPermNumeric
-            ? `${originalPermNumeric} (一致)`
-            : '如 755');
+            ? `${originalPermNumeric} ${t('permissionsDialog.consistent')}`
+            : t('permissionsDialog.exampleNumeric', { perm: '755' }));
 
     return createPortal(
         <div
@@ -517,13 +519,13 @@ function DialogPermissions({
                     <span className="text-2xl">🔒</span>
                     <div>
                         <h3 className="text-lg font-semibold text-[#333333]">
-                            修改权限 {isMulti && `(${fileCount} 项)`}
+                            {t('permissionsDialog.title')} {isMulti && t('permissionsDialog.multiCount', { count: fileCount })}
                         </h3>
                         {isMulti && (
                             <p className="text-xs text-[#888888]">
-                                ⚠️ 将应用到所有选中的 {fileCount} 项
-                                {hasDirectory && <span className="ml-1 text-blue-500">📁 包含目录</span>}
-                                {!hasDirectory && <span className="ml-1 text-gray-400">📄 仅文件</span>}
+                                {t('permissionsDialog.appliesTo', { count: fileCount })}
+                                {hasDirectory && <span className="ml-1 text-blue-500">{t('permissionsDialog.containsDir')}</span>}
+                                {!hasDirectory && <span className="ml-1 text-gray-400">{t('permissionsDialog.filesOnly')}</span>}
                             </p>
                         )}
                     </div>
@@ -533,32 +535,32 @@ function DialogPermissions({
                     {/* 权限设置 */}
                     <div>
                         <div className="flex items-center justify-between mb-1">
-                            <span className="text-sm text-[#666666]">权限</span>
+                            <span className="text-sm text-[#666666]">{t('permissionsDialog.permission')}</span>
                             {hasPermChanged && (
-                                <span className="text-xs text-blue-500">✏️ 已修改</span>
+                                <span className="text-xs text-blue-500">{t('permissionsDialog.modified')}</span>
                             )}
                         </div>
                         <div className="bg-[#e8e8e8] rounded p-3">
                             <div className="grid grid-cols-4 gap-1 text-xs text-[#888888] mb-1">
                                 <span></span>
-                                <span className="text-center">读</span>
-                                <span className="text-center">写</span>
-                                <span className="text-center">执行</span>
+                                <span className="text-center">{t('permissionsDialog.read')}</span>
+                                <span className="text-center">{t('permissionsDialog.write')}</span>
+                                <span className="text-center">{t('permissionsDialog.execute')}</span>
                             </div>
                             <div className="grid grid-cols-4 gap-1 items-center text-sm">
-                                <span className="text-[#666666]">所有者</span>
+                                <span className="text-[#666666]">{t('permissionsDialog.owner')}</span>
                                 {renderCheckbox(userRead, setUserRead)}
                                 {renderCheckbox(userWrite, setUserWrite)}
                                 {renderCheckbox(userExec, setUserExec)}
                             </div>
                             <div className="grid grid-cols-4 gap-1 items-center text-sm">
-                                <span className="text-[#666666]">用户组</span>
+                                <span className="text-[#666666]">{t('permissionsDialog.group')}</span>
                                 {renderCheckbox(groupRead, setGroupRead)}
                                 {renderCheckbox(groupWrite, setGroupWrite)}
                                 {renderCheckbox(groupExec, setGroupExec)}
                             </div>
                             <div className="grid grid-cols-4 gap-1 items-center text-sm">
-                                <span className="text-[#666666]">其他</span>
+                                <span className="text-[#666666]">{t('permissionsDialog.other')}</span>
                                 {renderCheckbox(otherRead, setOtherRead)}
                                 {renderCheckbox(otherWrite, setOtherWrite)}
                                 {renderCheckbox(otherExec, setOtherExec)}
@@ -566,7 +568,7 @@ function DialogPermissions({
                         </div>
 
                         <div className="flex items-center gap-3 mt-2">
-                            <span className="text-sm text-[#666666]">数字权限</span>
+                            <span className="text-sm text-[#666666]">{t('permissionsDialog.numeric')}</span>
                             <input
                                 type="text"
                                 value={numericPerm}
@@ -582,21 +584,21 @@ function DialogPermissions({
                             {isMulti && (
                                 <span className="text-xs text-orange-500">
                                     {numericTouched
-                                        ? '已手动修改数字 → 用 chmod 数字统一改'
-                                        : '改数字=统一修改；不改=按复选框精确修改'}
+                                        ? t('permissionsDialog.numericManual')
+                                        : t('permissionsDialog.numericHint')}
                                 </span>
                             )}
                             {!isMulti && (
-                                <span className="text-xs text-[#888888]">（如 755）</span>
+                                <span className="text-xs text-[#888888]">{t('permissionsDialog.example', { perm: '755' })}</span>
                             )}
                         </div>
 
                         {isMulti && !useNumericMode && hasPermChangedPrecise && (
                             <div className="mt-2 text-xs bg-blue-50 border border-blue-200 rounded p-2 text-blue-600">
-                                <div className="font-medium mb-1">📝 将执行精确命令：</div>
+                                <div className="font-medium mb-1">{t('permissionsDialog.preciseCommand')}</div>
                                 {changedBitsPrecise.map((b, idx) => (
                                     <div key={idx} className="font-mono">
-                                        chmod {b.flag} {b.action === 'add' ? '（添加）' : '（移除）'}
+                                        chmod {b.flag} {b.action === 'add' ? t('permissionsDialog.add') : t('permissionsDialog.remove')}
                                     </div>
                                 ))}
                             </div>
@@ -604,9 +606,9 @@ function DialogPermissions({
 
                         {isMulti && useNumericMode && hasPermChanged && (
                             <div className="mt-2 text-xs bg-blue-50 border border-blue-200 rounded p-2 text-blue-600">
-                                <div className="font-medium mb-1">📝 将执行：</div>
+                                <div className="font-medium mb-1">{t('permissionsDialog.executeCommand')}</div>
                                 <div className="font-mono">
-                                    chmod {numericPerm} "..." （应用到 {fileCount} 项）
+                                    chmod {numericPerm} "..." {t('permissionsDialog.appliesToCount', { count: fileCount })}
                                 </div>
                             </div>
                         )}
@@ -616,9 +618,9 @@ function DialogPermissions({
                     <div className="grid grid-cols-2 gap-3">
                         <div>
                             <div className="flex items-center justify-between mb-1">
-                                <label className="text-sm text-[#666666]">所有者</label>
+                                <label className="text-sm text-[#666666]">{t('permissionsDialog.owner')}</label>
                                 {hasOwnerChanged && (
-                                    <span className="text-xs text-blue-500">✏️ 已修改</span>
+                                    <span className="text-xs text-blue-500">{t('permissionsDialog.modified')}</span>
                                 )}
                             </div>
                             <input
@@ -636,9 +638,9 @@ function DialogPermissions({
                         </div>
                         <div>
                             <div className="flex items-center justify-between mb-1">
-                                <label className="text-sm text-[#666666]">用户组</label>
+                                <label className="text-sm text-[#666666]">{t('permissionsDialog.group')}</label>
                                 {hasGroupChanged && (
-                                    <span className="text-xs text-blue-500">✏️ 已修改</span>
+                                    <span className="text-xs text-blue-500">{t('permissionsDialog.modified')}</span>
                                 )}
                             </div>
                             <input
@@ -655,7 +657,7 @@ function DialogPermissions({
                             />
                         </div>
                     </div>
-                    <div className="text-xs text-[#888888]">需要 root 权限或文件所有者才能修改</div>
+                    <div className="text-xs text-[#888888]">{t('permissionsDialog.needRoot')}</div>
 
                     {/* 递归选项 */}
                     {hasDirectory ? (
@@ -668,12 +670,12 @@ function DialogPermissions({
                                 id="recursive-check"
                             />
                             <label htmlFor="recursive-check" className="text-sm text-[#333333] cursor-pointer font-medium">
-                                🔄 递归应用到子目录
+                                {t('permissionsDialog.recursive')}
                             </label>
-                            <span className="text-xs text-blue-500">📁 包含目录</span>
+                            <span className="text-xs text-blue-500">{t('permissionsDialog.containsDir')}</span>
                             {recursive && (
                                 <span className="text-xs text-orange-500 ml-1">
-                                    ⚠️ 将修改所有内部文件
+                                    {t('permissionsDialog.willModifyInternal')}
                                 </span>
                             )}
                         </div>
@@ -687,53 +689,52 @@ function DialogPermissions({
                                 id="recursive-check-disabled"
                             />
                             <label htmlFor="recursive-check-disabled" className="text-sm text-[#888888] cursor-not-allowed">
-                                🔄 递归 (仅对目录有效)
+                                {t('permissionsDialog.recursiveOnly')}
                             </label>
-                            <span className="text-xs text-[#888888]">📄 未选中目录</span>
+                            <span className="text-xs text-[#888888]">{t('permissionsDialog.noDir')}</span>
                         </div>
                     )}
 
                     {/* 修改摘要 */}
                     {hasAnyChange || (recursive && hasDirectory) ? (
                         <div className="bg-blue-50 border border-blue-200 rounded p-2 text-xs text-blue-600">
-                            <span className="font-medium">📝 将执行：</span>
+                            <span className="font-medium">{t('permissionsDialog.executeCommand')}</span>
                             {useNumericMode && hasPermChanged && (
                                 <span className="ml-1">
-                                    {isMulti ? `chmod ${numericPerm}（统一 ${fileCount} 项）` : `修改权限为 ${numericPerm}`}
+                                    {isMulti ? t('permissionsDialog.chmodUniform', { perm: numericPerm, count: fileCount }) : t('permissionsDialog.chmodSet', { perm: numericPerm })}
                                 </span>
                             )}
                             {!useNumericMode && hasPermChangedPrecise && (
                                 <span className="ml-1">
-                                    精确修改 {changedBitsPrecise.length} 个权限位
+                                    {t('permissionsDialog.preciseBits', { count: changedBitsPrecise.length })}
                                 </span>
                             )}
                             {hasOwnerChanged && (
                                 <span className="ml-1">
-                                    {(hasPermChanged || hasGroupChanged) ? '、' : ''}修改所有者为 {owner.trim()}
+                                    {(hasPermChanged || hasGroupChanged) ? t('permissionsDialog.listSeparator') : ''}{t('permissionsDialog.setOwner', { owner: owner.trim() })}
                                 </span>
                             )}
                             {hasGroupChanged && (
                                 <span className="ml-1">
-                                    {(hasPermChanged || hasOwnerChanged) ? '、' : ''}修改用户组为 {group.trim()}
+                                    {(hasPermChanged || hasOwnerChanged) ? t('permissionsDialog.listSeparator') : ''}{t('permissionsDialog.setGroup', { group: group.trim() })}
                                 </span>
                             )}
                             {recursive && hasDirectory && (
-                                <span className="ml-1 text-orange-500">（递归到所有子目录）</span>
+                                <span className="ml-1 text-orange-500">{t('permissionsDialog.recursiveAll')}</span>
                             )}
                             {!hasAnyChange && recursive && hasDirectory && (
-                                <span className="ml-1">仅递归（保持原权限）</span>
+                                <span className="ml-1">{t('permissionsDialog.recursiveKeep')}</span>
                             )}
                         </div>
                     ) : (
                         <div className="bg-gray-50 border border-gray-200 rounded p-2 text-xs text-gray-400 text-center">
-                            暂无修改，请勾选需要修改的项
+                            {t('permissionsDialog.noChanges')}
                         </div>
                     )}
 
                     {recursive && hasDirectory && (
                         <div className="bg-orange-50 border border-orange-200 rounded p-2 text-xs text-orange-600">
-                            ⚠️ 递归模式下，将同时应用权限、所有者、用户组的修改到所有子目录和文件。
-                            如果某项未修改，将使用原始值。
+                            {t('permissionsDialog.recursiveWarning')}
                         </div>
                     )}
                 </div>
@@ -745,19 +746,19 @@ function DialogPermissions({
                         disabled={loading || isSubmitting}
                         className="px-4 py-2 bg-[#e8e8e8] hover:bg-[#d8d8d8] text-[#555555] rounded text-sm transition-colors"
                     >
-                        取消
+                        {t('common.cancel')}
                     </button>
                     <button
                         onClick={handleReset}
                         disabled={loading || isSubmitting || !hasAnyDirtyState}
-                        title={hasAnyDirtyState ? '撤销所有更改' : '没有任何更改'}
+                        title={hasAnyDirtyState ? t('permissionsDialog.resetTitle') : t('permissionsDialog.resetNoTitle')}
                         className={`px-4 py-2 rounded text-sm transition-colors ${
                             loading || isSubmitting || !hasAnyDirtyState
                                 ? 'bg-[#f0f0f0] text-[#bbbbbb] cursor-not-allowed'
                                 : 'bg-[#e8e8e8] hover:bg-[#d8d8d8] text-[#555555]'
                         }`}
                     >
-                        ↺ 重置
+                        {t('permissionsDialog.reset')}
                     </button>
                     <button
                         onClick={handleConfirm}
@@ -774,10 +775,10 @@ function DialogPermissions({
                                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                                 </svg>
-                                执行中...
+                                {t('permissionsDialog.executing')}
                             </>
                         ) : (
-                            '确认修改'
+                            t('permissionsDialog.confirm')
                         )}
                     </button>
                 </div>

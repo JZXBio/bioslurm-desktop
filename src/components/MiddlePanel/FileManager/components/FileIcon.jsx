@@ -14,7 +14,7 @@ function FileIcon({ file, size }) {
   if (!IconComponent) {
     return (
       <div
-        className="flex items-center justify-center flex-shrink-0"
+        className="relative flex items-center justify-center flex-shrink-0"
         style={{ width: `${iconSize}px`, height: `${iconSize}px` }}
       />
     );

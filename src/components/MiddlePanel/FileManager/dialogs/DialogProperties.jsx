@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/FileManager/dialogs/DialogProperties.jsx
 import { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DialogPortal } from './DialogPortal';
 import SoftwarePanelIcon from '../../../icons/System/software_scanner/SoftwarePanelIcon';
 
@@ -53,6 +54,7 @@ function DialogProperties({
     onCalculateSize,
     onOpenPermissions,
 }) {
+    const { t } = useTranslation();
     const [size, setSize] = useState(0);
     const [subSize, setSubSize] = useState(0);
     const [totalSize, setTotalSize] = useState(0);
@@ -351,20 +353,20 @@ function DialogProperties({
     // ============================================================
     if ((mode === 'single' || mode === 'searchSingle') && file) {
         const isDir = file.isDirectory === true;
-        const fileName = file.name || '未命名';
+        const fileName = file.name || t('propertiesDialog.unnamed');
         const fullPath = file.path || (currentPath === '/' ? `/${fileName}` : `${currentPath}/${fileName}`);
-        const modifyTime = file.modifyTime || '未知';
-        const permissions = file.permissions || '未知';
-        const owner = file.owner || '未知';
-        const group = file.group || '未知';
+        const modifyTime = file.modifyTime || t('propertiesDialog.unknown');
+        const permissions = file.permissions || t('propertiesDialog.unknown');
+        const owner = file.owner || t('propertiesDialog.unknown');
+        const group = file.group || t('propertiesDialog.unknown');
 
         let typeLabel;
         if (file.isLink) {
-            typeLabel = '🔗 软链接';
+            typeLabel = t('propertiesDialog.types.link');
         } else if (isDir) {
-            typeLabel = '📁 文件夹';
+            typeLabel = t('propertiesDialog.types.folder');
         } else {
-            typeLabel = '📄 文件';
+            typeLabel = t('propertiesDialog.types.file');
         }
 
         const isSearch = mode === 'searchSingle';
@@ -382,20 +384,20 @@ function DialogProperties({
                 >
                     <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[440px] p-6 dialog-content select-none">
                         <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none flex items-center gap-1.5">
-                            {isSearch ? '🔍 属性' : (
+                            {isSearch ? `🔍 ${t('propertiesDialog.properties')}` : (
                                 <>
                                     <SoftwarePanelIcon className="w-4 h-4" />
-                                    属性
+                                    {t('propertiesDialog.properties')}
                                 </>
                             )}
                         </h3>
                         <div className="space-y-3">
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">名称</span>
+                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.name')}</span>
                                 <span className="text-sm text-[#333333] truncate select-text">{fileName}</span>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">类型</span>
+                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.type')}</span>
                                 <span className="text-sm text-[#333333]">{typeLabel}</span>
                             </div>
 
@@ -403,27 +405,27 @@ function DialogProperties({
                             {file.isLink && (
                                 <>
                                     <div className="flex items-start">
-                                        <span className="text-sm text-[#666666] w-20 flex-shrink-0">链接目标</span>
+                                        <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.linkTarget')}</span>
                                         <span
                                             className="text-sm font-mono select-text break-all"
                                             style={{ color: '#0099cc' }}
-                                            title={linkInfo?.linkTarget || '(未知)'}
+                                            title={linkInfo?.linkTarget || `(${t('propertiesDialog.unknown')})`}
                                         >
                                             {linkLoading
-                                                ? '查询中...'
-                                                : (linkInfo?.linkTarget || '(未知)')}
+                                                ? t('fileDialogs.compress.checking')
+                                                : (linkInfo?.linkTarget || `(${t('propertiesDialog.unknown')})`)}
                                         </span>
                                     </div>
                                     {!linkLoading && linkInfo?.linkBroken && (
                                         <div className="flex items-center">
-                                            <span className="text-sm text-[#666666] w-20 flex-shrink-0">状态</span>
-                                            <span className="text-sm text-red-500">⚠️ 断链（目标不存在）</span>
+                                            <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.status')}</span>
+                                            <span className="text-sm text-red-500">{t('propertiesDialog.brokenLink')}</span>
                                         </div>
                                     )}
                                     {!linkLoading && !linkInfo?.linkBroken && linkInfo?.linkTargetIsDirectory && (
                                         <div className="flex items-center">
-                                            <span className="text-sm text-[#666666] w-20 flex-shrink-0">目标类型</span>
-                                            <span className="text-sm text-[#333333]">📁 文件夹</span>
+                                            <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.targetType')}</span>
+                                            <span className="text-sm text-[#333333]">{t('propertiesDialog.types.folder')}</span>
                                         </div>
                                     )}
                                 </>
@@ -432,39 +434,39 @@ function DialogProperties({
                             {/* 🔥 普通文件且有硬链接：显示链接数 */}
                             {!file.isLink && !isDir && file.nlink > 1 && (
                                 <div className="flex items-center">
-                                    <span className="text-sm text-[#666666] w-20 flex-shrink-0">硬链接数</span>
+                                    <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.hardLinks')}</span>
                                     <span className="text-sm text-[#333333]">{file.nlink}</span>
                                 </div>
                             )}
 
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">位置</span>
+                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.location')}</span>
                                 <span className="text-sm text-[#333333] truncate select-text" title={fullPath}>{fullPath}</span>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">大小</span>
+                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.size')}</span>
                                 {isDir ? (
                                     isCalculating ? (
-                                        <span className="text-sm text-[#333333]">计算中...</span>
+                                        <span className="text-sm text-[#333333]">{t('propertiesDialog.calculating')}</span>
                                     ) : singleDirCalculated ? (
                                         <>
                                             <button
                                                 type="button"
                                                 onClick={handleRefreshSingleSize}
                                                 className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
-                                                title="点击重新计算大小和子项数量"
+                                                title={t('propertiesDialog.single.recalcSizeTitle')}
                                             >
                                                 {formatSize(size)}{refreshingSingle ? '...' : ''}
                                             </button>
-                                            <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
+                                            <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.recursiveStats')}</span>
                                         </>
                                     ) : (
                                         <button
                                             onClick={handleCalcSingleDir}
                                             className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
-                                            title="点击递归统计文件夹大小"
+                                            title={t('propertiesDialog.single.calcFolderTitle')}
                                         >
-                                            计算
+                                            {t('propertiesDialog.single.calc')}
                                         </button>
                                     )
                                 ) : (
@@ -472,7 +474,7 @@ function DialogProperties({
                                         type="button"
                                         onClick={handleRefreshSingleSize}
                                         className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
-                                        title="点击重新计算文件大小"
+                                        title={t('propertiesDialog.single.recalcFileSizeTitle')}
                                     >
                                         {formatSize(size)}{refreshingSingle ? '...' : ''}
                                     </button>
@@ -480,13 +482,13 @@ function DialogProperties({
                             </div>
                             {isDir && singleDirCalculated && (
                                 <div className="flex items-center">
-                                    <span className="text-sm text-[#666666] w-20 flex-shrink-0">子项数量</span>
-                                    <span className="text-sm text-[#333333]">{itemCount} 项</span>
-                                    <span className="text-xs text-[#888888] ml-2">（仅直接子项）</span>
+                                    <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.single.itemCount', { count: itemCount })}</span>
+                                    <span className="text-sm text-[#333333]"></span>
+                                    <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.directChildren')}</span>
                                 </div>
                             )}
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">权限</span>
+                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.permissions')}</span>
                                 <span className="text-sm font-mono text-[#333333]">
                                     {permissions}
                                     {numericPerm && (
@@ -502,26 +504,26 @@ function DialogProperties({
                                         }
                                     }}
                                     className="ml-2 w-5 h-5 flex items-center justify-center rounded hover:bg-[#e0e0e0] text-[#888888] hover:text-[#4a90d9] transition-colors flex-shrink-0"
-                                    title="修改权限"
+                                    title={t('propertiesDialog.single.modifyPermissions')}
                                 >
                                     ⚙️
                                 </button>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">所有者</span>
+                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.owner')}</span>
                                 <span className="text-sm text-[#333333]">{owner}</span>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">所有组</span>
+                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.group')}</span>
                                 <span className="text-sm text-[#333333]">{group}</span>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">修改时间</span>
+                                <span className="text-sm text-[#666666] w-20 flex-shrink-0">{t('propertiesDialog.modifyTime')}</span>
                                 <span className="text-sm text-[#333333]">{modifyTime}</span>
                             </div>
                         </div>
                         <div className="flex gap-3 justify-end mt-5">
-                            <button onClick={onClose} className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors">确定</button>
+                            <button onClick={onClose} className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors">{t('propertiesDialog.confirm')}</button>
                         </div>
                     </div>
                 </div>
@@ -540,13 +542,13 @@ function DialogProperties({
 
         const { allSame, display, numeric } = checkPermissionsConsistency(selectedFiles);
 
-        let typeStr = `已选 ${count} 项`;
+        let typeStr = t('propertiesDialog.multiple.selected', { count });
         if (fileCount > 0 && folderCount > 0) {
-            typeStr = `已选 ${count} 项（📄 ${fileCount} 个文件，📁 ${folderCount} 个文件夹）`;
+            typeStr = t('propertiesDialog.multiple.selectedMixed', { count, files: fileCount, folders: folderCount });
         } else if (fileCount > 0) {
-            typeStr = `已选 ${count} 项（📄 ${fileCount} 个文件）`;
+            typeStr = t('propertiesDialog.multiple.selectedFilesOnly', { count, files: fileCount });
         } else if (folderCount > 0) {
-            typeStr = `已选 ${count} 项（📁 ${folderCount} 个文件夹）`;
+            typeStr = t('propertiesDialog.multiple.selectedFoldersOnly', { count, folders: folderCount });
         }
 
         return (
@@ -562,59 +564,59 @@ function DialogProperties({
                     <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[440px] p-6 dialog-content select-none">
                         <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none flex items-center gap-1.5">
                             <SoftwarePanelIcon className="w-4 h-4" />
-                            属性
+                            {t('propertiesDialog.properties')}
                         </h3>
                         <div className="space-y-3">
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">类型</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">{t('propertiesDialog.type')}</span>
                                 <span className="text-sm text-[#333333]">{typeStr}</span>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">位置</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">{t('propertiesDialog.location')}</span>
                                 <span className="text-sm text-[#333333] truncate select-text">{currentPath}</span>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">文件总大小</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">{t('propertiesDialog.multiple.fileTotal')}</span>
                                 <button
                                     type="button"
                                     onClick={handleRefreshFileTotal}
                                     className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
-                                    title="点击重新计算文件总大小"
+                                    title={t('propertiesDialog.multiple.recalcFileTotal')}
                                 >
                                     {formatSize(size)}{refreshingFileTotal ? '...' : ''}
                                 </button>
-                                <span className="text-xs text-[#888888] ml-2">（直接累加）</span>
+                                <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.multiple.directAdd')}</span>
                             </div>
                             {hasFolder && (
                                 <div className="flex items-center">
-                                    <span className="text-sm text-[#666666] w-24 flex-shrink-0">文件夹总大小</span>
+                                    <span className="text-sm text-[#666666] w-24 flex-shrink-0">{t('propertiesDialog.multiple.folderTotal')}</span>
                                     {isCalculating ? (
-                                        <span className="text-sm text-[#333333]">计算中...</span>
+                                        <span className="text-sm text-[#333333]">{t('propertiesDialog.calculating')}</span>
                                     ) : multipleFolderCalculated ? (
                                         <>
                                             <button
                                                 type="button"
                                                 onClick={handleRefreshFolderTotal}
                                                 className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
-                                                title="点击重新计算文件夹递归总大小"
+                                                title={t('propertiesDialog.multiple.recalcFolderTotal')}
                                             >
                                                 {formatSize(subSize)}{refreshingFolderTotal ? '...' : ''}
                                             </button>
-                                            <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
+                                            <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.recursiveStats')}</span>
                                         </>
                                     ) : (
                                         <button
                                             onClick={handleCalcMultipleFolders}
                                             className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
-                                            title="点击递归统计选中文件夹的总大小"
+                                            title={t('propertiesDialog.multiple.calcSelectedFolders')}
                                         >
-                                            计算（{folderCount} 个文件夹）
+                                            {t('propertiesDialog.multiple.calcFolders', { count: folderCount })}
                                         </button>
                                     )}
                                 </div>
                             )}
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">权限</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">{t('propertiesDialog.permissions')}</span>
                                 <span className="text-sm font-mono text-[#333333]">
                                     {allSame ? (
                                         <>
@@ -626,7 +628,7 @@ function DialogProperties({
                                             )}
                                         </>
                                     ) : (
-                                        <span className="text-xs text-[#888888]">（不一致）</span>
+                                        <span className="text-xs text-[#888888]">{t('propertiesDialog.multiple.inconsistent')}</span>
                                     )}
                                 </span>
                                 <button
@@ -636,21 +638,21 @@ function DialogProperties({
                                         }
                                     }}
                                     className="ml-2 w-5 h-5 flex items-center justify-center rounded hover:bg-[#e0e0e0] text-[#888888] hover:text-[#4a90d9] transition-colors flex-shrink-0"
-                                    title="批量修改权限"
+                                    title={t('propertiesDialog.multiple.batchPermissions')}
                                 >
                                     ⚙️
                                 </button>
                             </div>
                             <div className="flex items-center border-t border-[#e0e0e0] pt-2">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0 font-medium">合计</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0 font-medium">{t('propertiesDialog.multiple.total')}</span>
                                 {isCalculating ? (
-                                    <span className="text-sm font-medium text-[#333333]">计算中...</span>
+                                    <span className="text-sm font-medium text-[#333333]">{t('propertiesDialog.calculating')}</span>
                                 ) : (
                                     <button
                                         type="button"
                                         onClick={handleRefreshMultiTotal}
                                         className="text-sm font-medium text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
-                                        title="点击重新计算文件总大小和文件夹递归总大小"
+                                        title={t('propertiesDialog.multiple.recalcAll')}
                                     >
                                         {formatSize(size + subSize)}
                                         {(refreshingFileTotal || refreshingFolderTotal) ? '...' : ''}
@@ -659,7 +661,7 @@ function DialogProperties({
                             </div>
                         </div>
                         <div className="flex gap-3 justify-end mt-5">
-                            <button onClick={onClose} className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors">确定</button>
+                            <button onClick={onClose} className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors">{t('propertiesDialog.confirm')}</button>
                         </div>
                     </div>
                 </div>
@@ -681,15 +683,15 @@ function DialogProperties({
             return lastSlash > 0 ? p.substring(0, lastSlash) : '/';
         });
         const allSameDir = dirPaths.every(d => d === dirPaths[0]);
-        const commonDir = allSameDir ? dirPaths[0] : '（多个不同目录）';
+        const commonDir = allSameDir ? dirPaths[0] : t('propertiesDialog.search.multipleDirs');
 
-        let typeStr = `已选 ${selectedFiles.length} 项`;
+        let typeStr = t('propertiesDialog.multiple.selected', { count: selectedFiles.length });
         if (fileCount > 0 && folderCount > 0) {
-            typeStr = `已选 ${selectedFiles.length} 项（📄 ${fileCount} 个文件，📁 ${folderCount} 个文件夹）`;
+            typeStr = t('propertiesDialog.multiple.selectedMixed', { count: selectedFiles.length, files: fileCount, folders: folderCount });
         } else if (fileCount > 0) {
-            typeStr = `已选 ${selectedFiles.length} 项（📄 ${fileCount} 个文件）`;
+            typeStr = t('propertiesDialog.multiple.selectedFilesOnly', { count: selectedFiles.length, files: fileCount });
         } else if (folderCount > 0) {
-            typeStr = `已选 ${selectedFiles.length} 项（📁 ${folderCount} 个文件夹）`;
+            typeStr = t('propertiesDialog.multiple.selectedFoldersOnly', { count: selectedFiles.length, folders: folderCount });
         }
 
         const hasFiles = fileCount > 0;
@@ -705,21 +707,21 @@ function DialogProperties({
                     }}
                 >
                     <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[460px] p-6 dialog-content select-none">
-                        <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none">🔍 属性</h3>
+                        <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none">{t('propertiesDialog.search.title')}</h3>
                         <div className="space-y-3">
                             <div className="flex items-start">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">类型</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">{t('propertiesDialog.type')}</span>
                                 <span className="text-sm text-[#333333] select-text">{typeStr}</span>
                             </div>
                             {hasFiles && (
                                 <div className="flex items-start">
-                                    <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">总大小</span>
+                                    <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">{t('propertiesDialog.search.totalSize')}</span>
                                     <span className="text-sm text-[#333333] select-text">{formatSize(totalSize)}</span>
-                                    <span className="text-xs text-[#888888] ml-2">（仅文件）</span>
+                                    <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.search.onlyFiles')}</span>
                                 </div>
                             )}
                             <div className="flex items-start border-t border-[#e0e0e0] pt-2">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">权限</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">{t('propertiesDialog.permissions')}</span>
                                 <span className="text-sm font-mono text-[#333333] select-text">
                                     {allSame ? (
                                         <>
@@ -731,7 +733,7 @@ function DialogProperties({
                                             )}
                                         </>
                                     ) : (
-                                        <span className="text-xs text-[#888888]">（不一致）</span>
+                                        <span className="text-xs text-[#888888]">{t('propertiesDialog.multiple.inconsistent')}</span>
                                     )}
                                 </span>
                                 <button
@@ -741,19 +743,19 @@ function DialogProperties({
                                         }
                                     }}
                                     className="ml-2 w-5 h-5 flex items-center justify-center rounded hover:bg-[#e0e0e0] text-[#888888] hover:text-[#4a90d9] transition-colors flex-shrink-0"
-                                    title="批量修改权限"
+                                    title={t('propertiesDialog.multiple.batchPermissions')}
                                 >
                                     ⚙️
                                 </button>
                             </div>
                             <div className="flex items-start">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">是否同目录</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">{t('propertiesDialog.search.sameDir')}</span>
                                 <span className="text-sm text-[#333333] select-text">
-                                    {allSameDir ? '✅ 是' : '❌ 否'}
+                                    {allSameDir ? t('propertiesDialog.search.yes') : t('propertiesDialog.search.no')}
                                 </span>
                             </div>
                             <div className="flex items-start">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">所属目录</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">{t('propertiesDialog.search.belongingDir')}</span>
                                 <div className="flex-1">
                                     <span
                                         className="text-sm text-[#333333] select-text break-all whitespace-pre-wrap"
@@ -764,11 +766,11 @@ function DialogProperties({
                                 </div>
                             </div>
                             {!allSameDir && (
-                                <div className="text-xs text-[#888888] select-none">（文件分布在多个不同目录）</div>
+                                <div className="text-xs text-[#888888] select-none">{t('propertiesDialog.search.multipleDirsNote')}</div>
                             )}
                         </div>
                         <div className="flex gap-3 justify-end mt-5">
-                            <button onClick={onClose} className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors">确定</button>
+                            <button onClick={onClose} className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors">{t('propertiesDialog.confirm')}</button>
                         </div>
                     </div>
                 </div>
@@ -781,13 +783,13 @@ function DialogProperties({
         const fileCount = searchResults.filter(f => !f.isDirectory).length;
         const folderCount = searchResults.filter(f => f.isDirectory).length;
 
-        let typeStr = `${searchResults.length} 项`;
+        let typeStr = t('propertiesDialog.multiple.selected', { count: searchResults.length });
         if (fileCount > 0 && folderCount > 0) {
-            typeStr = `${searchResults.length} 项（📄 ${fileCount} 个文件，📁 ${folderCount} 个文件夹）`;
+            typeStr = t('propertiesDialog.multiple.selectedMixed', { count: searchResults.length, files: fileCount, folders: folderCount });
         } else if (fileCount > 0) {
-            typeStr = `${searchResults.length} 项（📄 ${fileCount} 个文件）`;
+            typeStr = t('propertiesDialog.multiple.selectedFilesOnly', { count: searchResults.length, files: fileCount });
         } else if (folderCount > 0) {
-            typeStr = `${searchResults.length} 项（📁 ${folderCount} 个文件夹）`;
+            typeStr = t('propertiesDialog.multiple.selectedFoldersOnly', { count: searchResults.length, folders: folderCount });
         }
 
         return (
@@ -801,20 +803,20 @@ function DialogProperties({
                     }}
                 >
                     <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[440px] p-6 dialog-content select-none">
-                        <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none">🔍 属性</h3>
+                        <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none">{t('propertiesDialog.search.title')}</h3>
                         <div className="space-y-3">
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">类型</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">{t('propertiesDialog.type')}</span>
                                 <span className="text-sm text-[#333333]">{typeStr}</span>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">总大小</span>
+                                <span className="text-sm text-[#666666] w-24 flex-shrink-0">{t('propertiesDialog.search.totalSize')}</span>
                                 <span className="text-sm text-[#333333]">{formatSize(totalSize)}</span>
-                                <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
+                                <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.recursiveStats')}</span>
                             </div>
                         </div>
                         <div className="flex gap-3 justify-end mt-5">
-                            <button onClick={onClose} className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors">确定</button>
+                            <button onClick={onClose} className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors">{t('propertiesDialog.confirm')}</button>
                         </div>
                     </div>
                 </div>
@@ -845,65 +847,65 @@ function DialogProperties({
                     <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[440px] p-6 dialog-content select-none">
                         <h3 className="text-lg font-semibold text-[#333333] mb-4 select-none flex items-center gap-1.5">
                             <SoftwarePanelIcon className="w-4 h-4" />
-                            目录属性
+                            {t('propertiesDialog.blank.title')}
                         </h3>
                         <div className="space-y-3">
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-28 flex-shrink-0">位置</span>
+                                <span className="text-sm text-[#666666] w-28 flex-shrink-0">{t('propertiesDialog.location')}</span>
                                 <span className="text-sm text-[#333333] truncate select-text">{currentPath}</span>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-28 flex-shrink-0">文件</span>
-                                <span className="text-sm text-[#333333]">{fileCount} 个</span>
+                                <span className="text-sm text-[#666666] w-28 flex-shrink-0">{t('propertiesDialog.blank.files')}</span>
+                                <span className="text-sm text-[#333333]">{t('propertiesDialog.blank.countValue', { count: fileCount })}</span>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-28 flex-shrink-0">文件夹</span>
-                                <span className="text-sm text-[#333333]">{folderCount} 个</span>
+                                <span className="text-sm text-[#666666] w-28 flex-shrink-0">{t('propertiesDialog.blank.folders')}</span>
+                                <span className="text-sm text-[#333333]">{t('propertiesDialog.blank.countValue', { count: folderCount })}</span>
                             </div>
                             <div className="flex items-center">
-                                <span className="text-sm text-[#666666] w-28 flex-shrink-0">当前目录大小</span>
+                                <span className="text-sm text-[#666666] w-28 flex-shrink-0">{t('propertiesDialog.blank.currentDirSize')}</span>
                                 <span className="text-sm text-[#333333]">{formatSize(size)}</span>
-                                <span className="text-xs text-[#888888] ml-2">（仅当前目录文件）</span>
+                                <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.blank.onlyCurrent')}</span>
                             </div>
                             {hasSubDir && (
                                 <>
                                     <div className="flex items-center">
-                                        <span className="text-sm text-[#666666] w-28 flex-shrink-0">子目录大小</span>
+                                        <span className="text-sm text-[#666666] w-28 flex-shrink-0">{t('propertiesDialog.blank.subdirSize')}</span>
                                         {isCalculatingSub ? (
-                                            <span className="text-sm text-[#333333]">计算中...</span>
+                                            <span className="text-sm text-[#333333]">{t('propertiesDialog.calculating')}</span>
                                         ) : blankSubCalculated ? (
                                             <>
                                                 <span className="text-sm text-[#333333]">{formatSize(subSize)}</span>
-                                                <span className="text-xs text-[#888888] ml-2">（递归统计）</span>
+                                                <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.recursiveStats')}</span>
                                             </>
                                         ) : (
                                             <button
                                                 onClick={handleCalcBlankSub}
                                                 className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
-                                                title={`共 ${blankFolderPaths.length} 个子目录，点击递归统计`}
+                                                title={t('propertiesDialog.blank.subdirCountTitle', { count: blankFolderPaths.length })}
                                             >
-                                                计算（{blankFolderPaths.length} 个子目录）
+                                                {t('propertiesDialog.blank.calcSubdirs', { count: blankFolderPaths.length })}
                                             </button>
                                         )}
                                     </div>
                                     <div className="flex items-center border-t border-[#e0e0e0] pt-2">
-                                        <span className="text-sm text-[#666666] w-28 flex-shrink-0 font-medium">合计</span>
+                                        <span className="text-sm text-[#666666] w-28 flex-shrink-0 font-medium">{t('propertiesDialog.multiple.total')}</span>
                                         <span className="text-sm font-medium text-[#333333]">
-                                            {isCalculatingSub ? '计算中...' : formatSize(totalSize)}
+                                            {isCalculatingSub ? t('propertiesDialog.calculating') : formatSize(totalSize)}
                                         </span>
-                                        <span className="text-xs text-[#888888] ml-2">（当前目录 + 子目录）</span>
+                                        <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.blank.currentPlusSubdirs')}</span>
                                     </div>
                                 </>
                             )}
                             {!hasSubDir && (
                                 <div className="flex items-center border-t border-[#e0e0e0] pt-2">
-                                    <span className="text-sm text-[#666666] w-28 flex-shrink-0 font-medium">合计</span>
+                                    <span className="text-sm text-[#666666] w-28 flex-shrink-0 font-medium">{t('propertiesDialog.multiple.total')}</span>
                                     <span className="text-sm font-medium text-[#333333]">{formatSize(size)}</span>
                                 </div>
                             )}
                         </div>
                         <div className="flex gap-3 justify-end mt-5">
-                            <button onClick={onClose} className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors">确定</button>
+                            <button onClick={onClose} className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors">{t('propertiesDialog.confirm')}</button>
                         </div>
                     </div>
                 </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import i18n from '../../../i18n';
 
 const ACTIVE_RUN_STATUSES = new Set([
     'preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown',
@@ -32,7 +33,7 @@ export default function useRunList({ visible, userUuid, tab }) {
                 window.electronAPI.softwareRunList(userUuid),
                 window.electronAPI.runList ? window.electronAPI.runList(userUuid) : null,
             ]);
-            if (!res?.success) throw new Error(res?.error || '加载作业失败');
+            if (!res?.success) throw new Error(res?.error || i18n.t('softwareRunMisc.loadJobsFailed'));
             const records = res.records || [];
             const sessions = sessionRes?.success ? (sessionRes.runs || []) : [];
             const sessionBySource = new Map();
@@ -48,7 +49,7 @@ export default function useRunList({ visible, userUuid, tab }) {
                 sessionBySource.get(record.id) || sessionById.get(record.id) || null
             )));
         } catch (e) {
-            setError(e.message || '加载作业失败');
+            setError(e.message || i18n.t('softwareRunMisc.loadJobsFailed'));
         } finally {
             if (!silent) setLoading(false);
         }
@@ -63,8 +64,21 @@ export default function useRunList({ visible, userUuid, tab }) {
         if (!visible) return undefined;
         const timer = setInterval(() => {
             void load(true);
-        }, 3000);
+        }, 10000);
         return () => clearInterval(timer);
+    }, [visible, load]);
+
+    useEffect(() => {
+        if (!visible) return undefined;
+        let timer = null;
+        const unsubscribe = window.electronAPI?.onRunChanged?.(() => {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => { void load(true); }, 400);
+        });
+        return () => {
+            if (timer) clearTimeout(timer);
+            unsubscribe?.();
+        };
     }, [visible, load]);
 
     const visibleRuns = useMemo(() => {

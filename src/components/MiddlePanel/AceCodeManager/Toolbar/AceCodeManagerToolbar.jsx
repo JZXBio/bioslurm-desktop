@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/AceCodeManager/Toolbar/AceCodeManagerToolbar.jsx
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { FileSettingIcon } from '../../../icons/Server';
 import ToolbarTextBtn from './ToolbarTextBtn';
@@ -23,6 +24,7 @@ function AceCodeManagerToolbar({
     onGotoLine,
     onOpenShortcuts,
 }) {
+    const { t } = useTranslation();
     const [settingsOpen, setSettingsOpen] = useState(false);
     const btnRef = useRef(null);
     const panelRef = useRef(null);
@@ -111,10 +113,10 @@ function AceCodeManagerToolbar({
             >
                 {/* 左侧：标题 */}
                 <div className="flex items-center gap-2 text-sm text-[var(--cm-toolbar-text)] min-w-0 flex-shrink-0">
-                    <span>代码编辑器（ACE）</span>
+                    <span>{t('codeToolbarAce.titleAce')}</span>
                     {tabsCount > 0 && (
                         <span className="text-[var(--cm-toolbar-text-dim)] text-xs">
-                            · {tabsCount} 个文件
+                            · {t('codeToolbar.filesCount', { count: tabsCount })}
                         </span>
                     )}
                 </div>
@@ -122,33 +124,33 @@ function AceCodeManagerToolbar({
                 {/* 中间：功能按钮 */}
                 {showActionButtons ? (
                     <div className="flex items-center gap-0.5 flex-1 justify-center min-w-0 overflow-hidden">
-                        <ToolbarTextBtn label="保存" title="保存 (Ctrl+S)" onClick={onSave} />
-                        <ToolbarTextBtn label="全部保存" title="全部保存 (Ctrl+Shift+S)" onClick={onSaveAll} />
+                        <ToolbarTextBtn label={t('codeToolbar.save')} title={t('codeToolbar.saveTitle')} onClick={onSave} />
+                        <ToolbarTextBtn label={t('codeToolbar.saveAll')} title={t('codeToolbar.saveAllTitle')} onClick={onSaveAll} />
                         <ToolbarTextBtn
-                            label="刷新"
-                            title="重新加载当前文件"
+                            label={t('codeToolbar.refresh')}
+                            title={t('codeToolbar.refreshTitle')}
                             disabled={!hasFile}
                             onClick={onReload}
                         />
 
                         <div className="w-px h-4 bg-[var(--cm-border)] mx-1 flex-shrink-0 no-drag" />
 
-                        <ToolbarTextBtn label="搜索" title="查找 (Ctrl+F)" disabled={!hasFile} onClick={onFind} />
-                        <ToolbarTextBtn label="替换" title="替换 (Ctrl+H)" disabled={!hasFile} onClick={onReplace} />
-                        <ToolbarTextBtn label="跳转" title="跳转行 (Ctrl+G)" disabled={!hasFile} onClick={onGotoLine} />
+                        <ToolbarTextBtn label={t('codeToolbar.search')} title={t('codeToolbar.searchTitle')} disabled={!hasFile} onClick={onFind} />
+                        <ToolbarTextBtn label={t('codeToolbar.replace')} title={t('codeToolbar.replaceTitle')} disabled={!hasFile} onClick={onReplace} />
+                        <ToolbarTextBtn label={t('codeToolbar.goto')} title={t('codeToolbar.gotoTitle')} disabled={!hasFile} onClick={onGotoLine} />
 
                         <div className="w-px h-4 bg-[var(--cm-border)] mx-1 flex-shrink-0 no-drag" />
 
                         {/* 🔥 收起 / 展开全部 */}
                         <ToolbarTextBtn
-                            label="收起"
-                            title="收起全部折叠块"
+                            label={t('codeToolbar.collapse')}
+                            title={t('codeToolbar.collapseTitle')}
                             disabled={!hasFile}
                             onClick={handleFoldAll}
                         />
                         <ToolbarTextBtn
-                            label="展开"
-                            title="展开全部折叠块"
+                            label={t('codeToolbar.expand')}
+                            title={t('codeToolbar.expandTitle')}
                             disabled={!hasFile}
                             onClick={handleUnfoldAll}
                         />
@@ -171,7 +173,7 @@ function AceCodeManagerToolbar({
                                    hover:bg-[var(--cm-toolbar-btn-hover-bg)]
                                    transition-colors
                                    focus:outline-none focus-visible:outline-none"
-                        title="快捷键"
+                        title={t('codeToolbar.shortcuts')}
                     >
                         <KeyboardIcon className="w-4 h-4" />
                     </button>
@@ -185,7 +187,7 @@ function AceCodeManagerToolbar({
                                 ? 'bg-[var(--cm-accent)] text-white'
                                 : 'text-[var(--cm-toolbar-btn-text)] hover:text-[var(--cm-toolbar-btn-hover-text)] hover:bg-[var(--cm-toolbar-btn-hover-bg)]'
                         }`}
-                        title="设置"
+                        title={t('codeToolbar.settings')}
                     >
                         <FileSettingIcon className="w-4 h-4" />
                     </button>
@@ -197,7 +199,7 @@ function AceCodeManagerToolbar({
                                    text-[var(--cm-toolbar-btn-text)]
                                    hover:text-[var(--cm-toolbar-btn-hover-text)]
                                    transition-colors"
-                        title="最小化"
+                        title={t('codeToolbar.minimize')}
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
                             <rect width="10" height="1" y="4.5" />
@@ -211,7 +213,7 @@ function AceCodeManagerToolbar({
                                    text-[var(--cm-toolbar-btn-text)]
                                    hover:text-[var(--cm-toolbar-btn-hover-text)]
                                    transition-colors"
-                        title={isWindowMaximized ? '还原' : '最大化'}
+                        title={isWindowMaximized ? t('codeToolbar.restore') : t('codeToolbar.maximize')}
                     >
                         {isWindowMaximized ? (
                             <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
@@ -230,7 +232,7 @@ function AceCodeManagerToolbar({
                         className="w-6 h-6 flex items-center justify-center rounded
                                    hover:bg-red-600 text-[var(--cm-toolbar-btn-text)]
                                    hover:text-white transition-colors"
-                        title="关闭"
+                        title={t('codeToolbar.close')}
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none">
                             <line x1="1.5" y1="1.5" x2="8.5" y2="8.5" />

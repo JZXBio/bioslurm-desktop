@@ -1,5 +1,6 @@
 // src/components/Transfer/PanelBody.jsx
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 import FilePane from './FilePane';
 import TransferQueue from './TransferQueue';
 
@@ -67,6 +68,7 @@ function PanelBody({
     activeTaskCount,
     onCloseQueue,
 }) {
+    const { t } = useTranslation();
     const effectiveCollapsed = panesCollapsed && queueOpen;
 
     return (
@@ -81,11 +83,11 @@ function PanelBody({
                         >
                             <span className="text-sm">💻</span>
                             <span className="text-xs font-semibold text-gray-300">
-                                本地主机
+                                {t('transferFilePane.localHost')}
                             </span>
                             {localSelected.length > 0 && (
                                 <span className="text-xs text-[#4a90d9]">
-                                    已选 {localSelected.length} 项
+                                    {t('transferFilePane.selectedCount', { count: localSelected.length })}
                                 </span>
                             )}
                         </div>
@@ -119,7 +121,7 @@ function PanelBody({
                                 onDeleteRequest={onLocalDelete}
                                 renamingId={renamingLocalId}
                                 setRenamingId={setRenamingLocalId}
-                                transferLabel="上传 →"
+                                transferLabel={t('transferFilePane.upload')}
                                 transferDisabled={
                                     localSelected.length === 0 || !localPath
                                 }
@@ -142,12 +144,12 @@ function PanelBody({
                             <span className="text-sm">🖥️</span>
                             <span className="text-xs font-semibold text-gray-300">
                                 {server
-                                    ? `远程 (${server.username}@${server.host})`
-                                    : '远程主机'}
+                                    ? t('transferFilePane.remoteWithUser', { user: server.username, host: server.host })
+                                    : t('transferFilePane.remoteHost')}
                             </span>
                             {remoteSelected.length > 0 && (
                                 <span className="text-xs text-[#4a90d9]">
-                                    已选 {remoteSelected.length} 项
+                                    {t('transferFilePane.selectedCount', { count: remoteSelected.length })}
                                 </span>
                             )}
                         </div>
@@ -182,7 +184,7 @@ function PanelBody({
                                 onDeleteRequest={onRemoteDelete}
                                 renamingId={renamingRemoteId}
                                 setRenamingId={setRenamingRemoteId}
-                                transferLabel="← 下载"
+                                transferLabel={t('transferFilePane.download')}
                                 transferDisabled={
                                     remoteSelected.length === 0 || !sshConnected
                                 }
@@ -221,16 +223,16 @@ function PanelBody({
                                 </svg>
                             </span>
                             <span className="text-xs font-semibold text-gray-300">
-                                队列
+                                {t('transferFilePane.queue')}
                             </span>
                             {totalTaskCount > 0 && (
                                 <span className="text-xs text-gray-500">
-                                    共 {totalTaskCount} 项
+                                    {t('transferFilePane.totalItems', { count: totalTaskCount })}
                                 </span>
                             )}
                             {activeTaskCount > 0 && (
                                 <span className="text-xs text-blue-400">
-                                    {activeTaskCount} 中
+                                    {t('transferFilePane.activeCount', { count: activeTaskCount })}
                                 </span>
                             )}
                         </div>

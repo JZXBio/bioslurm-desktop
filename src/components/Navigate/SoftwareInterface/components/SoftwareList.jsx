@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { formatCompactDateTime } from '../../SoftwareBase/utils/time';
 import { ACTIVATION_LABELS, activationSubDetail, checkBadge, getHelpCommands } from '../utils/softwareMeta';
 
@@ -16,6 +17,7 @@ export default function SoftwareList({
     onContextMenu,
     onHelp,
 }) {
+    const { t } = useTranslation();
     return (
         <div className="flex-1 min-h-0 flex flex-col bg-white">
             <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden">
@@ -46,7 +48,7 @@ export default function SoftwareList({
                         })}
                     </div>
                     <div className="flex-1 min-h-0 overflow-y-auto">
-                        {records.length === 0 && <div className="p-2 text-[12px] text-[#999]">暂无软件接口</div>}
+                        {records.length === 0 && <div className="p-2 text-[12px] text-[#999]">{t('softwareInterfaceList.noInterfaces')}</div>}
                         {records.map((record) => {
                             const badge = checkBadge(record);
                             const detail = activationSubDetail(record);
@@ -58,12 +60,12 @@ export default function SoftwareList({
                                     onDoubleClick={() => onOpen?.('software', record)}
                                     onContextMenu={(event) => onContextMenu?.(event, record)}
                                     title={[
-                                        `命令：${record.name || '未填写'}`,
-                                        `版本：${record.version || '未知'}`,
-                                        `路径：${record.check_target || record.address || 'PATH'}`,
-                                        `环境：${detail || ACTIVATION_LABELS[record.activation_type] || '本地'}`,
-                                        `检测：${badge.label}${record.check_message ? ` · ${record.check_message}` : ''}`,
-                                        `备注：${record.note || '无'}`,
+                                        `${t('softwareInterfaceList.commandLabel')}${record.name || t('softwareInterfaceList.notFilled')}`,
+                                        `${t('softwareInterfaceList.versionLabel')}${record.version || t('softwareInterfaceList.unknown')}`,
+                                        `${t('softwareInterfaceList.pathLabel')}${record.check_target || record.address || 'PATH'}`,
+                                        `${t('softwareInterfaceList.envLabel')}${detail || ACTIVATION_LABELS[record.activation_type] || t('softwareInterfaceList.local')}`,
+                                        `${t('softwareInterfaceList.checkLabel')}${badge.label}${record.check_message ? ` · ${record.check_message}` : ''}`,
+                                        `${t('softwareInterfaceList.noteField')}${record.note || t('softwareInterfaceList.none')}`,
                                     ].join('\n')}
                                     style={{
                                         ...(selectedIds.includes(record.id) ? { backgroundColor: '#f3f8ff' } : {}),
@@ -72,39 +74,39 @@ export default function SoftwareList({
                                     className="relative flex items-center border-b border-[#f0f0f0] last:border-0 hover:bg-[#f5f9ff] cursor-pointer h-[37px]"
                                 >
                                     <div className="px-3 min-w-0" style={{ width: widths.name }}>
-                                        <span className="text-[13px] font-medium text-[#1a1a1a] truncate block">{record.name || '未命名'}</span>
+                                        <span className="text-[13px] font-medium text-[#1a1a1a] truncate block">{record.name || t('softwareInterfaceList.untitled')}</span>
                                     </div>
                                     <div className="px-3 min-w-0" style={{ width: widths.env }}>
                                         <span className="inline-block px-1.5 py-[1px] rounded border bg-[#eef5ff] text-[#3f7fbf] border-[#d6e6f7] text-[10px] whitespace-nowrap">
-                                            {ACTIVATION_LABELS[record.activation_type] || '本地'}
+                                            {ACTIVATION_LABELS[record.activation_type] || t('softwareInterfaceList.local')}
                                         </span>
                                     </div>
                                     <div className="px-3 min-w-0" style={{ width: widths.env_detail }}>
                                         <span className="text-[11px] text-[#666] truncate block" title={detail}>{detail}</span>
                                     </div>
                                     <div className="px-3 min-w-0 flex items-center gap-1" style={{ width: widths.version }}>
-                                        <span className="text-[11px] text-[#666] truncate flex-1 min-w-0">{record.version || '未知'}</span>
+                                        <span className="text-[11px] text-[#666] truncate flex-1 min-w-0">{record.version || t('softwareInterfaceList.unknown')}</span>
                                         {getHelpCommands(record).length > 0 && (
                                             <button
                                                 type="button"
                                                 onClick={(event) => { event.stopPropagation(); onHelp?.(record); }}
                                                 className="shrink-0 px-1 py-[1px] rounded border border-[#d0d0d0] text-[10px] text-[#666] hover:border-[#4a90d9] hover:text-[#4a90d9]"
-                                            >帮助</button>
+                                            >{t('softwareInterfaceList.help')}</button>
                                         )}
                                     </div>
                                     <div className="px-3 min-w-0" style={{ width: widths.target }}>
-                                        <span className="text-[11px] text-[#666] font-mono truncate block">{record.check_target || record.address || 'PATH 中查找'}</span>
+                                        <span className="text-[11px] text-[#666] font-mono truncate block">{record.check_target || record.address || t('softwareInterfaceList.pathLookup')}</span>
                                     </div>
                                     <div className="px-3 min-w-0" style={{ width: widths.check }}>
                                         <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] ${badge.cls}`}>{badge.label}</span>
                                     </div>
                                     <div className="px-3 min-w-0" style={{ width: widths.time }}>
                                         <span className="text-[11px] text-[#888] font-mono truncate block">
-                                            {record.last_checked_at ? formatCompactDateTime(record.last_checked_at) : '未检测'}
+                                            {record.last_checked_at ? formatCompactDateTime(record.last_checked_at) : t('softwareInterfaceList.notChecked')}
                                         </span>
                                     </div>
                                     <div className="px-3 min-w-0" style={{ width: widths.note }}>
-                                        <span className="text-[11px] text-[#999] truncate block" title={record.note || ''}>{record.note || '无备注'}</span>
+                                        <span className="text-[11px] text-[#999] truncate block" title={record.note || ''}>{record.note || t('softwareInterfaceList.noNote')}</span>
                                     </div>
                                 </div>
                             );

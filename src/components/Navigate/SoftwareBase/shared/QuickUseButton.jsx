@@ -1,3 +1,4 @@
+import i18n from '../../../../i18n';
 // src/components/Navigate/softwareBase/shared/QuickUseButton.jsx
 
 /**
@@ -21,7 +22,7 @@ export default function QuickUseButton({ active = false, onClick, title, size = 
                     : 'text-[#bbbbbb] hover:text-[#e8a33d]'
             } ${className}`}
             style={{ width: size + 8, height: size + 8 }}
-            title={title || (active ? '从快速使用移除' : '加入快速使用')}
+            title={title || (active ? i18n.t('finalUi.removeQuick') : i18n.t('finalUi.addQuick'))}
         >
             <svg
                 viewBox="0 0 24 24"

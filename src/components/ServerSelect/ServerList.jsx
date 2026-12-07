@@ -1,5 +1,6 @@
 // src/components/ServerSelect/ServerList.jsx
 import { useEffect, useRef, useMemo, forwardRef, useImperativeHandle } from 'react';
+import { useTranslation } from 'react-i18next';
 import useServerStore from '../../store/serverStore';
 
 const ServerList = forwardRef(function ServerList({ 
@@ -11,6 +12,7 @@ const ServerList = forwardRef(function ServerList({
     onScrollSave,
     onScrollRestore,
 }, ref) {
+    const { t } = useTranslation();
     const { servers, selectedId, selectServer, lastConnectedId: storedLastConnectedId } = useServerStore();
     const listRef = useRef(null);
     const targetItemRef = useRef(null);
@@ -182,10 +184,10 @@ const ServerList = forwardRef(function ServerList({
             const now = new Date();
             const diff = Math.floor((now - date) / 1000);
             
-            if (diff < 60) return '刚刚';
-            if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`;
-            if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`;
-            if (diff < 604800) return `${Math.floor(diff / 86400)}天前`;
+            if (diff < 60) return t('serverSelect.ago.justNow');
+            if (diff < 3600) return t('serverSelect.ago.minutes', { count: Math.floor(diff / 60) });
+            if (diff < 86400) return t('serverSelect.ago.hours', { count: Math.floor(diff / 3600) });
+            if (diff < 604800) return t('serverSelect.ago.days', { count: Math.floor(diff / 86400) });
             return date.toLocaleDateString('zh-CN');
         } catch {
             return '';
@@ -199,15 +201,15 @@ const ServerList = forwardRef(function ServerList({
     return (
         <div className="h-full bg-[#252526] border-r border-[#2d2d2d] flex flex-col overflow-hidden">
             <div className="px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-[#2d2d2d] flex-shrink-0">
-                站点列表
+                {t('serverSelect.list.title')}
             </div>
 
             <div ref={listRef} className="flex-1 overflow-y-auto py-1 scrollbar-thin scrollbar-thumb-[#4a4a4a] scrollbar-track-transparent hover:scrollbar-thumb-[#5a5a5a]">
                 {servers.length === 0 ? (
                     <div className="px-3 py-4 text-sm text-gray-500 text-center">
-                        暂无站点
+                        {t('serverSelect.list.empty')}
                         <br />
-                        <span className="text-xs">点击下方「新站点」添加</span>
+                        <span className="text-xs">{t('serverSelect.list.emptyHint')}</span>
                     </div>
                 ) : (
                     servers.map((server) => {
@@ -226,7 +228,7 @@ const ServerList = forwardRef(function ServerList({
                                         : 'text-gray-300'
                                 } ${isConnecting ? 'border-l-2 border-orange-400' : ''} ${isConnected ? 'border-l-2 border-green-500' : ''} ${
                                     isTargetServer ? 'border-l-2 border-blue-500' : ''
-                                }`}
+                                } ${(isConnecting || isConnected || isTargetServer) ? 'ml-px' : ''}`}
                                 onClick={() => {
                                     selectServer(server.id);
                                     hasSelectedRef.current = true;
@@ -243,23 +245,23 @@ const ServerList = forwardRef(function ServerList({
                                     <div className="flex items-center gap-2 flex-shrink-0 ml-2">
                                         {isConnecting && (
                                             <span className="text-xs text-orange-300">
-                                                ● 连接中
+                                                {t('serverSelect.list.connecting')}
                                             </span>
                                         )}
                                         {isConnected && (
                                             <span className="text-xs text-green-400">
-                                                ● 已连接
+                                                {t('serverSelect.list.connected')}
                                             </span>
                                         )}
                                         {isTargetServer && (
                                             <span className="text-xs text-blue-400 bg-blue-500/20 px-1.5 py-0.5 rounded">
-                                                上次
+                                                {t('serverSelect.list.lastUsed')}
                                             </span>
                                         )}
                                     </div>
                                 </div>
                                 <div className="text-xs truncate pl-6 flex items-center gap-2">
-                                    <span className="text-gray-400">{server.host || '未配置主机'}</span>
+                                    <span className="text-gray-400">{server.host || t('serverSelect.list.noHost')}</span>
                                     {lastTime && isTargetServer && (
                                         <span className="text-blue-300/60 text-[10px]">
                                             · {lastTime}
@@ -277,7 +279,7 @@ const ServerList = forwardRef(function ServerList({
                     onClick={onAdd}
                     className="w-full text-left px-3 py-1.5 text-sm text-blue-400 hover:bg-[#2d2d2d] rounded transition-colors"
                 >
-                    ➕ 新站点
+                    {t('serverSelect.list.newSite')}
                 </button>
                 <button
                     onClick={onDuplicate}
@@ -288,7 +290,7 @@ const ServerList = forwardRef(function ServerList({
                             : 'text-gray-600 cursor-not-allowed'
                     }`}
                 >
-                    📋 复制
+                    {t('serverSelect.list.copy')}
                 </button>
                 <button
                     onClick={onDelete}
@@ -299,7 +301,7 @@ const ServerList = forwardRef(function ServerList({
                             : 'text-gray-600 cursor-not-allowed'
                     }`}
                 >
-                    🗑️ 删除
+                    {t('serverSelect.list.delete')}
                 </button>
                 <div className="h-18 flex-shrink-0" />               
             </div>

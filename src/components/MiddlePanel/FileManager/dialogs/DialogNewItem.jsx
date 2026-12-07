@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/FileManager/dialogs/DialogNewItem.jsx
 import { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DialogPortal } from './DialogPortal';
 
 function DialogNewItem({
@@ -10,8 +11,10 @@ function DialogNewItem({
     onCancel,
     existingNames,
 }) {
+    const { t } = useTranslation();
     const [name, setName] = useState('');
     const [error, setError] = useState('');
+    const [errorIsSuccess, setErrorIsSuccess] = useState(false);
     const inputRef = useRef(null);
     const isMountedRef = useRef(true);
     const confirmTimerRef = useRef(null);
@@ -28,9 +31,10 @@ function DialogNewItem({
 
     useEffect(() => {
         if (isOpen) {
-            const defaultName = type === 'folder' ? '新建文件夹' : '新建文件';
+            const defaultName = type === 'folder' ? t('newItemDialog.defaultFolder') : t('newItemDialog.defaultFile');
             setName(defaultName);
             setError('');
+            setErrorIsSuccess(false);
             setTimeout(() => {
                 checkNameExists(defaultName);
             }, 100);
@@ -51,6 +55,7 @@ function DialogNewItem({
     };
 
     const checkNameExists = (value) => {
+        setErrorIsSuccess(false);
         if (!value || value.trim() === '') {
             setError('');
             return false;
@@ -59,18 +64,18 @@ function DialogNewItem({
         const trimmed = value.trim();
 
         if (trimmed.includes('/')) {
-            setError('名称不能包含 "/"');
+            setError(t('newItemDialog.nameSlashOnly', { char: '/' }));
             return true;
         }
         if (trimmed.includes('\\')) {
-            setError('名称不能包含 "\\"');
+            setError(t('newItemDialog.nameSlashOnly', { char: '\\' }));
             return true;
         }
 
         const list = getExistingList();
         const exists = list.some(name => name === trimmed);
         if (exists) {
-            setError(`"${trimmed}" 已存在`);
+            setError(t('newItemDialog.nameExists', { name: trimmed }));
         } else {
             setError('');
         }
@@ -80,6 +85,7 @@ function DialogNewItem({
     const handleChange = (e) => {
         const value = e.target.value;
         setName(value);
+        setErrorIsSuccess(false);
 
         if (!value || value.trim() === '') {
             setError('');
@@ -135,18 +141,19 @@ function DialogNewItem({
     };
 
     const handleConfirm = () => {
+        setErrorIsSuccess(false);
         if (!name || !name.trim()) {
-            setError('名称不能为空');
+            setError(t('newItemDialog.nameRequired'));
             return;
         }
         const trimmed = name.trim();
         if (trimmed.includes('/') || trimmed.includes('\\')) {
-            setError('名称不能包含 "/" 或 "\\"');
+            setError(t('newItemDialog.nameSlash'));
             return;
         }
 
         if (isNameExists(trimmed)) {
-            setError(`"${trimmed}" 已存在，请使用「新建(自动防重名)」按钮`);
+            setError(t('newItemDialog.nameExistsAuto', { name: trimmed }));
             return;
         }
 
@@ -155,13 +162,14 @@ function DialogNewItem({
     };
 
     const handleAutoRenameConfirm = () => {
+        setErrorIsSuccess(false);
         if (!name || !name.trim()) {
-            setError('名称不能为空');
+            setError(t('newItemDialog.nameRequired'));
             return;
         }
         const trimmed = name.trim();
         if (trimmed.includes('/') || trimmed.includes('\\')) {
-            setError('名称不能包含 "/" 或 "\\"');
+            setError(t('newItemDialog.nameSlash'));
             return;
         }
 
@@ -172,12 +180,12 @@ function DialogNewItem({
             console.log('🔄 防重名: 原始名称=', trimmed, '生成名称=', finalName);
 
             if (!finalName) {
-                setError('生成名称失败');
+                setError(t('newItemDialog.autoRenameFailed'));
                 return;
             }
 
             setName(finalName);
-            setError(`已自动重命名为: ${finalName}`);
+            setError(t('newItemDialog.autoRenameSuccess', { name: finalName })); setErrorIsSuccess(true);
 
             if (confirmTimerRef.current) {
                 clearTimeout(confirmTimerRef.current);
@@ -206,15 +214,15 @@ function DialogNewItem({
 
     if (!isOpen) return null;
 
-    const typeLabel = type === 'folder' ? '文件夹' : '文件';
+    const typeLabel = type === 'folder' ? t('newItemDialog.typeFolder') : t('newItemDialog.typeFile');
     const typeEmoji = type === 'folder' ? '📁' : '📄';
     const hasName = name && name.trim();
 
     const list = getExistingList();
     const count = list.length;
 
-    const isSuccess = error && error.includes('已自动重命名');
-    const isWarning = error && !isSuccess;
+    const isSuccess = errorIsSuccess && !!error;
+    const isWarning = !!error && !isSuccess;
 
     return (
         <DialogPortal>
@@ -232,12 +240,12 @@ function DialogNewItem({
             >
                 <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[420px] p-6 dialog-content select-none">
                     <h3 className="text-lg font-semibold text-[#333333] mb-2 select-none">
-                        {typeEmoji} 新建{typeLabel}
+                        {typeEmoji} {type === 'folder' ? t('newItemDialog.titleFolder') : t('newItemDialog.titleFile')}
                     </h3>
                     <p className="text-sm text-[#888888] mb-4 select-none">
-                        在 <span className="text-[#555555]">{currentPath}</span> 中创建
+                        {t('newItemDialog.createIn', { path: currentPath })}
                         <span className="text-xs text-[#999999] ml-2">
-                            (现有 {count} 项)
+                            {t('newItemDialog.existingCount', { count })}
                         </span>
                     </p>
 
@@ -253,7 +261,7 @@ function DialogNewItem({
                         onChange={handleChange}
                         onKeyDown={handleKeyDown}
                         onContextMenu={(e) => e.stopPropagation()}
-                        placeholder={`输入${typeLabel}名称`}
+                        placeholder={t('newItemDialog.placeholder', { type: typeLabel })}
                         spellCheck={false}
                     />
 
@@ -273,7 +281,7 @@ function DialogNewItem({
                             onClick={onCancel}
                             className="px-4 py-2 bg-[#e8e8e8] hover:bg-[#d8d8d8] text-[#555555] rounded text-sm transition-colors select-none"
                         >
-                            取消
+                            {t('common.cancel')}
                         </button>
                         <button
                             onClick={handleConfirm}
@@ -284,7 +292,7 @@ function DialogNewItem({
                                     : 'bg-[#4a90d9] hover:bg-[#3a7bc8] text-white'
                             }`}
                         >
-                            创建
+                            {t('newItemDialog.create')}
                         </button>
                         <button
                             onClick={handleAutoRenameConfirm}
@@ -294,9 +302,9 @@ function DialogNewItem({
                                     ? 'bg-[#e8e8e8] text-[#bbbbbb] cursor-not-allowed'
                                     : 'bg-[#4a90d9] hover:bg-[#3a7bc8] text-white'
                             }`}
-                            title={hasName ? '如果名称已存在则自动添加时间戳' : '请输入名称'}
+                            title={hasName ? t('newItemDialog.autoRenameTitle') : t('newItemDialog.autoRenameDisabled')}
                         >
-                            🕐 新建(自动防重名)
+                            {t('newItemDialog.autoRenameButton')}
                         </button>
                     </div>
                 </div>

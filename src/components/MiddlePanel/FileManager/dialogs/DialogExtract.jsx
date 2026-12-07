@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/FileManager/dialogs/DialogExtract.jsx
 import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DialogPortal } from './DialogPortal';
 
 const getBaseName = (filename) => {
@@ -32,11 +33,12 @@ const getExtension = (filename) => {
 
 const getFormatDisplay = (filename) => {
     const ext = getExtension(filename);
-    if (!ext) return '未知';
+    if (!ext) return '';
     return ext.slice(1).toLowerCase();
 };
 
 function DialogExtract({ isOpen, file, currentPath, onConfirm, onCancel }) {
+    const { t } = useTranslation();
     const [folderName, setFolderName] = useState('');
     const [conflictAction, setConflictAction] = useState('overwrite');
     const [hasConflict, setHasConflict] = useState(false);
@@ -82,17 +84,17 @@ function DialogExtract({ isOpen, file, currentPath, onConfirm, onCancel }) {
 
     const fullPath = currentPath === '/' ? `/${folderName}` : `${currentPath}/${folderName}`;
     const fileName = file.name;
-    const fileSize = file.size ? (file.size / 1024 / 1024).toFixed(1) + ' MB' : '未知';
-    const formatDisplay = getFormatDisplay(fileName);
+    const fileSize = file.size ? (file.size / 1024 / 1024).toFixed(1) + ' MB' : t('fileDialogs.extract.unknown');
+    const formatDisplay = getFormatDisplay(fileName) || t('fileDialogs.extract.unknown');
 
     const handleConfirm = () => {
         if (!folderName || folderName.trim() === '') {
-            setError('请输入文件夹名称');
+            setError(t('fileDialogs.extract.errorName'));
             return;
         }
         const trimmed = folderName.trim();
         if (trimmed.includes('/') || trimmed.includes('\\')) {
-            setError('文件夹名称不能包含 "/" 或 "\\"');
+            setError(t('fileDialogs.extract.errorSlash'));
             return;
         }
         setError('');
@@ -118,18 +120,18 @@ function DialogExtract({ isOpen, file, currentPath, onConfirm, onCancel }) {
                     <div className="flex items-center gap-3 mb-4">
                         <span className="text-2xl">📂</span>
                         <div>
-                            <h3 className="text-lg font-semibold text-[#333333]">解压</h3>
+                            <h3 className="text-lg font-semibold text-[#333333]">{t('fileDialogs.extract.title')}</h3>
                             <p className="text-sm text-[#888888] truncate max-w-[360px]">{fileName}</p>
                         </div>
                     </div>
 
                     <div className="bg-[#e8e8e8] rounded p-2 text-xs text-[#666666] flex gap-4 mb-4">
-                        <span>📄 大小: {fileSize}</span>
-                        <span>📦 格式: {formatDisplay}</span>
+                        <span>{t('fileDialogs.extract.size', { size: fileSize })}</span>
+                        <span>{t('fileDialogs.extract.format', { format: formatDisplay })}</span>
                     </div>
 
                     <div className="mb-3">
-                        <label className="block text-sm text-[#666666] mb-1">解压到</label>
+                        <label className="block text-sm text-[#666666] mb-1">{t('fileDialogs.extract.extractTo')}</label>
                         <div className="flex items-center bg-[#e8e8e8] rounded px-3 py-2 text-sm text-[#666666]">
                             <span className="truncate">{currentPath}</span>
                             <span className="mx-1 text-[#999999]">/</span>
@@ -144,16 +146,16 @@ function DialogExtract({ isOpen, file, currentPath, onConfirm, onCancel }) {
                                     if (error) setError('');
                                 }}
                                 onContextMenu={(e) => e.stopPropagation()}
-                                placeholder="输入文件夹名"
+                                placeholder={t('fileDialogs.extract.placeholder')}
                                 autoFocus
                                 spellCheck={false}
                             />
                         </div>
                         {checking && (
-                            <div className="text-xs text-blue-500 mt-1">⏳ 检查中...</div>
+                            <div className="text-xs text-blue-500 mt-1">{t('fileDialogs.extract.checking')}</div>
                         )}
                         {hasConflict && !checking && (
-                            <div className="text-xs text-red-500 mt-1">⚠️ 目标文件夹已存在</div>
+                            <div className="text-xs text-red-500 mt-1">{t('fileDialogs.extract.exists')}</div>
                         )}
                         {error && (
                             <div className="text-xs text-red-500 mt-1 flex items-center gap-1">
@@ -165,7 +167,7 @@ function DialogExtract({ isOpen, file, currentPath, onConfirm, onCancel }) {
 
                     {hasConflict && !checking && (
                         <div className="bg-red-50 border border-red-200 rounded p-3 mb-4">
-                            <p className="text-sm text-red-600 font-medium mb-2">⚠️ 目标文件夹已存在</p>
+                            <p className="text-sm text-red-600 font-medium mb-2">{t('fileDialogs.extract.exists')}</p>
                             <div className="space-y-1.5">
                                 <label className="flex items-center gap-2 cursor-pointer hover:bg-red-100/50 rounded px-2 py-1 transition-colors">
                                     <input
@@ -174,8 +176,8 @@ function DialogExtract({ isOpen, file, currentPath, onConfirm, onCancel }) {
                                         onChange={() => setConflictAction('overwrite')}
                                         className="accent-red-500 cursor-pointer"
                                     />
-                                    <span className="text-sm text-[#333333]">🔄 覆盖解压</span>
-                                    <span className="text-xs text-[#888888]">替换同名文件，保留其他文件</span>
+                                    <span className="text-sm text-[#333333]">{t('fileDialogs.extract.overwrite')}</span>
+                                    <span className="text-xs text-[#888888]">{t('fileDialogs.extract.overwriteDesc')}</span>
                                 </label>
                                 <label className="flex items-center gap-2 cursor-pointer hover:bg-red-100/50 rounded px-2 py-1 transition-colors">
                                     <input
@@ -184,8 +186,8 @@ function DialogExtract({ isOpen, file, currentPath, onConfirm, onCancel }) {
                                         onChange={() => setConflictAction('rename')}
                                         className="accent-blue-500 cursor-pointer"
                                     />
-                                    <span className="text-sm text-[#333333]">📝 自动重命名</span>
-                                    <span className="text-xs text-[#888888]">生成新文件夹名（如 folder_1）</span>
+                                    <span className="text-sm text-[#333333]">{t('fileDialogs.extract.autoRename')}</span>
+                                    <span className="text-xs text-[#888888]">{t('fileDialogs.extract.autoRenameDesc')}</span>
                                 </label>
                                 <label className="flex items-center gap-2 cursor-pointer hover:bg-red-100/50 rounded px-2 py-1 transition-colors">
                                     <input
@@ -194,15 +196,15 @@ function DialogExtract({ isOpen, file, currentPath, onConfirm, onCancel }) {
                                         onChange={() => setConflictAction('skip')}
                                         className="accent-gray-500 cursor-pointer"
                                     />
-                                    <span className="text-sm text-[#333333]">⏭️ 跳过</span>
-                                    <span className="text-xs text-[#888888]">跳过此压缩包，不解压</span>
+                                    <span className="text-sm text-[#333333]">{t('fileDialogs.extract.skip')}</span>
+                                    <span className="text-xs text-[#888888]">{t('fileDialogs.extract.skipDesc')}</span>
                                 </label>
                             </div>
                         </div>
                     )}
 
                     <div className="text-xs text-[#888888] bg-[#f0f0f0] rounded p-2 mb-4">
-                        📍 完整路径: <span className="text-[#333333] font-mono">{fullPath}</span>
+                        {t('fileDialogs.extract.fullPath')} <span className="text-[#333333] font-mono">{fullPath}</span>
                     </div>
 
                     <div className="flex gap-3 justify-end">
@@ -210,7 +212,7 @@ function DialogExtract({ isOpen, file, currentPath, onConfirm, onCancel }) {
                             onClick={onCancel}
                             className="px-4 py-2 bg-[#e8e8e8] hover:bg-[#d8d8d8] text-[#555555] rounded text-sm transition-colors"
                         >
-                            取消
+                            {t('common.cancel')}
                         </button>
                         <button
                             onClick={handleConfirm}
@@ -220,7 +222,7 @@ function DialogExtract({ isOpen, file, currentPath, onConfirm, onCancel }) {
                                     : 'bg-[#4a90d9] hover:bg-[#3a7bc8] text-white'
                             }`}
                         >
-                            {hasConflict && conflictAction === 'skip' ? '⏭️ 跳过' : '📂 解压'}
+                            {hasConflict && conflictAction === 'skip' ? t('fileDialogs.extract.skip') : `📂 ${t('fileDialogs.extract.title')}`}
                         </button>
                     </div>
                 </div>

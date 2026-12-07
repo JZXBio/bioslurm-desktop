@@ -1,5 +1,6 @@
 // src/components/ServerSelect/ServerManager.jsx
 import { useState, useRef, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useServerStore from '../../store/serverStore';
 import ServerList from './ServerList';
@@ -19,6 +20,7 @@ function ServerManager({
     quickStartConnecting = false,
     connectionOverlayVisible = true,
 }) {
+    const { t } = useTranslation();
     const { servers, selectedId, addServer, deleteServer, duplicateServer, selectServer } = useServerStore();
     const [leftWidth, setLeftWidth] = useState(240);
     const [isDragging, setIsDragging] = useState(false);
@@ -60,7 +62,7 @@ function ServerManager({
 
     const handleAdd = () => {
         addServer({
-            name: '新站点',
+            name: t('serverSelectExtra.newSiteName'),
             host: '',
             port: 22,
             username: '',
@@ -190,7 +192,7 @@ function ServerManager({
             }
 
             if (!result || !result.success) {
-                const errorMsg = result?.message || '连接失败，请检查服务器信息';
+                const errorMsg = result?.message || t('serverSelectExtra.connectionFailed');
                 setConnectionError(errorMsg);
                 setConnectionStatus('error');
                 abortControllerRef.current = null;
@@ -199,7 +201,7 @@ function ServerManager({
             }
 
             if (!result.userReady) {
-                const errorMsg = result?.error || '无法获取用户信息，请检查服务器配置';
+                const errorMsg = result?.error || t('serverSelectExtra.userInfoFailed');
                 setConnectionError(errorMsg);
                 setConnectionStatus('error');
                 abortControllerRef.current = null;
@@ -224,7 +226,7 @@ function ServerManager({
             }
 
             console.error('❌ 连接异常:', error);
-            let errorMsg = error.message || '未知错误';
+            let errorMsg = error.message || t('serverSelectExtra.unknownError');
             const match = errorMsg.match(/Error invoking remote method 'ssh:connect': Error: (.+)$/);
             if (match) {
                 errorMsg = match[1];
@@ -403,15 +405,15 @@ function ServerManager({
                 <div>
                     <h2 className="text-lg font-semibold text-gray-300 flex items-center gap-2">
                         <ConnectionIcon className="w-5 h-3" />
-                        选择服务器
+                        {t('editorCommon.chooseServer')}
                     </h2>
-                    <p className="text-sm text-gray-500">配置并连接到远程 SSH 服务器</p>
+                    <p className="text-sm text-gray-500">{t('serverSelect.manager.desc')}</p>
                 </div>
                 <button
                     onClick={handleCancelConnection}
                     className="px-3 py-1 text-sm text-gray-400 hover:text-white hover:bg-[#3d3d3d] rounded transition-colors"
                 >
-                    ✕ 隐藏该视图，显示服务器内容
+                    {t('serverSelect.manager.hideView')}
                 </button>
             </div>
 
@@ -467,8 +469,8 @@ function ServerManager({
 
             {showConfirm && (
                 <ConfirmDialog
-                    title="切换服务器"
-                    message={`当前已连接到 "${connectedServer?.name}" (${connectedServer?.host})，确定要断开并连接新服务器吗？`}
+                    title={t('serverSelect.manager.switchTitle')}
+                    message={t('serverSelect.manager.switchMessage', { name: connectedServer?.name, host: connectedServer?.host })}
                     onConfirm={handleConfirmConnect}
                     onCancel={handleCancelConnect}
                 />
@@ -476,8 +478,8 @@ function ServerManager({
 
             {showDeleteConfirm && deleteTarget && (
                 <ConfirmDialog
-                    title="确认删除"
-                    message={`确定要删除站点 "${deleteTarget.name}" (${deleteTarget.host}) 吗？此操作不可恢复！`}
+                    title={t('serverSelect.manager.deleteTitle')}
+                    message={t('serverSelect.manager.deleteMessage', { name: deleteTarget.name, host: deleteTarget.host })}
                     onConfirm={handleDeleteConfirm}
                     onCancel={handleDeleteCancel}
                 />

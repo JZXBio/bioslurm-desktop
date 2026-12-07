@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/OverlayExecutor.jsx
 import { useEffect, useRef, useState } from 'react';
+import i18n from '../../../../../../i18n';
 
 export default function OverlayExecutor({
     anchor,
@@ -88,7 +89,7 @@ export default function OverlayExecutor({
             onClick={(e) => e.stopPropagation()}
         >
             <div className="flex items-center gap-1">
-                <span className="text-[11px] text-gray-600 shrink-0">版本要求：</span>
+                <span className="text-[11px] text-gray-600 shrink-0">{i18n.t('commandEditorComponents.versionReq')}</span>
                 <button
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => setMode('any')}
@@ -98,7 +99,7 @@ export default function OverlayExecutor({
                             : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
                     }`}
                 >
-                    无要求
+                    {i18n.t('commandEditorComponents.noRequirement')}
                 </button>
                 <button
                     onMouseDown={(e) => e.preventDefault()}
@@ -109,7 +110,7 @@ export default function OverlayExecutor({
                             : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
                     }`}
                 >
-                    特定版本
+                    {i18n.t('commandEditorComponents.specificVersion')}
                 </button>
                 <span className="flex-1" />
                 <button
@@ -117,7 +118,7 @@ export default function OverlayExecutor({
                     onClick={commitAndClose}
                     className="w-5 h-5 flex items-center justify-center rounded
                                bg-gray-200 hover:bg-gray-300 text-gray-600 text-[10px] font-bold shrink-0"
-                    title="关闭（保存）"
+                    title={i18n.t('commandEditorComponents.closeSave')}
                 >
                     ✕
                 </button>
@@ -143,7 +144,7 @@ export default function OverlayExecutor({
                             next.value !== (current.value || '');
                         if (changed) onUpdateVersionRequirement?.(tag.id, next);
                     }}
-                    placeholder="如：>=1.10、1.9.*、1.8"
+                    placeholder={i18n.t('commandEditorComponents.versionExample')}
                     className="border border-[#006699] rounded px-1.5 py-0.5 text-[11px]
                                text-[#006699] bg-white focus:outline-none font-mono"
                     style={{ width: 220 }}
@@ -155,9 +156,9 @@ export default function OverlayExecutor({
                 onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
                 onClick={handleRemove}
                 className="self-start px-2 py-0.5 rounded bg-red-500 hover:bg-red-600 text-white text-[10px] font-medium shrink-0"
-                title="删除此主命令标记（不影响文字内容）"
+                title={i18n.t('commandEditorComponents.deleteMainMark')}
             >
-                删除主命令
+                {i18n.t('commandEditorComponents.deleteMainCommand')}
             </button>
         </div>
     );

@@ -1,5 +1,6 @@
 // src/components/Navigate/SoftwareInterface/Workspace.jsx
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { createPortal } from 'react-dom';
 import { formatRelativeTime } from '../SoftwareBase/utils/time';
@@ -73,6 +74,7 @@ function saveInterfaceHistory(items) {
 }
 
 export default function SoftwareInterfaceWorkspace({ connected = false }) {
+    const { t } = useTranslation();
     const userUuid = (() => {
         try { return localStorage.getItem('bioslurm_user_uuid') || ''; } catch { return ''; }
     })();
@@ -147,6 +149,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const [registerMinimized, setRegisterMinimized] = useState(false);
     const [editorMaximized, setEditorMaximized] = useState(false);
     const [editorShell, setEditorShell] = useState({ x: 120, y: 70, w: 640, h: 600 });
+    const editorShellRef = useRef(null);
     const [editorAutoHeight, setEditorAutoHeight] = useState(true);
     const [editorNeedsScroll, setEditorNeedsScroll] = useState(false);
     const editorShellInitRef = useRef(false);
@@ -399,20 +402,20 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const deepEnvironments = [
-        { key: 'system', label: '系统默认环境', ready: true },
-        { key: 'conda', label: '所有 Conda 环境', ready: (condaData?.items || []).some((item) => item.item_type === 'env') || condaPaths.some((path) => condaPathStatus[path]?.found) },
+        { key: 'system', label: t('softwareInterfaceDetect.systemEnv'), ready: true },
+        { key: 'conda', label: t('softwareInterfaceDetect.allCondaEnvs'), ready: (condaData?.items || []).some((item) => item.item_type === 'env') || condaPaths.some((path) => condaPathStatus[path]?.found) },
         { key: 'module', label: 'Environment Module', ready: moduleEngineStatus.found },
         { key: 'apptainer', label: 'Apptainer / Singularity', ready: visibleApptainerPaths.some((path) => apptainerPathStatus[path]?.found) },
-        { key: 'docker', label: 'Docker 镜像', ready: dockerImages.length > 0 || dockerPaths.some((path) => dockerPathStatus[path]?.found) },
+        { key: 'docker', label: t('softwareInterfaceDetect.dockerImages'), ready: dockerImages.length > 0 || dockerPaths.some((path) => dockerPathStatus[path]?.found) },
     ];
 
     const deepEnvStatus = (env) => {
-        if (env.key === 'module' && moduleEngineStatus.checking) return { label: '检测中', cls: 'text-[#888]' };
-        if (env.key === 'conda' && (condaData?.loading || condaPaths.some((path) => condaPathStatus[path]?.checking))) return { label: '检测中', cls: 'text-[#888]' };
-        if (env.key === 'docker' && (dockerLoading || dockerPaths.some((path) => dockerPathStatus[path]?.checking))) return { label: '检测中', cls: 'text-[#888]' };
-        if (env.key === 'apptainer' && visibleApptainerPaths.some((path) => apptainerPathStatus[path]?.checking)) return { label: '检测中', cls: 'text-[#888]' };
-        if (env.ready) return { label: '有效', cls: 'text-[#2f7d4a]' };
-        return { label: '不可用', cls: 'text-[#aaa]' };
+        if (env.key === 'module' && moduleEngineStatus.checking) return { label: t('softwareInterfaceDetect.checking'), cls: 'text-[#888]' };
+        if (env.key === 'conda' && (condaData?.loading || condaPaths.some((path) => condaPathStatus[path]?.checking))) return { label: t('softwareInterfaceDetect.checking'), cls: 'text-[#888]' };
+        if (env.key === 'docker' && (dockerLoading || dockerPaths.some((path) => dockerPathStatus[path]?.checking))) return { label: t('softwareInterfaceDetect.checking'), cls: 'text-[#888]' };
+        if (env.key === 'apptainer' && visibleApptainerPaths.some((path) => apptainerPathStatus[path]?.checking)) return { label: t('softwareInterfaceDetect.checking'), cls: 'text-[#888]' };
+        if (env.ready) return { label: t('softwareInterfaceDetect.valid'), cls: 'text-[#2f7d4a]' };
+        return { label: t('softwareInterfaceDetect.unavailable'), cls: 'text-[#aaa]' };
     };
 
     const deepSubItems = useMemo(() => {
@@ -431,7 +434,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             })
             .filter((item) => item.label && item.config.conda_root);
         const modules = (modulePackages || []).map((pkg) => {
-            const value = pkg.version && pkg.version !== '无版本' ? `${pkg.name}/${pkg.version}` : pkg.name;
+            const value = pkg.version && pkg.version !== 'No version' ? `${pkg.name}/${pkg.version}` : pkg.name;
             return { id: value, label: value, config: { module: value } };
         });
         const sifs = (sifData?.items || [])
@@ -446,7 +449,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             return { id: name, label: name, config: { image: name, docker: dockerBin } };
         });
         return {
-            system: [{ id: 'system', label: '系统默认环境', config: {} }],
+            system: [{ id: 'system', label: t('softwareInterfaceDetect.systemEnv'), config: {} }],
             conda: condaItems,
             module: modules,
             apptainer: sifs,
@@ -766,7 +769,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         const found = (engines || []).filter((engine) => engine.found && engine.command && engine.path);
         if (found.length === 0) return { saved: 0, existing: 0, engines };
         if (!window.electronAPI?.softwareInterfaceSave) {
-            throw new Error('当前版本不支持写入软件接口，请重启应用');
+            throw new Error(t('softwareInterfaceDetect.unsupportedWrite'));
         }
         let list = software;
         try {
@@ -781,7 +784,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         for (const engine of found) {
             if (existingNames.has(engine.command)) {
                 existing += 1;
-                statuses.set(engine.id, '已存在');
+                statuses.set(engine.id, 'exists');
                 continue;
             }
             try {
@@ -789,7 +792,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     user_uuid: userUuid,
                     name: engine.command,
                     address: engine.path,
-                    note: '自动检测',
+                    note: 'Auto detected',
                     activation_type: 'local',
                     activation_config: engine.group === 'python'
                         ? { python: engine.path }
@@ -805,30 +808,30 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     help_contents: engine.help_contents || {},
                     check_timeout_ms: 8000,
                     check_status: 'ok',
-                    check_message: '自动检测',
+                    check_message: 'Auto detected',
                     check_target: engine.path,
                     last_checked_at: new Date().toISOString(),
                 });
-                if (!res?.success) throw new Error(res?.error || '保存失败');
+                if (!res?.success) throw new Error(res?.error || t('softwareInterfaceDetect.saveFailed'));
                 saved += 1;
                 existingNames.add(engine.command);
-                statuses.set(engine.id, '已新增');
+                statuses.set(engine.id, 'added');
                 if (res.record) {
                     const savedRecord = res.record;
                     setSoftware((prev) => [savedRecord, ...prev.filter((record) => record.id !== savedRecord.id)]);
                 }
             } catch (error) {
                 failed.push(`${engine.label} ${engine.command}: ${error.message}`);
-                statuses.set(engine.id, '失败');
+                statuses.set(engine.id, 'failed');
             }
         }
         await load();
         const withStatus = (engines || []).map((engine) => ({
             ...engine,
-            status: engine.found ? (statuses.get(engine.id) || '未写入') : '未找到',
+            status: engine.found ? (statuses.get(engine.id) || 'notWritten') : 'notFound',
         }));
         if (failed.length) {
-            const error = new Error(`部分写入失败：${failed.join('；')}`);
+            const error = new Error(t('softwareInterfaceDetect.partialWriteFailed', { failed: failed.join(t('softwareInterfaceDetect.listSeparator')) }));
             error.engines = withStatus;
             throw error;
         }
@@ -842,32 +845,32 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         setRegisterSection('engine');
         setEngineDetect({ loading: true, error: '', engines: [], note: '' });
         if (!window.electronAPI?.softwareInterfaceDetectDefaultEngines) {
-            setEngineDetect({ loading: false, error: '当前版本不支持引擎检测，请重启应用', engines: [], note: '' });
+            setEngineDetect({ loading: false, error: t('softwareInterfaceDetect.unsupportedEngineDetect'), engines: [], note: '' });
             return;
         }
         try {
             const res = await window.electronAPI.softwareInterfaceDetectDefaultEngines({ timeoutMs: 8000 });
             if (session !== engineSessionRef.current) return;
-            if (!res?.success) throw new Error(res?.error || '检测失败');
+            if (!res?.success) throw new Error(res?.error || t('softwareInterfaceDetect.detectFailed'));
             const engines = Array.isArray(res.engines) ? res.engines : [];
             setEngineDetect({ loading: false, error: '', engines, note: '' });
             try {
                 const result = await persistDetectedEngines(engines);
                 if (session !== engineSessionRef.current) return;
-                const note = `新增 ${result.saved} 条，已存在 ${result.existing} 条`;
+                const note = t('softwareInterfaceDetect.noteAdded', { saved: result.saved, existing: result.existing });
                 setEngineDetect({ loading: false, error: '', engines: result.engines || engines, note });
             } catch (saveError) {
                 if (session !== engineSessionRef.current) return;
                 setEngineDetect({
                     loading: false,
-                    error: saveError.message || '写入软件接口失败',
+                    error: saveError.message || t('softwareInterfaceDetect.writeInterfaceFailed'),
                     engines: saveError.engines || engines,
                     note: '',
                 });
             }
         } catch (error) {
             if (session !== engineSessionRef.current) return;
-            setEngineDetect({ loading: false, error: error.message || '检测失败', engines: [], note: '' });
+            setEngineDetect({ loading: false, error: error.message || t('softwareInterfaceDetect.detectFailed'), engines: [], note: '' });
         }
     };
 
@@ -928,26 +931,26 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         if (deepDetect.loading) {
             deepCancelRef.current = true;
             deepSessionRef.current += 1;
-            setDeepDetect((prev) => ({ ...prev, loading: false, stopping: false, note: '已终止' }));
+            setDeepDetect((prev) => ({ ...prev, loading: false, stopping: false, note: t('softwareInterfaceDetect.terminated') }));
             return;
         }
         if (engineDetect.loading || helpOnlyDetect.loading) return;
         if (!deepFlow) {
-            setDeepDetect({ loading: false, error: '请先选择命令流程', note: '', logs: [], progress: null });
+            setDeepDetect({ loading: false, error: t('softwareInterfaceDetect.chooseFlowFirst'), note: '', logs: [], progress: null });
             return;
         }
         if (!deepCommands.length) {
-            setDeepDetect({ loading: false, error: deepFlow.commands.length ? '请至少保留一个主命令' : '该流程没有可检测的主命令', note: '', logs: [], progress: null });
+            setDeepDetect({ loading: false, error: deepFlow.commands.length ? t('softwareInterfaceDetect.keepOneCommand') : t('softwareInterfaceDetect.noDetectableMain'), note: '', logs: [], progress: null });
             return;
         }
         const selected = deepEnvironments.filter((env) => env.ready && deepChecked[env.key] !== false);
         if (selected.length === 0) {
-            setDeepDetect({ loading: false, error: '请至少选择一个检测环境', note: '', logs: [], progress: null });
+            setDeepDetect({ loading: false, error: t('softwareInterfaceDetect.chooseEnvFirst'), note: '', logs: [], progress: null });
             return;
         }
         const jobs = buildDeepJobs();
         if (jobs.length === 0) {
-            setDeepDetect({ loading: false, error: '选中环境中没有可检测的地址', note: '', logs: [], progress: null });
+            setDeepDetect({ loading: false, error: t('softwareInterfaceDetect.noDetectableAddresses'), note: '', logs: [], progress: null });
             return;
         }
 
@@ -998,7 +1001,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         let versionCount = 0;
         let savedCount = 0;
         let existingCount = 0;
-        const logs = [`开始检测，共 ${total} 项`];
+        const logs = [t('softwareInterfaceDetect.detectionStarted', { total })];
 
         setDeepDetect({ loading: true, stopping: false, error: '', note: '', logs: [...logs], progress: { done: 0, total, found: 0, saved: 0 } });
         const isExternalTarget = (job, target) => {
@@ -1014,7 +1017,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 if (deepSkipExisting && existingBaseKeys.has(recordKey(job.type, job.config || {}, command))) {
                     existingCount += 1;
                     done += 1;
-                    logs.push(`[${index}/${total}] ${job.label} 路 ${command} 跳过（已存在）`);
+                    logs.push(t('softwareInterfaceDetect.skipExistingLog', { index, total, label: job.label, command }));
                     if (logs.length > 400) logs.splice(0, logs.length - 400);
                     setDeepDetect((prev) => ({ ...prev, loading: true, stopping: deepCancelRef.current, error: '', note: '', logs: [...logs], progress: { done, total, found: foundCount, saved: savedCount } }));
                     continue;
@@ -1044,7 +1047,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         const key = identityKey(job.type, job.config || {}, command, bundle?.target || '');
                         const targetPath = String(bundle?.target || '').trim();
                         const externalTarget = isExternalTarget(job, targetPath);
-                        const autoNote = externalTarget ? '自动检测·外源' : '自动检测';
+                        const autoNote = externalTarget ? 'Auto detected · External' : 'Auto detected';
                         let writeState = '';
                         if (existingKeys.has(key)) {
                             existingCount += 1;
@@ -1062,13 +1065,13 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 const missingVersion = !existingRecord.version && !!version;
                                 const nextVersion = version || normalizeVersionLabel(existingRecord.version);
                                 const versionNeedsUpdate = !!nextVersion && nextVersion !== String(existingRecord.version || '').trim();
-                                const noteNeedsUpdate = (!existingRecord.note || String(existingRecord.note).startsWith('自动检测'))
+                                const noteNeedsUpdate = (!existingRecord.note || String(existingRecord.note).startsWith('Auto detected'))
                                     && existingRecord.note !== autoNote;
                                 if ((missingHelp && helpCommands.length > 0) || missingVersion || versionNeedsUpdate || noteNeedsUpdate) {
                                     try {
                                         const saveRes = await window.electronAPI.softwareInterfaceSave({
                                             ...existingRecord,
-                                            note: existingRecord.note && !String(existingRecord.note).startsWith('自动检测')
+                                            note: existingRecord.note && !String(existingRecord.note).startsWith('Auto detected')
                                                 ? existingRecord.note
                                                 : autoNote,
                                             version: nextVersion,
@@ -1085,18 +1088,18 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                             const savedRecord = saveRes.record;
                                             existingByKey.set(key, savedRecord);
                                             setSoftware((prev) => prev.map((item) => (item.id === savedRecord.id ? savedRecord : item)));
-                                            writeState = '已补全';
+                                            writeState = t('softwareInterfaceDetect.writeCompleted');
                                         } else {
-                                            writeState = '已存在';
+                                            writeState = t('softwareInterfaceDetect.exists');
                                         }
                                     } catch (_) {
-                                        writeState = '已存在';
+                                        writeState = t('softwareInterfaceDetect.exists');
                                     }
                                 } else {
-                                    writeState = '已存在';
+                                    writeState = t('softwareInterfaceDetect.exists');
                                 }
                             } else {
-                                writeState = '已存在';
+                                writeState = t('softwareInterfaceDetect.exists');
                             }
                         } else {
                             try {
@@ -1118,33 +1121,33 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                     help_contents: helpContents,
                                     check_timeout_ms: 8000,
                                     check_status: 'ok',
-                                    check_message: '自动检测',
+                                    check_message: 'Auto detected',
                                     check_target: targetPath,
                                     last_checked_at: new Date().toISOString(),
                                 });
-                                if (!saveRes?.success) throw new Error(saveRes?.error || '保存失败');
+                                if (!saveRes?.success) throw new Error(saveRes?.error || t('softwareInterfaceDetect.saveFailed'));
                                 existingKeys.add(key);
                                 savedCount += 1;
-                                writeState = '已写入';
+                                writeState = t('softwareInterfaceDetect.written');
                                 if (saveRes.record) {
                                     const savedRecord = saveRes.record;
                                     existingByKey.set(key, savedRecord);
                                     setSoftware((prev) => [savedRecord, ...prev.filter((record) => record.id !== savedRecord.id)]);
                                 }
                             } catch (saveError) {
-                                writeState = `写入失败：${saveError.message}`;
+                                writeState = t('softwareInterfaceDetect.writeFailedState', { error: saveError.message });
                             }
                         }
-                        detail = `${version ? `版本 ${version}` : '已找到命令'}${helpCommands.length ? `，帮助 ${helpCommands.join(' / ')}` : ''}，${writeState}`;
+                        detail = `${version ? t('softwareInterfaceDetect.versionFound', { version }) : t('softwareInterfaceDetect.commandFound')}${helpCommands.length ? t('softwareInterfaceDetect.helpFound', { commands: helpCommands.join(' / ') }) : ''}，${writeState}`;
                     } else {
-                        detail = bundle?.message || '未找到';
+                        detail = bundle?.message || t('softwareInterfaceDetect.notFound');
                     }
                 } catch (error) {
-                    detail = error.message || '检测失败';
+                    detail = error.message || t('softwareInterfaceDetect.detectFailed');
                 }
                 if (session !== deepSessionRef.current) return;
                 done += 1;
-                logs.push(`[${index}/${total}] ${job.label} · ${command} ${found ? `通过（${detail}）` : `失败（${detail}）`}`);
+                logs.push(t('softwareInterfaceDetect.detectLog', { index, total, label: job.label, command, result: found ? t('softwareInterfaceDetect.passed', { detail }) : t('softwareInterfaceDetect.failedDetail', { detail }) }));
                 if (logs.length > 400) logs.splice(0, logs.length - 400);
                 setDeepDetect((prev) => ({ ...prev, loading: true, stopping: deepCancelRef.current, error: '', note: '', logs: [...logs], progress: { done, total, found: foundCount, saved: savedCount } }));
             }
@@ -1160,8 +1163,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             stopping: false,
             error: '',
             note: cancelled
-                ? `已终止，完成 ${done}/${total} 项，找到 ${foundCount} 个命令，写入 ${savedCount} 条，已存在 ${existingCount} 条`
-                : `检测完成，完成 ${done}/${total} 项，找到 ${foundCount} 个命令，写入 ${savedCount} 条，已存在 ${existingCount} 条`,
+                ? t('softwareInterfaceDetect.terminatedSummary', { done, total, found: foundCount, saved: savedCount, existing: existingCount })
+                : t('softwareInterfaceDetect.completedSummary', { done, total, found: foundCount, saved: savedCount, existing: existingCount }),
             logs,
             progress: { done, total, found: foundCount, saved: savedCount },
         });
@@ -1171,13 +1174,13 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         if (helpOnlyDetect.loading) {
             helpOnlyCancelRef.current = true;
             helpOnlySessionRef.current += 1;
-            setHelpOnlyDetect((prev) => ({ ...prev, loading: false, stopping: false, note: '已终止' }));
+            setHelpOnlyDetect((prev) => ({ ...prev, loading: false, stopping: false, note: t('softwareInterfaceDetect.terminated') }));
             return;
         }
         if (engineDetect.loading || deepDetect.loading) return;
         const targets = helpMissingSoftware.filter((record) => helpOnlySelected[record.id] !== false);
         if (targets.length === 0) {
-            setHelpOnlyDetect({ loading: false, stopping: false, error: '请至少选择一个软件接口', note: '', logs: [], progress: null });
+            setHelpOnlyDetect({ loading: false, stopping: false, error: t('softwareInterfaceEditor.helpChooseOne'), note: '', logs: [], progress: null });
             return;
         }
         const session = helpOnlySessionRef.current + 1;
@@ -1186,7 +1189,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         const total = targets.length;
         let done = 0;
         let foundCount = 0;
-        const logs = [`开始检测帮助参数，共 ${total} 项`];
+        const logs = [t('softwareInterfaceEditor.helpStarted', { total })];
         setHelpOnlyDetect({ loading: true, stopping: false, error: '', note: '', logs: [...logs], progress: { done: 0, total, found: 0 } });
         for (const record of targets) {
             if (helpOnlyCancelRef.current) break;
@@ -1210,7 +1213,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 try {
                     const saveRes = await window.electronAPI.softwareInterfaceSave({
                         ...record,
-                        note: record.note || '自动检测',
+                        note: record.note || 'Auto detected',
                         help_commands: commands,
                         help_contents: contents,
                         check_config: {
@@ -1229,7 +1232,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 } catch (_) {}
             }
             done += 1;
-            logs.push(`[${done}/${total}] ${record.name || '未命名'} ${commands.length ? `帮助：${commands.join(' / ')}` : '未找到帮助参数'}`);
+            logs.push(t('softwareInterfaceEditor.helpLog', { done, total, name: record.name || t('softwareRunMisc.untitled'), result: commands.length ? t('softwareInterfaceEditor.helpCommands', { commands: commands.join(' / ') }) : t('softwareInterfaceEditor.helpNotFound') }));
             if (logs.length > 400) logs.splice(0, logs.length - 400);
             setHelpOnlyDetect((prev) => ({
                 ...prev,
@@ -1247,7 +1250,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             loading: false,
             stopping: false,
             error: '',
-            note: cancelled ? `已终止，检测到 ${foundCount} 个帮助参数` : `检测完成，检测到 ${foundCount} 个帮助参数`,
+            note: cancelled ? t('softwareInterfaceEditor.helpTerminated', { count: foundCount }) : t('softwareInterfaceEditor.helpCompleted', { count: foundCount }),
             logs,
             progress: { done, total, found: foundCount },
         });
@@ -1304,9 +1307,9 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     );
 
     const filteredSoftware = useMemo(() => {
-        const isAutoRecord = (record) => String(record?.note || '').startsWith('自动检测')
-            || String(record?.check_message || '').startsWith('自动检测');
-        const isExternalRecord = (record) => String(record?.note || '').includes('外源');
+        const isAutoRecord = (record) => String(record?.note || '').startsWith('Auto detected')
+            || String(record?.check_message || '').startsWith('Auto detected');
+        const isExternalRecord = (record) => String(record?.note || '').includes('External');
         let rows = software || [];
         if (tab === 'internal') rows = rows.filter((record) => !isExternalRecord(record));
         else if (tab === 'external') rows = rows.filter(isExternalRecord);
@@ -1443,7 +1446,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         for (const record of records) {
             const res = await window.electronAPI.softwareInterfaceDelete(record.id);
             if (res?.success) deletedIds.push(record.id);
-            else failed.push(`${record.name || record.id}: ${res?.error || '删除失败'}`);
+            else failed.push(`${record.name || record.id}: ${res?.error || t('softwareRunMain.deleteFailed')}`);
         }
         if (deletedIds.length > 0) {
             if (pending.editorKey) closeWindow(pending.editorKey);
@@ -1607,6 +1610,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         if (e.target.closest?.('button,input,select,textarea,[data-editor-tab]')) return;
         e.preventDefault();
         let start = { x: editorShell.x, y: editorShell.y };
+        let base = { x: editorShell.x, y: editorShell.y, w: editorShell.w, h: editorShell.h };
         if (editorMaximized) {
             const bounds = rootRef.current?.getBoundingClientRect();
             const boundsW = Math.max(1, bounds?.width || 900);
@@ -1617,33 +1621,42 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             const py = Math.max(0, e.clientY - (bounds?.top || 0));
             const x = Math.max(0, Math.min(boundsW - w, px - (px / boundsW) * w));
             const y = Math.max(0, Math.min(boundsH - h, py - (py / boundsH) * h));
-            setEditorMaximized(false);
-            setEditorShell({ x, y, w, h });
+            base = { x, y, w, h };
             start = { x, y };
         }
         const sx = e.clientX;
         const sy = e.clientY;
+        const latest = { x: start.x, y: start.y };
+        let pendingRestore = editorMaximized;
+        let moved = false;
         let frame = 0;
-        let next = null;
         const apply = () => {
             frame = 0;
-            if (!next) return;
-            const { x, y } = next;
-            next = null;
-            setEditorShell((prev) => ({ ...prev, x, y }));
+            if (!editorShellRef.current) return;
+            editorShellRef.current.style.left = `${latest.x}px`;
+            editorShellRef.current.style.top = `${latest.y}px`;
+            editorShellRef.current.style.width = `${base.w}px`;
+            editorShellRef.current.style.height = `${base.h}px`;
         };
         const onMove = (ev) => {
-            next = {
-                x: Math.max(0, start.x + ev.clientX - sx),
-                y: Math.max(0, start.y + ev.clientY - sy),
-            };
+            const dx = ev.clientX - sx;
+            const dy = ev.clientY - sy;
+            if (!moved && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+            moved = true;
+            if (pendingRestore) {
+                pendingRestore = false;
+                setEditorMaximized(false);
+                setEditorShell({ ...base });
+            }
+            latest.x = Math.max(0, start.x + dx);
+            latest.y = Math.max(0, start.y + dy);
             if (!frame) frame = requestAnimationFrame(apply);
         };
         const onUp = () => {
             if (frame) cancelAnimationFrame(frame);
-            if (next) apply();
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
+            if (moved) setEditorShell((prev) => ({ ...prev, x: latest.x, y: latest.y }));
         };
         window.addEventListener('mousemove', onMove);
         window.addEventListener('mouseup', onUp);
@@ -1663,14 +1676,24 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         const sx = e.clientX;
         const sy = e.clientY;
         const start = { w: editorShell.w, h: editorShell.h };
-        const onMove = (ev) => setEditorShell((prev) => ({
-            ...prev,
-            w: Math.max(520, start.w + ev.clientX - sx),
-            h: Math.max(320, start.h + ev.clientY - sy),
-        }));
+        const latest = { w: start.w, h: start.h };
+        let frame = 0;
+        const apply = () => {
+            frame = 0;
+            if (!editorShellRef.current) return;
+            editorShellRef.current.style.width = `${latest.w}px`;
+            editorShellRef.current.style.height = `${latest.h}px`;
+        };
+        const onMove = (ev) => {
+            latest.w = Math.max(520, start.w + ev.clientX - sx);
+            latest.h = Math.max(320, start.h + ev.clientY - sy);
+            if (!frame) frame = requestAnimationFrame(apply);
+        };
         const onUp = () => {
+            if (frame) cancelAnimationFrame(frame);
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
+            setEditorShell((prev) => ({ ...prev, w: latest.w, h: latest.h }));
         };
         window.addEventListener('mousemove', onMove);
         window.addEventListener('mouseup', onUp);
@@ -1746,11 +1769,11 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const saveWindow = async (win) => {
         const isSoft = win.editorKind === 'software';
         if (isSoft && !win.draft.id && !connected) {
-            updateWindow(win.key, { message: '请先连接远程服务器' });
+            updateWindow(win.key, { message: t('softwareInterfaceEditor.connectFirst') });
             return;
         }
         if (isSoft && !win.draft.id && !userUuid) {
-            updateWindow(win.key, { message: '正在识别当前服务器用户，请稍后再试' });
+            updateWindow(win.key, { message: t('softwareInterfaceEditor.identifyingUser') });
             return;
         }
         const ac = win.draft.activation_config || {};
@@ -1759,7 +1782,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             || imageName
             || String(ac.env || '').trim()
             || String(ac.module || '').trim()
-            || '未命名软件';
+            || t('softwareInterfaceEditor.unnamedSoftware');
         updateWindow(win.key, { saveError: '' });
         try {
             const finalAc = { ...(win.draft.activation_config || {}) };
@@ -1795,14 +1818,14 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             const checkFields = win.wizardProbe
                 ? {
                     check_status: win.wizardProbe.found ? 'ok' : 'missing',
-                    check_message: win.wizardProbe.message || (win.wizardProbe.found ? '检测通过' : '未检测到'),
+                    check_message: win.wizardProbe.message || (win.wizardProbe.found ? t('softwareInterfaceEditor.detectPassed') : t('softwareInterfaceEditor.notDetected')),
                     check_target: win.wizardProbe.target || fallbackCheckTarget,
                     last_checked_at: win.wizardProbe.checkedAtISO || new Date().toISOString(),
                 }
                 : win.envProbe
                     ? {
                         check_status: win.envProbe.found ? 'ok' : 'missing',
-                        check_message: win.envProbe.message || (win.envProbe.found ? '环境命令可用' : '环境命令不可用'),
+                        check_message: win.envProbe.message || (win.envProbe.found ? t('softwareInterfaceEditor.envAvailable') : t('softwareInterfaceEditor.envUnavailable')),
                         check_target: finalAc.env_command || fallbackCheckTarget,
                         last_checked_at: win.envProbe.checkedAtISO || new Date().toISOString(),
                     }
@@ -1811,8 +1834,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         ? (selectedEngineState?.found ? 'ok' : 'missing')
                         : (win.draft.check_status || 'unknown'),
                     check_message: selectedEnginePath
-                        ? (selectedEngineState?.found ? '已选择有效引擎' : '引擎不可用')
-                        : (win.draft.check_message || '未检测'),
+                        ? (selectedEngineState?.found ? t('softwareInterfaceEditor.validEngineChosen') : t('softwareInterfaceEditor.engineUnavailable'))
+                        : (win.draft.check_message || t('softwareInterfaceEditor.notDetectedShort')),
                     check_target: fallbackCheckTarget,
                     last_checked_at: win.draft.last_checked_at || (selectedEnginePath ? new Date().toISOString() : ''),
                 };
@@ -1825,7 +1848,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 ...checkFields,
             });
             if (!res?.success) {
-                updateWindow(win.key, { message: res?.error || '保存失败', saveError: res?.error || '保存失败' });
+                updateWindow(win.key, { message: res?.error || t('softwareInterfaceDetect.saveFailed'), saveError: res?.error || t('softwareInterfaceDetect.saveFailed') });
                 return;
             }
             try {
@@ -1838,8 +1861,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     help_commands: finalCc.help_commands,
                 });
             } catch { /* ignore manual sync errors */ }
-            updateWindow(win.key, { draft: { ...win.draft, ...res.record }, message: '已保存' });
-            addHistory({ type: win.editorKind, id: res.record.id, name: res.record.name, action: win.draft.id ? '编辑' : '新建' });
+            updateWindow(win.key, { draft: { ...win.draft, ...res.record }, message: t('softwareInterfaceEditor.savedOk') });
+            addHistory({ type: win.editorKind, id: res.record.id, name: res.record.name, action: win.draft.id ? t('softwareInterfaceEditor.editAction') : t('softwareInterfaceEditor.newAction') });
             await load();
             closeWindow(win.key);
         } catch (e) {
@@ -1859,7 +1882,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const probeDirectEnv = async (win) => {
         const command = String(win.draft.activation_config?.env_command || '').trim();
         if (!command) {
-            updateWindow(win.key, { envProbe: { found: false, message: '请先填写进入环境命令' } });
+            updateWindow(win.key, { envProbe: { found: false, message: t('softwareInterfaceEditor.fillEnvFirst') } });
             return;
         }
         updateWindow(win.key, { envProbing: true, envProbe: null });
@@ -1892,7 +1915,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
 
     const addHelpCommand = (win) => {
         const raw = String(win.helpNewCommand || '').trim();
-        const command = raw || '<空>';
+        const command = raw || t('softwareInterfaceEditor.emptyCommand');
         const commands = getHelpCommands(win.draft);
         if (!commands.includes(command)) {
             const next = [...commands, command];
@@ -1911,11 +1934,11 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
     const detectVersion = async (win) => {
         const d = win.draft;
         if (!String(d.name || '').trim()) {
-            updateWindow(win.key, { message: '请先填写命令名' });
+            updateWindow(win.key, { message: t('softwareInterfaceEditor.fillCommandName') });
             return;
         }
         const needHelp = getHelpCommands(d).length === 0;
-        updateWindow(win.key, { versionProbing: true, versionProbeFailed: false, message: '检测版本中...' });
+        updateWindow(win.key, { versionProbing: true, versionProbeFailed: false, message: t('softwareInterfaceEditor.detectingVersion') });
         let message = '';
         let versionOk = false;
         try {
@@ -1930,13 +1953,13 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             });
             if (res?.version) {
                 patchDraft(win.key, { version: res.version, version_source: 'auto' });
-                message = `检测到版本：${res.version}`;
+                message = t('softwareInterfaceEditor.versionDetected', { version: res.version });
                 versionOk = true;
             } else {
-                message = res?.message || '未检测到版本，可手动填写';
+                message = res?.message || t('softwareInterfaceEditor.versionNotDetected');
             }
         } catch (e) {
-            message = e.message || '版本检测失败';
+            message = e.message || t('softwareInterfaceEditor.versionDetectFailed');
         }
 
         if (needHelp) {
@@ -1955,12 +1978,12 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 if (commands.length > 0) {
                     patchHelpCommands(win.key, commands, contents);
                     syncHelpManual(win, commands);
-                    message += `，帮助参数：${commands.join('、')}`;
+                    message += t('softwareInterfaceEditor.helpParams', { commands: commands.join(' / ') });
                 } else {
-                    message += '，未找到帮助参数';
+                    message += t('softwareInterfaceEditor.noHelpParams');
                 }
             } catch (e) {
-                message += `，帮助参数检测失败：${e.message}`;
+                message += t('softwareInterfaceEditor.helpDetectFailed', { error: e.message });
             }
         }
 
@@ -2100,7 +2123,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 command,
                 loading: false,
                 output: res?.output || '',
-                error: (res?.success || res?.output) ? '' : (res?.message || '帮助获取失败'),
+                error: (res?.success || res?.output) ? '' : (res?.message || t('softwareInterfaceEditor.helpFetchFailed')),
             } : null));
             if (res?.output && record.id) {
                 const saved = await window.electronAPI.softwareManualSaveHelpContent({
@@ -2117,7 +2140,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 }
             }
         } catch (e) {
-            setHelpModal((prev) => (prev ? { ...prev, command, loading: false, output: '', error: e.message || '帮助获取失败' } : null));
+            setHelpModal((prev) => (prev ? { ...prev, command, loading: false, output: '', error: e.message || t('softwareInterfaceEditor.helpFetchFailed') } : null));
         }
     };
 
@@ -2155,11 +2178,11 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 return {
                     command,
                     output: res?.output || '',
-                    error: (res?.success || res?.output) ? '' : (res?.message || '帮助获取失败'),
+                    error: (res?.success || res?.output) ? '' : (res?.message || t('softwareInterfaceEditor.helpFetchFailed')),
                     updatedAt,
                 };
             } catch (e) {
-                return { command, output: '', error: e.message || '帮助获取失败', updatedAt: '' };
+                return { command, output: '', error: e.message || t('softwareInterfaceEditor.helpFetchFailed'), updatedAt: '' };
             }
         }));
         setHelpRefreshing({});
@@ -2196,7 +2219,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
             maximized: false,
         });
         setHelpModal({
-            name: record.name || '未命名',
+            name: record.name || t('softwareRunMisc.untitled'),
             version: record.version || '',
             command: helpCommand,
             commands,
@@ -2224,7 +2247,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
 
     const probeWizard = async (win) => {
         const d = win.draft;
-        updateWindow(win.key, { message: '检测中...', wizardProbe: null, wizardProbing: true });
+        updateWindow(win.key, { message: t('softwareInterfaceEditor.detectingEllipsis'), wizardProbe: null, wizardProbing: true });
         try {
             const res = await window.electronAPI.softwareInterfaceProbeAddress({
                 name: d.name,
@@ -2244,7 +2267,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     checkedAt: new Date().toLocaleString(),
                     checkedAtISO: new Date().toISOString(),
                 },
-                message: found ? '检测到软件' : (res?.message || '未检测到软件'),
+                message: found ? t('softwareInterfaceEditor.softwareDetected') : (res?.message || t('softwareInterfaceEditor.softwareNotDetected')),
                 wizardProbing: false,
             });
             if (found) await load();
@@ -2271,16 +2294,16 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     type="button"
                     onClick={() => setEditorMinimized(false)}
                     className="h-6 px-3 rounded-full bg-[#4a90d9] text-white text-[11px] leading-none shadow hover:bg-[#3a7bc8] whitespace-nowrap"
-                    title={`${windows.length} 个正在编辑，点击恢复编辑器`}
-                >编辑器 · {windows.length} 个正在编辑</button>
+                    title={t('softwareInterfaceEditor.editingCount', { count: windows.length })}
+                >{t('softwareInterfaceEditor.editorsEditing', { count: windows.length })}</button>
             )}
             {registerOpen && registerMinimized && (
                 <button
                     type="button"
                     onClick={() => setRegisterMinimized(false)}
                     className="h-6 px-3 rounded-full bg-[#5a5a60] text-white text-[11px] leading-none shadow hover:bg-[#4a4a50] whitespace-nowrap"
-                    title="恢复自动检测"
-                >自动检测{deepDetect.loading && deepDetect.progress ? ` · ${deepDetect.progress.done}/${deepDetect.progress.total}` : (helpOnlyDetect.loading && helpOnlyDetect.progress ? ` · ${helpOnlyDetect.progress.done}/${helpOnlyDetect.progress.total}` : ((deepDetect.loading || engineDetect.loading || helpOnlyDetect.loading) ? ' · 检测中' : ''))}</button>
+                    title={t('softwareInterfaceEditor.restoreAutoDetect')}
+                >{t('softwareInterfaceEditor.autoDetectLabel')}{deepDetect.loading && deepDetect.progress ? ` · ${deepDetect.progress.done}/${deepDetect.progress.total}` : (helpOnlyDetect.loading && helpOnlyDetect.progress ? ` · ${helpOnlyDetect.progress.done}/${helpOnlyDetect.progress.total}` : ((deepDetect.loading || engineDetect.loading || helpOnlyDetect.loading) ? t('softwareInterfaceEditor.detectingSuffix') : ''))}</button>
             )}
         </div>
     ) : null;
@@ -2299,15 +2322,15 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         onClick={() => openEditor('software', null)}
                         disabled={!connected}
                         className={`flex-1 h-[30px] inline-flex items-center justify-center rounded text-[12px] text-white transition-colors whitespace-nowrap shadow-sm ${connected ? 'bg-[#4a90d9] hover:bg-[#3a7bc8]' : 'bg-[#c8c8c8] cursor-not-allowed'}`}
-                        title={connected ? '新建软件接口' : '请先连接远程服务器'}
-                    >＋ 软件接口</button>
+                        title={connected ? t('softwareInterfaceUi.newInterfaceTitle') : t('softwareInterfaceUi.connectFirst')}
+                    >{t('softwareInterfaceUi.addInterface')}</button>
                     <button
                         type="button"
                         onClick={openRegisterModal}
                         disabled={!connected}
                         className={`shrink-0 h-[30px] inline-flex items-center justify-center px-2 rounded text-[12px] border whitespace-nowrap transition-colors ${connected ? 'text-[#3f7fbf] border-[#a9c7e4] bg-white hover:bg-[#eef5ff]' : 'bg-[#c8c8c8] border-[#c8c8c8] text-[#f5f5f5] cursor-not-allowed'}`}
-                        title={connected ? '自动检测' : '请先连接远程服务器'}
-                    >自动检测</button>
+                        title={connected ? t('softwareInterfaceUi.autoDetectTitle') : t('softwareInterfaceUi.connectFirst')}
+                    >{t('softwareInterfaceUi.autoDetectBtn')}</button>
                 </div>
 
                 <div className="px-2 pb-2 flex-shrink-0">
@@ -2316,7 +2339,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                             value={keyword}
                             onChange={(e) => setKeyword(e.target.value)}
                             onKeyDown={(e) => { if (e.key === 'Enter') load(); }}
-                            placeholder="搜索软件..."
+                            placeholder={t('softwareInterfaceUi.searchPlaceholder')}
                             className="w-full bg-white border border-[#d0d0d0] rounded px-2 pr-7 py-1 text-sm focus:outline-none focus:border-[#4a90d9]"
                         />
                         {keyword && (
@@ -2324,7 +2347,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 type="button"
                                 onClick={() => setKeyword('')}
                                 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center rounded-full text-[#999] hover:text-[#333] hover:bg-[#eee] text-[14px] leading-none"
-                                title="清空搜索"
+                                title={t('softwareInterfaceUi.clearSearch')}
                             >×</button>
                         )}
                     </div>
@@ -2338,13 +2361,13 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     onMouseLeave={() => setHoverHistory(false)}
                 >
                     <div className="px-3 pt-2 pb-1 flex items-center justify-between flex-shrink-0 select-none">
-                        <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">历史编辑</span>
+                        <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">{t('softwareInterfaceUi.editHistory')}</span>
                         <div className="flex items-center gap-1.5">
                             <span className="text-[10px] text-[#aaaaaa]">{effectiveHistory.length}/10</span>
                             <InlineClearButton
                                 visible={hoverHistory && effectiveHistory.length > 0}
-                                label="清空历史"
-                                confirmLabel="确认清空？"
+                                label={t('softwareInterfaceUi.clearHistory')}
+                                confirmLabel={t('softwareInterfaceUi.confirmClear')}
                                 onClear={() => setHistory([])}
                             />
                         </div>
@@ -2352,8 +2375,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     <div className="flex-1 overflow-y-auto thin-scrollbar px-1 pb-1">
                         {effectiveHistory.length === 0 && (
                             <div className="flex flex-col items-center justify-center h-full text-gray-400 select-none py-8">
-                                <div className="text-[12px]">{!connected ? '请先连接远程服务器' : '还没有编辑历史'}</div>
-                                {connected && <div className="text-[12px] mt-1 text-center px-4">保存软件接口后会记录在这里</div>}
+                                <div className="text-[12px]">{!connected ? t('softwareInterfaceUi.connectFirst') : t('softwareInterfaceUi.noHistory')}</div>
+                                {connected && <div className="text-[12px] mt-1 text-center px-4">{t('softwareInterfaceUi.historyHint')}</div>}
                             </div>
                         )}
                         {effectiveHistory.map((h) => (
@@ -2363,10 +2386,10 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 tabIndex={0}
                                 onClick={() => openHistory(h)}
                                 className="group px-3 py-2 flex items-center gap-2 hover:bg-black/5 cursor-pointer transition-colors"
-                                title={`软件接口 · ${h.action}`}
+                                title={`${t('softwareInterfaceEditor.unnamedSoftware')} · ${h.action}`}
                             >
                                 <span className="px-1.5 py-0.5 rounded border bg-[#e6f0fa] border-[#b3cde3] text-[12px] text-[#333] max-w-[150px] truncate">
-                                    {h.name || '未命名'}
+                                    {h.name || t('softwareInterfaceUi.untitled')}
                                 </span>
                                 <span className="flex-1" />
                                 <span className="text-[12px] text-gray-400 flex-shrink-0">
@@ -2379,7 +2402,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                         setHistory((prev) => prev.filter((x) => x.id !== h.id));
                                     }}
                                     className="flex-shrink-0 w-4 h-4 flex items-center justify-center rounded text-[11px] opacity-0 group-hover:opacity-100 bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white"
-                                    title="删除此记录"
+                                    title={t('softwareInterfaceUi.deleteRecord')}
                                 >✕</button>
                             </div>
                         ))}
@@ -2389,14 +2412,14 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 <div
                     onMouseDown={startSidebarSplit}
                     className="group/divider relative h-1 flex-shrink-0 cursor-row-resize"
-                    title="拖动调整高度"
+                    title={t('softwareInterfaceUi.dragHeight')}
                 >
                     <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-px bg-[#d0d0d0] group-hover/divider:bg-[#4a90d9]/50 transition-colors" />
                 </div>
 
                 <div style={{ flex: `${100 - sidebarSplitPct} 1 0%` }} className="min-h-0 overflow-y-auto thin-scrollbar p-2 flex flex-col">
                     <div className="flex items-center gap-1.5 mb-1.5 min-w-0">
-                        <span className="text-[12px] text-[#666] font-medium shrink-0">检索命令流程</span>
+                        <span className="text-[12px] text-[#666] font-medium shrink-0">{t('softwareInterfaceUi.searchFlow')}</span>
                         {pendingFlow && (
                             <>
                                 <span className="px-1.5 py-0.5 rounded border border-[#cfe0f2] bg-[#f5f9ff] text-[11px] text-[#3f7fbf] truncate min-w-0" title={pendingFlow.name}>{pendingFlow.name}</span>
@@ -2407,14 +2430,14 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                             type="button"
                             onClick={() => openFlowPicker('pending')}
                             className="ml-auto w-4 h-4 flex items-center justify-center rounded text-[#4a90d9] hover:bg-[#e8f0fe] hover:text-[#3a7bc8] text-[13px] leading-none font-bold transition-colors flex-shrink-0"
-                            title="选择命令流程"
+                            title={t('softwareInterfaceUi.chooseFlowTitle')}
                         >＋</button>
                     </div>
 
                     {!pendingFlow ? (
                         <div className="flex-1 min-h-[64px] flex flex-col items-center justify-center text-center px-3 text-gray-400 select-none">
-                            <div className="text-[12px]">选择一个已有命令流程</div>
-                            <div className="text-[12px] mt-1">并可以依次对主命令进行配置</div>
+                            <div className="text-[12px]">{t('softwareInterfaceUi.chooseFlowDesc')}</div>
+                            <div className="text-[12px] mt-1">{t('softwareInterfaceUi.chooseFlowDesc2')}</div>
                         </div>
                     ) : (
                         <div className="flex-1 min-h-0 flex flex-col">
@@ -2451,9 +2474,9 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                                     >
                                                         <span className="flex-1 min-w-0 text-[11px] font-mono text-[#333] truncate" title={command}>{command}</span>
                                                         {count > 0 ? (
-                                                            <span className="shrink-0 text-[10px] text-[#2f7d4a]">✓ {count}个</span>
+                                                            <span className="shrink-0 text-[10px] text-[#2f7d4a]">{t('softwareInterfaceUi.configuredCount', { count })}</span>
                                                         ) : (
-                                                            <span className="shrink-0 text-[10px] text-[#aaa]">未配置</span>
+                                                            <span className="shrink-0 text-[10px] text-[#aaa]">{t('softwareInterfaceUi.notConfigured')}</span>
                                                         )}
                                                     </button>
                                                 </div>
@@ -2461,7 +2484,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                         })}
                                     </div>
                                 ) : (
-                                    <span className="text-[11px] text-[#999]">没有找到主命令</span>
+                                    <span className="text-[11px] text-[#999]">{t('softwareInterfaceUi.noMainCommands')}</span>
                                 )}
                             </div>
                         </div>
@@ -2474,11 +2497,11 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 <div className="h-9 px-3 flex items-center gap-2 border-b border-[#e0e0e0] bg-[#f8f8f8] flex-shrink-0">
                     <div className="flex items-center gap-0.5 bg-[#e8e8e8] p-0.5 rounded select-none min-w-0 overflow-x-auto">
                         {[
-                            ['all', '全部'],
-                            ['internal', '软件接口（不含外源）'],
-                            ['external', '只含外源（路径≠所属环境）'],
-                            ['manual', '手动'],
-                            ['auto', '自动'],
+                            [t('softwareInterfaceUi.filterAll'), t('softwareInterfaceUi.filterAll')],
+                            [t('softwareInterfaceUi.filterInternal'), t('softwareInterfaceUi.filterInternal')],
+                            [t('softwareInterfaceUi.filterExternal'), t('softwareInterfaceUi.filterExternal')],
+                            [t('softwareInterfaceUi.filterManual'), t('softwareInterfaceUi.filterManual')],
+                            [t('softwareInterfaceUi.filterAuto'), t('softwareInterfaceUi.filterAuto')],
                         ].map(([v, l]) => (
                             <button
                                 key={v}
@@ -2488,26 +2511,26 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                             >{l}</button>
                         ))}
                     </div>
-                    <span className="text-[11px] text-gray-500 flex-shrink-0">{totalCount} 项</span>
+                    <span className="text-[11px] text-gray-500 flex-shrink-0">{t('softwareInterfaceUi.items', { count: totalCount })}</span>
                     <div className="ml-auto flex items-center bg-[#e8e8e8] p-0.5 rounded select-none flex-shrink-0">
                         <button
                             type="button"
                             onClick={() => setViewMode('card')}
                             className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'card' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
-                        >卡片</button>
+                        >{t('softwareInterfaceUi.cards')}</button>
                         <button
                             type="button"
                             onClick={() => setViewMode('list')}
                             className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'list' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
-                        >列表</button>
+                        >{t('softwareInterfaceUi.list')}</button>
                     </div>
                 </div>
 
                 <div ref={softwareViewRef} onContextMenu={openBlankContextMenu} className={viewMode === 'list' ? 'flex-1 min-h-0 flex flex-col' : 'flex-1 overflow-y-auto thin-scrollbar p-3'}>
-                    {loading && <div className="text-[12px] text-[#999]">加载中...</div>}
+                    {loading && <div className="text-[12px] text-[#999]">{t('softwareInterfaceUi.loading')}</div>}
                     {softwareUnavailable ? (
                         <div className="h-full min-h-[180px] flex items-center justify-center">
-                            <div className="text-[13px] text-[#888]">请先连接远程服务器再使用软件接口功能</div>
+                            <div className="text-[13px] text-[#888]">{t('softwareInterfaceUi.connectLong')}</div>
                         </div>
                     ) : (
                         <div className={viewMode === 'list' ? 'flex-1 min-h-0 flex flex-col' : 'flex flex-col gap-3'}>
@@ -2527,7 +2550,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                                     onHelp={openHelp}
                                                 />
                                             ))}
-                                            {filteredSoftware.length === 0 && <div className="text-[12px] text-[#999]">暂无软件接口</div>}
+                                            {filteredSoftware.length === 0 && <div className="text-[12px] text-[#999]">{t('softwareInterfaceUi.noInterfaces')}</div>}
                                         </div>
                                     ) : (
                                         <SoftwareList
@@ -2562,6 +2585,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     needsScroll={editorNeedsScroll}
                     bodyRef={editorBodyContentRef}
                     onStartDrag={startEditorShellDrag}
+                    shellRef={editorShellRef}
                     onTabClick={setActiveKey}
                     onTabClose={closeWindow}
                     onMinimize={() => setEditorMinimized(true)}
@@ -2607,7 +2631,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         type="button"
                         onClick={() => { setBlankContextMenu(null); setLastSelectedSoftware(null); load(); }}
                         className="w-full text-left px-3 py-1 text-[13px] leading-5 hover:bg-[#4a90d9] hover:text-white"
-                    >刷新</button>
+                    >{t('softwareInterfaceUi.refresh')}</button>
                 </div>
             )}
 
@@ -2633,15 +2657,15 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         onMouseDown={(e) => e.stopPropagation()}
                     >
                         <div className="px-4 py-3 border-b border-[#e0e0e0] text-[14px] font-semibold text-[#333]">
-                            删除软件接口
+                            {t('softwareInterfaceUi.deleteInterface')}
                         </div>
                         <div className="px-4 py-4 text-[13px] text-[#555] leading-6">
-                            确定删除「{pendingDelete.records?.length > 1 ? `选中的 ${pendingDelete.records.length} 个软件接口` : (pendingDelete.record?.name || pendingDelete.records?.[0]?.name || '未命名')}」？
+                            {t('softwareInterfaceFormExtra.deleteConfirmStart')}{(pendingDelete.records?.length > 1 ? t('softwareInterfaceUi.deleteSelected', { count: pendingDelete.records.length }) : (pendingDelete.record?.name || pendingDelete.records?.[0]?.name || t('softwareInterfaceUi.untitled')))}{t('softwareInterfaceFormExtra.deleteConfirmEnd')}
                             {pendingDelete.error && <div className="mt-2 text-[#b03030]">{pendingDelete.error}</div>}
                         </div>
                         <div className="px-4 py-2.5 border-t border-[#e0e0e0] bg-[#fafafa] flex justify-end gap-2">
-                            <button onClick={() => setPendingDelete(null)} className="px-4 py-1.5 text-[13px] border border-[#c8c8c8] rounded bg-white">取消</button>
-                            <button onClick={confirmDelete} className="px-4 py-1.5 text-[13px] rounded bg-[#d9534f] text-white">删除</button>
+                            <button onClick={() => setPendingDelete(null)} className="px-4 py-1.5 text-[13px] border border-[#c8c8c8] rounded bg-white">{t('softwareInterfaceUi.cancel')}</button>
+                            <button onClick={confirmDelete} className="px-4 py-1.5 text-[13px] rounded bg-[#d9534f] text-white">{t('softwareInterfaceUi.deleteAction')}</button>
                         </div>
                     </div>
                 </div>,
@@ -2727,7 +2751,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                     </div>
                     <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-2 flex flex-col gap-1">
                         {(deepSubItems[deepEnvPopup.key] || []).length === 0 ? (
-                            <div className="py-6 text-center text-[11px] text-[#999]">无可用地址</div>
+                            <div className="py-6 text-center text-[11px] text-[#999]">{t('softwareInterfaceUi.noAddresses')}</div>
                         ) : (deepSubItems[deepEnvPopup.key] || []).map((item) => (
                             <label key={item.id} className="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-[#f5f9ff] text-[11px] text-[#444] cursor-pointer">
                                 <input
@@ -2740,9 +2764,9 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         ))}
                     </div>
                     <div className="px-2 py-1.5 border-t border-[#eee] flex items-center gap-3">
-                        <button type="button" onClick={() => setAllDeepSub(deepEnvPopup.key, true)} className="text-[11px] text-[#4a90d9] hover:underline">全选</button>
-                        <button type="button" onClick={() => setAllDeepSub(deepEnvPopup.key, false)} className="text-[11px] text-[#999] hover:text-[#333]">清空</button>
-                        <button type="button" onClick={() => setDeepEnvPopup(null)} className="ml-auto text-[11px] text-[#666]">关闭</button>
+                        <button type="button" onClick={() => setAllDeepSub(deepEnvPopup.key, true)} className="text-[11px] text-[#4a90d9] hover:underline">{t('softwareInterfaceUi.selectAll')}</button>
+                        <button type="button" onClick={() => setAllDeepSub(deepEnvPopup.key, false)} className="text-[11px] text-[#999] hover:text-[#333]">{t('softwareInterfaceUi.clear')}</button>
+                        <button type="button" onClick={() => setDeepEnvPopup(null)} className="ml-auto text-[11px] text-[#666]">{t('softwareInterfaceUi.close')}</button>
                     </div>
                 </div>,
                 rootRef.current
@@ -2761,12 +2785,12 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                         type="button"
                         onClick={() => openPendingCommand(pendingCommandMenu.command, false)}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                    >创建新软件接口</button>
+                    >{t('softwareInterfaceUi.createNewInterface')}</button>
                     <button
                         type="button"
                         onClick={jumpToPendingFlow}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                    >跳转到命令流程</button>
+                    >{t('softwareInterfaceUi.jumpToFlow')}</button>
                 </div>,
                 document.body
             )}
@@ -2804,13 +2828,13 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                             type="button"
                             onClick={async () => { await window.electronAPI.clipboardWriteText(helpMenu.selected); setHelpMenu(null); }}
                             className="block w-full text-left px-3 py-1.5 text-[#333] hover:bg-[#eef5ff]"
-                        >复制选中内容</button>
+                        >{t('softwareInterfaceUi.copySelected')}</button>
                     )}
                     <button
                         type="button"
                         onClick={async () => { await window.electronAPI.clipboardWriteText(helpMenu.all); setHelpMenu(null); }}
                         className="block w-full text-left px-3 py-1.5 text-[#333] hover:bg-[#eef5ff]"
-                    >复制全部帮助</button>
+                    >{t('softwareInterfaceUi.copyAllHelp')}</button>
                 </div>,
                 document.body
             )}
@@ -2822,8 +2846,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         const step = Number(win.wizardStep) || 1;
         const ac = d.activation_config || {};
         const stepDefs = (d.activation_type === 'r' || d.activation_type === 'python')
-            ? [[1, '环境'], [5, '备注']]
-            : [[1, '环境'], [2, '命令'], [5, '备注']];
+            ? [[1, t('softwareInterfaceUi.tabEnv')], [5, t('softwareInterfaceUi.tabNote')]]
+            : [[1, t('softwareInterfaceUi.tabEnv')], [2, t('softwareInterfaceUi.tabCommand')], [5, t('softwareInterfaceUi.tabNote')]];
         const inContainer = d.activation_type === 'docker' || d.activation_type === 'apptainer';
         const rRoots = (rData?.items || []).filter((it) => it.item_type === 'root' && it.source_root);
         const rRoot = d.activation_type === 'r'
@@ -2862,25 +2886,25 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         const effectiveMaxStep = (condaEnvMissing || condaInvalid || dockerInvalid || dockerImageMissing || apptainerInvalid || apptainerImageMissing || pythonMissing || pythonInvalid || rMissing || rInvalid || moduleInvalid)
             ? 1
             : (Number(win.wizardMaxStep) || 1);
-        const step1BlockedTitle = condaEnvMissing ? '请先选择 Conda 环境'
-            : condaInvalid ? 'Conda 地址无效'
-                : dockerInvalid ? '请先选择有效的 Docker 地址'
-                    : dockerImageMissing ? '请先选择 Docker 镜像'
-                        : apptainerInvalid ? 'Apptainer 不可用'
-                            : apptainerImageMissing ? '请先选择 SIF 镜像'
-                                : pythonMissing ? '请先选择 Python 解释器'
-                                    : pythonInvalid ? 'Python 解释器不可用'
-                                        : rMissing ? '请先选择 R 解释器'
-                                            : rInvalid ? 'R 解释器不可用'
-                                                : moduleInvalid ? '未检测到 module 引擎' : '';
+        const step1BlockedTitle = condaEnvMissing ? t('softwareInterfaceUi.needConda')
+            : condaInvalid ? t('softwareInterfaceUi.condaInvalid')
+                : dockerInvalid ? t('softwareInterfaceUi.needDocker')
+                    : dockerImageMissing ? t('softwareInterfaceUi.needDockerImage')
+                        : apptainerInvalid ? t('softwareInterfaceUi.apptainerUnavailable')
+                            : apptainerImageMissing ? t('softwareInterfaceUi.needSif')
+                                : pythonMissing ? t('softwareInterfaceUi.needPython')
+                                    : pythonInvalid ? t('softwareInterfaceUi.pythonInvalid')
+                                        : rMissing ? t('softwareInterfaceUi.needR')
+                                            : rInvalid ? t('softwareInterfaceUi.rInvalid')
+                                                : moduleInvalid ? t('softwareInterfaceUi.noModuleEngine') : '';
         const finishStep2 = () => {
             const address = String(d.address || '').trim();
             if (!String(d.name || '').trim()) {
-                updateWindow(win.key, { message: '请输入命令名' });
+                updateWindow(win.key, { message: t('softwareInterfaceUi.enterCommandName') });
                 return;
             }
             if (!win.editing && !win.wizardProbe?.found) {
-                updateWindow(win.key, { message: '请先检测软件命令是否存在' });
+                updateWindow(win.key, { message: t('softwareInterfaceFormExtra.detectFirst') });
                 return;
             }
             updateWindow(win.key, {
@@ -2902,7 +2926,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                             <div
                                 key={s}
                                 onClick={() => { if (!current && reachable) go(s); }}
-                                title={reachable && !current ? `跳转到${label}` : ''}
+                                title={reachable && !current ? t('softwareInterfaceForm.jumpToStep', { label }) : ''}
                                 className={`relative h-[34px] flex items-center pl-4 pr-4 text-[13px] font-medium -ml-1 first:ml-0 ${reachable && !current ? 'cursor-pointer' : ''}`}
                                 style={{
                                     clipPath: 'polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%, 10px 50%)',
@@ -2920,7 +2944,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
 
                 {step === 1 && (
                     <div className="flex flex-col gap-2">
-                        <div className="text-[12px] text-[#666]">软件来自哪里</div>
+                        <div className="text-[12px] text-[#666]">{t('softwareInterfaceForm.softwareSource')}</div>
                         <ActivationFields
                             win={win}
                             ac={ac}
@@ -2978,37 +3002,37 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 {step === 2 && (
                     <div className="flex flex-col gap-2">
                         <div className="grid grid-cols-[80px_minmax(0,1fr)] gap-x-2 gap-y-2 items-center">
-                            <label className="text-[12px] text-[#666]">命令名</label>
+                            <label className="text-[12px] text-[#666]">{t('softwareInterfaceForm.commandName')}</label>
                             <input
                                 autoFocus
                                 value={d.name}
                                 onChange={(e) => patchDraft(win.key, { name: e.target.value })}
                                 className="siw-input font-mono"
-                                placeholder="如 blastp、mafft、bwa"
+                                placeholder={t('softwareInterfaceForm.commandNamePlaceholder')}
                             />
                             {d.activation_type === 'conda' && (
                                 <>
-                                    <label className="text-[12px] text-[#666]">命令来源</label>
+                                    <label className="text-[12px] text-[#666]">{t('softwareInterfaceForm.commandSource')}</label>
                                     <select
                                         value={ac.command_source || 'auto'}
                                         onChange={(e) => patchAc(win.key, 'command_source', e.target.value)}
                                         className="siw-input"
                                     >
-                                        <option value="auto">自动（Conda 优先，其次系统 PATH）</option>
-                                        <option value="conda">仅 Conda 环境</option>
+                                        <option value="auto">{t('softwareInterfaceForm.sourceAuto')}</option>
+                                        <option value="conda">{t('softwareInterfaceForm.sourceConda')}</option>
                                     </select>
                                 </>
                             )}
-                            <label className="text-[12px] text-[#666]">可执行目录</label>
+                            <label className="text-[12px] text-[#666]">{t('softwareInterfaceForm.execDir')}</label>
                             <input
                                 value={d.address}
                                 onChange={(e) => patchDraft(win.key, { address: e.target.value })}
                                 className="siw-input font-mono"
-                                placeholder="可选，如 /opt/blast/bin；留空使用 PATH"
+                                placeholder={t('softwareInterfaceForm.execDirPlaceholder')}
                             />
                         </div>
                         <div className="text-[11px] text-[#999]">
-                            填实际命令名，不能包含空格或斜线；目录留空时从系统 PATH 查找。
+                            {t('softwareInterfaceForm.execDirHint')}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                             <button
@@ -3016,12 +3040,12 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 disabled={win.wizardProbing}
                                 onClick={() => probeWizard(win)}
                                 className="px-2 py-1 text-[12px] rounded border border-[#4a90d9] text-[#4a90d9] bg-white hover:bg-[#eef5ff] disabled:opacity-60"
-                            >{win.wizardProbing ? '检测中...' : (win.wizardProbe ? '重新检测' : '检测命令是否存在')}</button>
+                            >{win.wizardProbing ? t('softwareInterfaceForm.detecting') : (win.wizardProbe ? t('softwareInterfaceForm.redetect') : t('softwareInterfaceForm.detectCommandExists'))}</button>
                             {win.wizardProbe && (
                                 <span className={`text-[11px] ${win.wizardProbe.found ? 'text-[#2f7d4a]' : 'text-[#b03030]'}`}>
                                     {win.wizardProbe.found
-                                        ? `检测通过：${win.wizardProbe.target || d.address || d.name}`
-                                        : (win.wizardProbe.message || '地址不存在')}
+                                        ? t('softwareInterfaceForm.detectPassedTarget', { target: win.wizardProbe.target || d.address || d.name })
+                                        : (win.wizardProbe.message || t('softwareInterfaceForm.addressNotExist'))}
                                     {win.wizardProbe.checkedAt ? ` · ${win.wizardProbe.checkedAt}` : ''}
                                 </span>
                             )}
@@ -3031,26 +3055,26 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
 
                 {step === 5 && (
                     <div className="flex flex-col gap-2">
-                        <div className="text-[12px] text-[#666]">确认并保存</div>
+                        <div className="text-[12px] text-[#666]">{t('softwareInterfaceForm.confirmAndSave')}</div>
                         <div className="border border-[#e0e0e0] rounded bg-[#fafafa] px-2 py-1.5 text-[12px] text-[#444] flex flex-col gap-2 select-text">
                             <div className="flex flex-col gap-1">
-                                <div className="text-[12px] font-semibold text-[#555]">环境</div>
+                                <div className="text-[12px] font-semibold text-[#555]">{t('softwareInterfaceForm.envSection')}</div>
                                 <div className="flex gap-2">
-                                    <span className="w-[72px] text-[#888] shrink-0">运行环境</span>
+                                    <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.runtimeEnv')}</span>
                                     <span className="flex-1 break-all">{ACTIVATION_OPTIONS.find(([v]) => v === d.activation_type)?.[1] || d.activation_type}</span>
                                 </div>
                                 {d.activation_type === 'docker' && (
                                     <>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">Docker 地址</span>
-                                            <span className="flex-1 font-mono break-all">{ac.docker_root || ac.docker || dockerPaths[0] || '未选择'}</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.dockerAddress')}</span>
+                                            <span className="flex-1 font-mono break-all">{ac.docker_root || ac.docker || dockerPaths[0] || t('softwareInterfaceForm.notSelected')}</span>
                                         </div>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">镜像</span>
-                                            <span className="flex-1 font-mono break-all">{ac.image || '未选择'}</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.image')}</span>
+                                            <span className="flex-1 font-mono break-all">{ac.image || t('softwareInterfaceForm.notSelected')}</span>
                                         </div>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">容器挂载</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.containerMount')}</span>
                                             <span className="flex-1 font-mono break-all">
                                                 {(Array.isArray(ac.container_mounts) && ac.container_mounts.length ? ac.container_mounts : ['/data']).join(', ')}
                                             </span>
@@ -3060,12 +3084,12 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 {d.activation_type === 'conda' && (
                                     <>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">Conda 地址</span>
-                                            <span className="flex-1 font-mono break-all">{ac.conda_root || '自动检测'}</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.condaAddress')}</span>
+                                            <span className="flex-1 font-mono break-all">{ac.conda_root || t('softwareInterfaceForm.condaAuto')}</span>
                                         </div>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">环境名</span>
-                                            <span className="flex-1 font-mono break-all">{ac.env || '未选择'}</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.envName')}</span>
+                                            <span className="flex-1 font-mono break-all">{ac.env || t('softwareInterfaceForm.notSelected')}</span>
                                         </div>
                                     </>
                                 )}
@@ -3073,7 +3097,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                     <>
                                         <div className="flex gap-2">
                                             <span className="w-[72px] text-[#888] shrink-0">Module</span>
-                                            <span className="flex-1 font-mono break-all">{ac.module || '未填写'}</span>
+                                            <span className="flex-1 font-mono break-all">{ac.module || t('softwareInterfaceForm.notFilled')}</span>
                                         </div>
                                         {moduleUsePaths.length > 0 && (
                                             <div className="flex gap-2">
@@ -3086,15 +3110,15 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 {(d.activation_type === 'apptainer') && (
                                     <>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">启动引擎</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.startupEngine')}</span>
                                             <span className="flex-1 font-mono break-all">{ac.apptainer_bin || visibleApptainerPaths[0] || 'apptainer'}</span>
                                         </div>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">镜像</span>
-                                            <span className="flex-1 font-mono break-all">{ac.image || '未选择'}</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.image')}</span>
+                                            <span className="flex-1 font-mono break-all">{ac.image || t('softwareInterfaceForm.notSelected')}</span>
                                         </div>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">容器挂载</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.containerMount')}</span>
                                             <span className="flex-1 font-mono break-all">
                                                 {(Array.isArray(ac.container_mounts) && ac.container_mounts.length ? ac.container_mounts : ['/data']).join(', ')}
                                             </span>
@@ -3104,12 +3128,12 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 {d.activation_type === 'python' && (
                                     <>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">解释器</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.interpreter')}</span>
                                             <span className="flex-1 font-mono break-all">{ac.python || pythonRoot?.source_root || 'python3'}</span>
                                         </div>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">Python 版本</span>
-                                            <span className="flex-1 font-mono break-all">{pythonRoot?.info?.python_version || '未知'}</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.pythonVersion')}</span>
+                                            <span className="flex-1 font-mono break-all">{pythonRoot?.info?.python_version || t('softwareInterfaceForm.unknown')}</span>
                                         </div>
                                     </>
                                 )}
@@ -3120,51 +3144,51 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                             <span className="flex-1 font-mono break-all">{ac.rscript || rRoot?.source_root || 'Rscript'}</span>
                                         </div>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">R 版本</span>
-                                            <span className="flex-1 font-mono break-all">{rRoot?.info?.r_version || '未知'}</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.rVersion')}</span>
+                                            <span className="flex-1 font-mono break-all">{rRoot?.info?.r_version || t('softwareInterfaceForm.unknown')}</span>
                                         </div>
                                     </>
                                 )}
                                 {d.activation_type === 'direct' && (
                                     <div className="flex gap-2">
-                                        <span className="w-[72px] text-[#888] shrink-0">进入环境</span>
-                                        <span className="flex-1 font-mono break-all">{ac.env_command || '未填写'}</span>
+                                        <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.enterEnv')}</span>
+                                        <span className="flex-1 font-mono break-all">{ac.env_command || t('softwareInterfaceForm.notFilled')}</span>
                                     </div>
                                 )}
                             </div>
 
                             <div className="border-t border-[#e5e5e5] pt-1 flex flex-col gap-1">
-                                <div className="text-[12px] font-semibold text-[#555]">命令</div>
+                                <div className="text-[12px] font-semibold text-[#555]">{t('softwareInterfaceForm.commandSection')}</div>
                                 <div className="flex gap-2">
-                                    <span className="w-[72px] text-[#888] shrink-0">命令名</span>
-                                    <span className="flex-1 font-mono break-all">{d.name || '未填写'}</span>
+                                    <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.commandName')}</span>
+                                    <span className="flex-1 font-mono break-all">{d.name || t('softwareInterfaceForm.notFilled')}</span>
                                 </div>
                                 {d.activation_type === 'conda' && (
                                     <div className="flex gap-2">
-                                        <span className="w-[72px] text-[#888] shrink-0">命令来源</span>
+                                        <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.commandSourceShort')}</span>
                                         <span className="flex-1 break-all">
-                                            {ac.command_source === 'conda' ? '仅 Conda 环境' : '自动（Conda 优先）'}
+                                            {ac.command_source === 'conda' ? t('softwareInterfaceForm.sourceConda') : t('softwareInterfaceForm.sourceAuto')}
                                         </span>
                                     </div>
                                 )}
                                 {!inContainer && d.address && (
                                     <div className="flex gap-2">
-                                        <span className="w-[72px] text-[#888] shrink-0">可执行目录</span>
+                                        <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.execDirShort')}</span>
                                         <span className="flex-1 font-mono break-all">{d.address}</span>
                                     </div>
                                 )}
                                 {d.activation_type !== 'r' && d.activation_type !== 'python' && (
                                     <>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">{inContainer ? '容器内路径' : '实际路径'}</span>
-                                            <span className="flex-1 font-mono break-all">{win.wizardProbe?.target || (d.address ? `${d.address.replace(/[\\/]+$/, '')}/${d.name}` : d.name) || '未检测'}</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{inContainer ? t('softwareInterfaceForm.containerPath') : t('softwareInterfaceForm.actualPath')}</span>
+                                            <span className="flex-1 font-mono break-all">{win.wizardProbe?.target || (d.address ? `${d.address.replace(/[\\/]+$/, '')}/${d.name}` : d.name) || t('softwareInterfaceEditor.notDetectedShort')}</span>
                                         </div>
                                         <div className="flex gap-2">
-                                            <span className="w-[72px] text-[#888] shrink-0">检测</span>
+                                            <span className="w-[72px] text-[#888] shrink-0">{t('softwareInterfaceForm.detectLabel')}</span>
                                             <span className={`flex-1 ${win.wizardProbe?.found ? 'text-[#2f7d4a]' : 'text-[#888]'}`}>
                                                 {win.wizardProbe
-                                                    ? (win.wizardProbe.found ? '通过' : '未通过')
-                                                    : '未重新检测'}
+                                                    ? (win.wizardProbe.found ? t('softwareInterfaceForm.passed') : t('softwareInterfaceForm.notPassed'))
+                                                    : t('softwareInterfaceForm.notRedetected')}
                                                 {win.wizardProbe?.checkedAt ? ` · ${win.wizardProbe.checkedAt}` : ''}
                                             </span>
                                         </div>
@@ -3173,22 +3197,23 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                             </div>
                         </div>
                         <div className="grid grid-cols-[100px_1fr] gap-x-3 gap-y-2 items-center border-t border-[#e5e5e5] pt-2">
-                            <label className="text-[12px] text-[#666]">版本</label>
+                            <label className="text-[12px] text-[#666]">{t('softwareInterfaceForm.version')}</label>
                             <div className="flex items-center gap-2 min-w-0">
                                 <input
                                     value={d.version || ''}
                                     onChange={(e) => patchDraft(win.key, { version: e.target.value, version_source: 'manual' })}
                                     className="siw-input flex-1"
-                                    placeholder="可手动填写，或点击自动检测"
+                                    placeholder={t('softwareInterfaceForm.versionPlaceholder')}
                                 />
                                 <button
                                     type="button"
                                     disabled={win.versionProbing || !String(d.name || '').trim()}
                                     onClick={() => detectVersion(win)}
                                     className="shrink-0 px-2 py-1 text-[11px] rounded border border-[#4a90d9] text-[#4a90d9] bg-white hover:bg-[#eef5ff] disabled:opacity-60"
-                                >{win.versionProbing ? '检测中...' : (win.versionProbeFailed ? '自动检测失败，请手动填写' : '自动检测')}</button>
+                                >{win.versionProbing ? t('softwareInterfaceForm.detecting') : (win.versionProbeFailed ? t('softwareInterfaceForm.versionAutoFailed') : t('softwareInterfaceEditor.autoDetectLabel'))}
+                                </button>
                             </div>
-                            <label className="text-[12px] text-[#666]">帮助参数</label>
+                            <label className="text-[12px] text-[#666]">{t('softwareInterfaceForm.helpParams')}</label>
                             <div className="flex flex-col gap-1 min-w-0">
                                 {getHelpCommands(d).length > 0 && (
                                     <div className="flex flex-wrap items-center gap-1 min-w-0">
@@ -3199,7 +3224,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                                     type="button"
                                                     onClick={() => removeHelpCommand(win, command)}
                                                     className="text-[#999] hover:text-[#b03030]"
-                                                    title="删除"
+                                                    title={t('softwareInterfaceForm.delete')}
                                                 >×</button>
                                             </span>
                                         ))}
@@ -3208,7 +3233,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                                 type="button"
                                                 onClick={() => updateWindow(win.key, { helpAdding: true, helpNewCommand: '' })}
                                                 className="text-[11px] text-[#4a90d9] hover:underline"
-                                            >+ 添加帮助参数</button>
+                                            >{t('softwareInterfaceForm.addHelpParam')}</button>
                                         )}
                                     </div>
                                 )}
@@ -3228,11 +3253,11 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                                     updateWindow(win.key, { helpAdding: false, helpNewCommand: '' });
                                                 }
                                             }}
-                                            placeholder="如 -h、--help、help view -h；<空> 代表裸命令"
+                                            placeholder={t('softwareInterfaceForm.helpParamPlaceholder')}
                                             className="siw-input font-mono flex-1 min-w-0"
                                         />
-                                        <button type="button" onClick={() => addHelpCommand(win)} className="shrink-0 text-[11px] text-[#4a90d9] hover:underline">添加</button>
-                                        <button type="button" onClick={() => updateWindow(win.key, { helpAdding: false, helpNewCommand: '' })} className="shrink-0 text-[11px] text-[#999] hover:text-[#333]">取消</button>
+                                        <button type="button" onClick={() => addHelpCommand(win)} className="shrink-0 text-[11px] text-[#4a90d9] hover:underline">{t('softwareInterfaceForm.add')}</button>
+                                        <button type="button" onClick={() => updateWindow(win.key, { helpAdding: false, helpNewCommand: '' })} className="shrink-0 text-[11px] text-[#999] hover:text-[#333]">{t('softwareInterfaceUi.cancel')}</button>
                                     </div>
                                 ) : getHelpCommands(d).length === 0 ? (
                                     <div className="flex items-center min-w-0 min-h-[26px]">
@@ -3240,19 +3265,19 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                             type="button"
                                             onClick={() => updateWindow(win.key, { helpAdding: true, helpNewCommand: '' })}
                                             className="text-[11px] text-[#4a90d9] hover:underline"
-                                        >+ 添加帮助参数</button>
+                                        >{t('softwareInterfaceForm.addHelpParam')}</button>
                                     </div>
                                 ) : null}
                             </div>
                         </div>
-                        <label className="text-[12px] text-[#666]">备注</label>
+                        <label className="text-[12px] text-[#666]">{t('softwareInterfaceForm.note')}</label>
                         <textarea
                             value={d.note || ''}
                             onChange={(e) => patchDraft(win.key, { note: e.target.value })}
                             rows={2}
                             className="siw-input resize-none"
                             style={{ height: 'auto', padding: '4px 6px' }}
-                            placeholder="可选备注"
+                            placeholder={t('softwareInterfaceForm.notePlaceholder')}
                         />
                     </div>
                 )}
@@ -3263,7 +3288,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                             type="button"
                             onClick={() => deleteWindow(win)}
                             className="px-3 py-1.5 text-[12px] rounded border border-[#e6c8c8] text-[#b03030] bg-[#fff5f5]"
-                        >删除</button>
+                        >{t('softwareInterfaceUi.deleteAction')}</button>
                     )}
                     {win.saveError && (
                         <span className="min-w-0 max-w-[260px] truncate text-[11px] text-[#b03030]" title={win.saveError}>{win.saveError}</span>
@@ -3277,7 +3302,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                                 else go(step - 1);
                             }}
                             className="px-3 py-1.5 text-[12px] rounded border bg-white"
-                        >上一步</button>
+                        >{t('softwareInterfaceForm.previousStep')}</button>
                     )}
                     {step === 1 && (
                         <button
@@ -3286,70 +3311,70 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                             title={step1BlockedTitle}
                             onClick={() => {
                                 if (condaEnvMissing) {
-                                    updateWindow(win.key, { message: '请先选择 Conda 环境' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.needConda') });
                                     return;
                                 }
                                 if (condaInvalid) {
-                                    updateWindow(win.key, { message: 'Conda 地址无效' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.condaInvalid') });
                                     return;
                                 }
                                 if (apptainerInvalid) {
-                                    updateWindow(win.key, { message: 'Apptainer 不可用' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.apptainerUnavailable') });
                                     return;
                                 }
                                 if (apptainerImageMissing) {
-                                    updateWindow(win.key, { message: '请先选择 SIF 镜像' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.needSif') });
                                     return;
                                 }
                                 if (dockerInvalid) {
-                                    updateWindow(win.key, { message: '请先选择有效的 Docker 地址' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.needDocker') });
                                     return;
                                 }
                                 if (dockerImageMissing) {
-                                    updateWindow(win.key, { message: '请先选择 Docker 镜像' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.needDockerImage') });
                                     return;
                                 }
                                 if (pythonMissing) {
-                                    updateWindow(win.key, { message: '请先选择 Python 解释器' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.needPython') });
                                     return;
                                 }
                                 if (pythonInvalid) {
-                                    updateWindow(win.key, { message: 'Python 解释器不可用' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.pythonInvalid') });
                                     return;
                                 }
                                 if (rMissing) {
-                                    updateWindow(win.key, { message: '请先选择 R 解释器' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.needR') });
                                     return;
                                 }
                                 if (rInvalid) {
-                                    updateWindow(win.key, { message: 'R 解释器不可用' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.rInvalid') });
                                     return;
                                 }
                                 if (moduleInvalid) {
-                                    updateWindow(win.key, { message: '未检测到 module 引擎' });
+                                    updateWindow(win.key, { message: t('softwareInterfaceUi.noModuleEngine') });
                                     return;
                                 }
                                 go((d.activation_type === 'r' || d.activation_type === 'python') ? 5 : 2);
                             }}
                             className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white disabled:opacity-50"
-                        >下一步</button>
+                        >{t('softwareInterfaceFormExtra.nextStep')}</button>
                     )}
                     {step === 2 && (
                         <button
                             type="button"
                             disabled={!String(d.name || '').trim() || (!win.editing && !win.wizardProbe?.found)}
                             onClick={finishStep2}
-                            title={!win.editing && !win.wizardProbe?.found ? '请先检测命令是否存在' : ''}
+                            title={!win.editing && !win.wizardProbe?.found ? t('softwareInterfaceFormExtra.detectFirstTitle') : ''}
                             className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white disabled:opacity-50"
-                        >下一步</button>
+                        >{t('softwareInterfaceFormExtra.nextStep')}</button>
                     )}
                     {step === 5 && (
-                        <button type="button" onClick={() => saveWindow(win)} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">完成并保存</button>
+                        <button type="button" onClick={() => saveWindow(win)} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">{t('softwareInterfaceFormExtra.finishAndSave')}</button>
                     )}
                     {step !== 5 && (
-                        <button type="button" onClick={() => saveWindow(win)} className="px-3 py-1.5 text-[12px] rounded border border-[#4a90d9] text-[#4a90d9] bg-white">保存</button>
+                        <button type="button" onClick={() => saveWindow(win)} className="px-3 py-1.5 text-[12px] rounded border border-[#4a90d9] text-[#4a90d9] bg-white">{t('softwareInterfaceFormExtra.save')}</button>
                     )}
-                    <button type="button" onClick={() => closeWindow(win.key)} className="px-3 py-1.5 text-[12px] rounded border bg-white">取消</button>
+                    <button type="button" onClick={() => closeWindow(win.key)} className="px-3 py-1.5 text-[12px] rounded border bg-white">{t('softwareInterfaceUi.cancel')}</button>
                     </div>
                 </div>
             </div>
@@ -3362,11 +3387,11 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         return (
             <div className="flex flex-col gap-3">
                 <div className="grid grid-cols-[100px_1fr] gap-x-3 gap-y-2 items-center">
-                    <label className="text-[12px] text-[#666]">命令名</label>
+                    <label className="text-[12px] text-[#666]">{t('softwareInterfaceForm.commandName')}</label>
                     <input value={d.name} onChange={(e) => patchDraft(win.key, { name: e.target.value })} className="siw-input font-mono" />
-                    <label className="text-[12px] text-[#666]">可执行目录</label>
-                    <input value={d.address} onChange={(e) => patchDraft(win.key, { address: e.target.value })} className="siw-input font-mono" placeholder="留空则使用 PATH" />
-                    <label className="text-[12px] text-[#666]">备注</label>
+                    <label className="text-[12px] text-[#666]">{t('softwareInterfaceForm.execDir')}</label>
+                    <input value={d.address} onChange={(e) => patchDraft(win.key, { address: e.target.value })} className="siw-input font-mono" placeholder={t('softwareInterfaceFormExtra.pathEmptyPlaceholder')} />
+                    <label className="text-[12px] text-[#666]">{t('softwareInterfaceForm.note')}</label>
                     <input value={d.note} onChange={(e) => patchDraft(win.key, { note: e.target.value })} className="siw-input" />
                 </div>
 
@@ -3423,8 +3448,8 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
                 />
 
                 <div className="flex items-center gap-2 border-t border-[#ddd] pt-2">
-                    <button onClick={() => saveWindow(win)} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">保存</button>
-                    <button onClick={() => deleteWindow(win)} className="px-3 py-1.5 text-[12px] rounded border border-[#e6c8c8] text-[#b03030] bg-[#fff5f5]">删除</button>
+                    <button onClick={() => saveWindow(win)} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">{t('softwareInterfaceFormExtra.save')}</button>
+                    <button onClick={() => deleteWindow(win)} className="px-3 py-1.5 text-[12px] rounded border border-[#e6c8c8] text-[#b03030] bg-[#fff5f5]">{t('softwareInterfaceUi.deleteAction')}</button>
                     {win.message && <span className="text-[12px] text-[#666] ml-auto">{win.message}</span>}
                 </div>
             </div>
@@ -3437,15 +3462,15 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         return (
             <div className="flex flex-col gap-3">
                 <div className="grid grid-cols-[100px_1fr] gap-x-3 gap-y-2 items-center">
-                    <label className="text-[12px] text-[#666]">名称</label>
+                    <label className="text-[12px] text-[#666]">{t('softwareInterfaceFormExtra.name')}</label>
                     <input value={d.name} onChange={(e) => patchDraft(win.key, { name: e.target.value })} className="siw-input" />
-                    <label className="text-[12px] text-[#666]">描述</label>
+                    <label className="text-[12px] text-[#666]">{t('softwareInterfaceFormExtra.description')}</label>
                     <input value={d.description} onChange={(e) => patchDraft(win.key, { description: e.target.value })} className="siw-input" />
                 </div>
                 {renderCheckFields(win, cc)}
                 <div className="flex items-center gap-2 border-t border-[#ddd] pt-2">
-                    <button onClick={() => saveWindow(win)} className="px-3 py-1.5 text-[12px] rounded bg-[#7B61FF] text-white">保存</button>
-                    <button onClick={() => deleteWindow(win)} className="px-3 py-1.5 text-[12px] rounded border border-[#e6c8c8] text-[#b03030] bg-[#fff5f5]">删除</button>
+                    <button onClick={() => saveWindow(win)} className="px-3 py-1.5 text-[12px] rounded bg-[#7B61FF] text-white">{t('softwareInterfaceFormExtra.save')}</button>
+                    <button onClick={() => deleteWindow(win)} className="px-3 py-1.5 text-[12px] rounded border border-[#e6c8c8] text-[#b03030] bg-[#fff5f5]">{t('softwareInterfaceUi.deleteAction')}</button>
                     {win.message && <span className="text-[12px] text-[#666] ml-auto">{win.message}</span>}
                 </div>
             </div>
@@ -3457,51 +3482,51 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
         return (
             <div className="border border-[#ddd] rounded-lg p-1.5 bg-white">
                 <div className="grid grid-cols-[82px_1fr] gap-x-2 gap-y-1.5 items-center">
-                    <label className="text-[12px] text-[#666]">检测方式</label>
+                    <label className="text-[12px] text-[#666]">{t('softwareInterfaceFormExtra.detectMethod')}</label>
                     <div className="flex gap-2">
                         <select value={d.check_method} onChange={(e) => patchDraft(win.key, { check_method: e.target.value })} className="siw-input w-[170px] shrink-0">
-                            <option value="command">执行命令</option>
-                            <option value="python">Python 模块</option>
+                            <option value="command">{t('softwareInterfaceFormExtra.commandOption')}</option>
+                            <option value="python">{t('softwareInterfaceFormExtra.pythonModuleOption')}</option>
                         </select>
-                        {d.check_method === 'python' && <input value={cc.python_module || ''} onChange={(e) => patchCc(win.key, 'python_module', e.target.value)} className="siw-input flex-1" placeholder="Python 模块名" />}
+                        {d.check_method === 'python' && <input value={cc.python_module || ''} onChange={(e) => patchCc(win.key, 'python_module', e.target.value)} className="siw-input flex-1" placeholder={t('softwareInterfaceFormExtra.pythonModulePlaceholder')} />}
                     </div>
 
-                    <label className="text-[12px] text-[#666]">帮助命令</label>
+                    <label className="text-[12px] text-[#666]">{t('softwareInterfaceFormExtra.helpCommand')}</label>
                     <input
                         value={cc.help_command || ''}
                         onChange={(e) => patchCc(win.key, 'help_command', e.target.value)}
                         className="siw-input font-mono"
-                        placeholder="如 --help，后续可一键显示格式化帮助"
-                        title="用于后续一键查看帮助信息"
+                        placeholder={t('softwareInterfaceFormExtra.helpCommandPlaceholder')}
+                        title={t('softwareInterfaceFormExtra.helpCommandTitle')}
                     />
 
-                    <label className="text-[12px] text-[#666]">检测参数</label>
-                    <input value={cc.args || ''} onChange={(e) => patchCc(win.key, 'args', e.target.value)} className="siw-input" placeholder="如 --version" />
+                    <label className="text-[12px] text-[#666]">{t('softwareInterfaceFormExtra.detectArgs')}</label>
+                    <input value={cc.args || ''} onChange={(e) => patchCc(win.key, 'args', e.target.value)} className="siw-input" placeholder={t('softwareInterfaceFormExtra.detectArgsPlaceholder')} />
 
-                    <label className="text-[12px] text-[#666]">解析方式</label>
+                    <label className="text-[12px] text-[#666]">{t('softwareInterfaceFormExtra.parseMethod')}</label>
                     <div className="flex items-center gap-2">
                         <select value={cc.parse_mode || 'regex'} onChange={(e) => patchCc(win.key, 'parse_mode', e.target.value)} className="siw-input w-[90px]">
-                            <option value="regex">正则</option>
-                            <option value="rowcol">行列</option>
+                            <option value="regex">{t('softwareInterfaceFormExtra.regex')}</option>
+                            <option value="rowcol">{t('softwareInterfaceFormExtra.rowcol')}</option>
                         </select>
-                        <span className="text-[11px] text-[#888]">超时</span>
+                        <span className="text-[11px] text-[#888]">{t('softwareInterfaceFormExtra.timeout')}</span>
                         <input type="number" value={d.check_timeout_ms || 8000} onChange={(e) => patchDraft(win.key, { check_timeout_ms: Number(e.target.value) })} className="siw-input w-[76px]" />
                         <span className="text-[11px] text-[#888]">ms</span>
                     </div>
 
                     {(cc.parse_mode || 'regex') === 'regex' ? (
                         <>
-                            <label className="text-[12px] text-[#666]">版本正则</label>
-                            <input value={cc.regex || ''} onChange={(e) => patchCc(win.key, 'regex', e.target.value)} className="siw-input font-mono" placeholder="如 version\\s+([0-9.]+)" />
+                            <label className="text-[12px] text-[#666]">{t('softwareInterfaceFormExtra.versionRegex')}</label>
+                            <input value={cc.regex || ''} onChange={(e) => patchCc(win.key, 'regex', e.target.value)} className="siw-input font-mono" placeholder={t('softwareInterfaceFormExtra.versionRegexPlaceholder')} />
                         </>
                     ) : (
                         <>
-                            <label className="text-[12px] text-[#666]">分隔符</label>
-                            <input value={cc.separator || ''} onChange={(e) => patchCc(win.key, 'separator', e.target.value)} className="siw-input" placeholder="留空=空格" />
-                            <label className="text-[12px] text-[#666]">行 / 列</label>
+                            <label className="text-[12px] text-[#666]">{t('softwareInterfaceFormExtra.separator')}</label>
+                            <input value={cc.separator || ''} onChange={(e) => patchCc(win.key, 'separator', e.target.value)} className="siw-input" placeholder={t('softwareInterfaceFormExtra.separatorPlaceholder')} />
+                            <label className="text-[12px] text-[#666]">{t('softwareInterfaceFormExtra.rowCol')}</label>
                             <div className="flex gap-2">
-                                <input value={cc.row || ''} onChange={(e) => patchCc(win.key, 'row', e.target.value)} className="siw-input w-16" placeholder="行" />
-                                <input value={cc.column || ''} onChange={(e) => patchCc(win.key, 'column', e.target.value)} className="siw-input w-16" placeholder="列" />
+                                <input value={cc.row || ''} onChange={(e) => patchCc(win.key, 'row', e.target.value)} className="siw-input w-16" placeholder={t('softwareInterfaceFormExtra.rowPlaceholder')} />
+                                <input value={cc.column || ''} onChange={(e) => patchCc(win.key, 'column', e.target.value)} className="siw-input w-16" placeholder={t('softwareInterfaceFormExtra.colPlaceholder')} />
                             </div>
                         </>
                     )}

@@ -1,5 +1,6 @@
 // src/components/Navigate/LocalCodeManager/FileTree/LocalFileTreePanel.jsx
 import { useState, useEffect, useRef, memo, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import LocalFileTreeToolbar from './LocalFileTreeToolbar';
 import LocalFileTreeContextMenu from './LocalFileTreeContextMenu';
 import LocalPathBar from './LocalPathBar';
@@ -18,6 +19,7 @@ function formatSize(bytes) {
 }
 
 function LocalFileTreePanel() {
+    const { t } = useTranslation();
     const treeData = useLocalFileTreeStore((s) => s.treeData);
     const loading = useLocalFileTreeStore((s) => s.loading);
     const rootPath = useLocalFileTreeStore((s) => s.rootPath);
@@ -58,7 +60,7 @@ function LocalFileTreePanel() {
             try {
                 const statRes = await window.electronAPI.localFsStat(path);
                 if (!statRes || !statRes.success) {
-                    toast.pushToast(`读取失败：${statRes?.error || 'stat 失败'}`, 'error');
+                    toast.pushToast(t('codeFileTree.readFailed', { error: statRes?.error || t('codeFileTree.statFailed') }), 'error');
                     editorStore.closeTab(tabId);
                     return;
                 }
@@ -67,7 +69,7 @@ function LocalFileTreePanel() {
 
                 if (size > MAX_EDITABLE_FILE_SIZE) {
                     toast.pushToast(
-                        `文件过大（${formatSize(size)}），不支持编辑（上限 2 MB）`,
+                        t('codeFileTree.fileTooLarge', { size: formatSize(size) }),
                         'warning'
                     );
                     editorStore.closeTab(tabId);
@@ -79,14 +81,14 @@ function LocalFileTreePanel() {
                 if (res && res.success) {
                     editorStore.setTabContent(tabId, res.content || '');
                 } else {
-                    const err = res?.error || '未知错误';
+                    const err = res?.error || t('codeFileTree.unknownError');
                     console.error('❌ 读取文件失败:', err);
-                    toast.pushToast(`读取失败：${err}`, 'error');
+                    toast.pushToast(t('codeFileTree.readFailed', { error: err }), 'error');
                     editorStore.closeTab(tabId);
                 }
             } catch (err) {
                 console.error('❌ 打开文件失败:', err);
-                toast.pushToast(`打开失败：${err.message}`, 'error');
+                toast.pushToast(t('codeFileTree.openFailed', { error: err.message }), 'error');
                 editorStore.closeTab(tabId);
             }
         };
@@ -162,12 +164,12 @@ function LocalFileTreePanel() {
         try {
             const res = await window.electronAPI.localFsStat(path);
             if (!res || !res.success || !res.stat.isDirectory) {
-                useLocalCodeManagerToastStore.getState().pushToast(`路径不存在或不是目录: ${path}`, 'error');
+                useLocalCodeManagerToastStore.getState().pushToast(t('codeFileTree.pathNotDir', { path }), 'error');
                 return;
             }
             await initRoot(path);
         } catch (e) {
-            useLocalCodeManagerToastStore.getState().pushToast(`切换路径失败: ${e.message}`, 'error');
+            useLocalCodeManagerToastStore.getState().pushToast(t('codeFileTree.switchPathFailed', { error: e.message }), 'error');
         }
     }, [initRoot]);
 
@@ -176,14 +178,14 @@ function LocalFileTreePanel() {
 
     const handleRefresh = useCallback(async () => {
         if (!rootPath) {
-            useLocalCodeManagerToastStore.getState().pushToast('未加载目录', 'warning');
+            useLocalCodeManagerToastStore.getState().pushToast(t('codeFileTree.noDirLoaded'), 'warning');
             return;
         }
         const ok = await refreshAll();
         if (ok) {
-            useLocalCodeManagerToastStore.getState().pushToast('已刷新', 'success');
+            useLocalCodeManagerToastStore.getState().pushToast(t('codeFileTree.refreshed'), 'success');
         } else {
-            useLocalCodeManagerToastStore.getState().pushToast('刷新失败', 'error');
+            useLocalCodeManagerToastStore.getState().pushToast(t('codeFileTree.refreshFailed'), 'error');
         }
     }, [rootPath, refreshAll]);
 
@@ -217,16 +219,16 @@ function LocalFileTreePanel() {
             const target = isDir ? node.id : parent;
             const ok = await refreshDir(target);
             if (ok) {
-                useLocalCodeManagerToastStore.getState().pushToast('已刷新', 'success');
+                useLocalCodeManagerToastStore.getState().pushToast(t('codeFileTree.refreshed'), 'success');
             } else {
-                useLocalCodeManagerToastStore.getState().pushToast('刷新失败', 'error');
+                useLocalCodeManagerToastStore.getState().pushToast(t('codeFileTree.refreshFailed'), 'error');
             }
         } else if (action === 'refreshBranch') {
             const ok = await refreshBranch(node.id);
             if (ok) {
-                useLocalCodeManagerToastStore.getState().pushToast('已刷新此分支', 'success');
+                useLocalCodeManagerToastStore.getState().pushToast(t('codeFileTree.branchRefreshed'), 'success');
             } else {
-                useLocalCodeManagerToastStore.getState().pushToast('刷新失败', 'error');
+                useLocalCodeManagerToastStore.getState().pushToast(t('codeFileTree.refreshFailed'), 'error');
             }
         } else if (action === 'setAsRoot') {
             if (isDir) {
@@ -270,13 +272,13 @@ function LocalFileTreePanel() {
             <div className="flex-1 min-h-0 overflow-auto py-1 code-filetree-scroll">
                 {loading ? (
                     <div className="flex items-center justify-center h-full text-[var(--cm-toolbar-text-dim)] text-xs">
-                        加载中...
+                        {t('codeFileTree.loading')}
                     </div>
                 ) : treeData.length === 0 ? (
                     <div className="flex items-center justify-center h-full text-[var(--cm-toolbar-text-dim)] text-xs text-center px-4">
-                        未加载目录
+                        {t('codeFileTree.noDirLoaded')}
                         <br />
-                        （请确认已连接服务器）
+                        {t('codeFileTree.connectServerHint')}
                     </div>
                 ) : (
                     <div className="min-w-max">

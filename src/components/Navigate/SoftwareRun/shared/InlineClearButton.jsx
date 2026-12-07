@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/shared/InlineClearButton.jsx
 import { useEffect, useRef, useState } from 'react';
+import i18n from '../../../../i18n';
 
 /**
  * 行内「清空」按钮：
@@ -9,8 +10,8 @@ import { useEffect, useRef, useState } from 'react';
  */
 export default function InlineClearButton({
     onClear,
-    label = '清空',
-    confirmLabel = '确认清空？',
+    label = i18n.t('sharedUi.clear'),
+    confirmLabel = i18n.t('sharedUi.confirmClear'),
     visible = true,
 }) {
     const [armed, setArmed] = useState(false);

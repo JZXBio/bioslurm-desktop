@@ -1,12 +1,14 @@
 // src/components/ConnectionModal.jsx
 import { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../i18n';
 
 const STEPS = [
-    { id: 'dns', label: '解析主机地址' },
-    { id: 'tcp', label: '建立 TCP 连接' },
-    { id: 'ssh', label: 'SSH 协议握手' },
-    { id: 'auth', label: '验证用户凭据' },
-    { id: 'ready', label: '建立通信通道' },
+    { id: 'dns', labelKey: 'commonDialogs.steps.dns' },
+    { id: 'tcp', labelKey: 'commonDialogs.steps.tcp' },
+    { id: 'ssh', labelKey: 'commonDialogs.steps.ssh' },
+    { id: 'auth', labelKey: 'commonDialogs.steps.auth' },
+    { id: 'ready', labelKey: 'commonDialogs.steps.ready' },
 ];
 
 const STEP_INDEX_MAP = {
@@ -21,19 +23,20 @@ const STEP_INDEX_MAP = {
 const MIN_LAST_STEP_DURATION = 1000;
 
 function getFriendlyError(error) {
-    if (!error) return '未知错误';
-    if (error.includes('ENOTFOUND') || error.includes('getaddrinfo')) return '❌ 主机地址不存在，请检查 IP 或域名';
-    if (error.includes('ECONNREFUSED')) return '❌ 连接被拒绝，请检查端口是否正确或服务是否运行';
-    if (error.includes('ETIMEDOUT')) return '❌ 连接超时，请检查网络或防火墙设置';
-    if (error.includes('Authentication failed')) return '❌ 认证失败，请检查用户名或密码';
-    if (error.includes('All configured authentication methods failed')) return '❌ 认证失败，请检查用户名或密码';
-    if (error.includes('连接超时')) return '❌ 连接超时，请检查网络或防火墙设置';
-    if (error.includes('握手超时')) return '❌ SSH 握手超时，请检查服务器 SSH 服务';
-    if (error.includes('no matching key exchange method')) return '❌ SSH 加密算法不匹配，请更新服务器或客户端';
+    if (!error) return i18n.t('commonDialogs.unknownError');
+    if (error.includes('ENOTFOUND') || error.includes('getaddrinfo')) return i18n.t('commonDialogs.notFound');
+    if (error.includes('ECONNREFUSED')) return i18n.t('commonDialogs.refused');
+    if (error.includes('ETIMEDOUT')) return i18n.t('commonDialogs.timeout');
+    if (error.includes('Authentication failed')) return i18n.t('commonDialogs.authFailed');
+    if (error.includes('All configured authentication methods failed')) return i18n.t('commonDialogs.authFailed');
+    if (error.includes('CONNECT_TIMEOUT')) return i18n.t('commonDialogs.timeout');
+    if (error.includes('HANDSHAKE_TIMEOUT')) return i18n.t('commonDialogs.handshakeTimeout');
+    if (error.includes('no matching key exchange method')) return i18n.t('commonDialogs.kexMismatch');
     return '❌ ' + error;
 }
 
 function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-[10000]', contained = false, visible = true }) {
+    const { t } = useTranslation();
     const [currentStep, setCurrentStep] = useState(0);
     const [elapsed, setElapsed] = useState(0);
     const [showError, setShowError] = useState(false);
@@ -163,8 +166,8 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
     const formatTime = (seconds) => {
         const mins = Math.floor(seconds / 60);
         const secs = seconds % 60;
-        if (mins > 0) return `${mins}分${secs}秒`;
-        return `${secs}秒`;
+        if (mins > 0) return t('commonDialogs.minutes', { mins, secs });
+        return t('commonDialogs.seconds', { count: secs });
     };
 
     const displayError = isError ? getFriendlyError(error) : '';
@@ -195,7 +198,7 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
         }
 
         const dir = nodePrep.remoteDir || '~/.bioslurm';
-        const titleText = `所有远程 agent 部署于家目录 .bioslurm/ 下\n绝对路径：${dir}`;
+        const titleText = t('commonDialogs.agentPath', { dir });
 
         return (
             <span
@@ -234,7 +237,7 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
                         ) : (
                             <span className="w-4 h-4 border border-gray-600 rounded-full flex-shrink-0" />
                         )}
-                        <span className="text-sm">{step.label}</span>
+                        <span className="text-sm">{t(step.labelKey)}</span>
 
                         {isLastStep && renderNodePrepInline()}
                     </div>
@@ -263,7 +266,7 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
                                 <span className="text-2xl">✅</span>
                             )}
                             <span className="text-lg font-semibold text-gray-300">
-                                {isConnecting ? '正在连接...' : '连接成功'}
+                                {isConnecting ? t('commonDialogs.connecting') : t('commonDialogs.connected')}
                             </span>
                             {isConnecting && (
                                 <span className="text-sm text-gray-500 ml-auto">
@@ -279,7 +282,7 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
                                 onClick={onCancel}
                                 className="mt-4 w-full py-2 bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 rounded text-sm transition-colors"
                             >
-                                取消连接
+                                {t('commonDialogs.cancelConnect')}
                             </button>
                         )}
                     </>
@@ -289,7 +292,7 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
                     <>
                         <div className="flex items-center gap-3 mb-4">
                             <span className="text-2xl">❌</span>
-                            <span className="text-lg font-semibold text-red-400">连接失败</span>
+                            <span className="text-lg font-semibold text-red-400">{t('commonDialogs.failed')}</span>
                         </div>
                         <p className="text-gray-400 text-sm mb-4 whitespace-pre-wrap">
                             {displayError}
@@ -298,7 +301,7 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
                             onClick={onCancel}
                             className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm transition-colors"
                         >
-                            确定
+                            {t('commonDialogs.ok')}
                         </button>
                     </>
                 )}

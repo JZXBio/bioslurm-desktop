@@ -1,5 +1,6 @@
 // src/store/codeManager/fileTreeStore.js
 import { create } from 'zustand';
+import i18n from '../../i18n';
 import useCodeManagerToastStore from './codeManagerToastStore';
 import useCodeEditorStore from './codeEditorStore';
 
@@ -189,7 +190,7 @@ const useFileTreeStore = create((set, get) => ({
         if (!trimmed) return;
 
         if (trimmed.includes('/') || trimmed.includes('\\')) {
-            useCodeManagerToastStore.getState().pushToast('名称不能包含 "/" 或 "\\"', 'warning');
+            useCodeManagerToastStore.getState().pushToast(i18n.t('fileTreeStore.nameInvalidSlash'), 'warning');
             return;
         }
 
@@ -198,9 +199,9 @@ const useFileTreeStore = create((set, get) => ({
 
         const toast = useCodeManagerToastStore.getState();
         if (r.success) {
-            toast.pushToast(`已创建${isFolder ? '文件夹' : '文件'} "${trimmed}"`, 'success');
+            toast.pushToast(i18n.t('fileTreeStore.created', { kind: isFolder ? i18n.t('fileTreeStore.folder') : i18n.t('fileTreeStore.file'), name: trimmed }), 'success');
         } else {
-            toast.pushToast(r.error || '创建失败', 'error');
+            toast.pushToast(r.error || i18n.t('fileTreeStore.createFailed'), 'error');
         }
     },
 
@@ -232,14 +233,14 @@ const useFileTreeStore = create((set, get) => ({
         if (!trimmed || trimmed === oldName) return;
 
         if (trimmed.includes('/') || trimmed.includes('\\')) {
-            useCodeManagerToastStore.getState().pushToast('名称不能包含 "/" 或 "\\"', 'warning');
+            useCodeManagerToastStore.getState().pushToast(i18n.t('fileTreeStore.nameInvalidSlash'), 'warning');
             return;
         }
 
         const r = await get().renameItem(id, trimmed);
         const toast = useCodeManagerToastStore.getState();
         if (r.success) {
-            toast.pushToast(`已重命名为 "${trimmed}"`, 'success');
+            toast.pushToast(i18n.t('fileTreeStore.renamedTo', { name: trimmed }), 'success');
             set({ selectedIds: new Set([r.path]) });
 
             try {
@@ -257,7 +258,7 @@ const useFileTreeStore = create((set, get) => ({
                 console.warn('⚠️ [fileTreeStore] 同步重命名 tab 失败:', e);
             }
         } else {
-            toast.pushToast(r.error || '重命名失败', 'error');
+            toast.pushToast(r.error || i18n.t('fileTreeStore.renameFailed'), 'error');
         }
     },
 
@@ -298,7 +299,7 @@ const useFileTreeStore = create((set, get) => ({
 
         const toast = useCodeManagerToastStore.getState();
         if (r && r.success) {
-            toast.pushToast(`已删除 ${ids.length} 项`, 'success');
+            toast.pushToast(i18n.t('fileTreeStore.deletedCount', { count: ids.length }), 'success');
 
             try {
                 useCodeEditorStore.getState().closeTabsByPaths(ids);
@@ -306,7 +307,7 @@ const useFileTreeStore = create((set, get) => ({
                 console.warn('⚠️ [fileTreeStore] 关闭残留 tab 失败:', e);
             }
         } else {
-            toast.pushToast(r?.error || '删除失败', 'error');
+            toast.pushToast(r?.error || i18n.t('fileTreeStore.deleteFailed'), 'error');
         }
     },
 
@@ -390,7 +391,7 @@ const useFileTreeStore = create((set, get) => ({
         try {
             const res = await window.electronAPI.sshListFiles(path);
             if (!res || !res.success) {
-                throw new Error(res?.message || 'sshListFiles 失败');
+                throw new Error(res?.message || i18n.t('fileTreeStore.sshListFailed'));
             }
             const children = buildTreeNodes(res.files || [], path, showHidden);
 
@@ -430,7 +431,7 @@ const useFileTreeStore = create((set, get) => ({
             set({ loading: true });
             try {
                 const res = await window.electronAPI.sshListFiles(parentPath);
-                if (!res || !res.success) throw new Error(res?.message || 'sshListFiles 失败');
+                if (!res || !res.success) throw new Error(res?.message || i18n.t('fileTreeStore.sshListFailed'));
                 cache = new Map(cache);
                 cache.set(parentPath, buildTreeNodes(res.files || [], parentPath, showHiddenFiles));
             } catch (e) {
@@ -804,11 +805,11 @@ const useFileTreeStore = create((set, get) => ({
             if (stdout === 'exists') {
                 return {
                     success: false,
-                    error: `"${name}" 已存在`,
+                    error: i18n.t('fileTreeStore.exists', { name }),
                 };
             }
         } catch (e) {
-            return { success: false, error: `检查失败: ${e.message}` };
+            return { success: false, error: i18n.t('fileTreeStore.checkFailed', { error: e.message }) };
         }
 
         const cmd = isFolder
@@ -823,7 +824,7 @@ const useFileTreeStore = create((set, get) => ({
             if (exitCode !== 0) {
                 return {
                     success: false,
-                    error: stderrText || `创建失败 (退出码 ${exitCode})`,
+                    error: stderrText || i18n.t('fileTreeStore.createFailedExit', { code: exitCode }),
                 };
             }
 
@@ -846,10 +847,10 @@ const useFileTreeStore = create((set, get) => ({
                 `test -e ${shellQuote(newPath)} && echo "exists" || echo "not exists"`
             );
             if ((checkRes.stdout || '').trim() === 'exists') {
-                return { success: false, error: `"${newName}" 已存在` };
+                return { success: false, error: i18n.t('fileTreeStore.exists', { name: newName }) };
             }
         } catch (e) {
-            return { success: false, error: `检查失败: ${e.message}` };
+            return { success: false, error: i18n.t('fileTreeStore.checkFailed', { error: e.message }) };
         }
 
         try {
@@ -860,7 +861,7 @@ const useFileTreeStore = create((set, get) => ({
             const stderrText = (res.stderr || '').trim();
 
             if (exitCode !== 0) {
-                return { success: false, error: stderrText || `重命名失败 (退出码 ${exitCode})` };
+                return { success: false, error: stderrText || i18n.t('fileTreeStore.renameFailedExit', { code: exitCode }) };
             }
 
             await get().refreshDir(parentPath);
@@ -998,7 +999,7 @@ const useFileTreeStore = create((set, get) => ({
 
         try {
             const res = await window.electronAPI.sshListFiles(path);
-            if (!res || !res.success) throw new Error(res?.message || 'sshListFiles 失败');
+            if (!res || !res.success) throw new Error(res?.message || i18n.t('fileTreeStore.sshListFailed'));
 
             const children = buildTreeNodes(res.files || [], path, showHidden);
 

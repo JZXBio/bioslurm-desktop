@@ -2,6 +2,12 @@
 
 const { writeJsonAtomic, readJson } = require('./fsx');
 
+let stateSavedListener = null;
+
+function setStateSavedListener(listener) {
+    stateSavedListener = typeof listener === 'function' ? listener : null;
+}
+
 function createState(plan) {
     const samples = {};
     for (const sample of plan.samples || []) {
@@ -41,12 +47,52 @@ function loadState(file, plan) {
         }
         if (!plan.samples.find((item) => item.sampleKey === key)) delete state.samples[key];
     }
+    // 以 nodeId 为稳定身份，把旧 seq/taskKey 迁移到新计划，新增节点补 pending。
+    for (const sample of plan.samples || []) {
+        const sampleState = state.samples[sample.sampleKey];
+        if (!sampleState) continue;
+        const byNode = new Map();
+        for (const [taskKey, taskState] of Object.entries(sampleState.tasks || {})) {
+            const parts = String(taskKey).split(':');
+            const nodeId = parts.length > 1 ? parts[1] : String(taskKey);
+            if (!byNode.has(nodeId)) byNode.set(nodeId, taskState);
+        }
+        const tasks = {};
+        for (const task of sample.tasks || []) {
+            const previous = byNode.get(task.nodeId);
+            tasks[task.taskKey] = previous || {
+                status: 'pending',
+                exitCode: null,
+                pid: null,
+                attempt: 0,
+                startedAt: null,
+                finishedAt: null,
+                error: null,
+            };
+        }
+        sampleState.tasks = tasks;
+        const statuses = Object.values(tasks).map((task) => task.status);
+        if (statuses.some((status) => ['pending', 'running', 'starting', 'queued'].includes(status))) {
+            sampleState.status = 'pending';
+            sampleState.finishedAt = null;
+        } else if (statuses.length > 0 && statuses.every((status) => ['completed', 'skipped'].includes(status))) {
+            sampleState.status = 'completed';
+        } else if (statuses.includes('failed')) {
+            sampleState.status = 'failed';
+        } else if (statuses.includes('canceled')) {
+            sampleState.status = 'canceled';
+        }
+    }
     for (const sample of plan.samples || []) {
         if (!state.samples[sample.sampleKey]) {
             state.samples[sample.sampleKey] = createState({ samples: [sample] }).samples[sample.sampleKey];
         }
     }
-    state.status = state.status === 'completed' ? 'completed' : 'running';
+    const sampleStatuses = Object.values(state.samples || {}).map((sample) => sample.status);
+    if (sampleStatuses.includes('failed')) state.status = 'failed';
+    else if (sampleStatuses.some((status) => ['pending', 'running', 'starting', 'queued'].includes(status))) state.status = 'running';
+    else if (sampleStatuses.includes('canceled')) state.status = 'canceled';
+    else state.status = 'completed';
     state.updatedAt = Date.now();
     return state;
 }
@@ -54,6 +100,9 @@ function loadState(file, plan) {
 function saveState(file, state) {
     state.updatedAt = Date.now();
     writeJsonAtomic(file, state);
+    if (stateSavedListener) {
+        try { stateSavedListener(file, state); } catch { /* ignore */ }
+    }
 }
 
-module.exports = { createState, loadState, saveState };
+module.exports = { createState, loadState, saveState, setStateSavedListener };

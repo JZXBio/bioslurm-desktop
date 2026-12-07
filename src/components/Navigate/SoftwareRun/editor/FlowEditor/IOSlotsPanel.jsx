@@ -1,5 +1,7 @@
 // src/components/Navigate/softwareBase/EditorWindow/FlowEditor/IOSlotsPanel.jsx
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../../../../i18n';
 import { createPortal } from 'react-dom';
 import { buildPhStyle } from '../CommandEditor/utils/placeholderStyle';
 import { normalizeColor, colorToCss } from '../CommandEditor/utils/naming';
@@ -38,9 +40,9 @@ function textWidth(text, font) {
 
 // 占位符模式 -> 展示文案
 const PH_MODE_LABEL = {
-    free: '自由字符串',
-    pre_select: '执行前手动选择参数',
-    auto_match: '执行时自动匹配扩展名',
+    free: i18n.t('flowIOSlots.freeString'),
+    pre_select: i18n.t('flowIOSlots.preSelect'),
+    auto_match: i18n.t('flowIOSlots.autoMatch'),
 };
 
 const normalizePhMode = (mode) => {
@@ -95,13 +97,13 @@ function placeholderDetails(text, list, overrides) {
         // 替代符 -> 中文标签
         const choiceItems = choices.map((c) => ({
             value: c,
-            label: c === '__EMPTY__' ? '<空值>' : (c === '__UNSELECTED__' ? '<未选择>' : c),
+            label: c === '__EMPTY__' ? i18n.t('flowIOSlots.empty') : (c === '__UNSELECTED__' ? i18n.t('flowIOSlots.unselected') : c),
         }));
         return {
             name,
             modeLabel: PH_MODE_LABEL[mode] || PH_MODE_LABEL.free,
             mode,
-            choicesLabel: mode === 'auto_match' ? '自动匹配内容：' : '可选内容：',
+            choicesLabel: mode === 'auto_match' ? i18n.t('flowIOSlots.autoMatchContent') : i18n.t('flowIOSlots.selectableContent'),
             choicesText: choiceItems.map((c) => c.label).join('、'),
             choiceItems,
             selected,
@@ -132,10 +134,10 @@ function renderPlaceholderText(text, colorMap, phMap) {
         if (p) {
             const mode = normalizePhMode(p.mode);
             const choices = Array.isArray(p.choices) ? p.choices.map((c) => String(c ?? '')) : [];
-            const label = (v) => (v === '__EMPTY__' ? '<空值>' : v === '__UNSELECTED__' ? '<未选择>' : v);
+            const label = (v) => (v === '__EMPTY__' ? i18n.t('flowIOSlots.empty') : v === '__UNSELECTED__' ? i18n.t('flowIOSlots.unselected') : v);
             if (mode === 'free') display = p.display || '';
-            else if (mode === 'auto_match') display = choices.length ? `[ ${choices.map(label).join(' / ')} ]` : '[ <未选择> ]';
-            else display = `{ ${choices.length ? choices.map(label).join(' / ') : '<未选择>'} }`;
+            else if (mode === 'auto_match') display = choices.length ? `[ ${choices.map(label).join(' / ')} ]` : `[ ${i18n.t('flowIOSlots.unselected')} ]`;
+            else display = `{ ${choices.length ? choices.map(label).join(' / ') : i18n.t('flowIOSlots.unselected')} }`;
         }
         const style = buildPhStyle(colorMap[name], { fontSize: 10, height: 15, padding: '0 3px' });
         return (
@@ -188,6 +190,7 @@ function slotsOf(node) {
  * edge 模式：A 列 = 起点的输出，B 列 = 终点的输入；按住 A 的圆点拖到 B 的圆点松手即建立对应
  */
 export default function IOSlotsPanel({
+    // props
     mode,
     node,
     edge,
@@ -227,6 +230,7 @@ export default function IOSlotsPanel({
     initialPos = null,
     onPosChange,
 }) {
+    const { t } = useTranslation();
     const panelRef = useRef(null);
     const bodyRef = useRef(null);
     const getBoundsRef = useRef(getBounds);
@@ -682,31 +686,31 @@ export default function IOSlotsPanel({
 
 
     const title = isExtractor ? (
-        <span className="truncate min-w-0">{node?.snapshot?.name || '参数解析器'}</span>
+        <span className="truncate min-w-0">{node?.snapshot?.name || t('flowIOSlots.paramParser')}</span>
     ) : isExtractorEdge ? (
         <span className="flex items-center gap-1 min-w-0">
-            <span className="truncate min-w-0">{fromNode?.snapshot?.name || fromNode?.source?.name || '上游元素'}</span>
+            <span className="truncate min-w-0">{fromNode?.snapshot?.name || fromNode?.source?.name || t('flowIOSlots.upstreamElement')}</span>
             <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
-            <span className="truncate min-w-0">{toNode?.snapshot?.name || '参数解析器'}</span>
+            <span className="truncate min-w-0">{toNode?.snapshot?.name || t('flowIOSlots.paramParser')}</span>
         </span>
     ) : mode === 'edge' ? (
         <>
-            <span className="truncate min-w-0">{isDirectRoute ? directFromLabel : (aIsInputNode ? '输入(整个流程)' : (fromNode?.snapshot?.name || 'A'))}</span>
+            <span className="truncate min-w-0">{isDirectRoute ? directFromLabel : (aIsInputNode ? t('flowIOSlots.inputWholeFlow') : (fromNode?.snapshot?.name || t('flowIOSlots.aLabel')))}</span>
             <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
             {viaNode && (
                 <>
-                    <span className="truncate min-w-0">{isDirectRoute ? '分歧（透传）' : (viaNode?.snapshot?.name || '分歧')}</span>
+                    <span className="truncate min-w-0">{isDirectRoute ? t('flowIOSlots.routePassthrough') : (viaNode?.snapshot?.name || t('flowIOSlots.branchLabel'))}</span>
                     <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
                 </>
             )}
-            <span className="truncate min-w-0">{isDirectRoute ? directToLabel : (bIsOutputNode ? '输出(整个流程)' : (toNode?.snapshot?.name || 'B'))}</span>
+            <span className="truncate min-w-0">{isDirectRoute ? directToLabel : (bIsOutputNode ? t('flowIOSlots.outputWholeFlow') : (toNode?.snapshot?.name || t('flowIOSlots.bLabel')))}</span>
         </>
     ) : isInputSource ? (
-        <span className="truncate min-w-0">输入(整个流程)</span>
+        <span className="truncate min-w-0">{t('flowIOSlots.inputWholeFlow')}</span>
     ) : isOutputSource ? (
-        <span className="truncate min-w-0">输出(整个流程)</span>
+        <span className="truncate min-w-0">{t('flowIOSlots.outputWholeFlow')}</span>
     ) : (
-        <span className="truncate min-w-0">{node?.snapshot?.name || '节点'}</span>
+        <span className="truncate min-w-0">{node?.snapshot?.name || t('flowIOSlots.nodeLabel')}</span>
     );
 
     const bodyH = isExtractor ? 540 : (isExtractorEdge ? 110 : Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12);
@@ -717,7 +721,7 @@ export default function IOSlotsPanel({
                 const item = list[idx];
                 const mapped = (mapping || []).some((m) => (col === 'A' ? m.from === idx : m.to === idx));
                 const parts = rowParts(item, idx);
-                if (parts.content === '<根据参数解析器>') parts.content = '';
+                if (parts.content === '<parsed from argument parser>') parts.content = '';
 
                 const dragging = dragRow && dragRow.col === col && dragRow.key === idx;
 
@@ -816,7 +820,7 @@ export default function IOSlotsPanel({
                         {mode === 'node' && col === 'A' && usedInputs?.has?.(idx) && (
                             <span
                                 className="absolute left-full ml-1.5 top-1/2 -translate-y-1/2 text-[12px] font-bold text-[#34c46a] pointer-events-none"
-                                title="这个输入已经被连线指定"
+                                title={t('flowIOSlots.inputConnectedTitle')}
                             >
                                 ✓
                             </span>
@@ -824,21 +828,21 @@ export default function IOSlotsPanel({
                         {mode === 'node' && col === 'A' && (mergeChecks?.get?.(idx) || 0) > 0 && (
                             <span
                                 className={`absolute left-full ${usedInputs?.has?.(idx) ? 'ml-6' : 'ml-1.5'} top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#34c46a] pointer-events-none`}
-                                title="所有分歧汇合入线都连接到这个条目"
+                                title={t('flowIOSlots.allMergeTitle')}
                             >
                                 {'✓'.repeat(Math.min(4, mergeChecks.get(idx)))}
                             </span>
                         )}
                         {isOutputSource && col === 'A' && usedAnywhere?.has?.(idx) && (
                             <span className="absolute left-full ml-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none">
-                                <span className="text-[12px] font-bold text-[#34c46a]" title="这个输出已经建立对应">✓</span>
+                                <span className="text-[12px] font-bold text-[#34c46a]" title={t('flowIOSlots.outputMappedTitle')}>✓</span>
                                 {(outputCounts?.get?.(idx) || 0) > 0 && (
                                     <span
                                         className="text-[10px] leading-4 px-1 rounded whitespace-nowrap"
                                         style={{ background: '#ffffff', color: '#4a90d9', border: '1px solid #4a90d9' }}
-                                        title="被当前输出组件使用"
+                                        title={t('flowIOSlots.usedByOutput')}
                                     >
-                                        当前
+                                        {t('flowIOSlots.current')}
                                     </span>
                                 )}
                             </span>
@@ -846,11 +850,11 @@ export default function IOSlotsPanel({
                         {mode === 'node' && col === 'B' && (
                             <span
                                 className={`absolute left-full ml-1.5 top-1/2 -translate-y-1/2 text-[10px] whitespace-nowrap pointer-events-none ${(outputCounts?.get?.(idx) || 0) > 0 ? 'text-[#666]' : 'text-[#aaaaaa]'}`}
-                                title="这个输出被引用了几次"
+                                title={t('flowIOSlots.refCount')}
                             >
                                 {(outputCounts?.get?.(idx) || 0) > 0
-                                    ? `${outputCounts.get(idx)} 次引用`
-                                    : '未使用'}
+                                    ? t('flowIOSlots.refsCount', { count: outputCounts.get(idx) })
+                                    : t('flowIOSlots.unused')}
                             </span>
                         )}
                         {isInputSource && col === 'A' && (() => {
@@ -860,15 +864,15 @@ export default function IOSlotsPanel({
                                 <span
                                     className={`absolute left-full ml-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[10px] whitespace-nowrap pointer-events-none ${total > 0 ? 'text-[#666]' : 'text-[#aaaaaa]'}`}
                                 >
-                                    <span title="整个流程里这个输入项被引用的总次数">
-                                        {total > 0 ? `总 ${total} 次` : '未使用'}
+                                    <span title={t('flowIOSlots.totalRefs')}>
+                                        {total > 0 ? t('flowIOSlots.totalCount', { count: total }) : t('flowIOSlots.unused')}
                                     </span>
                                     {total > 0 && (
                                         <span
                                             className="px-1 rounded border border-[#c8d8ea] bg-white text-[#4a90d9]"
-                                            title="当前这个输入组件里被引用的次数"
+                                            title={t('flowIOSlots.currentRefs')}
                                         >
-                                            当前 {current} 次
+                                            {t('flowIOSlots.currentCount', { count: current })}
                                         </span>
                                     )}
                                 </span>
@@ -881,7 +885,7 @@ export default function IOSlotsPanel({
                                 className={`absolute w-3.5 h-3.5 rounded-full border cursor-crosshair
                                     ${connect?.from === idx ? 'bg-[#4a90d9] border-[#2d6bb3]' : 'bg-white border-[#4a90d9] hover:bg-[#dbe9f8]'}`}
                                 style={{ right: -7, top: '50%', marginTop: -7 }}
-                                title="按住拖到右侧 B 的圆点"
+                                title={t('flowIOSlots.dragToB')}
                             />
                         )}
                         {mode === 'edge' && col === 'B' && (
@@ -905,7 +909,7 @@ export default function IOSlotsPanel({
                                             ? 'bg-[#4a90d9] border-[#2d6bb3] cursor-crosshair'
                                             : 'bg-white border-[#4a90d9] hover:bg-[#dbe9f8] cursor-crosshair')}`}
                                 style={{ left: -7, top: '50%', marginTop: -7 }}
-                                title={(blockedBInputs && blockedBInputs.has(idx)) ? '这个输入已被其它连线占用' : '拖到这里松手建立对应'}
+                                title={(blockedBInputs && blockedBInputs.has(idx)) ? t('flowIOSlots.inputBlocked') : t('flowIOSlots.dragHere')}
                             >
                                 {(blockedBInputs && blockedBInputs.has(idx)) && (
                                     <svg viewBox="0 0 10 10" className="w-2.5 h-2.5 pointer-events-none" stroke="currentColor" strokeWidth="1.6" fill="none">
@@ -942,12 +946,12 @@ export default function IOSlotsPanel({
                         className="flex items-center rounded border border-[#d0d0d0] overflow-hidden"
                         onMouseDown={(e) => e.stopPropagation()}
                     >
-                        {[['default', '默认'], ['name', '名称'], ['content', '内容']].map(([key, label]) => (
+                        {[['default', t('flowIOSlots.displayDefault')], ['name', t('flowIOSlots.displayName')], ['content', t('flowIOSlots.displayContent')]].map(([key, label]) => (
                             <button
                                 key={key}
                                 onClick={() => setDisplayMode(key)}
                                 className={`px-1 text-[10px] leading-4 ${displayMode === key ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#666] hover:bg-[#eee]'} ${key !== 'default' ? 'border-l border-[#d0d0d0]' : ''}`}
-                                title={key === 'default' ? '名称 + 内容' : (key === 'name' ? '只显示名称' : '只显示内容')}
+                                title={key === 'default' ? t('flowIOSlots.nameContent') : (key === 'name' ? t('flowIOSlots.nameOnly') : t('flowIOSlots.contentOnly'))}
                             >
                                 {label}
                             </button>
@@ -957,7 +961,7 @@ export default function IOSlotsPanel({
                     <button
                         onClick={onClose}
                         className="w-5 h-5 flex items-center justify-center rounded text-[12px] text-[#888] hover:bg-[#ddd] hover:text-[#333]"
-                        title="关闭"
+                        title={t('flowIOSlots.close')}
                     >
                         ✕
                     </button>
@@ -966,13 +970,13 @@ export default function IOSlotsPanel({
 
             {branchSelect && (
                 <div className="flex items-center gap-2 px-3 h-9 border-b border-[#e0e0e0] bg-[#fafafa]">
-                    <span className="text-[11px] text-[#666] shrink-0">选择已有分歧</span>
+                    <span className="text-[11px] text-[#666] shrink-0">{t('flowIOSlots.chooseBranch')}</span>
                     <select
                         value={branchSelect.value || ''}
                         onChange={(e) => branchSelect.onChange?.(e.target.value)}
                         className={`h-[24px] min-w-0 flex-1 rounded border bg-white px-1 text-[11px] ${branchSelect.invalid ? 'border-[#d9534f] text-[#b03030]' : 'border-[#d0d0d0]'}`}
                     >
-                        <option value="">未选择</option>
+                        <option value="">{t('flowIOSlots.none')}</option>
                         {(branchSelect.options || []).map((option) => (
                             <option key={option.value} value={option.value}>{option.label}</option>
                         ))}
@@ -1011,10 +1015,10 @@ export default function IOSlotsPanel({
                     <div className="absolute inset-0 z-20 bg-[#f7f7f7] p-3 flex flex-col gap-2">
                         <div className="bg-white border border-[#d8d8d8] rounded-lg p-2 text-[11px] text-[#333] flex flex-col gap-1.5">
                             <div className="flex items-center gap-2">
-                                <span className="w-14 text-[#888] shrink-0">状态</span>
+                                <span className="w-14 text-[#888] shrink-0">{t('flowIOSlots.status')}</span>
                                 <span className="inline-flex items-center gap-1 text-[#2f7d4a]">
                                     <span className="w-1.5 h-1.5 rounded-full bg-[#34c46a]" />
-                                    已连接
+                                    {t('flowIOSlots.connected')}
                                 </span>
                             </div>
                         </div>
@@ -1022,28 +1026,28 @@ export default function IOSlotsPanel({
                             type="button"
                             onClick={onDeleteEdge}
                             className="self-end px-2 py-1 text-[11px] rounded border border-[#e6c8c8] bg-[#f7e6e6] text-[#b03030] hover:bg-[#f0d6d6]"
-                        >删除连线</button>
+                        >{t('flowIOSlots.deleteLink')}</button>
                     </div>
                 )}                {(listA.length > 0 || mode === 'edge') && !isInputSource && !isOutputSource && (
                     <div className="absolute text-[11px] font-semibold text-[#777]" style={{ left: LEFT_X, top: 12 }}>
-                        {mode === 'edge' ? (aIsInputNode ? 'A · 输入' : 'A · 输出') : '输入'}
+                        {mode === 'edge' ? (aIsInputNode ? t('flowIOSlots.aInput') : t('flowIOSlots.aOutput')) : t('flowIOSlots.inputLabel')}
                     </div>
                 )}
                 {(listB.length > 0 || mode === 'edge') && (
                     <div className="absolute text-[11px] font-semibold text-[#777]" style={{ left: rightXEff, top: 12 }}>
-                        {mode === 'edge' ? (bIsOutputNode ? 'B · 输出' : 'B · 输入') : '输出'}
+                        {mode === 'edge' ? (bIsOutputNode ? t('flowIOSlots.bOutput') : t('flowIOSlots.bInput')) : t('flowIOSlots.outputLabel')}
                     </div>
                 )}
 
                 {listA.length === 0 && listB.length > 0 && (mode === 'edge' || mode === 'node') && (
                     <div className="absolute text-[11px] text-[#999]" style={{ left: LEFT_X, top: listTop + 4, width: COL_W }}>
-                        {isInputSource ? '该流程没有输入列表'
-                            : (mode === 'node' ? '该节点没有输入列表' : '该节点没有输出列表')}
+                        {isInputSource ? t('flowIOSlots.noInputList')
+                            : (mode === 'node' ? t('flowIOSlots.noNodeInput') : t('flowIOSlots.noNodeOutput'))}
                     </div>
                 )}
                 {listB.length === 0 && listA.length > 0 && (mode === 'edge' || mode === 'node') && (
                     <div className="absolute text-[11px] text-[#999]" style={{ left: rightXEff, top: listTop + 4, width: COL_W }}>
-                        {mode === 'node' ? '该节点没有输出列表' : '该节点没有输入列表'}
+                        {mode === 'node' ? t('flowIOSlots.noNodeOutput') : t('flowIOSlots.noNodeInput')}
                     </div>
                 )}
 
@@ -1119,7 +1123,7 @@ export default function IOSlotsPanel({
                         <div className="absolute w-px bg-[#e0e0e0] pointer-events-none" style={{ left: midX + MID_W + 9, top: 8, bottom: 8 }} />
 
                         <div className="absolute text-[11px] font-semibold text-[#777]" style={{ left: midX, top: 12 }}>
-                            占位符
+                            {t('flowPaletteMeta.placeholders')}
                         </div>
 
                         <div
@@ -1157,7 +1161,7 @@ export default function IOSlotsPanel({
                                             {p.name}
                                         </span>
                                         {!isFree && !isCustom && choices.length === 0 && (
-                                            <span className="flex-shrink-0 text-[10px] text-[#999] whitespace-nowrap">未选择</span>
+                                            <span className="flex-shrink-0 text-[10px] text-[#999] whitespace-nowrap">{t('flowIOSlots.none')}</span>
                                         )}
                                         {(isFree || isCustom) ? (
                                             <input
@@ -1188,7 +1192,7 @@ export default function IOSlotsPanel({
                                                         e.currentTarget.blur();
                                                     }
                                                 }}
-                                                placeholder={isFree ? '自由文本' : '任意值'}
+                                                placeholder={isFree ? t('flowIOSlots.freeText') : t('flowIOSlots.anyValue')}
                                                 className="flex-1 min-w-0 text-[11px] border border-[#d0d0d0] rounded px-1 py-0.5 outline-none focus:border-[#4a90d9]"
                                             />
                                         ) : (
@@ -1203,7 +1207,7 @@ export default function IOSlotsPanel({
                                             >
                                                 {choices.map((c) => (
                                                     <option key={c} value={c}>
-                                                        {c === '__EMPTY__' ? '<空值>' : (c === '__UNSELECTED__' ? '<未选择>' : c)}
+                                                        {c === '__EMPTY__' ? t('flowIOSlots.empty') : (c === '__UNSELECTED__' ? t('flowIOSlots.unselected') : c)}
                                                     </option>
                                                 ))}
                                             </select>
@@ -1217,9 +1221,9 @@ export default function IOSlotsPanel({
                                                         onPlaceholderOverride?.(p.name, choices[0] ?? '', 'preset');
                                                     }}
                                                     className={`px-1 text-[10px] leading-[16px] ${!isCustom ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#888]'}`}
-                                                    title="从预设值中选择"
+                                                    title={t('flowIOSlots.selectPreset')}
                                                 >
-                                                    预设
+                                                    {t('flowIOSlots.preset')}
                                                 </button>
                                                 <button
                                                     onClick={() => {
@@ -1228,9 +1232,9 @@ export default function IOSlotsPanel({
                                                         onPlaceholderOverride?.(p.name, '', 'custom');
                                                     }}
                                                     className={`px-1 text-[10px] leading-[16px] border-l border-[#d0d0d0] ${isCustom ? 'bg-[#4a90d9] text-white' : 'bg-white text-[#888]'}`}
-                                                    title="手写任意值"
+                                                    title={t('flowIOSlots.manual')}
                                                 >
-                                                    手写
+                                                    {t('flowIOSlots.manual')}
                                                 </button>
                                             </div>
                                         )}
@@ -1245,7 +1249,7 @@ export default function IOSlotsPanel({
 
                 {listA.length === 0 && listB.length === 0 && (
                     <div className="absolute inset-0 flex items-center justify-center text-[12px] text-gray-400">
-                        这个节点没有输入/输出列表
+                        {t('flowIOSlots.noNodeIO')}
                     </div>
                 )}
             </div>
@@ -1256,25 +1260,25 @@ export default function IOSlotsPanel({
                     style={{ left: rowTip.x, top: rowTip.y, maxWidth: 340, maxHeight: '40vh', overflow: 'hidden' }}
                 >
                     <div className="text-[#333]">
-                        <span>类型：</span>
+                        <span>{t('flowIOSlots.type')}</span>
                         {(() => {
                             const tp = String(rowTip.type || '').toLowerCase();
                             const isFile = tp === 'file' || tp === 'path' || tp === 'folder' || tp === 'dir';
-                            return isFile ? '文件' : '文字';
+                            return isFile ? t('flowIOSlots.file') : t('flowIOSlots.text');
                         })()}
                     </div>
                     <div className="text-[#333]">
-                        <span>名称：</span>
+                        <span>{t('flowIOSlots.name')}</span>
                         {rowTip.name || '—'}
                     </div>
                     <div className="mt-0.5 text-[#333]">
-                        <span>内容：</span>
+                        <span>{t('flowIOSlots.content')}</span>
                         {rowTip.content && rowTip.content.trim()
                             ? renderPlaceholderText(
                                 rowTip.content,
                                 (rowTip.col === 'A' ? aColorMap : rowTip.col === 'B' ? bColorMap : rowTip.colorMap) || phColorMap
                             )
-                            : <span className="text-[#333]">未填写</span>}
+                            : <span className="text-[#333]">{t('flowIOSlots.notFilled')}</span>}
                     </div>
                     {placeholderDetails(
                         rowTip.content,
@@ -1283,7 +1287,7 @@ export default function IOSlotsPanel({
                     ).map((d) => (
                         <div key={d.name} className="mt-1 pt-1 border-t border-[#e5e5e5] text-[11px] text-[#333]">
                             <div>
-                                <span className="text-[#666]">{d.name} 占位符类型：</span>
+                                <span className="text-[#666]">{t('flowIOSlots.placeholderType', { name: d.name })}</span>
                                 {d.modeLabel}
                             </div>
                             {d.hasChoices && (
@@ -1292,7 +1296,7 @@ export default function IOSlotsPanel({
                                     {d.choiceItems.map((c) => {
                                         const picked = d.mode === 'auto_match' || (!d.isUnselected && (
                                             (d.selected != null && d.selected === c.value)
-                                            || (c.label === '空值' && d.isEmptyPicked)
+                                            || (c.label === t('flowIOSlots.empty') && d.isEmptyPicked)
                                         ));
                                         return (
                                             <span
@@ -1307,8 +1311,8 @@ export default function IOSlotsPanel({
                             )}
                             {d.isCustom && (
                                 <div className="flex items-center gap-1">
-                                    <span className="text-[#666]">手写覆盖：</span>
-                                    <span>{d.selected ? d.selected : '（空）'}</span>
+                                    <span className="text-[#666]">{t('flowIOSlots.manualOverride')}</span>
+                                    <span>{d.selected ? d.selected : t('flowIOSlots.empty')}</span>
                                 </div>
                             )}
                         </div>
@@ -1320,7 +1324,7 @@ export default function IOSlotsPanel({
             {mode === 'edge' && (
                 <div className="px-3 py-1.5 border-t border-[#e0e0e0] flex items-center justify-between gap-2">
                     <span className="text-[11px] text-[#888] min-w-0 truncate">
-                        拖动行调整位置；按住 A 圆点拖到 B 行（或点击）建立对应；右键行可取消对应
+                        {t('flowIOSlots.dragHelp')}
                     </span>
                     <button
                         onClick={() => {
@@ -1339,7 +1343,7 @@ export default function IOSlotsPanel({
                             ? 'bg-[#d9534f] border-[#d9534f] text-white hover:bg-[#c9302c]'
                             : 'border-[#e6c8c8] bg-[#f7e6e6] text-[#b03030] hover:bg-[#f0d6d6]'}`}
                     >
-                        {confirmDelete ? '确认删除' : '删除连线'}
+                        {confirmDelete ? t('flowIOSlots.confirmDelete') : t('flowIOSlots.deleteLink')}
                     </button>
                 </div>
             )}

@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/EditorCanvas.jsx
 import { useRef, useEffect, useLayoutEffect, useCallback, useState, useMemo } from 'react';
+import i18n from '../../../../../../i18n';
 import { createPortal } from 'react-dom';
 import {
     ALL_NORMAL_TAG_TYPES,
@@ -52,15 +53,15 @@ function renderPlaceholderHTML(ph, groupInfo = null, paramVarBg = null, groupIds
     const mode = String(ph.mode || 'free');
     const choices = Array.isArray(ph.choices) ? ph.choices : [];
     const choiceLabel = (v) => {
-        if (v === '__EMPTY__') return '<空值>';
-        if (v === '__UNSELECTED__') return '<未选择>';
+        if (v === '__EMPTY__') return i18n.t('commandEditorComponents.emptyValue');
+        if (v === '__UNSELECTED__') return i18n.t('commandEditorComponents.unselected');
         return String(v ?? '');
     };
     const display = mode === 'free'
         ? (ph.display || '')
         : (mode === 'auto_match'
-            ? (choices.length ? `[ ${choices.map(choiceLabel).join(' / ')} ]` : '[ <未选择> ]')
-            : `{ ${choices.length ? choices.map(choiceLabel).join(' / ') : '<未选择>'} }`);
+            ? (choices.length ? `[ ${choices.map(choiceLabel).join(' / ')} ]` : `[ ${i18n.t('commandEditorComponents.unselected')} ]`)
+            : `{ ${choices.length ? choices.map(choiceLabel).join(' / ') : i18n.t('commandEditorComponents.unselected')} }`);
 
     const underlineStyle = groupInfo
         ? (
@@ -226,7 +227,7 @@ export default function EditorCanvas({
         if (insideParam) {
             if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
                 e.preventDefault();
-                if (showToast) showToast('不能直接编辑参数变量，请整体选中并删除标记');
+                if (showToast) showToast(i18n.t('commandEditorComponents.cannotEditVar'));
                 return;
             }
         }
@@ -254,7 +255,7 @@ export default function EditorCanvas({
         if (insideParam) {
             if (e.inputType === 'deleteContentBackward' || e.inputType === 'deleteContentForward' || e.inputType === 'insertText' || e.inputType === 'insertCompositionText') {
                 e.preventDefault();
-                if (showToast) showToast('不能直接编辑参数变量，请整体选中并删除标记');
+                if (showToast) showToast(i18n.t('commandEditorComponents.cannotEditVar'));
                 return;
             }
         }
@@ -705,10 +706,10 @@ export default function EditorCanvas({
                         if (!ph) return null;
 
                         const modeLabel = {
-                            free: '自由字符串',
-                            pre_select: '执行前手动选择参数',
-                            auto_match: '执行时自动匹配扩展名',
-                        }[ph.mode] || '自由字符串';
+                            free: i18n.t('commandEditorComponents.freeString'),
+                            pre_select: i18n.t('commandEditorComponents.preSelect'),
+                            auto_match: i18n.t('commandEditorComponents.autoMatch'),
+                        }[ph.mode] || i18n.t('commandEditorComponents.freeString');
 
                         let contentItems;
                         if (ph.mode === 'free' || !ph.mode) {
@@ -719,15 +720,15 @@ export default function EditorCanvas({
                         } else {
                             const arr = Array.isArray(ph.choices) ? ph.choices : [];
                             const labelOf = (v) => {
-                                if (v === '__EMPTY__') return '<空值>';
-                                if (v === '__UNSELECTED__') return '<未选择>';
+                                if (v === '__EMPTY__') return i18n.t('commandEditorComponents.emptyValue');
+                                if (v === '__UNSELECTED__') return i18n.t('commandEditorComponents.unselected');
                                 return String(v);
                             };
                             contentItems = arr.length === 0
-                                ? [{ text: '<空值>', isEmpty: true }]
+                                ? [{ text: i18n.t('commandEditorComponents.emptyValue'), isEmpty: true }]
                                 : arr.map(v => (
                                     (v === '' || v == null)
-                                        ? { text: '<空值>', isEmpty: true }
+                                        ? { text: i18n.t('commandEditorComponents.emptyValue'), isEmpty: true }
                                         : { text: labelOf(v), isEmpty: false }
                                 ));
                         }
@@ -784,8 +785,8 @@ export default function EditorCanvas({
                     onMouseDown={(e) => e.stopPropagation()}
                 >
                     {phMenu.choices.map((choice) => {
-                        const label = choice === '__EMPTY__' ? '<空值>'
-                            : choice === '__UNSELECTED__' ? '<未选择>' : choice;
+                        const label = choice === '__EMPTY__' ? i18n.t('commandEditorComponents.emptyValue')
+                            : choice === '__UNSELECTED__' ? i18n.t('commandEditorComponents.unselected') : choice;
                         return (
                             <button
                                 key={choice}

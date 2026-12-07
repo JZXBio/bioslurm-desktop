@@ -1,5 +1,6 @@
 // src/components/Transfer/FilePane.jsx
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import PaneBreadcrumb from './PaneBreadcrumb';
@@ -105,7 +106,7 @@ function FilePane({
     onSelectFiles,
     onPickDrive,             // 🔥 新增：点击磁盘 / 快捷访问时的回调
     onNavigate,
-    transferLabel = '传输',
+    transferLabel = '',
     transferDisabled = false,
     onTransfer,
     buttonAlign = 'end',
@@ -126,6 +127,7 @@ function FilePane({
     compact = false,
     onActivatePane,
 }) {
+    const { t } = useTranslation();
     const selectedSet = useMemo(() => new Set(selectedFiles), [selectedFiles]);
     const confirm = useConfirm();
 
@@ -244,7 +246,7 @@ function FilePane({
 
     const fakeNewItem = useMemo(() => {
         if (!editingNew) return null;
-        const baseName = '新建文件夹';
+        const baseName = t('transferFilePane.newFolder');
         const name = generateUniqueName(baseName, existingNames);
         return {
             id: '__new_folder__',
@@ -405,17 +407,17 @@ function FilePane({
             if (targets.length === 0) return;
 
             const namesPreview = targets.slice(0, 5).map((t) => t.name).join('、');
-            const more = targets.length > 5 ? ` 等 ${targets.length} 项` : '';
+            const more = targets.length > 5 ? t('transferFilePane.moreSuffix', { count: targets.length }) : '';
 
             const ok = await confirm({
-                title: '删除',
+                title: t('transferFilePane.deleteTitle'),
                 message: targets.length === 1
                     ? (targets[0].isDirectory
-                        ? `确定要删除文件夹 "${targets[0].name}" 及其全部内容吗？\n\n⚠️ 删除不可恢复！`
-                        : `确定要删除 "${targets[0].name}" 吗？\n\n⚠️ 删除不可恢复！`)
-                    : `确定要删除以下 ${targets.length} 项吗？\n\n${namesPreview}${more}\n\n⚠️ 删除不可恢复！`,
-                confirmText: '删除',
-                cancelText: '取消',
+                        ? t('transferFilePane.deleteFolderOne', { name: targets[0].name })
+                        : t('transferFilePane.deleteOne', { name: targets[0].name }))
+                    : t('transferFilePane.deleteMany', { count: targets.length, names: `${namesPreview}${more}` }),
+                confirmText: t('transferFilePane.deleteTitle'),
+                cancelText: t('transferFilePane.cancel'),
                 danger: true,
             });
             if (!ok) return;
@@ -596,13 +598,13 @@ function FilePane({
                             Icon={RenameIcon}
                             onClick={() => handleContextAction('rename')}
                         >
-                            重命名
+                            {t('transferFilePane.rename')}
                         </MenuItem>
                         <MenuItem
                             Icon={DeleteIcon}
                             onClick={() => handleContextAction('delete')}
                         >
-                            删除
+                            {t('transferFilePane.deleteTitle')}
                         </MenuItem>
                         <div className="border-t border-[#d0d0d0] my-0" />
                     </>
@@ -612,7 +614,7 @@ function FilePane({
                     Icon={RefreshIcon}
                     onClick={() => handleContextAction('refresh')}
                 >
-                    刷新
+                    {t('transferFilePane.refresh')}
                 </MenuItem>
             </div>,
             document.body
@@ -659,8 +661,8 @@ function FilePane({
                                            disabled:cursor-not-allowed [color-scheme:dark]"
                                 title={
                                     allSelected
-                                        ? '取消全选'
-                                        : '全选当前目录'
+                                        ? t('transferFilePane.deselectAll')
+                                        : t('transferFilePane.selectAll')
                                 }
                             />
                         </span>
@@ -671,9 +673,9 @@ function FilePane({
                             onClick={() => handleSortClick('name')}
                             className="flex items-center flex-shrink-0
                                        hover:text-gray-200 transition-colors"
-                            title="点击按名称排序"
+                            title={t('transferFilePane.sortByName')}
                         >
-                            <span>名称</span>
+                            <span>{t('transferFilePane.name')}</span>
                             {getSortIcon('name')}
                         </button>
 
@@ -683,7 +685,7 @@ function FilePane({
                                     type="text"
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
-                                    placeholder="搜索"
+                                    placeholder={t('transferFilePane.search')}
                                     className="w-full pl-6 pr-6 py-0.5 bg-[#232326] text-gray-300 text-xs
                                                border border-[#3d3d3d] rounded
                                                focus:outline-none focus:border-[#4a90d9]
@@ -701,7 +703,7 @@ function FilePane({
                                                    w-4 h-4 flex items-center justify-center rounded
                                                    text-gray-500 hover:text-gray-300 hover:bg-[#3d3d3d]
                                                    transition-colors text-[10px]"
-                                        title="清空搜索"
+                                        title={t('transferFilePane.clearSearch')}
                                     >
                                         ✕
                                     </button>
@@ -715,7 +717,7 @@ function FilePane({
                                            ${showHiddenFiles
                                                ? 'bg-[#4a90d9] text-white'
                                                : 'text-gray-500 hover:text-gray-300 hover:bg-[#3d3d3d]'}`}
-                                title={showHiddenFiles ? '隐藏隐藏文件' : '显示隐藏文件'}
+                                title={showHiddenFiles ? t('transferFilePane.hideHidden') : t('transferFilePane.showHidden')}
                             >
                                 {showHiddenFiles ? '👁' : '👁‍🗨'}
                             </button>
@@ -729,7 +731,7 @@ function FilePane({
                                                flex items-center justify-end w-full"
                                     onClick={() => handleSortClick('size')}
                                 >
-                                    <span>大小</span>
+                                    <span>{t('transferFilePane.size')}</span>
                                     {getSortIcon('size')}
                                 </button>
                                 <div
@@ -750,7 +752,7 @@ function FilePane({
                                                flex items-center justify-end w-full"
                                     onClick={() => handleSortClick('modified')}
                                 >
-                                    <span>修改时间</span>
+                                    <span>{t('transferFilePane.modifiedTime')}</span>
                                     {getSortIcon('modified')}
                                 </button>
                                 <div
@@ -786,16 +788,16 @@ function FilePane({
                                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                             </svg>
-                            加载中...
+                            {t('transferFilePane.loading')}
                         </div>
                     ) : disabled ? (
                         <div className="flex items-center justify-center h-full text-gray-600 text-sm">
-                            未连接
+                            {t('transferFilePane.disconnected')}
                         </div>
                     ) : isComputerView ? (
                         <div className="p-3">
                             <div className="mb-4">
-                                <div className="text-xs text-gray-500 mb-2 px-1">磁盘</div>
+                                <div className="text-xs text-gray-500 mb-2 px-1">{t('transferFilePane.disks')}</div>
                                 <div className="grid grid-cols-2 gap-2">
                                     {drives.map((drive) => (
                                         <button
@@ -828,7 +830,7 @@ function FilePane({
 
                             {shortcuts.length > 0 && (
                                 <div>
-                                    <div className="text-xs text-gray-500 mb-2 px-1">快捷访问</div>
+                                    <div className="text-xs text-gray-500 mb-2 px-1">{t('transferFilePane.quickAccess')}</div>
                                     <div className="grid grid-cols-2 gap-2">
                                         {shortcuts.map((sc) => {
                                             const IconComp = SHORTCUT_SVG[sc.key];
@@ -877,8 +879,8 @@ function FilePane({
                                 <EmptyDirectoryIcon className="w-10 h-10 mx-auto mb-2" />
                                 <div>
                                     {searchQuery.trim()
-                                        ? `未找到匹配 "${searchQuery.trim()}" 的文件`
-                                        : '此目录为空'}
+                                        ? t('transferFilePane.noMatch', { query: searchQuery.trim() })
+                                        : t('transferFilePane.emptyDir')}
                                 </div>
                             </div>
                         </div>

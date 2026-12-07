@@ -1,11 +1,12 @@
 // electron/modules/run/RunLauncher.js
 import fs from 'fs';
+import crypto from 'crypto';
 import path from 'path';
 import { app } from 'electron';
 import { ensureRemoteDir, readRemoteJson, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
 import { getServerConnectId, getSshClient } from '../../services/ssh/SSHConnectionPool.js';
 
-export const CONTROLLER_VERSION = '1.12.17';
+export const CONTROLLER_VERSION = '1.56.0';
 
 let remoteHomeCache = { key: '', home: '' };
 let remoteNodeCache = { key: '', nodeBin: '' };
@@ -63,26 +64,62 @@ export async function resolveRemoteNode() {
     return nodeBin;
 }
 
+function controllerSourceHash(source) {
+    const files = listFiles(source).sort();
+    const hash = crypto.createHash('sha256');
+    for (const relative of files) {
+        hash.update(relative);
+        hash.update('\\0');
+        hash.update(fs.readFileSync(path.join(source, relative)));
+        hash.update('\\0');
+    }
+    return hash.digest('hex');
+}
+
+export function getLocalControllerCodeHash() {
+    return controllerSourceHash(controllerSourceRoot());
+}
+
 async function deployControllerOnce() {
     const source = controllerSourceRoot();
-    if (!fs.existsSync(source)) throw new Error(`Controller 源目录不存在: ${source}`);
+    if (!fs.existsSync(source)) throw new Error(`Controller source directory missing: ${source}`);
     const home = await remoteHome();
-    if (!home) throw new Error('无法获取远端 HOME');
+    if (!home) throw new Error('Cannot resolve remote HOME');
     const target = `${home}/.bioslurm/run-controller/${CONTROLLER_VERSION}`;
     const marker = `${target}/.deployed`;
+    const codeHash = controllerSourceHash(source);
     const deployed = await runRemote(
-        `test -f ${shQuote(marker)} && test -f ${shQuote(`${target}/controller.cjs`)} && test -f ${shQuote(`${target}/orchestrator.cjs`)} && test -f ${shQuote(`${target}/sample-worker.cjs`)} && echo deployed || true`
+        `test -f ${shQuote(marker)} && test -f ${shQuote(`${target}/controller.cjs`)} && test -f ${shQuote(`${target}/orchestrator.cjs`)} && test -f ${shQuote(`${target}/sample-worker.cjs`)} && cat ${shQuote(marker)} 2>/dev/null || true`
     ).catch(() => null);
-    if (String(deployed?.stdout || '').includes('deployed')) {
-        return target;
+    const previousMarker = String(deployed?.stdout || '').trim();
+    const previousCodeHash = /^[0-9a-f]{64}$/.test(previousMarker) ? previousMarker : '';
+    if (previousMarker === codeHash) {
+        return { controllerDir: target, codeHash, previousCodeHash: '', backupDir: '' };
     }
+    const backupDir = `${target}.previous`;
+    await runRemote(
+        `rm -rf ${shQuote(backupDir)}; if [ -d ${shQuote(target)} ]; then cp -a ${shQuote(target)} ${shQuote(backupDir)}; fi`
+    ).catch(() => {});
     await ensureRemoteDir(target);
     for (const relative of listFiles(source)) {
         const content = fs.readFileSync(path.join(source, relative), 'utf8');
         await uploadRemoteFile(`${target}/${relative}`, content);
     }
-    await runRemote(`printf '1' > ${shQuote(marker)}`).catch(() => {});
-    return target;
+    await runRemote(`printf %s ${shQuote(codeHash)} > ${shQuote(marker)}`).catch(() => {});
+    return { controllerDir: target, codeHash, previousCodeHash, backupDir };
+}
+
+export async function rollbackControllerDeployment(deployed) {
+    if (!deployed?.controllerDir || !deployed?.backupDir) return false;
+    const hasBackup = await runRemote(
+        `test -d ${shQuote(deployed.backupDir)} && echo yes || true`
+    ).catch(() => null);
+    if (!String(hasBackup?.stdout || '').includes('yes')) return false;
+    await runRemote(
+        `rm -rf ${shQuote(deployed.controllerDir)}; mv ${shQuote(deployed.backupDir)} ${shQuote(deployed.controllerDir)}`
+    ).catch(() => {});
+    deployState = { key: '', promise: null };
+    return true;
 }
 
 export async function deployController() {

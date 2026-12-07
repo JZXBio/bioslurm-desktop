@@ -1,8 +1,11 @@
 // src/components/SystemSetting/Settings.jsx
 import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import DatabaseSetting from './DatabaseSetting';
 import TimezoneSetting from './TimezoneSetting';
 import TerminalShellSelect from './TerminalShellSelect';
+import LanguageSetting from './LanguageSetting';
+import { LayoutIcon, LanguageIcon, TimezoneIcon, DatabaseIcon, UpdateIcon, TerminalSettingIcon } from '../icons/System';
 
 // 🔥 固定高度（像素）
 const PANEL_HEIGHT = 560;
@@ -10,6 +13,7 @@ const PANEL_WIDTH = 750;
 const DEFAULT_UPDATE_URL = 'https://github.com/JZXBio/bioslurm-desktop/releases/latest/download';
 
 function Settings({ onClose }) {
+    const { t } = useTranslation();
     const [activeTab, setActiveTab] = useState('layout');
     const [layoutReset, setLayoutReset] = useState(false);
     const [railMode, setRailMode] = useState(() => {
@@ -48,7 +52,7 @@ function Settings({ onClose }) {
         window.electronAPI?.updaterGetState?.().then((next) => {
             if (!disposed) applyUpdaterState(next);
         }).catch((error) => {
-            if (!disposed) setUpdateMessage(error.message || '读取更新状态失败');
+            if (!disposed) setUpdateMessage(error.message || t('settingsPage.readUpdateFailed'));
         });
         return () => {
             disposed = true;
@@ -90,12 +94,13 @@ function Settings({ onClose }) {
     }, [onClose]);
 
     const menuItems = [
-        { id: 'database', label: '数据库' },
-        { id: 'timezone', label: '时区' },
-        { id: 'terminal', label: '终端' },   // 🔥 新增
-        { id: 'layout', label: '布局' },
-        { id: 'update', label: '更新' },
-    ].sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'));
+        { id: 'database', label: t('settings.menu.database'), icon: DatabaseIcon },
+        { id: 'timezone', label: t('settings.menu.timezone'), icon: TimezoneIcon },
+        { id: 'terminal', label: t('settings.menu.terminal'), icon: TerminalSettingIcon },
+        { id: 'layout', label: t('settings.menu.layout'), icon: LayoutIcon },
+        { id: 'update', label: t('settings.menu.update'), icon: UpdateIcon },
+        { id: 'language', label: t('settings.menu.language'), icon: LanguageIcon },
+    ].sort((a, b) => a.label.localeCompare(b.label));
 
     return (
         <div
@@ -141,7 +146,7 @@ function Settings({ onClose }) {
             >
                 {/* 标题栏（固定高度） */}
                 <div className="flex items-center justify-between px-5 py-3 border-b border-[#3d3d3d] flex-shrink-0">
-                    <h2 className="text-lg font-semibold text-gray-300">设置</h2>
+                    <h2 className="text-lg font-semibold text-gray-300">{t('settings.title')}</h2>
                     <button
                         onClick={onClose}
                         className="w-7 h-7 flex items-center justify-center rounded hover:bg-[#3d3d3d] text-gray-400 hover:text-white transition-colors"
@@ -158,13 +163,14 @@ function Settings({ onClose }) {
                             <button
                                 key={item.id}
                                 onClick={() => setActiveTab(item.id)}
-                                className={`w-full text-left px-3 py-2.5 rounded text-sm transition-colors ${
+                                className={`w-full text-left px-3 py-2.5 rounded text-sm transition-colors flex items-center gap-2 ${
                                     activeTab === item.id
                                         ? 'bg-[#4a90d9] text-white'
                                         : 'text-gray-400 hover:text-gray-200 hover:bg-[#333333]'
                                 }`}
                             >
-                                {item.label}
+                                {item.icon && <item.icon className="w-4 h-4 flex-shrink-0" active={activeTab === item.id} />}
+                                <span>{item.label}</span>
                             </button>
                         ))}
                     </div>
@@ -173,6 +179,7 @@ function Settings({ onClose }) {
                     <div className="settings-scroll flex-1 overflow-y-auto p-5 min-h-0">
                         {activeTab === 'database' && <DatabaseSetting />}
                         {activeTab === 'timezone' && <TimezoneSetting />}
+                        {activeTab === 'language' && <LanguageSetting />}
 
                         {/* 🔥 终端 Shell 设置 */}
                         {activeTab === 'terminal' && (
@@ -181,20 +188,18 @@ function Settings({ onClose }) {
                                     className="text-base font-semibold mb-1"
                                     style={{ color: '#d4d4d4' }}
                                 >
-                                    终端 Shell
+                                    {t('settingsPage.terminal.title')}
                                 </h3>
                                 <p
                                     className="text-xs mb-4"
                                     style={{ color: '#9a9a9a', lineHeight: 1.6 }}
                                 >
-                                    当前仅支持 <span style={{ color: '#6ab0ff' }}>bash</span> 和{' '}
-                                    <span style={{ color: '#6ab0ff' }}>zsh</span>。
-                                    其他 shell（fish、nushell 等）会自动回退到 bash。
-                                    修改后仅对
+                                    {t('settingsPage.terminal.desc1')}<span style={{ color: '#6ab0ff' }}>bash</span>{t('settingsPage.terminal.descAnd')}
+                                    <span style={{ color: '#6ab0ff' }}>zsh</span>{t('settingsPage.terminal.desc2')}
                                     <span style={{ color: '#6ab0ff', margin: '0 4px' }}>
-                                        新打开的终端
+                                        {t('settingsPage.terminal.newTerminals')}
                                     </span>
-                                    生效，已打开的终端不受影响。
+                                    {t('settingsPage.terminal.desc3')}
                                 </p>
                                 <TerminalShellSelect />
                             </div>
@@ -203,25 +208,25 @@ function Settings({ onClose }) {
                         {activeTab === 'update' && (
                             <div>
                                 <h3 className="text-base font-semibold mb-1" style={{ color: '#d4d4d4' }}>
-                                    更新
+                                    {t('settingsPage.update.title')}
                                 </h3>
                                 <p className="text-xs mb-4" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
-                                    从 GitHub Releases 或自定义更新地址检查新版本。下载完成后需要确认重启安装。
+                                    {t('settingsPage.update.desc')}
                                 </p>
 
                                 <div className="rounded border border-[#3d3d3d] bg-[#252526] p-3 mb-4">
                                     <div className="flex items-center gap-2 text-xs">
-                                        <span className="text-gray-400">当前版本</span>
+                                        <span className="text-gray-400">{t('settingsPage.update.currentVersion')}</span>
                                         <span className="font-mono text-gray-200">{updaterState.version || '—'}</span>
                                     </div>
                                     <div className="mt-1 text-[10px] text-gray-500">
-                                        {updaterState.packaged ? '安装版支持自动更新' : '开发模式不支持实际更新检查'}
+                                        {updaterState.packaged ? t('settingsPage.update.installed') : t('settingsPage.update.dev')}
                                     </div>
                                 </div>
 
-                                <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>更新地址</h4>
+                                <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>{t('settingsPage.update.feedTitle')}</h4>
                                 <p className="text-xs mb-2" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
-                                    默认使用当前 GitHub 仓库的 Releases 地址，也可以改成自己的 HTTPS 更新目录。
+                                    {t('settingsPage.update.feedDesc')}
                                 </p>
                                 <div className="flex gap-2 mb-4">
                                     <input
@@ -237,13 +242,13 @@ function Settings({ onClose }) {
                                             const result = await window.electronAPI?.updaterSetFeedUrl?.(feedUrlInput);
                                             if (result?.success) {
                                                 applyUpdaterState(result.state);
-                                                setUpdateMessage('更新地址已保存');
+                                                setUpdateMessage(t('settingsPage.update.saved'));
                                             } else {
-                                                setUpdateMessage(result?.error || '更新地址保存失败');
+                                                setUpdateMessage(result?.error || t('settingsPage.update.saveFailed'));
                                             }
                                         }}
                                         className="px-3 h-8 rounded border border-[#4a4a4a] bg-[#333333] text-[11px] text-gray-300 hover:bg-[#3d3d3d]"
-                                    >保存地址</button>
+                                    >{t('settingsPage.update.save')}</button>
                                     {feedUrlInput !== (updaterState.defaultFeedUrl || DEFAULT_UPDATE_URL) && (
                                         <button
                                             type="button"
@@ -253,34 +258,34 @@ function Settings({ onClose }) {
                                                 const result = await window.electronAPI?.updaterSetFeedUrl?.(defaultUrl);
                                                 if (result?.success) {
                                                     applyUpdaterState(result.state);
-                                                    setUpdateMessage('已恢复默认更新地址');
+                                                    setUpdateMessage(t('settingsPage.update.restored'));
                                                 } else {
-                                                    setUpdateMessage(result?.error || '恢复默认地址失败');
+                                                    setUpdateMessage(result?.error || t('settingsPage.update.restoreFailed'));
                                                 }
                                             }}
                                             className="px-3 h-8 rounded border border-[#4a4a4a] bg-[#333333] text-[11px] text-gray-300 hover:bg-[#3d3d3d] whitespace-nowrap"
-                                        >恢复默认</button>
+                                        >{t('settingsPage.update.restore')}</button>
                                     )}
                                 </div>
 
                                 <div className="rounded border border-[#3d3d3d] bg-[#252526] p-3 mb-4">
                                     <div className="flex items-center justify-between">
-                                        <span className="text-xs text-gray-400">更新状态</span>
+                                        <span className="text-xs text-gray-400">{t('settingsPage.update.status')}</span>
                                         <span className="text-xs text-gray-200">
                                             {{
-                                                idle: '未检查',
-                                                checking: '正在检查...',
-                                                available: '发现新版本',
-                                                'up-to-date': '已是最新版本',
-                                                downloading: '正在下载...',
-                                                downloaded: '下载完成，等待安装',
-                                                error: '更新失败',
+                                                idle: t('settingsPage.update.statuses.idle'),
+                                                checking: t('settingsPage.update.statuses.checking'),
+                                                available: t('settingsPage.update.statuses.available'),
+                                                'up-to-date': t('settingsPage.update.statuses.upToDate'),
+                                                downloading: t('settingsPage.update.statuses.downloading'),
+                                                downloaded: t('settingsPage.update.statuses.downloaded'),
+                                                error: t('settingsPage.update.statuses.error'),
                                             }[updaterState.status] || updaterState.status}
                                         </span>
                                     </div>
                                     {updaterState.info?.version && (
                                         <div className="mt-2 text-[11px] text-gray-300">
-                                            新版本：<span className="font-mono">{updaterState.info.version}</span>
+                                            {t('settingsPage.update.newVersion', { version: updaterState.info.version })}
                                         </div>
                                     )}
                                     {updaterState.status === 'downloading' && (
@@ -304,10 +309,10 @@ function Settings({ onClose }) {
                                             setUpdateMessage('');
                                             const result = await window.electronAPI?.updaterCheck?.();
                                             if (result?.state) applyUpdaterState(result.state);
-                                            if (!result?.success) setUpdateMessage(result?.error || '检查更新失败');
+                                            if (!result?.success) setUpdateMessage(result?.error || t('settingsPage.update.checkFailed'));
                                         }}
                                         className="px-3 py-2 rounded text-xs bg-[#4a90d9] text-white hover:bg-[#3a7bc8] disabled:opacity-50 disabled:cursor-not-allowed"
-                                    >检测更新</button>
+                                    >{t('settingsPage.update.check')}</button>
                                     {updaterState.status === 'available' && (
                                         <button
                                             type="button"
@@ -315,17 +320,17 @@ function Settings({ onClose }) {
                                                 setUpdateMessage('');
                                                 const result = await window.electronAPI?.updaterDownload?.();
                                                 if (result?.state) applyUpdaterState(result.state);
-                                                if (!result?.success) setUpdateMessage(result?.error || '下载更新失败');
+                                                if (!result?.success) setUpdateMessage(result?.error || t('settingsPage.update.downloadFailed'));
                                             }}
                                             className="px-3 py-2 rounded text-xs bg-[#2f7d4a] text-white hover:bg-[#276b3f]"
-                                        >确认更新</button>
+                                        >{t('settingsPage.update.confirmUpdate')}</button>
                                     )}
                                     {updaterState.status === 'downloaded' && (
                                         <button
                                             type="button"
                                             onClick={() => window.electronAPI?.updaterInstall?.()}
                                             className="px-3 py-2 rounded text-xs bg-[#2f7d4a] text-white hover:bg-[#276b3f]"
-                                        >重启并安装</button>
+                                        >{t('settingsPage.update.restartInstall')}</button>
                                     )}
                                 </div>
                             </div>
@@ -334,10 +339,10 @@ function Settings({ onClose }) {
                         {activeTab === 'layout' && (
                             <div>
                                 <h3 className="text-base font-semibold mb-1" style={{ color: '#d4d4d4' }}>
-                                    布局
+                                    {t('settingsPage.layout.title')}
                                 </h3>
                                 <p className="text-xs mb-4" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
-                                    重置当前布局。当前布局只控制左侧功能侧栏的显示与隐藏，重置后会恢复显示左侧侧栏。
+                                    {t('settingsPage.layout.resetDesc')}
                                 </p>
                                 <button
                                     type="button"
@@ -349,67 +354,67 @@ function Settings({ onClose }) {
                                         setLayoutReset(true);
                                     }}
                                     className="px-4 py-2 rounded text-sm text-white bg-[#4a90d9] hover:bg-[#3a7bc8] transition-colors"
-                                >重置布局</button>
+                                >{t('settingsPage.layout.reset')}</button>
                                 {layoutReset && (
-                                    <span className="ml-3 text-xs" style={{ color: '#7fc98a' }}>布局已重置</span>
+                                    <span className="ml-3 text-xs" style={{ color: '#7fc98a' }}>{t('settingsPage.layout.resetDone')}</span>
                                 )}
 
                                 <div className="mt-6">
-                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏</h4>
+                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>{t('settingsPage.layout.railTitle')}</h4>
                                     <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
-                                        选择显示或隐藏左侧功能栏；隐藏时其他左侧栏选项不显示。
+                                        {t('settingsPage.layout.railDesc')}
                                     </p>
                                     <div className="flex gap-2">
                                         <button
                                             type="button"
                                             onClick={() => changeRailHidden(false)}
                                             className={`px-3 py-2 rounded text-xs border transition-colors ${!railHidden ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                                        >显示左侧栏</button>
+                                        >{t('settingsPage.layout.show')}</button>
                                         <button
                                             type="button"
                                             onClick={() => changeRailHidden(true)}
                                             className={`px-3 py-2 rounded text-xs border transition-colors ${railHidden ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                                        >隐藏左侧栏</button>
+                                        >{t('settingsPage.layout.hide')}</button>
                                     </div>
                                 </div>
 
                                 {!railHidden && (
                                     <>
                                 <div className="mt-8">
-                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏图标大小</h4>
+                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>{t('settingsPage.layout.iconSizeTitle')}</h4>
                                     <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
-                                        紧凑模式只显示图标；大图标模式会加宽左侧栏并显示名称。
+                                        {t('settingsPage.layout.iconSizeDesc')}
                                     </p>
                                     <div className="flex gap-2">
                                         <button
                                             type="button"
                                             onClick={() => changeRailMode('compact')}
                                             className={`px-3 py-2 rounded text-xs border transition-colors ${railMode === 'compact' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                                        >紧凑（仅图标）</button>
+                                        >{t('settingsPage.layout.compact')}</button>
                                         <button
                                             type="button"
                                             onClick={() => changeRailMode('labeled')}
                                             className={`px-3 py-2 rounded text-xs border transition-colors ${railMode === 'labeled' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                                        >大图标 + 名称</button>
+                                        >{t('settingsPage.layout.large')}</button>
                                     </div>
                                 </div>
 
                                 <div className="mt-8">
-                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>左侧栏图标显示</h4>
+                                    <h4 className="text-sm font-semibold mb-1" style={{ color: '#d4d4d4' }}>{t('settingsPage.layout.iconDisplayTitle')}</h4>
                                     <p className="text-xs mb-3" style={{ color: '#9a9a9a', lineHeight: 1.6 }}>
-                                        选择左侧栏只显示已打开的窗口，或始终显示所有功能图标；关闭状态的图标也可直接点击打开。
+                                        {t('settingsPage.layout.iconDisplayDesc')}
                                     </p>
                                     <div className="flex gap-2">
                                         <button
                                             type="button"
                                             onClick={() => changeRailIconScope('open')}
                                             className={`px-3 py-2 rounded text-xs border transition-colors ${railIconScope === 'open' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                                        >仅显示当前打开</button>
+                                        >{t('settingsPage.layout.onlyOpen')}</button>
                                         <button
                                             type="button"
                                             onClick={() => changeRailIconScope('all')}
                                             className={`px-3 py-2 rounded text-xs border transition-colors ${railIconScope === 'all' ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-[#333333] border-[#4a4a4a] text-gray-300 hover:bg-[#3d3d3d]'}`}
-                                        >显示所有图标</button>
+                                        >{t('settingsPage.layout.allIcons')}</button>
                                     </div>
                                 </div>
                                     </>

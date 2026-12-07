@@ -1,11 +1,14 @@
 
+import { useTranslation } from 'react-i18next';
+import i18n from '../i18n';
+
 export const ORBIT_FEATURES = [
-    { title: '终端', desc: 'SSH 终端，Agent / Exec 双模式。' },
-    { title: '文件与传输', desc: '浏览、上传、下载与传输队列。' },
-    { title: '代码编辑', desc: 'Monaco / ACE 远程代码编辑。' },
-    { title: '软件环境', desc: 'Conda、Python、R、Docker 与 SIF。' },
-    { title: '命令流程', desc: '把命令组织成可复用的工作流。' },
-    { title: '运行任务', desc: '提交、调度并查看运行结果。' },
+    { get title() { return i18n.t('homePage.features.terminal.title'); }, get desc() { return i18n.t('homePage.features.terminal.desc'); }, titleKey: 'homePage.features.terminal.title', descKey: 'homePage.features.terminal.desc' },
+    { get title() { return i18n.t('homePage.features.files.title'); }, get desc() { return i18n.t('homePage.features.files.desc'); }, titleKey: 'homePage.features.files.title', descKey: 'homePage.features.files.desc' },
+    { get title() { return i18n.t('homePage.features.code.title'); }, get desc() { return i18n.t('homePage.features.code.desc'); }, titleKey: 'homePage.features.code.title', descKey: 'homePage.features.code.desc' },
+    { get title() { return i18n.t('homePage.features.software.title'); }, get desc() { return i18n.t('homePage.features.software.desc'); }, titleKey: 'homePage.features.software.title', descKey: 'homePage.features.software.desc' },
+    { get title() { return i18n.t('homePage.features.flow.title'); }, get desc() { return i18n.t('homePage.features.flow.desc'); }, titleKey: 'homePage.features.flow.title', descKey: 'homePage.features.flow.desc' },
+    { get title() { return i18n.t('homePage.features.run.title'); }, get desc() { return i18n.t('homePage.features.run.desc'); }, titleKey: 'homePage.features.run.title', descKey: 'homePage.features.run.desc' },
 ];
 
 const HEX = {
@@ -33,13 +36,14 @@ function trianglePath(points) {
 }
 
 function BioSlurmOrbitLogo({ active = 0, onSelect }) {
+    const { t } = useTranslation();
 
     return (
         <svg
             className="orbit-logo"
             viewBox="0 0 256 258"
             role="group"
-            aria-label="BioSlurm 六项功能"
+            aria-label={t('appShell.logoAria')}
         >
             <defs>
                 <linearGradient id="orbit-sweep" x1="0" y1="0" x2="1" y2="1">
@@ -77,7 +81,7 @@ function BioSlurmOrbitLogo({ active = 0, onSelect }) {
                         onClick={() => onSelect?.(index)}
                         role="button"
                         tabIndex="0"
-                        aria-label={ORBIT_FEATURES[index].title}
+                        aria-label={t(ORBIT_FEATURES[index].titleKey)}
                         onKeyDown={(event) => {
                             if (event.key === 'Enter' || event.key === ' ') {
                                 event.preventDefault();
@@ -97,7 +101,7 @@ function BioSlurmOrbitLogo({ active = 0, onSelect }) {
                             d={trianglePath(segment.points)}
                             fill="url(#orbit-sweep)"
                         />
-                        <title>{ORBIT_FEATURES[index].title}</title>
+                        <title>{t(ORBIT_FEATURES[index].titleKey)}</title>
                     </g>
                 ))}
             </g>

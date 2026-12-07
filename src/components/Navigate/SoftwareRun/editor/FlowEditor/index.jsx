@@ -1,6 +1,7 @@
 // src/components/Navigate/softwareBase/EditorWindow/FlowEditor/index.jsx
 // flow node editor
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import NodePalette from './NodePalette';
 import FlowCanvas from './FlowCanvas';
 import FlowMetaPanel from './FlowMetaPanel';
@@ -150,6 +151,7 @@ export default function FlowEditor({
     onSaveSnapshot,
     onOpenChild,
 }) {
+    const { t } = useTranslation();
     // 🔥 局部状态实例
     const flowGraph = useFlowGraph();
     const { nodes, edges, edgeMeta, initGraph, replaceNodes, replaceEdgeMeta, mapNodes, addNode, addInputNode, removeInputNodes, addOutputNode, removeOutputNodes } = flowGraph;    const { saveCommand, deleteCommand } = useSoftwareCommandStore();
@@ -374,10 +376,10 @@ export default function FlowEditor({
         const isBranch = ['route_split', 'route_merge', 'branch_split', 'branch_merge'].includes(kind);
         const branchMode = kind.includes('merge') ? 'merger' : 'generator';
         const branchLabel = {
-            route_split: '路线分歧',
-            route_merge: '分歧汇合',
-            branch_split: '分支产生',
-            branch_merge: '分支合并',
+            route_split: t('flowEditor.routeSplit'),
+            route_merge: t('flowEditor.routeMerge'),
+            branch_split: t('flowEditor.branchSplit'),
+            branch_merge: t('flowEditor.branchMerge'),
         }[kind];
         const content_json = isBranch
             ? {
@@ -390,8 +392,8 @@ export default function FlowEditor({
             : isExtractor
             ? {
                 kind: 'extractor',
-                name: '参数解析器',
-                inputList: [{ type: 'literal', value: '', name: '输入', shape: 'scalar', slotId: makeSlotId('in') }],
+                name: t('flowEditor.extractor'),
+                inputList: [{ type: 'literal', value: '', name: t('flowEditor.input'), shape: 'scalar', slotId: makeSlotId('in') }],
                 outputList: [],
             }
             : (isFlow
@@ -401,7 +403,7 @@ export default function FlowEditor({
             id: null,
             name: isBranch
                 ? branchLabel
-                : (isExtractor ? '参数解析器' : (isFlow ? '空白流程' : '空白命令')),
+                : (isExtractor ? t('flowEditor.extractor') : (isFlow ? t('flowEditor.blankFlow') : t('flowEditor.blankCommand'))),
             category: '',
             content_json,
         }, x, y);
@@ -648,7 +650,7 @@ export default function FlowEditor({
             key: quickKey,
             rootId: quickRootId,
             nodeId: quickNodeId,
-            name: formData.name || '未命名',
+            name: formData.name || t('flowEditor.untitled'),
             kind: quickKind,
             category: formData.category || '',
             addedAt: Date.now(),
@@ -661,7 +663,7 @@ export default function FlowEditor({
             const clean = sanitizeFlowGraph({ nodes: sourceNodes, edges, edgeMeta, flowInputList, flowOutputList });
             const snapshot = {
                 kind: 'flow',
-                name: formData.name || '未命名',
+                name: formData.name || t('flowEditor.untitled'),
                 category: formData.category || '',
                 nodes: (clean.nodes || []).map((node) => pruneNodeOverrides(node, flowInputList, flowOutputList)),
                 edges,
@@ -674,7 +676,7 @@ export default function FlowEditor({
             const res = await saveCommand({
                 id: undefined,
                 // 提取出来的是一条复制记录，名字带上“(复制)”
-                name: `${snapshot.name || '未命名'} (复制)`,
+                name: `${snapshot.name || t('flowEditor.untitled')}${t('flowEditor.copiedName')}`,
                 category: snapshot.category,
                 command_type: 'software',
                 content_json: snapshot,
@@ -684,15 +686,15 @@ export default function FlowEditor({
                 useSoftwareCommandStore.getState().fetchCommands?.();
                 addExtractedHistory({
                     id: res.id || res.record?.id,
-                    name: res.name || `${snapshot.name || '未命名'} (复制)`,
+                    name: res.name || `${snapshot.name || t('flowEditor.untitled')}${t('flowEditor.copiedName')}`,
                     kind: 'flow',
                 });
-                setFormError('✅ 已提取为单独记录');
+                setFormError(t('flowEditor.extractedOk'));
             } else {
-                setFormError('提取失败: ' + (res?.error || '未知'));
+                setFormError(t('flowEditor.extractFailed', { error: res?.error || t('softwareCondaPython.unknown') }));
             }
         } catch (e) {
-            setFormError('提取异常: ' + e.message);
+            setFormError(t('flowEditor.extractError', { error: e.message }));
         }
     }, [formData, nodes, edges, edgeMeta, initialData, saveCommand]);
 
@@ -724,7 +726,7 @@ export default function FlowEditor({
             if (runMode) {
                 await onSaveSnapshot?.(newNodeData);
                 applySavedGraph();
-                setFormError('✅ 已保存到当前作业');
+                setFormError(t('flowEditor.savedToJob'));
                 return;
             }
 
@@ -739,7 +741,7 @@ export default function FlowEditor({
                 });
 
                 if (!res.success) {
-                    setFormError('保存失败: ' + (res.error || '未知'));
+                    setFormError(t('flowEditor.saveFailed', { error: res.error || t('softwareCondaPython.unknown') }));
                     return;
                 }
 
@@ -749,7 +751,7 @@ export default function FlowEditor({
                 }
 
                 applySavedGraph();
-                setFormError('✅ 已保存');
+                setFormError(t('flowEditor.saved'));
                 onSaved?.({ id: newId, name: formData.name, content_json: newNodeData });
                 return;
             }
@@ -758,7 +760,7 @@ export default function FlowEditor({
             if (rootFlowId && !nodeId) {
                 const resA = await window.electronAPI.softwareCommandGet(rootFlowId);
                 if (!resA?.success || !resA.record) {
-                    setFormError('根流程已被删除，无法保存');
+                    setFormError(t('flowEditor.rootDeleted'));
                     return;
                 }
                 const aRecord = resA.record;
@@ -799,12 +801,12 @@ export default function FlowEditor({
                 });
 
                 if (!res.success) {
-                    setFormError('保存失败: ' + (res.error || '未知'));
+                    setFormError(t('flowEditor.saveFailed', { error: res.error || t('softwareCondaPython.unknown') }));
                     return;
                 }
 
                 applySavedGraph();
-                setFormError('✅ 已保存');
+                setFormError(t('flowEditor.saved'));
                 onSaved?.({ id: rootFlowId, name: formData.name, content_json: updated });
                 return;
             }
@@ -812,7 +814,7 @@ export default function FlowEditor({
             // 情况 3：编辑嵌套节点
             const resA = await window.electronAPI.softwareCommandGet(rootFlowId);
             if (!resA?.success || !resA.record) {
-                setFormError('父流程已被删除，无法保存');
+                setFormError(t('flowEditor.parentDeleted'));
                 return;
             }
             const aRecord = resA.record;
@@ -820,7 +822,7 @@ export default function FlowEditor({
             const targetNode = findNodeById(aContent.nodes, nodeId);
 
             if (!targetNode) {
-                setFormError('该节点已被从父流程中移除，无法保存');
+                setFormError(t('flowEditor.nodeRemoved'));
                 return;
             }
 
@@ -857,12 +859,12 @@ export default function FlowEditor({
             });
 
             if (!res?.success) {
-                setFormError('保存失败: ' + (res?.error || '未知'));
+                setFormError(t('flowEditor.saveFailed', { error: res?.error || t('softwareCondaPython.unknown') }));
                 return;
             }
 
             applySavedGraph();
-            setFormError('✅ 已保存');
+            setFormError(t('flowEditor.saved'));
             // content_json 是当前节点自己的内容；root_content_json 是整棵父流程，
             // 供父 tab 同步画布快照。
             onSaved?.({
@@ -873,7 +875,7 @@ export default function FlowEditor({
             });
         } catch (e) {
             console.error(e);
-            setFormError('保存异常: ' + e.message);
+            setFormError(t('flowEditor.saveError', { error: e.message }));
         } finally {
             setSaving(false);
         }
@@ -903,7 +905,7 @@ export default function FlowEditor({
         const canDelete = (rootFlowId && nodeId) || formData.id;
         if (!canDelete) return;
         setPendingDelete({
-            name: formData.name || '未命名',
+            name: formData.name || t('flowEditor.untitled'),
             isInside: !!(rootFlowId && nodeId),
         });
     }, [rootFlowId, nodeId, formData.id, formData.name]);
@@ -962,12 +964,12 @@ export default function FlowEditor({
                                 className="invisible absolute px-2 py-0.5 text-sm font-semibold whitespace-pre pointer-events-none"
                                 style={{ fontFamily: 'inherit' }}
                             >
-                                {formData.name || '新分析流程（必填）'}
+                                {formData.name || t('flowEditor.newFlowRequired')}
                             </span>
                             <div className="flex-shrink-0 flex items-center relative">
                                 <input
                                     type="text"
-                                    placeholder="新分析流程（必填）"
+                                    placeholder={t('flowEditor.newFlowRequired')}
                                     value={formData.name}
                                     onChange={(e) => {
                                         const val = e.target.value || '';
@@ -985,7 +987,7 @@ export default function FlowEditor({
                             <div className="flex-shrink-0 flex items-center w-[120px] ml-2">
                                 <input
                                     type="text"
-                                    placeholder="添加分类..."
+                                    placeholder={t('flowEditor.addCategory')}
                                     value={formData.category}
                                     onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value }))}
                                     className="w-full bg-transparent hover:bg-white/50 focus:bg-white border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] rounded px-2 py-0.5 text-xs text-[#666] focus:outline-none transition-colors"
@@ -1018,7 +1020,7 @@ export default function FlowEditor({
                         <div
                             onMouseDown={startPanelResize('left')}
                             className="w-[5px] flex-shrink-0 cursor-col-resize bg-transparent hover:bg-[#4a90d9]/30 transition-colors relative z-10"
-                            title="拖动调整左侧宽度"
+                            title={t('flowEditor.dragLeftWidth')}
                         />
                             </>
                         )}
@@ -1038,7 +1040,7 @@ export default function FlowEditor({
                         <div
                             onMouseDown={startPanelResize('right')}
                             className="w-[5px] flex-shrink-0 cursor-col-resize bg-transparent hover:bg-[#4a90d9]/30 transition-colors relative z-10"
-                            title="拖动调整右侧宽度"
+                            title={t('flowEditor.dragRightWidth')}
                         />
                         <FlowMetaPanel
                             width={panelWidths.right}
@@ -1067,25 +1069,25 @@ export default function FlowEditor({
                                     onClick={handleDeleteClick}
                                     className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] text-[#333] rounded hover:bg-[#f0f0f0] transition-colors"
                                 >
-                                    删除
+                                    {t('flowEditor.delete')}
                                 </button>
                             ) : nodeId ? (
                                 <button
                                     type="button"
-                                    title="内部节点不能在自己的编辑页删除：请到父流程画布上右键删除（或选中后按 Delete）"
+                                    title={t('flowEditor.internalDeleteTitle')}
                                     className="px-4 py-1.5 text-sm bg-[#eeeeee] border border-[#d8d8d8] text-[#9a9a9a] rounded cursor-not-allowed"
                                     onClick={(e) => e.preventDefault()}
                                 >
-                                    删除
+                                    {t('flowEditor.delete')}
                                 </button>
                             ) : null}
                             <button
                                 onClick={handleExtractRecord}
                                 className="px-3 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0] inline-flex items-center gap-1.5"
-                                title="以当前流程内容新建一条独立记录"
+                                title={t('flowEditor.extractTitle')}
                             >
                                 <ExtractRecordIcon className="w-3.5 h-3.5" />
-                                提取为单独记录
+                                {t('flowEditor.extractRecord')}
                             </button>
                             {!runMode && (
                             <button
@@ -1098,18 +1100,18 @@ export default function FlowEditor({
                                             ? 'bg-[#f5f5f5] border-[#d8d8d8] text-[#bbb] cursor-not-allowed'
                                             : 'bg-white border-[#c8c8c8] text-[#333] hover:bg-[#f0f0f0]')
                                 }`}
-                                title={!quickRootId ? '请先保存记录后再加入素材库' : (inQuickUse ? '从素材库 · 快速使用中移除' : '加入到素材库 · 快速使用')}
+                                title={!quickRootId ? t('flowEditor.quickUseSaveFirst') : (inQuickUse ? t('flowEditor.quickUseRemove') : t('flowEditor.quickUseAdd'))}
                             >
                                 <span className={inQuickUse ? 'text-[#e8a33d]' : 'text-[#bbbbbb]'} style={{ fontSize: 13 }}>
                                     {inQuickUse ? '★' : '☆'}
                                 </span>
-                                {inQuickUse ? '已加入素材库' : '加入到素材库'}
+                                {inQuickUse ? t('flowEditor.addedToLibrary') : t('flowEditor.addToLibrary')}
                             </button>
                             )}
                         </div>
 
                         <div className="flex gap-2">
-                            <button onClick={onClose} className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0]">关闭</button>
+                            <button onClick={onClose} className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0]">{t('flowEditor.close')}</button>
                             <button
                                 onClick={handleSave}
                                 disabled={saving || !formData.name.trim()}
@@ -1120,7 +1122,7 @@ export default function FlowEditor({
                                 }`}
                                 style={saveButtonStyle}
                             >
-                                {saving ? '保存中...' : (runMode ? '保存快照' : '保存')}
+                                {saving ? t('flowEditor.saving') : (runMode ? t('flowEditor.saveSnapshot') : t('flowEditor.save'))}
                             </button>
                         </div>
                     </div>
@@ -1144,14 +1146,11 @@ export default function FlowEditor({
 
             {pendingDelete && (
                 <ConfirmDialog
-                    title={pendingDelete.isInside ? '从流程中移除节点' : '删除流程'}
+                    title={pendingDelete.isInside ? t('flowEditor.removeFromFlow') : t('flowEditor.deleteFlow')}
                     message={
                         pendingDelete.isInside
-                            ? `确定要从父流程中移除节点 "${pendingDelete.name}" 吗？\n\n` +
-                              `该节点及其所有子节点会从父流程画布上移除，` +
-                              `相关连线也会一并清除。\n\n` +
-                              `（如果该节点曾作为独立流程保存，独立记录不会被删除）`
-                            : `确定要删除 "${pendingDelete.name}" 吗？\n\n此操作不可恢复。`
+                            ? t('flowEditor.removeNodeMessage', { name: pendingDelete.name })
+                            : t('flowEditor.deleteFlowMessage', { name: pendingDelete.name })
                     }
                     onConfirm={handleConfirmDelete}
                     onCancel={() => setPendingDelete(null)}

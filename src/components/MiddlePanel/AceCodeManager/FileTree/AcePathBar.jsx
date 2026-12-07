@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/AceCodeManager/FileTree/AcePathBar.jsx
 import { useState, useEffect, useRef, useCallback } from 'react';
+import i18n from '../../../../i18n';
 
 function AcePathBar({ rootPath, onNavigate }) {
     const [isEditing, setIsEditing] = useState(false);
@@ -95,9 +96,9 @@ function AcePathBar({ rootPath, onNavigate }) {
                                cursor-text whitespace-nowrap overflow-hidden
                                hover:text-[var(--cm-node-text)] transition-colors
                                px-1 py-0.5"
-                    title={rootPath || '(未设置根路径)'}
+                    title={rootPath || i18n.t('codeManagerMisc.noRootPath')}
                 >
-                    {rootPath || '(未设置根路径)'}
+                    {rootPath || i18n.t('codeManagerMisc.noRootPath')}
                 </div>
             )}
         </div>

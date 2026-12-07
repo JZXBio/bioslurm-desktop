@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { formatCompactDateTime } from '../../SoftwareBase/utils/time';
 import { ACTIVATION_LABELS, activationSubDetail, checkBadge, getHelpCommands } from '../utils/softwareMeta';
 
@@ -10,6 +11,7 @@ export default function SoftwareCard({
     onContextMenu,
     onHelp,
 }) {
+    const { t } = useTranslation();
     const badge = checkBadge(record);
     const subDetail = activationSubDetail(record);
     return (
@@ -20,12 +22,12 @@ export default function SoftwareCard({
             onDoubleClick={() => onOpen?.('software', record)}
             onContextMenu={(event) => onContextMenu?.(event, record)}
             title={[
-                `命令：${record.name || '未填写'}`,
-                `版本：${record.version || '未知'}`,
-                `地址：${record.check_target || record.address || 'PATH'}`,
-                `环境：${record.activation_type || 'local'}${subDetail ? ` · ${subDetail}` : ''}`,
-                `检测：${badge.label}${record.check_message ? ` · ${record.check_message}` : ''}`,
-                `备注：${record.note || '无'}`,
+                `${t('softwareInterfaceList.commandLabel')}${record.name || t('softwareInterfaceList.notFilled')}`,
+                `${t('softwareInterfaceList.versionLabel')}${record.version || t('softwareInterfaceList.unknown')}`,
+                `${t('softwareInterfaceList.pathLabel')}${record.check_target || record.address || 'PATH'}`,
+                `${t('softwareInterfaceList.envLabel')}${ACTIVATION_LABELS[record.activation_type] || t('softwareInterfaceList.local')}${subDetail ? ` · ${subDetail}` : ''}`,
+                `${t('softwareInterfaceList.checkLabel')}${badge.label}${record.check_message ? ` · ${record.check_message}` : ''}`,
+                `${t('softwareInterfaceList.noteField')}${record.note || t('softwareInterfaceList.none')}`,
             ].join('\n')}
             style={{
                 ...(selected ? { backgroundColor: '#f3f8ff' } : {}),
@@ -42,25 +44,25 @@ export default function SoftwareCard({
                         onClick={(event) => { event.preventDefault(); event.stopPropagation(); onHelp?.(record); }}
                         onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); onHelp?.(record); } }}
                         className="shrink-0 px-1 py-0.5 rounded border border-[#d0d0d0] text-[10px] text-[#666] hover:border-[#4a90d9] hover:text-[#4a90d9] cursor-pointer"
-                    >帮助</span>
+                    >{t('softwareInterfaceList.help')}</span>
                 )}
             </div>
             <div className="flex items-center gap-2 mt-1 w-full min-w-0">
-                <span className="text-[10px] text-[#999] truncate flex-1 min-w-0">版本 {record.version || '未知'}</span>
+                <span className="text-[10px] text-[#999] truncate flex-1 min-w-0">{t('softwareInterfaceList.versionLabel')}{record.version || t('softwareInterfaceList.unknown')}</span>
             </div>
             <div className="flex items-center gap-1.5 mt-1 min-w-0">
                 <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#eef5ff] text-[#3f7fbf] text-[10px]">
-                    {ACTIVATION_LABELS[record.activation_type] || '本地'}
+                    {ACTIVATION_LABELS[record.activation_type] || t('softwareInterfaceList.local')}
                 </span>
                 {subDetail && <span className="text-[10px] text-[#777] truncate">{subDetail}</span>}
             </div>
             <div className="text-[11px] text-[#666] truncate mt-1 font-mono w-full max-w-full overflow-hidden" title={record.check_target || record.address || ''}>
-                {record.check_target || record.address || 'PATH 中查找'}
+                {record.check_target || record.address || t('softwareInterfaceList.pathLookup')}
             </div>
             <div className="flex items-center gap-2 mt-auto pt-1.5 min-w-0">
-                <span className="text-[10px] text-[#aaa] truncate flex-1" title={record.note || ''}>{record.note || '无备注'}</span>
+                <span className="text-[10px] text-[#aaa] truncate flex-1" title={record.note || ''}>{record.note || t('softwareInterfaceList.noNote')}</span>
                 <span className="text-[10px] text-[#999] shrink-0">
-                    {record.last_checked_at ? formatCompactDateTime(record.last_checked_at) : '未检测'}
+                    {record.last_checked_at ? formatCompactDateTime(record.last_checked_at) : t('softwareInterfaceList.notChecked')}
                 </span>
             </div>
         </button>

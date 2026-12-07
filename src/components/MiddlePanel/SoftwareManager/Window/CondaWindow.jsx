@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/SoftwareManager/Window/CondaWindow.jsx
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import SourcePanelShell from '../common/SourcePanelShell';
 import EmptyState from '../common/EmptyState';
 import { useSourceScan } from '../common/useSourceScan';
@@ -22,6 +23,7 @@ function isRootDisabled(rootPath, disabledPaths, homeDir) {
 // 子环境行
 // ============================================================
 function EnvRow({ env }) {
+    const { t } = useTranslation();
     const [copied, setCopied] = useState(false);
     const [expanded, setExpanded] = useState(false);
     const [packages, setPackages] = useState([]);
@@ -59,8 +61,8 @@ function EnvRow({ env }) {
                 const res = await window.electronAPI.scannerGetEnvPackages({ envPath: env.env_path, type: 'conda' });
                 if (res && res.success) {
                     setPackages(res.packages || []); pkgCache.set(env.env_path, res.packages || []);
-                } else { setError(res?.error || '获取包列表失败'); }
-            } catch (err) { setError(err.message || '获取异常'); } finally { setLoading(false); }
+                } else { setError(res?.error || t('softwareCondaPython.fetchPackagesFailed')); }
+            } catch (err) { setError(err.message || t('softwareCondaPython.fetchError')); } finally { setLoading(false); }
         }
     }, [expanded, packages.length, loading, error, env.env_path]);
 
@@ -76,21 +78,21 @@ function EnvRow({ env }) {
                     </svg>
                 </div>
                 <div className="flex items-center gap-1.5 min-w-0">
-                    {env.is_base ? <span className="flex-shrink-0 flex items-center justify-center" title="Base 环境"><CrownIcon className="w-3.5 h-3.5" /></span> : <span className="flex-shrink-0 flex items-center justify-center" title="子环境"><PackageIcon className="w-3.5 h-3.5" /></span>}
+                    {env.is_base ? <span className="flex-shrink-0 flex items-center justify-center" title={t('softwareCondaPython.baseEnv')}><CrownIcon className="w-3.5 h-3.5" /></span> : <span className="flex-shrink-0 flex items-center justify-center" title={t('softwareCondaPython.childEnv')}><PackageIcon className="w-3.5 h-3.5" /></span>}
                     <span className={`text-xs truncate font-medium ${env.is_base ? 'text-[#e6a23c]' : 'text-[#333333]'}`} title={env.name}>
                         {env.name}
                     </span>
                     {env.is_base && <span className="flex-shrink-0 text-[9px] px-1 py-[1px] rounded bg-[#fdf6ec] text-[#e6a23c] border border-[#faecd8]">base</span>}
                 </div>
                 <div className="flex items-center gap-1.5 min-w-0">
-                    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#a8abb2] flex-shrink-0 cursor-pointer hover:text-[#4a90d9] transition-colors" fill="none" stroke="currentColor" strokeWidth="2" onClick={handleOpenFolder} title={`在文件管理器中打开: ${env.env_path}`}>
+                    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#a8abb2] flex-shrink-0 cursor-pointer hover:text-[#4a90d9] transition-colors" fill="none" stroke="currentColor" strokeWidth="2" onClick={handleOpenFolder} title={t('softwareCondaPython.openInFM', { path: env.env_path })}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                     </svg>
                     <span className="text-[11px] font-mono text-[#606266] truncate select-none">{env.env_path}</span>
                 </div>
                 <div className="flex items-center justify-end gap-1 pr-1">
                     <button onClick={handleCopy} className={`text-[11px] px-1.5 py-0.5 rounded transition-all duration-200 flex items-center gap-1 ${copied ? 'bg-[#f0f9eb] text-[#67c23a] border border-[#e1f3d8]' : 'text-[#4a90d9] hover:bg-[#ecf5ff]'}`} title={env.prefix_cmd}>
-                        {copied ? '已复制' : '复制激活命令'}
+                        {copied ? t('softwareCondaPython.copied') : t('softwareCondaPython.copyActivate')}
                     </button>
                 </div>
             </div>
@@ -100,12 +102,12 @@ function EnvRow({ env }) {
                     {loading ? (
                         <div className="text-[11px] text-[#909399] flex items-center gap-2 py-1">
                             <svg className="animate-spin h-3 w-3 text-[#4a90d9]" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                            正在读取包列表...
+                            {t('softwareCondaPython.readingPackages')}
                         </div>
                     ) : error ? (
                         <div className="text-[11px] text-red-500 py-1">{error}</div>
                     ) : packages.length === 0 ? (
-                        <div className="text-[11px] text-[#909399] py-1">该环境内没有安装额外的包</div>
+                        <div className="text-[11px] text-[#909399] py-1">{t('softwareCondaPython.noExtraPackages')}</div>
                     ) : (
                         <div className="bg-white border border-[#e4e7ed] rounded">
                             <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-4 gap-y-0 p-2">
@@ -124,7 +126,7 @@ function EnvRow({ env }) {
                     <div className="mt-2 flex justify-center pb-1">
                         <button onClick={(e) => { e.stopPropagation(); handleToggleExpand(e); }} className="flex items-center gap-1 text-[11px] text-[#909399] hover:text-[#4a90d9] transition-colors px-4 py-1 rounded hover:bg-[#ecf5ff]">
                             <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg>
-                            向上收起
+                            {t('softwareCondaPython.collapseUp')}
                         </button>
                     </div>
                 </div>
@@ -137,6 +139,7 @@ function EnvRow({ env }) {
 // Conda 主窗口
 // ============================================================
 function CondaWindow({ active = true, ...props }) {
+    const { t } = useTranslation();
     const { data, pathConfig, refresh, addPath, removePath } = useSourceScan('conda', { active });
     const [homeDir, setHomeDir] = useState('');
     const [selectedRootId, setSelectedRootId] = useState(null);
@@ -206,16 +209,16 @@ function CondaWindow({ active = true, ...props }) {
     }, [roots, homeDir, showAllPaths, setPathEnabled]);
 
     const dropdownColumns = [
-        { key: 'source_root', label: '路径', flex: 1, render: (it) => <span className="font-mono truncate">{it.source_root}</span> },
-        { key: 'conda_version', label: 'Conda', width: '60px', render: (it) => it.info?.conda_version || '未知' },
-        { key: 'python_version', label: 'Python', width: '60px', render: (it) => it.info?.python_version || '未知' },
-        { key: 'env_count', label: '环境数', width: '50px', render: (it) => it.env_count },
+        { key: 'source_root', label: t('softwareCondaPython.path'), flex: 1, render: (it) => <span className="font-mono truncate">{it.source_root}</span> },
+        { key: 'conda_version', label: t('softwareCondaPython.conda'), width: '60px', render: (it) => it.info?.conda_version || t('softwareCondaPython.unknown') },
+        { key: 'python_version', label: t('softwareCondaPython.python'), width: '60px', render: (it) => it.info?.python_version || t('softwareCondaPython.unknown') },
+        { key: 'env_count', label: t('softwareCondaPython.envCount'), width: '50px', render: (it) => it.env_count },
     ];
 
     const renderContent = () => {
-        if (data.loading && !data.scanned) return <EmptyState icon="⏳" title="扫描中..." />;
-        if (!data.available) return <EmptyState icon={<NoEngineIcon className="w-10 h-10" />} title="暂无引擎" desc="未找到 Conda 根目录，请在「引擎」行添加安装路径或 module load 命令。" />;
-        if (roots.length === 0) return <EmptyState icon="🚫" title="没有可用环境" desc="请检查路径设置或添加新路径。" />;
+        if (data.loading && !data.scanned) return <EmptyState icon="⏳" title={t('softwareCondaPython.scanning')} loading />;
+        if (!data.available) return <EmptyState icon={<NoEngineIcon className="w-10 h-10" />} title={t('softwareCondaPython.noEngine')} desc={t('softwareCondaPython.noEngineCondaDesc')} />;
+        if (roots.length === 0) return <EmptyState icon="🚫" title={t('softwareCondaPython.noEnv')} desc={t('softwareCondaPython.noEnvDesc')} />;
 
         if (!currentRootData) return null;
         const info = currentRootData.root.info || {};
@@ -229,30 +232,30 @@ function CondaWindow({ active = true, ...props }) {
                             <span className="flex-shrink-0 flex items-center justify-center"><SoftwarePanelIcon className="w-4 h-4" /></span>
                             <div className="flex-1 min-w-0 flex items-center gap-1.5 group">
                                 <span className="text-xs font-semibold text-[#303133] font-mono truncate">{currentRootData.root.source_root}</span>
-                                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#a8abb2] flex-shrink-0 cursor-pointer hover:text-[#4a90d9] transition-colors ml-1" fill="none" stroke="currentColor" strokeWidth="2" onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd: currentRootData.root.source_root } })); }} title={`在文件管理器中打开: ${currentRootData.root.source_root}`}>
+                                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#a8abb2] flex-shrink-0 cursor-pointer hover:text-[#4a90d9] transition-colors ml-1" fill="none" stroke="currentColor" strokeWidth="2" onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', { detail: { cwd: currentRootData.root.source_root } })); }} title={t('softwareCondaPython.openInFM', { path: currentRootData.root.source_root })}>
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                                 </svg>
                             </div>
-                            <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-[#e4e7ed] text-[#606266]">{info.env_count ?? currentRootData.envs.length} 个环境</span>
+                            <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-[#e4e7ed] text-[#606266]">{t('softwareCondaPython.envCountBadge', { count: info.env_count ?? currentRootData.envs.length })}</span>
                         </div>
                         <div className="mt-1 pl-7 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
-                            <div className="flex items-center gap-1"><span className="text-[#909399]">Conda:</span><span className="text-[#303133] font-mono bg-white px-1 rounded border border-[#e4e7ed]">{info.conda_version || '未知'}</span></div>
-                            <div className="flex items-center gap-1"><span className="text-[#909399]">Python:</span><span className="text-[#303133] font-mono bg-white px-1 rounded border border-[#e4e7ed]">{info.python_version || '未知'}</span></div>
-                            <div className="flex items-center gap-1 min-w-0"><span className="text-[#909399] flex-shrink-0">Bin:</span><span className="text-[#606266] font-mono truncate" title={info.conda_bin}>{info.conda_bin || '未知'}</span></div>
+                            <div className="flex items-center gap-1"><span className="text-[#909399]">Conda:</span><span className="text-[#303133] font-mono bg-white px-1 rounded border border-[#e4e7ed]">{info.conda_version || t('softwareCondaPython.unknown')}</span></div>
+                            <div className="flex items-center gap-1"><span className="text-[#909399]">Python:</span><span className="text-[#303133] font-mono bg-white px-1 rounded border border-[#e4e7ed]">{info.python_version || t('softwareCondaPython.unknown')}</span></div>
+                            <div className="flex items-center gap-1 min-w-0"><span className="text-[#909399] flex-shrink-0">Bin:</span><span className="text-[#606266] font-mono truncate" title={info.conda_bin}>{info.conda_bin || t('softwareCondaPython.unknown')}</span></div>
                         </div>
                         <div className="mt-2 mb-1 relative max-w-[280px]">
                             <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[#a8abb2]"><svg viewBox="0 0 24 24" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span>
-                            <input type="text" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索环境名称..." className="w-full pl-7 pr-6 py-1 bg-white border border-[#d9e2ef] rounded text-[11px] focus:outline-none focus:border-[#409eff] transition-all" />
+                            <input type="text" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder={t('softwareCondaPython.searchEnv')} className="w-full pl-7 pr-6 py-1 bg-white border border-[#d9e2ef] rounded text-[11px] focus:outline-none focus:border-[#409eff] transition-all" />
                             {keyword && <button onClick={() => setKeyword('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#c0c4cc]">✕</button>}
                         </div>
                     </div>
 
                     <div className="flex-1 overflow-auto bg-white rounded-b-lg">
                         <div className="grid grid-cols-[20px_140px_1fr_120px] items-center gap-1.5 px-3 py-1 bg-[#fafafa] border-b border-[#ebeef5] text-[10px] text-[#909399] font-medium">
-                            <div></div><div>环境名称</div><div>存储路径</div><div className="text-right pr-1">操作</div>
+                            <div></div><div>{t('softwareCondaPython.envName')}</div><div>{t('softwareCondaPython.storagePath')}</div><div className="text-right pr-1">{t('softwareCondaPython.actions')}</div>
                         </div>
                         {filteredEnvs.length === 0 ? (
-                            <div className="px-3 py-4 text-center text-[11px] text-[#909399]">{keyword ? '没有匹配的环境' : '此 root 下没有子环境'}</div>
+                            <div className="px-3 py-4 text-center text-[11px] text-[#909399]">{keyword ? t('softwareCondaPython.noMatchEnv') : t('softwareCondaPython.noSubEnv')}</div>
                         ) : (
                             <div>{filteredEnvs.map((env) => <EnvRow key={env.id || env.env_path} env={env} />)}</div>
                         )}
@@ -266,7 +269,7 @@ function CondaWindow({ active = true, ...props }) {
 
     return (
         <SourcePanelShell
-            title="Conda 环境"
+            title={t('softwareCondaPython.condaTitle')}
             icon={<CondaIcon className="w-4 h-4" />}
             data={data}
             pathConfig={pathConfig}

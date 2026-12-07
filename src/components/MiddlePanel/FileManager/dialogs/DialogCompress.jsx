@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/FileManager/dialogs/DialogCompress.jsx
 import { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DialogPortal } from './DialogPortal';
 
 const FORMATS = [
@@ -11,6 +12,7 @@ const FORMATS = [
 ];
 
 function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
+    const { t } = useTranslation();
     const [name, setName] = useState('');
     const [format, setFormat] = useState('zip');
     const [conflictAction, setConflictAction] = useState('overwrite');
@@ -63,7 +65,7 @@ function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
 
     const handleCheckAndConfirm = async () => {
         if (!name.trim()) {
-            setError('请输入文件名');
+            setError(t('fileDialogs.compress.errorName'));
             setTimeout(() => inputRef.current?.focus(), 50);
             return;
         }
@@ -110,16 +112,16 @@ function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
                 }}
             >
                 <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[440px] p-6 dialog-content">
-                    <h3 className="text-lg font-semibold text-[#333333] mb-2">📦 压缩</h3>
+                    <h3 className="text-lg font-semibold text-[#333333] mb-2">{t('fileDialogs.compress.title')}</h3>
                     <p className="text-sm text-[#666666] mb-4">
-                        将 {total} 项压缩为：
+                        {t('fileDialogs.compress.compressTo', { count: total })}
                     </p>
 
                     {!showConflict && (
                         <>
                             <div className="space-y-3">
                                 <div className="flex items-center gap-3">
-                                    <span className="text-sm text-[#666666] w-16">文件名</span>
+                                    <span className="text-sm text-[#666666] w-16">{t('fileDialogs.compress.fileName')}</span>
                                     <input
                                         ref={inputRef}
                                         type="text"
@@ -132,13 +134,13 @@ function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
                                             if (error) setError('');
                                         }}
                                         onContextMenu={(e) => e.stopPropagation()}
-                                        placeholder="输入压缩文件名"
+                                        placeholder={t('fileDialogs.compress.placeholder')}
                                         autoFocus={false}
                                         spellCheck={false} 
                                     />
                                 </div>
                                 <div className="flex items-center gap-3">
-                                    <span className="text-sm text-[#666666] w-16">格式</span>
+                                    <span className="text-sm text-[#666666] w-16">{t('fileDialogs.compress.format')}</span>
                                     <select
                                         className="flex-1 px-3 py-2 bg-white border border-[#d0d0d0] rounded text-sm focus:outline-none focus:border-[#4a90d9]"
                                         value={format}
@@ -163,7 +165,7 @@ function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
                                     onClick={onCancel} 
                                     className="px-4 py-2 bg-[#e8e8e8] hover:bg-[#d8d8d8] text-[#555555] rounded text-sm transition-colors"
                                 >
-                                    取消
+                                    {t('common.cancel')}
                                 </button>
                                 <button 
                                     onClick={handleCheckAndConfirm}
@@ -174,7 +176,7 @@ function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
                                             : 'bg-[#4a90d9] hover:bg-[#3a7bc8] text-white'
                                     }`}
                                 >
-                                    {checking ? '检查中...' : '压缩'}
+                                    {checking ? t('fileDialogs.compress.checking') : t('fileDialogs.compress.compress')}
                                 </button>
                             </div>
                         </>
@@ -185,10 +187,10 @@ function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
                             <div className="bg-yellow-50 border border-yellow-200 rounded p-4 mb-4">
                                 <div className="flex items-center gap-2 mb-2">
                                     <span className="text-xl">⚠️</span>
-                                    <span className="text-sm font-medium text-[#333333]">文件已存在</span>
+                                    <span className="text-sm font-medium text-[#333333]">{t('fileDialogs.compress.exists')}</span>
                                 </div>
                                 <p className="text-sm text-[#666666] mb-3">
-                                    <span className="font-mono">{name.trim()}.{format}</span> 已存在，请选择处理方式：
+                                    {t('fileDialogs.compress.existsDesc', { file: `${name.trim()}.${format}` })}
                                 </p>
                                 <div className="space-y-2">
                                     <label className="flex items-center gap-2 cursor-pointer hover:bg-yellow-100/50 rounded px-2 py-1 transition-colors">
@@ -198,8 +200,8 @@ function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
                                             onChange={() => setConflictAction('overwrite')}
                                             className="accent-blue-500 cursor-pointer"
                                         />
-                                        <span className="text-sm text-[#333333]">🔄 覆盖</span>
-                                        <span className="text-xs text-[#888888]">替换已存在的文件</span>
+                                        <span className="text-sm text-[#333333]">{t('fileDialogs.compress.overwrite')}</span>
+                                        <span className="text-xs text-[#888888]">{t('fileDialogs.compress.overwriteDesc')}</span>
                                     </label>
                                     <label className="flex items-center gap-2 cursor-pointer hover:bg-yellow-100/50 rounded px-2 py-1 transition-colors">
                                         <input
@@ -208,8 +210,8 @@ function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
                                             onChange={() => setConflictAction('rename')}
                                             className="accent-blue-500 cursor-pointer"
                                         />
-                                        <span className="text-sm text-[#333333]">📝 自动重命名</span>
-                                        <span className="text-xs text-[#888888]">自动添加时间戳</span>
+                                        <span className="text-sm text-[#333333]">{t('fileDialogs.compress.autoRename')}</span>
+                                        <span className="text-xs text-[#888888]">{t('fileDialogs.compress.autoRenameDesc')}</span>
                                     </label>
                                     <label className="flex items-center gap-2 cursor-pointer hover:bg-yellow-100/50 rounded px-2 py-1 transition-colors">
                                         <input
@@ -218,8 +220,8 @@ function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
                                             onChange={() => setConflictAction('cancel')}
                                             className="accent-gray-500 cursor-pointer"
                                         />
-                                        <span className="text-sm text-[#333333]">⏭️ 取消</span>
-                                        <span className="text-xs text-[#888888]">取消此次压缩操作</span>
+                                        <span className="text-sm text-[#333333]">{t('fileDialogs.compress.cancel')}</span>
+                                        <span className="text-xs text-[#888888]">{t('fileDialogs.compress.cancelDesc')}</span>
                                     </label>
                                 </div>
                             </div>
@@ -232,13 +234,13 @@ function DialogCompress({ isOpen, files, currentPath, onConfirm, onCancel }) {
                                     }}
                                     className="px-4 py-2 bg-[#e8e8e8] hover:bg-[#d8d8d8] text-[#555555] rounded text-sm transition-colors"
                                 >
-                                    返回
+                                    {t('fileDialogs.compress.back')}
                                 </button>
                                 <button 
                                     onClick={handleConflictConfirm}
                                     className="px-4 py-2 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors"
                                 >
-                                    确认
+                                    {t('common.confirm')}
                                 </button>
                             </div>
                         </>

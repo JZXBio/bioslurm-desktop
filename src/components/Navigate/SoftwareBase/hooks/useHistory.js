@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/hooks/useHistory.js
 import { useState, useCallback, useEffect } from 'react';
+import i18n from '../../../../i18n';
 
 // ============================================================
 // 常量（原 history/constants.js 内联）
@@ -73,14 +74,14 @@ export function useHistory() {
         const safeSegments = (Array.isArray(segments) ? segments : []).slice(0, HISTORY_MAX_PATH_LEN);
 
         const trimmedPath = safePath.map((s) => {
-            const str = String(s || '未命名');
+            const str = String(s || i18n.t('sharedUi.untitled'));
             return str.length > HISTORY_MAX_SEG_LEN
                 ? str.slice(0, HISTORY_MAX_SEG_LEN - 3) + '...'
                 : str;
         });
 
         const trimmedSegments = safeSegments.map((s) => ({
-            name: String(s?.name || '未命名').slice(0, HISTORY_MAX_SEG_LEN),
+            name: String(s?.name || i18n.t('sharedUi.untitled')).slice(0, HISTORY_MAX_SEG_LEN),
             nodeId: s?.nodeId || null,
             kind: s?.kind === 'flow' ? 'flow' : 'command',
         }));

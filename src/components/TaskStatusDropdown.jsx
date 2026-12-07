@@ -1,11 +1,34 @@
 // src/components/TaskStatusDropdown.jsx
 import { useState, useEffect, useRef } from 'react';
-import useTaskStore, { TASK_STATUS, TASK_ICON, TASK_LABEL } from '../store/taskStore';
+import useTaskStore, { TASK_STATUS, TASK_ICON, TASK_TYPE } from '../store/taskStore';
+import { useTranslation } from 'react-i18next';
 import { useTaskQueue } from '../components/MiddlePanel/FileManager/hooks';
 import { useTimezone } from '../hooks/useTimezone';
 import { formatTimeWithTimezoneSync } from '../services/timezoneService';
 
+const TASK_STATUS_KEY = {
+    running: 'inProgress',
+    pending: 'waiting',
+    success: 'completed',
+    failed: 'failed',
+    cancelled: 'cancelled',
+    partial: 'partial',
+};
+
+const TASK_TYPE_KEY = {
+    copy: 'copy',
+    move: 'move',
+    delete: 'delete',
+    rename: 'rename',
+    compress: 'compress',
+    extract: 'extract',
+    upload: 'upload',
+    download: 'download',
+    change_permission: 'changePermission',
+};
+
 function TaskStatusDropdown({ onClose }) {
+    const { t } = useTranslation();
     const { tasks, history, clearCompleted, clearHistory, requestCancel } = useTaskStore();
     const { cancelTask } = useTaskQueue();
     const dropdownRef = useRef(null);
@@ -111,15 +134,15 @@ function TaskStatusDropdown({ onClose }) {
             {/* 标题栏 */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-[#3d3d3d] bg-[#2d2d30] flex-shrink-0">
                 <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-gray-300">任务状态</span>
+                    <span className="text-sm font-semibold text-gray-300">{t('taskStatus.title')}</span>
                     {hasActiveTasks && (
                         <span className="text-xs text-blue-400 ml-1">
-                            进行中 {activeTasks.length} 项
+                            {t('taskStatus.activeCount', { count: activeTasks.length })}
                         </span>
                     )}
                     {!hasActiveTasks && (
                         <span className="text-xs text-gray-500 ml-1">
-                            暂无进行中的任务
+                            {t('taskStatus.noActive')}
                         </span>
                     )}
                 </div>
@@ -136,7 +159,7 @@ function TaskStatusDropdown({ onClose }) {
                             }}
                             className="text-xs text-red-400 hover:text-red-300 transition-colors"
                         >
-                            取消全部
+                            {t('taskStatus.cancelAll')}
                         </button>
                     )}
                     <button
@@ -177,7 +200,7 @@ function TaskStatusDropdown({ onClose }) {
                         <>
                             <div className="text-xs text-gray-500 px-1 py-1.5 flex items-center gap-2">
                                 <span className="w-1 h-3 bg-blue-400 rounded-full"></span>
-                                进行中
+                                {t('taskStatus.inProgress')}
                             </div>
                             <div className="space-y-2 mb-4">
                                 {activeTasks.map((task) => (
@@ -199,7 +222,7 @@ function TaskStatusDropdown({ onClose }) {
                         <>
                             <div className="text-xs text-gray-500 px-1 py-1.5 flex items-center gap-2 border-t border-[#3d3d3d] pt-3">
                                 <span className="w-1 h-3 bg-gray-500 rounded-full"></span>
-                                历史记录
+                                {t('taskStatus.history')}
                             </div>
                             <div className="space-y-2">
                                 {history.map((task) => (
@@ -231,7 +254,7 @@ function TaskStatusDropdown({ onClose }) {
                     {!hasActiveTasks && !hasCompleted && (
                         <div className="flex flex-col items-center justify-center h-full text-gray-500 text-sm py-8">
                             <span className="text-3xl mb-2">📭</span>
-                            <p>暂无任务</p>
+                            <p>{t('taskStatus.noTasks')}</p>
                         </div>
                     )}
                 </div>
@@ -242,7 +265,7 @@ function TaskStatusDropdown({ onClose }) {
                             onClick={handleClearHistory}
                             className="w-full py-1.5 text-xs text-gray-400 hover:text-gray-300 hover:bg-[#3d3d3d] rounded transition-colors"
                         >
-                            🗑️ 清空历史
+                            {t('taskStatus.clearHistory')}
                         </button>
                     </div>
                 )}
@@ -252,19 +275,20 @@ function TaskStatusDropdown({ onClose }) {
 }
 
 function TaskItem({ task, getStatusColor, getStatusIcon, getProgress, formatTime, onCancel, isHistory }) {
+    const { t } = useTranslation();
     const isRunning = task.status === TASK_STATUS.RUNNING;
     const isPending = task.status === TASK_STATUS.PENDING;
     const isCancelled = task.status === TASK_STATUS.CANCELLED;
     const isPartial = task.status === TASK_STATUS.PARTIAL;
     const progress = getProgress(task);
     const icon = TASK_ICON[task.type] || '📄';
-    const label = TASK_LABEL[task.type] || task.type;
+    const label = t(`taskStatus.types.${TASK_TYPE_KEY[task.type] || task.type}`, { defaultValue: task.type });
     const canCancel = isRunning || isPending;
 
     const statusText =
-        task.status === TASK_STATUS.SUCCESS ? '✅ 完成' :
-        task.status === TASK_STATUS.FAILED ? '❌ 失败' :
-        task.status === TASK_STATUS.PARTIAL ? '⚠️ 部分完成' : '';
+        task.status === TASK_STATUS.SUCCESS ? t('taskStatus.completed') :
+        task.status === TASK_STATUS.FAILED ? t('taskStatus.failed') :
+        task.status === TASK_STATUS.PARTIAL ? t('taskStatus.partial') : '';
 
     const actionLabel = label;
     const isCompleted =
@@ -290,7 +314,7 @@ function TaskItem({ task, getStatusColor, getStatusIcon, getProgress, formatTime
                         <div className="flex items-center gap-2">
                             <span className="text-sm text-gray-300 truncate">{task.name}</span>
                             <span className={`text-xs ${getStatusColor(task.status)} flex-shrink-0`}>
-                                {getStatusIcon(task.status)} {task.status}
+                                {getStatusIcon(task.status)} {t(`taskStatus.${TASK_STATUS_KEY[task.status] || 'inProgress'}`)}
                             </span>
                         </div>
                         <div 
@@ -331,7 +355,7 @@ function TaskItem({ task, getStatusColor, getStatusIcon, getProgress, formatTime
                         <button
                             onClick={() => onCancel?.(task.id)}
                             className="text-xs text-red-400 hover:text-red-300 transition-colors"
-                            title="取消任务"
+                            title={t('taskStatus.cancelTask')}
                         >
                             ✕
                         </button>
@@ -352,10 +376,10 @@ function TaskItem({ task, getStatusColor, getStatusIcon, getProgress, formatTime
                         />
                     </div>
                     {isRunning && (
-                        <div className="text-xs text-blue-400 mt-1">⏳ 执行中...</div>
+                        <div className="text-xs text-blue-400 mt-1">{t('taskStatus.executing')}</div>
                     )}
                     {isPending && (
-                        <div className="text-xs text-yellow-400 mt-1">⏳ 等待中...</div>
+                        <div className="text-xs text-yellow-400 mt-1">{t('taskStatus.waiting')}</div>
                     )}
                 </div>
             )}
@@ -364,10 +388,10 @@ function TaskItem({ task, getStatusColor, getStatusIcon, getProgress, formatTime
                 <div className="flex justify-between items-center mt-1 text-xs text-gray-400">
                     <span className="text-left truncate pl-[26px]">
                         {isCancelled
-                            ? '⏹️ 已取消'
+                            ? t('taskStatus.cancelled')
                             : (isPartial
-                                ? `${statusText} · ${actionLabel} ${task.total} 项`
-                                : `${statusText} · ${actionLabel} ${task.total} 项`)}
+                                ? `${statusText} · ${t('taskStatus.itemCount', { action: actionLabel, count: task.total })}`
+                                : `${statusText} · ${t('taskStatus.itemCount', { action: actionLabel, count: task.total })}`)}
                     </span>
                     <span className="flex-shrink-0">{formatTime(task.updatedAt)}</span>
                 </div>

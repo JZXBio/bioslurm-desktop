@@ -1,6 +1,8 @@
 // src/components/Transfer/dialogs/ConflictChoiceDialog.jsx
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DialogPortal } from './DialogPortal';
+import { formatSize } from '../../MiddlePanel/FileManager/utils/fileHelpers';
 
 function ConflictChoiceDialog({
     isOpen,
@@ -9,6 +11,7 @@ function ConflictChoiceDialog({
     onConfirm,
     onCancel,
 }) {
+    const { t } = useTranslation();
     const [choice, setChoice] = useState('overwrite');
     const confirmBtnRef = useRef(null);
 
@@ -41,9 +44,24 @@ function ConflictChoiceDialog({
 
     if (!isOpen) return null;
 
-    const displayList = conflicts.slice(0, 8);
-    const moreCount = conflicts.length - displayList.length;
-    const actionText = action === 'download' ? '下载到本地' : '上传到远端';
+    const items = conflicts.map((item) => (typeof item === 'string'
+        ? { name: item, newSize: null, oldSize: null }
+        : {
+            name: item?.name || '',
+            newSize: Number.isFinite(Number(item?.newSize)) ? Number(item.newSize) : null,
+            oldSize: Number.isFinite(Number(item?.oldSize)) ? Number(item.oldSize) : null,
+        }));
+    const displayList = items.slice(0, 8);
+    const moreCount = items.length - displayList.length;
+    const actionText = action === 'download' ? t('transferDialog.download') : t('transferDialog.upload');
+    const cleanLabel = (value) => String(value || '').replace(/^[^\p{L}\p{N}]+/u, '');
+    const formatDelta = (newSize, oldSize) => {
+        if (newSize == null || oldSize == null) return '—';
+        const diff = Number(newSize) - Number(oldSize);
+        if (!Number.isFinite(diff)) return '—';
+        if (diff === 0) return '+0 B';
+        return `${diff > 0 ? '+' : '-'}${formatSize(Math.abs(diff))}`;
+    };
 
     return (
         <DialogPortal>
@@ -68,32 +86,33 @@ function ConflictChoiceDialog({
                     <div className="flex items-center gap-2 mb-3">
                         <span className="text-lg">⚠️</span>
                         <h3 className="text-base font-semibold text-gray-200">
-                            发现同名文件
+                            {t('transferDialog.title')}
                         </h3>
                         <span className="text-xs text-gray-500 ml-auto">
-                            {conflicts.length} 项
+                            {t('transferDialog.itemCount', { count: conflicts.length })}
                         </span>
                     </div>
 
                     <p className="text-sm text-gray-400 mb-3">
-                        目标目录中已存在以下同名文件，{actionText}时如何处理？
+                        {t('transferDialog.prompt', { action: actionText })}
                     </p>
 
                     {/* 冲突列表 */}
                     <div className="bg-[#1e1e1e] rounded p-2 mb-4 max-h-[140px] overflow-y-auto
                                     border border-[#3d3d3d]">
-                        {displayList.map((name, i) => (
+                        {displayList.map((item, i) => (
                             <div
-                                key={i}
-                                className="text-xs text-gray-300 font-mono py-0.5 truncate"
-                                title={name}
+                                key={`${item.name}:${i}`}
+                                className="flex items-center gap-2 text-xs text-gray-300 font-mono py-0.5"
+                                title={item.name}
                             >
-                                📄 {name}
+                                <span className="min-w-0 flex-1 truncate">📄 {item.name}</span>
+                                <span className="shrink-0 text-[10px] text-gray-500">{formatDelta(item.newSize, item.oldSize)}</span>
                             </div>
                         ))}
                         {moreCount > 0 && (
                             <div className="text-xs text-gray-500 italic py-0.5 mt-1">
-                                ... 等 {moreCount} 项
+                                {t('transferDialog.moreItems', { count: moreCount })}
                             </div>
                         )}
                     </div>
@@ -109,9 +128,9 @@ function ConflictChoiceDialog({
                                 className="accent-[#4a90d9] mt-0.5 cursor-pointer"
                             />
                             <div className="flex-1 min-w-0">
-                                <div className="text-sm text-gray-200">🔄 覆盖</div>
+                                <div className="text-sm text-gray-200">{cleanLabel(t('transferDialog.overwrite'))}</div>
                                 <div className="text-xs text-gray-500">
-                                    用源文件替换目标中已存在的同名文件
+                                    {t('transferDialog.overwriteDesc')}
                                 </div>
                             </div>
                         </label>
@@ -125,9 +144,24 @@ function ConflictChoiceDialog({
                                 className="accent-[#4a90d9] mt-0.5 cursor-pointer"
                             />
                             <div className="flex-1 min-w-0">
-                                <div className="text-sm text-gray-200">⏭️ 跳过</div>
+                                <div className="text-sm text-gray-200">{cleanLabel(t('transferDialog.skip'))}</div>
                                 <div className="text-xs text-gray-500">
-                                    不传输这些已存在的文件，其他文件正常传输
+                                    {t('transferDialog.skipDesc')}
+                                </div>
+                            </div>
+                        </label>
+                        <label className="flex items-start gap-2 px-3 py-2 rounded cursor-pointer
+                                          hover:bg-[#3a3a3d] transition-colors">
+                            <input
+                                type="radio"
+                                checked={choice === 'rename'}
+                                onChange={() => setChoice('rename')}
+                                className="accent-[#4a90d9] mt-0.5 cursor-pointer"
+                            />
+                            <div className="flex-1 min-w-0">
+                                <div className="text-sm text-gray-200">{t('transferDialog.rename')}</div>
+                                <div className="text-xs text-gray-500">
+                                    {t('transferDialog.renameDesc')}
                                 </div>
                             </div>
                         </label>
@@ -139,7 +173,7 @@ function ConflictChoiceDialog({
                             className="px-4 py-1.5 text-sm rounded bg-[#3d3d3d] hover:bg-[#4d4d4d]
                                        text-gray-300 transition-colors"
                         >
-                            取消
+                            {t('transferDialog.cancel')}
                         </button>
                         <button
                             ref={confirmBtnRef}
@@ -147,7 +181,7 @@ function ConflictChoiceDialog({
                             className="px-4 py-1.5 text-sm rounded text-white transition-colors
                                        bg-[#4a90d9] hover:bg-[#3a7bc8]"
                         >
-                            确定
+                            {t('transferDialog.confirm')}
                         </button>
                     </div>
                 </div>

@@ -1,8 +1,10 @@
 // src/components/MiddlePanel/SoftwareManager/common/EmptyState.jsx
+import { useTranslation } from 'react-i18next';
 
-function EmptyState({ icon = '📭', title = '暂无数据', desc = '', action = null, loading = false }) {
-    // 🔥 智能判断：如果显式传了 loading=true，或者标题里带有“扫描/加载/获取”，就显示转圈动画
-    const isLoading = loading || /扫描|加载|获取|检测/.test(title);
+function EmptyState({ icon = '📭', title, desc = '', action = null, loading = false }) {
+    const { t } = useTranslation();
+    const resolvedTitle = title || t('softwareEmpty.noData');
+    const isLoading = loading;
 
     return (
         <div className="flex-1 flex items-center justify-center p-6 select-none">
@@ -33,7 +35,7 @@ function EmptyState({ icon = '📭', title = '暂无数据', desc = '', action =
                     <div className="text-4xl mb-3 text-[#d0d0d0]">{icon}</div>
                 )}
                 
-                <div className="text-sm text-[#666666]">{title}</div>
+                <div className="text-sm text-[#666666]">{resolvedTitle}</div>
                 {desc && <div className="text-xs text-[#999999] mt-1">{desc}</div>}
                 {action && <div className="mt-4">{action}</div>}
             </div>

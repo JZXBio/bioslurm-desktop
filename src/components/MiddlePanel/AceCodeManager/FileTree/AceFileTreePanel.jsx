@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/AceCodeManager/FileTree/AceFileTreePanel.jsx
 import { useState, useEffect, useRef, memo, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import AceFileTreeToolbar from './AceFileTreeToolbar';
 import AceFileTreeContextMenu from './AceFileTreeContextMenu';
 import AcePathBar from './AcePathBar';
@@ -19,6 +20,7 @@ function formatSize(bytes) {
 }
 
 function AceFileTreePanel() {
+    const { t } = useTranslation();
     const treeData = useAceFileTreeStore((s) => s.treeData);
     const loading = useAceFileTreeStore((s) => s.loading);
     const rootPath = useAceFileTreeStore((s) => s.rootPath);
@@ -67,9 +69,9 @@ function AceFileTreePanel() {
     
                 const statExitCode = typeof statRes?.code === 'number' ? statRes.code : 0;
                 if (statExitCode !== 0) {
-                    const err = (statRes?.stderr || '').trim() || 'stat 失败';
+                    const err = (statRes?.stderr || '').trim() || t('codeFileTree.statFailed');
                     console.error('❌ stat 文件失败:', err);
-                    toast.pushToast(`读取失败：${err}`, 'error');
+                    toast.pushToast(t('codeFileTree.readFailed', { error: err }), 'error');
                     editorStore.closeTab(tabId);
                     return;
                 }
@@ -82,7 +84,7 @@ function AceFileTreePanel() {
                 // ============================================================
                 if (size > MAX_EDITABLE_FILE_SIZE) {
                     toast.pushToast(
-                        `文件过大（${formatSize(size)}），不支持编辑（上限 2 MB）`,
+                        t('codeFileTree.fileTooLarge', { size: formatSize(size) }),
                         'warning'
                     );
                     editorStore.closeTab(tabId);
@@ -103,9 +105,9 @@ function AceFileTreePanel() {
                 const exitCode = typeof res.code === 'number' ? res.code : 0;
     
                 if (exitCode !== 0) {
-                    const err = (res.stderr || '').trim() || '未知错误';
+                    const err = (res.stderr || '').trim() || t('codeFileTree.unknownError');
                     console.error('❌ 读取文件失败:', err);
-                    toast.pushToast(`读取失败：${err}`, 'error');
+                    toast.pushToast(t('codeFileTree.readFailed', { error: err }), 'error');
                     editorStore.closeTab(tabId);
                     return;
                 }
@@ -116,7 +118,7 @@ function AceFileTreePanel() {
                 const actualSize = new Blob([text]).size;
                 if (actualSize > MAX_EDITABLE_FILE_SIZE) {
                     toast.pushToast(
-                        `文件过大（${formatSize(actualSize)}），不支持编辑（上限 2 MB）`,
+                        t('codeFileTree.fileTooLarge', { size: formatSize(actualSize) }),
                         'warning'
                     );
                     editorStore.closeTab(tabId);
@@ -128,7 +130,7 @@ function AceFileTreePanel() {
             } catch (err) {
                 console.error('❌ [AceFileTreePanel] 打开文件失败:', err);
                 useAceCodeManagerToastStore.getState().pushToast(
-                    `打开失败：${err.message}`,
+                    t('codeFileTree.openFailed', { error: err.message }),
                     'error'
                 );
                 editorStore.closeTab(tabId);
@@ -211,12 +213,12 @@ function AceFileTreePanel() {
             );
             const ok = res?.stdout?.trim() === 'ok';
             if (!ok) {
-                useAceCodeManagerToastStore.getState().pushToast(`路径不存在或不是目录: ${path}`, 'error');
+                useAceCodeManagerToastStore.getState().pushToast(t('codeFileTree.pathNotDir', { path }), 'error');
                 return;
             }
             await initRoot(path);
         } catch (e) {
-            useAceCodeManagerToastStore.getState().pushToast(`切换路径失败: ${e.message}`, 'error');
+            useAceCodeManagerToastStore.getState().pushToast(t('codeFileTree.switchPathFailed', { error: e.message }), 'error');
         }
     }, [initRoot]);
 
@@ -225,14 +227,14 @@ function AceFileTreePanel() {
 
     const handleRefresh = useCallback(async () => {
         if (!rootPath) {
-            useAceCodeManagerToastStore.getState().pushToast('未加载目录', 'warning');
+            useAceCodeManagerToastStore.getState().pushToast(t('codeFileTree.noDirLoaded'), 'warning');
             return;
         }
         const ok = await refreshAll();
         if (ok) {
-            useAceCodeManagerToastStore.getState().pushToast('已刷新', 'success');
+            useAceCodeManagerToastStore.getState().pushToast(t('codeFileTree.refreshed'), 'success');
         } else {
-            useAceCodeManagerToastStore.getState().pushToast('刷新失败', 'error');
+            useAceCodeManagerToastStore.getState().pushToast(t('codeFileTree.refreshFailed'), 'error');
         }
     }, [rootPath, refreshAll]);
 
@@ -263,16 +265,16 @@ function AceFileTreePanel() {
             const target = isDir ? node.id : parent;
             const ok = await refreshDir(target);
             if (ok) {
-                useAceCodeManagerToastStore.getState().pushToast('已刷新', 'success');
+                useAceCodeManagerToastStore.getState().pushToast(t('codeFileTree.refreshed'), 'success');
             } else {
-                useAceCodeManagerToastStore.getState().pushToast('刷新失败', 'error');
+                useAceCodeManagerToastStore.getState().pushToast(t('codeFileTree.refreshFailed'), 'error');
             }
         } else if (action === 'refreshBranch') {
             const ok = await refreshBranch(node.id);
             if (ok) {
-                useAceCodeManagerToastStore.getState().pushToast('已刷新此分支', 'success');
+                useAceCodeManagerToastStore.getState().pushToast(t('codeFileTree.branchRefreshed'), 'success');
             } else {
-                useAceCodeManagerToastStore.getState().pushToast('刷新失败', 'error');
+                useAceCodeManagerToastStore.getState().pushToast(t('codeFileTree.refreshFailed'), 'error');
             }
         } else if (action === 'setAsRoot') {
             if (isDir) {
@@ -315,13 +317,13 @@ function AceFileTreePanel() {
             <div className="flex-1 min-h-0 overflow-auto py-1 code-filetree-scroll">
                 {loading ? (
                     <div className="flex items-center justify-center h-full text-[var(--cm-toolbar-text-dim)] text-xs">
-                        加载中...
+                        {t('codeFileTree.loading')}
                     </div>
                 ) : treeData.length === 0 ? (
                     <div className="flex items-center justify-center h-full text-[var(--cm-toolbar-text-dim)] text-xs text-center px-4">
-                        未加载目录
+                        {t('codeFileTree.noDirLoaded')}
                         <br />
-                        （请确认已连接服务器）
+                        {t('codeFileTree.connectServerHint')}
                     </div>
                 ) : (
                     <div className="min-w-max">

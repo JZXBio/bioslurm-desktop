@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/hooks/useTagOperations.js
 import { useCallback } from 'react';
+import i18n from '../../../../../../i18n';
 import {
     computeDiff, updateTagRange, validateSingleField, validateArgGroup,
     recomputeVarNames, recomputePlaceholderNames,
@@ -161,21 +162,21 @@ export function useTagOperations({
             const currentText = formData[textKey] || '';
             const text = currentText.slice(textarea.selectionStart, textarea.selectionEnd).trim();
             if (!text) {
-                showToast?.('请先在命令输入区选中要添加的文字');
+                showToast?.(i18n.t('editorCommon.selectTextFirst'));
                 return;
             }
             const placeholderNames = new Set((formData.placeholders || []).map((p) => p.name));
             const selectedTokens = text.match(/\[([A-Za-z0-9_]+)\]/g) || [];
             if (selectedTokens.some((token) => placeholderNames.has(token.slice(1, -1)))) {
-                showToast?.('主命令不能包含占位符');
+                showToast?.(i18n.t('editorCommon.mainNoPlaceholder'));
                 return;
             }
             if (/\{\{(CPU|RAM|GPU)\}\}/.test(text)) {
-                showToast?.('主命令不能包含资源标签');
+                showToast?.(i18n.t('editorCommon.mainNoResource'));
                 return;
             }
             if (formData.tags.some(t => t.type === 'executor' && (t.text || '').trim() === text)) {
-                showToast?.(`"${text}" 已存在`);
+                showToast?.(i18n.t('editorCommon.textExists', { text }));
                 return;
             }
             pushHistory(formData);
@@ -219,7 +220,7 @@ export function useTagOperations({
             t => t.type === 'param_var' && realStart < t.end && realEnd > t.start
         );
         if (overlapParamVar) {
-            showToast?.('该区域已被标记为参数变量，不能标记为主命令');
+            showToast?.(i18n.t('editorCommon.regionParamVar'));
             return;
         }
 
@@ -228,7 +229,7 @@ export function useTagOperations({
             t => t.type === type && t.start === realStart && t.end === realEnd
         );
         if (isDuplicate) {
-            showToast?.('该区域已有同类标记');
+            showToast?.(i18n.t('editorCommon.regionSameTag'));
             return;
         }
 
@@ -292,7 +293,7 @@ export function useTagOperations({
             t => t.type === 'executor' && realStart < t.end && realEnd > t.start
         );
         if (overlapExecutor) {
-            showToast?.('该区域已被标记为主命令，不能标记为参数变量');
+            showToast?.(i18n.t('editorCommon.regionMainCommand'));
             return;
         }
 
@@ -301,7 +302,7 @@ export function useTagOperations({
             t => t.type === 'param_var' && t.start === realStart && t.end === realEnd
         );
         if (isDuplicate) {
-            showToast?.('该区域已有参数变量');
+            showToast?.(i18n.t('editorCommon.regionHasParamVar'));
             return;
         }
 
@@ -363,7 +364,7 @@ export function useTagOperations({
             t => t.type === 'arg_group' && t.start === realStart && t.end === realEnd
         );
         if (isDuplicate) {
-            showToast?.('该区域已有参数组');
+            showToast?.(i18n.t('editorCommon.regionHasArgGroup'));
             return;
         }
 

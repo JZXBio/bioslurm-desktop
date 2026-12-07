@@ -8,7 +8,7 @@ import { cancelSlurmJob } from './RunSlurm.js';
 import { resolveRemoteNode } from './RunLauncher.js';
 import { ensureOrchestrator, startOrchestratorRun } from './OrchestratorClient.js';
 
-const TERMINAL = new Set(['completed', 'failed', 'canceled']);
+const TERMINAL = new Set(['completed', 'failed', 'canceled', 'deleted']);
 const ACTIVE = new Set(['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown']);
 const recoveryAttempts = new Map();
 
@@ -299,7 +299,7 @@ async function refreshSlurmRun(session) {
     return updated;
 }
 
-export async function refreshRun(id) {
+export async function refreshRun(id, provided = null) {
     let session = await getRunSession(id);
     if (!session) {
         const { getRunSessionBySource } = await import('../../services/runDatabase/RunSessionRepository.js');
@@ -307,9 +307,16 @@ export async function refreshRun(id) {
         if (session) id = session.id;
     }
     if (!session || !session.remote_root) return session;
-    if (!ACTIVE.has(session.status)) return session;
+    if (!ACTIVE.has(session.status)) {
+        const samples = await listRunSamples(session.id);
+        const hasNonTerminal = samples.some((sample) => !TERMINAL.has(sample.status));
+        if (!hasNonTerminal) return session;
+    }
     if (session.mode === 'slurm' && session.controller_instance !== 'orchestrator') return refreshSlurmRun(session);
     let remote;
+    if (provided?.state) {
+        remote = { state: provided.state, heartbeat: provided.heartbeat || { updatedAt: Date.now() } };
+    } else {
     try {
         remote = await getControllerStatus(session.remote_root);
         const remoteTerminal = ['completed', 'failed', 'canceled'].includes(remote.state?.status);
@@ -345,6 +352,7 @@ export async function refreshRun(id) {
     } catch (error) {
         await updateRunSession(id, { error: `无法读取 Controller 状态: ${error.message}` });
         return getRunSession(id);
+    }
     }
     const state = remote.state;
     const heartbeat = remote.heartbeat;
@@ -387,13 +395,26 @@ export async function refreshRun(id) {
         for (const task of tasks.filter((item) => item.sample_id === sample.id)) {
             const remoteTask = remoteSample.tasks?.[task.task_key];
             if (!remoteTask) continue;
-            if (remoteTask.status !== task.status || remoteTask.exit_code !== task.exit_code) {
+            const remoteBranchNo = remoteTask.branchNo ?? null;
+            const remoteBranchValue = remoteTask.branchValue ?? null;
+            const remoteAttempt = Number(remoteTask.attempt) || 0;
+            if (
+                remoteTask.status !== task.status
+                || remoteTask.exit_code !== task.exit_code
+                || remoteAttempt !== Number(task.attempt || 0)
+                || String(remoteTask.error || '') !== String(task.error || '')
+                || remoteBranchNo !== (task.branch_no ?? null)
+                || String(remoteBranchValue ?? '') !== String(task.branch_value ?? '')
+            ) {
                 await updateRunTask(task.id, {
                     status: remoteTask.status,
                     exit_code: remoteTask.exitCode ?? null,
                     started_at: remoteTask.startedAt || task.started_at,
                     finished_at: remoteTask.finishedAt || task.finished_at,
                     error: remoteTask.error || null,
+                    attempt: remoteAttempt || task.attempt || 0,
+                    branch_no: remoteBranchNo ?? task.branch_no ?? null,
+                    branch_value: remoteBranchValue ?? task.branch_value ?? null,
                 });
             }
             if (remoteTask.pid || ['running', 'completed', 'failed', 'canceled'].includes(remoteTask.status)) {
@@ -432,7 +453,8 @@ export async function refreshRun(id) {
         nextSession.controller_pid = null;
     }
     const latestSession = await getRunSession(id);
-    if (latestSession && TERMINAL.has(latestSession.status) && !TERMINAL.has(nextSession.status)) {
+    if (latestSession && TERMINAL.has(latestSession.status) && !TERMINAL.has(nextSession.status)
+        && !heartbeatAlive(heartbeat)) {
         return latestSession;
     }
     if (session.status !== 'pending' && nextSession.status === 'pending') {

@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/SoftwareManager/Window/RWindow.jsx
 import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import SourcePanelShell from '../common/SourcePanelShell';
 import EmptyState from '../common/EmptyState';
 import { useSourceScan } from '../common/useSourceScan';
@@ -9,6 +10,7 @@ import useServerUserSoftwareStore from '../../../../store/serverUserSoftwareStor
 const pkgCache = new Map();
 
 function REnvCard({ root, moduleLoad = '' }) {
+    const { t } = useTranslation();
     const cacheKey = `${root.source_root}::${moduleLoad}`;
     const [packages, setPackages] = useState(pkgCache.get(cacheKey) || []);
     const [loading, setLoading] = useState(false);
@@ -41,10 +43,10 @@ function REnvCard({ root, moduleLoad = '' }) {
                 setPackages(res.packages || []);
                 pkgCache.set(cacheKey, res.packages || []);
             } else {
-                setError(res?.error || '获取包列表失败');
+                setError(res?.error || t('softwareCondaPython.fetchPackagesFailed'));
             }
         } catch (e) {
-            setError(e.message || '获取异常');
+            setError(e.message || t('softwareCondaPython.fetchError'));
         } finally {
             setLoading(false);
         }
@@ -65,10 +67,10 @@ function REnvCard({ root, moduleLoad = '' }) {
     }, [root.source_root]);
 
     const renderBadge = () => {
-        if (loading) return '加载中...';
-        if (error) return '获取失败';
-        if (packages.length > 0) return `${packages.length} 个包`;
-        return '未读取';
+        if (loading) return t('softwareCondaPython.loadingShort');
+        if (error) return t('softwareCondaPython.fetchFailedShort');
+        if (packages.length > 0) return t('softwareCondaPython.packageCount', { count: packages.length });
+        return t('softwareCondaPython.notRead');
     };
 
     return (
@@ -79,7 +81,7 @@ function REnvCard({ root, moduleLoad = '' }) {
                     <span className="flex-shrink-0 flex items-center justify-center"><SoftwarePanelIcon className="w-4 h-4" /></span>
                     <div className="flex-1 min-w-0 flex items-center gap-1.5 group">
                         <span className="text-xs font-semibold text-[#303133] font-mono truncate">{root.source_root}</span>
-                        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#a8abb2] flex-shrink-0 cursor-pointer hover:text-[#4a90d9] transition-colors ml-1" fill="none" stroke="currentColor" strokeWidth="2" onClick={handleOpenFolder} title={`在文件管理器中打开所在目录`}>
+                        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#a8abb2] flex-shrink-0 cursor-pointer hover:text-[#4a90d9] transition-colors ml-1" fill="none" stroke="currentColor" strokeWidth="2" onClick={handleOpenFolder} title={t('softwareCondaPython.openFolderDir')}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                         </svg>
                     </div>
@@ -90,18 +92,18 @@ function REnvCard({ root, moduleLoad = '' }) {
 
                 <div className="mt-1 pl-7 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
                     <div className="flex items-center gap-1">
-                        <span className="text-[#909399]">R 版本:</span>
-                        <span className="text-[#303133] font-mono bg-white px-1 rounded border border-[#e4e7ed]">{info.r_version || '未知'}</span>
+                        <span className="text-[#909399]">{t('softwareOther.rVersion')}</span>
+                        <span className="text-[#303133] font-mono bg-white px-1 rounded border border-[#e4e7ed]">{info.r_version || t('softwareCondaPython.unknown')}</span>
                     </div>
                     <div className="flex items-center gap-1">
-                        <span className="text-[#909399]">别名:</span>
-                        <span className="text-[#606266] font-mono">{info.env_name || '未知'}</span>
+                        <span className="text-[#909399]">{t('softwareCondaPython.alias')}</span>
+                        <span className="text-[#606266] font-mono">{info.env_name || t('softwareCondaPython.unknown')}</span>
                     </div>
                 </div>
 
                 <div className="mt-2 mb-1 relative max-w-[280px]">
                     <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[#a8abb2]"><svg viewBox="0 0 24 24" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span>
-                    <input type="text" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜索包名..." className="w-full pl-7 pr-6 py-1 bg-white border border-[#d9e2ef] rounded text-[11px] focus:outline-none focus:border-[#409eff] transition-all" />
+                    <input type="text" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder={t('softwareCondaPython.searchPackage')} className="w-full pl-7 pr-6 py-1 bg-white border border-[#d9e2ef] rounded text-[11px] focus:outline-none focus:border-[#409eff] transition-all" />
                     {keyword && <button onClick={() => setKeyword('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#c0c4cc]">✕</button>}
                 </div>
             </div>
@@ -114,12 +116,12 @@ function REnvCard({ root, moduleLoad = '' }) {
                             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                         </svg>
-                        正在读取包列表...
+                        {t('softwareCondaPython.readingPackages')}
                     </div>
                 ) : error ? (
                     <div className="text-[11px] text-red-500 py-1 px-2">{error}</div>
                 ) : filteredPackages.length === 0 ? (
-                    <div className="text-[11px] text-[#909399] py-1 px-2">{keyword ? '没有匹配的包' : '该环境内没有安装额外的包'}</div>
+                    <div className="text-[11px] text-[#909399] py-1 px-2">{keyword ? t('softwareCondaPython.noMatchPackage') : t('softwareCondaPython.noExtraPackages')}</div>
                 ) : (
                     <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-4 gap-y-0">
                         {filteredPackages.map((pkg, i) => (
@@ -139,6 +141,7 @@ function REnvCard({ root, moduleLoad = '' }) {
 }
 
 function RWindow({ active = true, ...props }) {
+    const { t } = useTranslation();
     const { data, pathConfig, refresh, addPath, removePath } = useSourceScan('r', { active });
     const [selectedRootId, setSelectedRootId] = useState(null);
 
@@ -187,21 +190,21 @@ function RWindow({ active = true, ...props }) {
     }, [roots, showAllPaths, setPathEnabled]);
 
     const dropdownColumns = [
-        { key: 'source_root', label: '解释器路径', flex: 1, render: (it) => <span className="font-mono truncate">{it.source_root}</span> },
-        { key: 'r_version', label: 'R 版本', width: '80px', render: (it) => it.info?.r_version || '未知' },
-        { key: 'env_name', label: '别名', width: '60px', render: (it) => it.info?.env_name || '未知' },
+        { key: 'source_root', label: t('softwareCondaPython.interpreterPath'), flex: 1, render: (it) => <span className="font-mono truncate">{it.source_root}</span> },
+        { key: 'r_version', label: t('softwareOther.rVersionLabel'), width: '80px', render: (it) => it.info?.r_version || t('softwareCondaPython.unknown') },
+        { key: 'env_name', label: t('softwareCondaPython.alias'), width: '60px', render: (it) => it.info?.env_name || t('softwareCondaPython.unknown') },
     ];
 
     const renderContent = () => {
-        if (data.loading && !data.scanned) return <EmptyState icon="⏳" title="扫描中..." />;
-        if (!data.available) return <EmptyState icon={<NoEngineIcon className="w-10 h-10" />} title="暂无引擎" desc="未找到 Rscript，请在「引擎」行添加解释器路径或 module load 命令。" />;
+        if (data.loading && !data.scanned) return <EmptyState icon="⏳" title={t('softwareCondaPython.scanning')} loading />;
+        if (!data.available) return <EmptyState icon={<NoEngineIcon className="w-10 h-10" />} title={t('softwareCondaPython.noEngine')} desc={t('softwareOther.noEngineRDesc')} />;
         
         if (roots.length === 0) {
             return (
                 <EmptyState 
                     icon="🚫" 
-                    title="所有路径已隐藏" 
-                    desc="请点击上方路径或「全部显示」以恢复扫描结果。" 
+                    title={t('softwareCondaPython.allPathsHidden')} 
+                    desc={t('softwareCondaPython.allPathsHiddenDesc')} 
                 />
             );
         }
@@ -220,7 +223,7 @@ function RWindow({ active = true, ...props }) {
 
     return (
         <SourcePanelShell
-            title="R 包"
+            title={t('softwareOther.rTitle')}
             icon={<RIcon className="w-4 h-4" />}
             data={data}
             pathConfig={pathConfig}

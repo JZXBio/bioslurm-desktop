@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import FileTypeIcon from '../../MiddlePanel/FileManager/components/FileIcon';
@@ -75,7 +76,25 @@ function FileIcon({ className = 'w-4 h-4' }) {
     );
 }
 
+function regenerateRunIntermediate(value) {
+    const text = String(value || '').replace(/\/+$/, '');
+    if (!text) return value;
+    const date = new Date();
+    const pad = (item) => String(item).padStart(2, '0');
+    const stamp = date.getFullYear()
+        + pad(date.getMonth() + 1)
+        + pad(date.getDate())
+        + pad(date.getHours())
+        + pad(date.getMinutes())
+        + pad(date.getSeconds());
+    const suffix = Math.random().toString(36).slice(2, 7);
+    const slash = text.lastIndexOf('/');
+    const base = slash > 0 ? text.slice(0, slash) : text;
+    return base + '/' + stamp + '_' + suffix;
+}
+
 export default function SoftwareRunWorkspace({ visible = true, connected = true }) {
+    const { t } = useTranslation();
     const [viewMode, setViewMode] = useState('card');
     const [tab, setTab] = useState('all');
     const [search, setSearch] = useState('');
@@ -84,6 +103,17 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const [flowViewerPath, setFlowViewerPath] = useState([]);
     const [flowViewerKey, setFlowViewerKey] = useState(0);
     const [runSplitPct, setRunSplitPct] = useState(50);
+    const [schedulerStatus, setSchedulerStatus] = useState(null);
+    const [schedulerConfigOpen, setSchedulerConfigOpen] = useState(false);
+    const [schedulerConfig, setSchedulerConfig] = useState({ idleExitSeconds: 60, logMaxBytes: 5 * 1024 * 1024 });
+    const [schedulerConfigSaving, setSchedulerConfigSaving] = useState(false);
+    const [schedulerDialogOpen, setSchedulerDialogOpen] = useState(false);
+    const [schedulerLogs, setSchedulerLogs] = useState({ log: '', boot: '', structured: '', loading: false, error: '' });
+    const [schedulerLogMode, setSchedulerLogMode] = useState('text');
+    const [schedulerRestarting, setSchedulerRestarting] = useState(false);
+    const [schedulerDiagnosticsCopying, setSchedulerDiagnosticsCopying] = useState(false);
+    const [schedulerExporting, setSchedulerExporting] = useState(false);
+    const [schedulerRepairing, setSchedulerRepairing] = useState(false);
     const [hoverRunHistory, setHoverRunHistory] = useState(false);
     const runSplitRef = useRef(null);
     const [selectedRunIds, setSelectedRunIds] = useState([]);
@@ -110,6 +140,126 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         const currentUuid = getUserId() || getCurrentUserUuid();
         if (currentUuid) setUserUuid(currentUuid);
     }, [visible]);
+    useEffect(() => {
+        if (!visible) return undefined;
+        let cancelled = false;
+        const loadSchedulerStatus = async () => {
+            try {
+                const res = await window.electronAPI?.runSchedulerStatus?.();
+                if (!cancelled) setSchedulerStatus(res?.scheduler || null);
+            } catch {
+                if (!cancelled) setSchedulerStatus(null);
+            }
+        };
+        void loadSchedulerStatus();
+        const timer = setInterval(() => { void loadSchedulerStatus(); }, 5000);
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [visible]);
+
+    const openSchedulerSettings = async () => {
+        setSchedulerConfigOpen(true);
+        try {
+            const res = await window.electronAPI?.runSchedulerConfig?.();
+            if (res?.config) setSchedulerConfig(res.config);
+        } catch { /* keep defaults */ }
+    };
+
+    const saveSchedulerSettings = async () => {
+        setSchedulerConfigSaving(true);
+        try {
+            const res = await window.electronAPI?.runSchedulerConfigSave?.(schedulerConfig);
+            if (res?.config) setSchedulerConfig(res.config);
+        } finally {
+            setSchedulerConfigSaving(false);
+        }
+    };
+
+    const openSchedulerDialog = async () => {
+        setSchedulerDialogOpen(true);
+        setSchedulerLogs((previous) => ({ ...previous, loading: true, error: '' }));
+        try {
+            const [statusRes, logsRes] = await Promise.all([
+                window.electronAPI?.runSchedulerStatus?.(),
+                window.electronAPI?.runSchedulerLogs?.(400),
+            ]);
+            if (statusRes?.scheduler) setSchedulerStatus(statusRes.scheduler);
+            const logs = logsRes?.logs || {};
+            setSchedulerLogs({
+                log: logs.log || '',
+                boot: logs.boot || '',
+                structured: logs.structured || '',
+                loading: false,
+                error: logs.error || '',
+            });
+        } catch (error) {
+            setSchedulerLogs({ log: '', boot: '', structured: '', loading: false, error: error.message || '' });
+        }
+    };
+
+    const repairSchedulerConsistency = async () => {
+        setSchedulerRepairing(true);
+        try {
+            await window.electronAPI?.runConsistencyRepair?.();
+            await reloadSchedulerDetails();
+        } finally {
+            setSchedulerRepairing(false);
+        }
+    };
+
+    const exportSchedulerDiagnostics = async () => {
+        setSchedulerExporting(true);
+        try {
+            await window.electronAPI?.runSchedulerDiagnosticsSave?.();
+        } finally {
+            setSchedulerExporting(false);
+        }
+    };
+
+    const copySchedulerDiagnostics = async () => {
+        setSchedulerDiagnosticsCopying(true);
+        try {
+            const res = await window.electronAPI?.runSchedulerDiagnostics?.();
+            const text = res?.diagnostics?.text || '';
+            if (text) await window.electronAPI?.clipboardWriteText?.(text);
+        } finally {
+            setSchedulerDiagnosticsCopying(false);
+        }
+    };
+
+    const restartSchedulerNow = async () => {
+        setSchedulerRestarting(true);
+        try {
+            const res = await window.electronAPI?.runSchedulerRestart?.();
+            if (res?.scheduler) setSchedulerStatus(res.scheduler);
+            await reloadSchedulerDetails();
+        } finally {
+            setSchedulerRestarting(false);
+        }
+    };
+
+    const reloadSchedulerDetails = async () => {
+        setSchedulerLogs((previous) => ({ ...previous, loading: true, error: '' }));
+        try {
+            const [statusRes, logsRes] = await Promise.all([
+                window.electronAPI?.runSchedulerStatus?.(),
+                window.electronAPI?.runSchedulerLogs?.(400),
+            ]);
+            if (statusRes?.scheduler) setSchedulerStatus(statusRes.scheduler);
+            const logs = logsRes?.logs || {};
+            setSchedulerLogs({
+                log: logs.log || '',
+                boot: logs.boot || '',
+                loading: false,
+                error: logs.error || '',
+            });
+        } catch (error) {
+            setSchedulerLogs((previous) => ({ ...previous, loading: false, error: error.message || '' }));
+        }
+    };
+
     const {
         runs,
         loading,
@@ -123,6 +273,8 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         () => (connected ? runs.filter(isActiveRun) : []),
         [runs, connected]
     );
+    const schedulerBusy = Boolean(schedulerStatus?.online && (Number(schedulerStatus.activeRuns) > 0 || runningRuns.length > 0));
+    const schedulerWorking = Boolean(schedulerBusy || (schedulerStatus?.online && schedulerStatus?.working));
     const displayRuns = useMemo(() => {
         if (!connected) return [];
         const keyword = search.trim().toLowerCase();
@@ -138,6 +290,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const displayLoading = connected && loading;
     const [createOpen, setCreateOpen] = useState(false);
     const [editorWin, setEditorWin] = useState({ x: 120, y: 80, w: 620, h: 430, maximized: false, minimized: false });
+    const editorRef = useRef(null);
     const editorRestoreRef = useRef(null);
     const [titleBarSlot, setTitleBarSlot] = useState(null);
     const runRootRef = useRef(null);
@@ -153,7 +306,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                 sourceRunId: payload.sourceRunId || '',
                 sessionId: payload.sessionId || '',
             });
-            if (['终止完成', '终止失败', '运行已启动'].includes(payload.stage)) {
+            if (['finished', 'terminateFailed', 'started'].includes(payload.stage)) {
                 window.dispatchEvent(new CustomEvent('bioslurm-run-stage-refresh'));
             }
         });
@@ -170,7 +323,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
     useEffect(() => {
         if (!runStage) return undefined;
-        if (!['运行已启动', '终止完成', '终止失败', '启动失败'].includes(runStage.stage)) {
+        if (!['started', 'finished', 'terminateFailed', 'startFailed'].includes(runStage.stage)) {
             return undefined;
         }
         const timer = setTimeout(() => setRunStage(null), 4000);
@@ -225,6 +378,40 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         setRunMenu({ x: event.clientX, y: event.clientY, run, ids });
     };
 
+    const duplicateRun = async (run) => {
+        if (!run?.id) return;
+        setRunMenu(null);
+        setError('');
+        try {
+            const res = await window.electronAPI?.softwareRunGet?.(run.id);
+            if (!res?.success || !res.record) throw new Error(res?.error || t('sharedUi.copyFailed'));
+            const source = res.record;
+            const sourceConfig = source.config && typeof source.config === 'object'
+                ? source.config
+                : (() => { try { return JSON.parse(source.config || '{}'); } catch { return {}; } })();
+            const nextDraft = makeDefaultDraft();
+            const resolvedHome = homeDir || await ensureRunDirOnce();
+            const intermediateDir = resolvedHome
+                ? absolutizePath(nextDraft.intermediate, resolvedHome)
+                : nextDraft.intermediate;
+            const saved = await window.electronAPI.softwareRunSave({
+                user_uuid: userUuid,
+                name: `${source.name || t('softwareRunMain.untitledJob')}${t('finalUi.copySuffix')}`,
+                status: 'pending',
+                command_flow_id: source.command_flow_id || '',
+                command_flow_name: source.command_flow_name || '',
+                config: { ...sourceConfig, intermediate_dir: intermediateDir },
+            });
+            if (!saved?.success || !saved.record) throw new Error(saved?.error || t('sharedUi.copyFailed'));
+            await load();
+            setSelectedRunIds([saved.record.id]);
+            setSelectedId(saved.record.id);
+            setLastRunId(saved.record.id);
+        } catch (e) {
+            setError(e.message || t('sharedUi.copyFailed'));
+        }
+    };
+
     const deleteRuns = async (ids) => {
         const unique = [...new Set(ids || [])].filter(Boolean);
         if (unique.length === 0) return;
@@ -232,7 +419,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         if (hasActive) {
             setDeleteRunsConfirm(null);
             setRunMenu(null);
-            setError('运行中的作业不能删除');
+            setError(t('softwareRunMain.errRunningDelete'));
             return;
         }
         setDeleteRunsConfirm(null);
@@ -240,9 +427,9 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         const results = await Promise.all(unique.map(async (id) => {
             try {
                 const res = await window.electronAPI?.softwareRunDelete?.(id);
-                return res?.success ? null : (res?.error || '删除失败');
+                return res?.success ? null : (res?.error || t('softwareRunMain.deleteFailed'));
             } catch (e) {
-                return e.message || '删除失败';
+                return e.message || t('softwareRunMain.deleteFailed');
             }
         }));
         const failed = results.filter(Boolean);
@@ -260,11 +447,11 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         setError('');
         try {
             const res = await window.electronAPI?.softwareRunClean?.(run.id, run.session?.id || '');
-            if (!res?.success) throw new Error(res?.error || '清理失败');
+            if (!res?.success) throw new Error(res?.error || t('softwareRunMain.cleanFailed'));
             await load();
             if (res.session?.id) setProgressRunId(res.session.id);
         } catch (e) {
-            setError(e.message || '清理失败');
+            setError(e.message || t('softwareRunMain.cleanFailed'));
         }
     };
 
@@ -379,6 +566,8 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         return () => window.removeEventListener('keydown', onKey);
     }, [displayRuns, setSelectedId, flowViewerOpen, createOpen, selectedRunIds]);
     const [draft, setDraft] = useState(makeDefaultDraft);
+    const [draftMeta, setDraftMeta] = useState({ createdAt: '', updatedAt: '', saveCount: 0 });
+    const [savePathPrompt, setSavePathPrompt] = useState(null);
     const [step, setStep] = useState(1);
     const [commandSelections, setCommandSelections] = useState({});
     const [preSelections, setPreSelections] = useState({});
@@ -390,11 +579,16 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const [inputTooltip, setInputTooltip] = useState(null);
     const [commandMenu, setCommandMenu] = useState(null);
     const pendingSelectionRef = useRef({});
+    const selectionFlowRef = useRef('');
     const [runMenu, setRunMenu] = useState(null);
     const [blankRunMenu, setBlankRunMenu] = useState(null);
     const [deleteRunsConfirm, setDeleteRunsConfirm] = useState(null);
     const [cleanRunTarget, setCleanRunTarget] = useState(null);
     const [draftId, setDraftId] = useState('');
+    const planVersionRef = useRef(0);
+    const savedIntermediateRef = useRef('');
+    useEffect(() => { if (!draftId) planVersionRef.current = 0; }, [draftId]);
+    useEffect(() => { if (!draftId) { setDraftMeta({ createdAt: '', updatedAt: '', saveCount: 0 }); savedIntermediateRef.current = ''; } }, [draftId]);
     const editorActiveRun = useMemo(() => (
         draftId
             ? runs.find((run) => run.id === draftId && run.session?.id && isActiveRun(run)) || null
@@ -462,22 +656,45 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             setCommandSelections({});
             setPreSelections({});
             pendingSelectionRef.current = {};
+            selectionFlowRef.current = '';
             return;
         }
         const pending = pendingSelectionRef.current || {};
         const hasPending = Object.keys(pending).length > 0;
         if (hasPending && commandItems.length === 0) return;
-        const next = {};
-        commandItems.forEach((item) => {
-            if (hasPending) {
+        if (hasPending && commandItems.every((item) => (item.options || []).length === 0)) return;
+        const flowKey = String(draft.flowId);
+        const sameFlow = selectionFlowRef.current === flowKey;
+        const matched = hasPending
+            ? commandItems.filter((item) => {
                 const saved = pending[item.hierarchy];
-                if (saved && item.options.some((option) => option.id === saved)) next[item.key] = saved;
-            } else if (item.options[0]) {
-                next[item.key] = item.options[0].id;
-            }
+                return !!saved && item.options.some((option) => option.id === saved);
+            }).length
+            : 0;
+        // 软件接口列表是异步加载的：选项还没就绪时不要清掉待恢复的选择，
+        // 否则会先清空，随后回退到默认第一个选项。
+        if (hasPending && matched === 0) return;
+        setCommandSelections((previous) => {
+            const next = {};
+            commandItems.forEach((item) => {
+                if (hasPending) {
+                    const saved = pending[item.hierarchy];
+                    if (saved && item.options.some((option) => option.id === saved)) {
+                        next[item.key] = saved;
+                    }
+                    return;
+                }
+                const current = previous[item.key];
+                if (sameFlow && current && item.options.some((option) => option.id === current)) {
+                    next[item.key] = current;
+                } else if (item.options[0]) {
+                    next[item.key] = item.options[0].id;
+                }
+            });
+            return next;
         });
         pendingSelectionRef.current = {};
-        setCommandSelections(next);
+        selectionFlowRef.current = flowKey;
     }, [commandItems, draft.flowId]);
 
     useEffect(() => {
@@ -485,21 +702,53 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         setTitleBarSlot(frame?.querySelector?.('[data-sb-titlebar-slot]') || null);
     }, []);
 
-    const saveRun = async (closeAfter = false, startAfter = false) => {
-        const value = draft.name.trim() || '未命名作业';
+    const saveRun = async (closeAfter = false, startAfter = false, openProgress = false, options = {}) => {
+        const value = draft.name.trim() || t('softwareRunMain.untitledJob');
         if (saving) return false;
+        const effectiveIntermediate = options.intermediateDir ?? draft.intermediate.trim();
+        const existingRun = runs.find((run) => run.id === draftId);
+        const previousIntermediate = String(existingRun?.config?.intermediate_dir || savedIntermediateRef.current || '').trim();
+        if (!options.skipPathConfirm && draftId && previousIntermediate && effectiveIntermediate !== previousIntermediate) {
+            setSavePathPrompt({
+                closeAfter,
+                startAfter,
+                openProgress,
+                oldPath: previousIntermediate,
+                newPath: effectiveIntermediate,
+            });
+            return false;
+        }
         setSaving(true);
         setError('');
+        const basePlanVersion = options.asNew
+            ? 0
+            : Math.max(
+                Number(planVersionRef.current) || 0,
+                Number(existingRun?.config?.plan_version) || 0
+            );
+        const nextPlanVersion = basePlanVersion + 1;
+        const baseSaveCount = options.asNew
+            ? 0
+            : Math.max(
+                Number(draftMeta.saveCount) || 0,
+                Number(existingRun?.config?.save_count) || 0,
+                Number(existingRun?.config?.plan_version) || 0
+            );
+        const nextSaveCount = baseSaveCount + 1;
+        const savedAt = new Date().toISOString();
         try {
             const res = await window.electronAPI.softwareRunSave({
-                id: draftId || undefined,
+                id: options.asNew ? undefined : (draftId || undefined),
                 user_uuid: userUuid,
                 name: value,
                 status: 'pending',
                 command_flow_id: draft.flowId,
                 command_flow_name: draft.flowName,
                 config: {
-                    intermediate_dir: draft.intermediate.trim(),
+                    plan_version: nextPlanVersion,
+                    save_count: nextSaveCount,
+                    last_saved_at: savedAt,
+                    intermediate_dir: effectiveIntermediate,
                     input_files: Object.values(inputValues).filter(Boolean).join('\n'),
                     inputs: inputValues,
                     input_meta: inputMeta,
@@ -544,15 +793,22 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     total_samples: totalSamples,
                 },
             });
-            if (!res?.success) throw new Error(res?.error || '保存作业失败');
-            const wasEditing = Boolean(draftId);
+            if (!res?.success) throw new Error(res?.error || t('softwareRunMain.saveJobFailed'));
+            planVersionRef.current = nextPlanVersion;
+            savedIntermediateRef.current = effectiveIntermediate;
+            setDraftMeta((previous) => ({
+                createdAt: res.record?.created_at || previous.createdAt || savedAt,
+                updatedAt: res.record?.updated_at || savedAt,
+                saveCount: nextSaveCount,
+            }));
+            const wasEditing = Boolean(draftId) && !options.asNew;
             setDraftId(res.record?.id || draftId);
             if (res.record?.id) {
                 setRunHistory((prev) => [
                     {
                         id: res.record.id,
                         name: res.record.name || value,
-                        action: wasEditing ? '编辑' : '新建',
+                        action: wasEditing ? t('softwareRunMain.actionEdit') : t('softwareRunMain.actionNew'),
                         at: new Date().toISOString(),
                         run: res.record,
                     },
@@ -566,13 +822,16 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                 setSelectedRunIds([res.record.id]);
                 setLastRunId(res.record.id);
             }
+            if (openProgress) {
+                setProgressRunId(res.record.id);
+            }
             if (startAfter) {
                 const runId = res.record.id;
                 setProgressRunId(runId);
                 let started;
                 try {
                     started = await window.electronAPI.runStart(runId);
-                    if (!started?.success) throw new Error(started?.error || '启动运行失败');
+                    if (!started?.success) throw new Error(started?.error || t('softwareRunMain.startRunFailed'));
                     setProgressRunId(started.session?.id || runId);
                 } catch (startError) {
                     setProgressRunId('');
@@ -595,7 +854,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             }
             return true;
         } catch (e) {
-            setError(e.message || '保存作业失败');
+            setError(e.message || t('softwareRunMain.saveJobFailed'));
             return false;
         } finally {
             setSaving(false);
@@ -625,6 +884,13 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
     const openRunEditor = async (run) => {        refreshSoftwareInterfaces?.();
         const config = run.config || {};
+        planVersionRef.current = Number(config.plan_version) || 0;
+        savedIntermediateRef.current = String(config.intermediate_dir || '').trim();
+        setDraftMeta({
+            createdAt: run.created_at || '',
+            updatedAt: run.updated_at || '',
+            saveCount: Number(config.save_count) || Number(config.plan_version) || 0,
+        });
         setRunMenu(null);
         setDraftId(run.id);
         setDraft({
@@ -650,7 +916,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             .filter(([, meta]) => meta?.columns > 0 && meta?.matrix)
             .map(([key, meta], index) => ({
                 id: meta.matrixId || `saved_${key}`,
-                label: meta.path ? String(meta.path).split('/').pop() : `矩阵 ${index + 1}`,
+                label: meta.path ? String(meta.path).split('/').pop() : t('softwareRunMain.matrixN', { n: index + 1 }),
                 path: meta.path || '',
                 text: meta.matrix,
                 rows: meta.rows || 0,
@@ -764,7 +1030,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         }));
         try {
             const res = await window.electronAPI.sshListFiles(targetPath);
-            if (!res?.success) throw new Error(res?.error || '读取目录失败');
+            if (!res?.success) throw new Error(res?.error || t('softwareRunMain.readDirFailed'));
             const entries = (res.files || [])
                 .filter((item) => item.filename !== '.' && item.filename !== '..')
                 .map((item) => ({
@@ -784,7 +1050,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                 ...prev,
                 loading: false,
                 entries: prev.entries,
-                error: e.message || '读取目录失败',
+                error: e.message || t('softwareRunMain.readDirFailed'),
                 input: prev.path || targetPath,
             }));
             return false;
@@ -901,13 +1167,13 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         if (!matrixModal) return;
         const parsed = parseMatrix(matrixModal.text || '', matrixModal);
         if (parsed.columns <= 0) {
-            setMatrixModal((prev) => ({ ...prev, error: '矩阵为空或无法解析列' }));
+            setMatrixModal((prev) => ({ ...prev, error: t('softwareRunMain.matrixEmpty') }));
             return;
         }
         const matrixId = matrixModal.matrixId || `matrix_${Date.now()}`;
         const entry = {
             id: matrixId,
-            label: matrixModal.path ? String(matrixModal.path).split('/').pop() : `矩阵 ${matrixLibrary.length + 1}`,
+            label: matrixModal.path ? String(matrixModal.path).split('/').pop() : t('softwareRunMain.matrixN', { n: matrixLibrary.length + 1 }),
             path: matrixModal.path || '',
             text: matrixModal.text || '',
             rows: matrixModal.rows || parsed.rows,
@@ -1022,7 +1288,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                 delimiter: entry.delimiter || 'auto',
                 customDelimiter: entry.customDelimiter || '',
                 column: 1,
-                error: conflict ? `多输入列数必须一致：当前 ${entry.columns} 列，其他 ${conflict[1].columns} 列` : '',
+                error: conflict ? t('softwareRunMain.multiColsMismatch', { current: entry.columns, other: conflict[1].columns }) : '',
             },
         }));
         setMatrixMenu(null);
@@ -1077,7 +1343,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                 customDelimiter: options.customDelimiter || '',
                 column: Math.min(prev[key]?.column || 1, Math.max(columns, 1)),
                 warning: matrixParseError(parsed),
-                error: conflict ? `多输入列数必须一致：当前 ${columns} 列，其他 ${conflict[1].columns} 列` : '',
+                error: conflict ? t('softwareRunMain.multiColsMismatch', { current: columns, other: conflict[1].columns }) : '',
             },
         }));
     };
@@ -1130,7 +1396,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             setPathPicker((prev) => ({ ...prev, open: false }));
             try {
                 const res = await window.electronAPI.sshExec(`head -n 100 -- ${shellSingleQuote(entry.path)}`);
-                if (!res?.success) throw new Error(res?.stderr || '读取矩阵失败');
+                if (!res?.success) throw new Error(res?.stderr || t('softwareRunMain.readMatrixFailed'));
                 let rowCount = 0;
                 try {
                     const countRes = await window.electronAPI.sshExec(`wc -l < ${shellSingleQuote(entry.path)}`);
@@ -1154,7 +1420,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     error: '',
                 }));
             } catch (e) {
-                setMatrixModal((prev) => ({ ...(prev || {}), key, error: e.message || '读取矩阵失败' }));
+                setMatrixModal((prev) => ({ ...(prev || {}), key, error: e.message || t('softwareRunMain.readMatrixFailed') }));
             }
             return;
         }
@@ -1172,7 +1438,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         if (mode === 'multi_matrix') {
             try {
                 const res = await window.electronAPI.sshExec(`head -n 100 -- ${shellSingleQuote(entry.path)}`);
-                if (!res?.success) throw new Error(res?.stderr || '读取矩阵失败');
+                if (!res?.success) throw new Error(res?.stderr || t('softwareRunMain.readMatrixFailed'));
                 let rowCount = 0;
                 try {
                     const countRes = await window.electronAPI.sshExec(`wc -l < ${shellSingleQuote(entry.path)}`);
@@ -1182,7 +1448,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             } catch (e) {
                 setInputMeta((prev) => ({
                     ...prev,
-                    [key]: { ...(prev[key] || { mode: 'multi_matrix' }), mode: 'multi_matrix', error: e.message || '读取矩阵失败' },
+                    [key]: { ...(prev[key] || { mode: 'multi_matrix' }), mode: 'multi_matrix', error: e.message || t('softwareRunMain.readMatrixFailed') },
                 }));
             }
         }
@@ -1213,7 +1479,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         if (!entry || !window.electronAPI?.sshExec) return;
         const res = await window.electronAPI.sshExec(`rm -rf -- ${shellQuotePath(entry.path)}`);
         if (!res?.success) {
-            setPathPicker((prev) => ({ ...prev, error: res?.stderr || '删除失败' }));
+            setPathPicker((prev) => ({ ...prev, error: res?.stderr || t('softwareRunMain.deleteFailed') }));
             setPickerDelete(null);
             return;
         }
@@ -1311,24 +1577,37 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             };
         }
         let pendingRestore = editorWin.maximized;
-
+        let moved = false;
         const maxX = Math.max(0, hostWidth - base.w);
         const maxY = Math.max(0, hostHeight - base.h);
+        const latest = { x: base.x, y: base.y };
+        let frame = null;
+        const applyFrame = () => {
+            frame = null;
+            if (!editorRef.current) return;
+            editorRef.current.style.left = `${latest.x}px`;
+            editorRef.current.style.top = `${latest.y}px`;
+            editorRef.current.style.width = `${base.w}px`;
+            editorRef.current.style.height = `${base.h}px`;
+        };
         const onMove = (ev) => {
             const dx = ev.clientX - startX;
             const dy = ev.clientY - startY;
             if (pendingRestore && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
-            pendingRestore = false;
-            setEditorWin((prev) => ({
-                ...prev,
-                x: Math.max(0, Math.min(maxX, base.x + dx)),
-                y: Math.max(0, Math.min(maxY, base.y + dy)),
-                maximized: false,
-            }));
+            moved = true;
+            if (pendingRestore) {
+                pendingRestore = false;
+                setEditorWin((prev) => ({ ...prev, ...base, maximized: false }));
+            }
+            latest.x = Math.max(0, Math.min(maxX, base.x + dx));
+            latest.y = Math.max(0, Math.min(maxY, base.y + dy));
+            if (!frame) frame = window.requestAnimationFrame(applyFrame);
         };
         const onUp = () => {
+            if (frame) window.cancelAnimationFrame(frame);
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
+            if (moved) setEditorWin((prev) => ({ ...prev, ...base, ...latest, maximized: false }));
         };
         window.addEventListener('mousemove', onMove);
         window.addEventListener('mouseup', onUp);
@@ -1340,20 +1619,28 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         event.stopPropagation();
         const startX = event.clientX;
         const startY = event.clientY;
-        const start = { w: editorWin.w, h: editorWin.h };
+        const startSize = { w: editorWin.w, h: editorWin.h };
         const bounds = runRootRef.current?.getBoundingClientRect();
         const maxW = Math.max(360, (bounds?.width || 800) - editorWin.x);
         const maxH = Math.max(220, (bounds?.height || 600) - editorWin.y);
+        const latest = { w: startSize.w, h: startSize.h };
+        let frame = null;
+        const applyFrame = () => {
+            frame = null;
+            if (!editorRef.current) return;
+            editorRef.current.style.width = `${latest.w}px`;
+            editorRef.current.style.height = `${latest.h}px`;
+        };
         const onMove = (ev) => {
-            setEditorWin((prev) => ({
-                ...prev,
-                w: Math.max(360, Math.min(maxW, start.w + ev.clientX - startX)),
-                h: Math.max(220, Math.min(maxH, start.h + ev.clientY - startY)),
-            }));
+            latest.w = Math.max(360, Math.min(maxW, startSize.w + ev.clientX - startX));
+            latest.h = Math.max(220, Math.min(maxH, startSize.h + ev.clientY - startY));
+            if (!frame) frame = window.requestAnimationFrame(applyFrame);
         };
         const onUp = () => {
+            if (frame) window.cancelAnimationFrame(frame);
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
+            setEditorWin((prev) => ({ ...prev, w: latest.w, h: latest.h, maximized: false }));
         };
         window.addEventListener('mousemove', onMove);
         window.addEventListener('mouseup', onUp);
@@ -1400,7 +1687,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const pickerFileCount = filteredPickerEntries.length - pickerFolderCount;
     const stepComplete = (value) => {
         if (value === 1) return !!draft.name.trim() && !!draft.intermediate.trim();
-        if (value === 2) return !!draft.flowId && commandItems.length > 0 && commandItems.every((item) => !!commandSelections[item.key]);
+        if (value === 2) return !!draft.flowId && commandItems.every((item) => !(item.options || []).length || !!commandSelections[item.key]);
         if (value === 3) {
             if (inputFields.length === 0) return true;
             let multiColumns = [];
@@ -1438,25 +1725,25 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         if (!sourceRunId) return;
         try {
             const res = await window.electronAPI.softwareRunGet(sourceRunId);
-            if (!res?.success || !res.record) throw new Error(res?.error || '作业不存在');
+            if (!res?.success || !res.record) throw new Error(res?.error || t('softwareRunMain.jobMissing'));
             setProgressRunId('');
             await openRunEditor(res.record);
         } catch (e) {
-            setError(e.message || '打开作业失败');
+            setError(e.message || t('softwareRunMain.openJobFailed'));
         }
     };
 
     const startRunFromProgress = async (sourceRunId) => {
         if (!sourceRunId) return;
-        setRunStage({ stage: '正在启动运行...', detail: '' });
+        setRunStage({ stage: t('softwareRunMain.launching'), detail: '' });
         try {
             const res = await window.electronAPI.runStart(sourceRunId);
-            if (!res?.success) throw new Error(res?.error || '启动运行失败');
+            if (!res?.success) throw new Error(res?.error || t('softwareRunMain.startRunFailed'));
             setProgressRunId(res.session?.id || '');
             await load();
         } catch (e) {
-            setRunStage({ stage: '启动失败', detail: e.message || '启动运行失败', kind: 'prepare' });
-            setError(e.message || '启动运行失败');
+            setRunStage({ stage: 'startFailed', detail: e.message || t('softwareRunMain.startRunFailed'), kind: 'prepare' });
+            setError(e.message || t('softwareRunMain.startRunFailed'));
         }
     };
 
@@ -1475,14 +1762,14 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         className={`flex-1 py-1.5 rounded text-[12px] transition-colors whitespace-nowrap shadow-sm ${connected
                             ? 'text-white bg-[#4a90d9] hover:bg-[#3a7bc8]'
                             : 'text-[#f5f5f5] bg-[#c8c8c8] cursor-not-allowed'}`}
-                    >+ 新作业</button>
+                    >{t('softwareRunMain.newJob')}</button>
                 </div>
                 <div className="px-2 pb-2 flex-shrink-0">
                     <div className="relative">
                         <input
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
-                            placeholder="搜索作业..."
+                            placeholder={t('softwareRunMain.searchJobs')}
                             className="w-full bg-white border border-[#d0d0d0] rounded px-2 pr-7 py-1 text-sm text-[#333] outline-none focus:border-[#4a90d9]"
                         />
                         {search && (
@@ -1490,7 +1777,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 type="button"
                                 onClick={() => setSearch('')}
                                 className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center rounded-full text-[#999] hover:text-[#333] hover:bg-[#eee] text-[14px] leading-none"
-                                title="清空搜索"
+                                title={t('softwareRunMain.clearSearch')}
                             >×</button>
                         )}
                     </div>
@@ -1503,13 +1790,13 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         onMouseLeave={() => setHoverRunHistory(false)}
                     >
                         <div className="px-3 pt-2 pb-1 flex items-center justify-between flex-shrink-0 select-none">
-                            <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">历史编辑</span>
+                            <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">{t('softwareRunMain.editHistory')}</span>
                         <div className="flex items-center gap-1.5">
                             <span className="text-[10px] text-[#aaaaaa]">{effectiveHistory.length}/10</span>
                             <InlineClearButton
                                 visible={hoverRunHistory && effectiveHistory.length > 0}
-                                label="清空历史"
-                                confirmLabel="确认清空？"
+                                label={t('softwareRunMain.clearHistory')}
+                                confirmLabel={t('softwareRunMain.confirmClear')}
                                 onClear={() => setRunHistory([])}
                             />
                         </div>
@@ -1517,8 +1804,8 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     <div className="flex-1 overflow-y-auto thin-scrollbar px-1 pb-1">
                         {effectiveHistory.length === 0 && (
                             <div className="flex flex-col items-center justify-center h-full text-gray-400 select-none py-8">
-                                <div className="text-[12px]">还没有编辑历史</div>
-                                <div className="text-[12px] mt-1 text-center px-4">保存作业后会记录在这里</div>
+                                <div className="text-[12px]">{t('softwareRunMain.noHistory')}</div>
+                                <div className="text-[12px] mt-1 text-center px-4">{t('softwareRunMain.historyHint')}</div>
                             </div>
                         )}
                         {effectiveHistory.map((entry) => (
@@ -1544,9 +1831,9 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 title={`${entry.action} · ${entry.name}`}
                             >
                                 <span className="px-1.5 py-0.5 rounded border bg-[#e6f0fa] border-[#b3cde3] text-[11px] text-[#333] max-w-[150px] truncate">
-                                    {entry.name || '未命名作业'}
+                                    {entry.name || t('softwareRunMain.untitledJob')}
                                 </span>
-                                <span className="flex-1 text-[10px] text-[#999]">{entry.action}</span>
+                                <span className="flex-1" />
                                 <button
                                     type="button"
                                     onClick={(event) => {
@@ -1554,7 +1841,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                         setRunHistory((prev) => prev.filter((item) => item.id !== entry.id));
                                     }}
                                     className="flex-shrink-0 w-4 h-4 flex items-center justify-center rounded text-[11px] opacity-0 group-hover:opacity-100 bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white"
-                                    title="删除此记录"
+                                    title={t('softwareRunMain.deleteRecord')}
                                 >✕</button>
                             </div>
                         ))}
@@ -1564,20 +1851,20 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     <div
                         onMouseDown={startRunSplitDrag}
                         className="group/divider relative h-1 flex-shrink-0 cursor-row-resize"
-                        title="拖动调整高度"
+                        title={t('softwareRunMain.dragHeight')}
                     >
                         <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-px bg-[#d0d0d0] group-hover/divider:bg-[#4a90d9]/50 transition-colors" />
                     </div>
 
                     <div style={{ flex: `${100 - runSplitPct} 1 0%` }} className="min-h-[110px] flex flex-col">
                         <div className="px-3 pt-2 pb-1 flex items-center justify-between flex-shrink-0 select-none">
-                            <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">正在运行</span>
+                            <span className="text-[11px] font-semibold text-[#666666] tracking-wide uppercase">{t('softwareRunMain.runningTitle')}</span>
                             <span className="text-[10px] text-[#aaaaaa]">{runningRuns.length}</span>
                         </div>
                         <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar px-1 pb-1">
                             {runningRuns.length === 0 && (
                                 <div className="px-2 py-3 text-[11px] text-[#aaa] text-center">
-                                    暂无正在运行的作业
+                                    {t('softwareRunMain.noRunning')}
                                 </div>
                             )}
                             {runningRuns.map((run) => (
@@ -1593,17 +1880,25 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                         }
                                     }}
                                     className="px-2 py-1.5 flex items-center gap-2 hover:bg-black/5 cursor-pointer transition-colors"
-                                    title={`运行中 · ${run.name || '未命名作业'}`}
+                                    title={t('softwareRunMain.runTooltip', { name: run.name || t('softwareRunMain.untitledJob') })}
                                 >
                                     <StatusBadge status={run.status} />
                                     <span className="min-w-0 flex-1 text-[11px] text-[#333] truncate">
-                                        {run.name || '未命名作业'}
+                                        {run.name || t('softwareRunMain.untitledJob')}
                                     </span>
                                     <span className="shrink-0 text-[10px] font-mono text-[#999]">
                                         {run.progress?.completedSamples || 0}/{run.progress?.totalSamples || run.session?.total_samples || 0}
                                     </span>
                                 </div>
                             ))}
+                        </div>
+                        <div role="button" tabIndex={0} onClick={() => { void openSchedulerDialog(); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void openSchedulerDialog(); } }} className="px-3 py-1.5 flex items-center gap-1.5 border-t border-[#eeeeee] bg-[#fafafa] hover:bg-[#f2f2f2] cursor-pointer select-none" title={schedulerStatus?.version ? `${t('softwareRunMain.scheduler')} ${schedulerStatus.version}` : t('softwareRunMain.scheduler')}>
+                            <span className="text-[10px] font-semibold uppercase tracking-wide text-[#888]">{t('softwareRunMain.scheduler')}</span>
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${schedulerWorking ? 'bg-[#2f9e5b]' : 'bg-[#b8b8b8]'}`} />
+                            <span className={`text-[10px] font-medium ${schedulerWorking ? 'text-[#2f9e5b]' : 'text-[#888]'}`}>{schedulerWorking ? 'work' : 'sleep'}</span>
+                            {schedulerStatus?.online && Number(schedulerStatus.activeRuns) > 0 && (
+                                <span className="ml-auto text-[10px] text-[#999]">{t('softwareRunMain.schedulerRuns', { count: schedulerStatus.activeRuns })}</span>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -1621,18 +1916,18 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                             >{item.label}</button>
                         ))}
                     </div>
-                    <span className="text-[11px] text-gray-500">{displayLoading ? '加载中...' : `${displayRuns.length} 项`}</span>
+                    <span className="text-[11px] text-gray-500">{displayLoading ? t('softwareRunMain.loading') : t('softwareRunMain.items', { count: displayRuns.length })}</span>
                     <div className="ml-auto flex items-center bg-[#e8e8e8] p-0.5 rounded select-none">
                         <button
                             type="button"
                             onClick={() => setViewMode('card')}
                             className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'card' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
-                        >卡片</button>
+                        >{t('softwareRunMain.cards')}</button>
                         <button
                             type="button"
                             onClick={() => setViewMode('list')}
                             className={`px-2.5 py-1 text-[11px] rounded transition-colors whitespace-nowrap ${viewMode === 'list' ? 'bg-white text-[#4a90d9] shadow-sm font-medium' : 'text-[#666] hover:text-[#333]'}`}
-                        >列表</button>
+                        >{t('softwareRunMain.list')}</button>
                     </div>
                 </div>
 
@@ -1644,21 +1939,31 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                             type="button"
                             onClick={() => setError('')}
                             className="shrink-0 w-4 h-4 flex items-center justify-center rounded text-[#999] hover:bg-[#f5f5f5] hover:text-[#333]"
-                            title="关闭"
+                            title={t('softwareRunMain.close')}
                         >✕</button>
                     </div>
                 )}
 
                 {runStage && (
-                    <div className="absolute bottom-2 left-2 z-[320] max-w-[min(420px,80%)] rounded-md border border-[#d8d8d8] bg-white px-3 py-2 text-[#222] shadow-[0_6px_24px_rgba(0,0,0,0.16)]">
+                    <div className="group absolute bottom-9 left-2 z-[320] max-w-[min(420px,80%)] rounded-md border border-[#d8d8d8] bg-white px-3 py-2 pr-8 text-[#222] shadow-[0_6px_24px_rgba(0,0,0,0.16)]">
+                        <button
+                            type="button"
+                            onClick={() => setRunStage(null)}
+                            title={t('softwareRunMain.close')}
+                            className="absolute right-1.5 top-1.5 w-5 h-5 flex items-center justify-center rounded text-[12px] text-[#999] opacity-0 group-hover:opacity-100 hover:bg-[#f2f2f2] hover:text-[#333] transition-opacity"
+                        >✕</button>
                         <div className="flex items-center gap-2 text-[12px] font-medium leading-5">
-                            <span className={`w-2 h-2 rounded-full shrink-0 ${['终止失败', '启动失败'].includes(runStage.stage) ? 'bg-[#d9534f]' : ['运行已启动', '终止完成'].includes(runStage.stage) ? 'bg-[#34c46a]' : 'bg-[#4a90d9] animate-pulse'}`} />
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${['terminateFailed', 'startFailed'].includes(runStage.stage) ? 'bg-[#d9534f]' : ['started', 'finished'].includes(runStage.stage) ? 'bg-[#34c46a]' : 'bg-[#4a90d9] animate-pulse'}`} />
                             <span className="min-w-0">
-                                {runStage.stage === '运行已启动'
-                                    ? '启动完成'
-                                    : ['终止完成', '终止失败', '启动失败'].includes(runStage.stage)
-                                        ? runStage.stage
-                                        : `${runStage.kind === 'cancel' ? '终止中' : '准备中'}：${runStage.stage}`}
+                                {runStage.stage === 'started'
+                                    ? t('softwareRunMain.startDone')
+                                    : runStage.stage === 'finished'
+                                        ? t('statusCodes.runFinished')
+                                        : runStage.stage === 'terminateFailed'
+                                            ? t('statusCodes.runTerminateFailed')
+                                            : runStage.stage === 'startFailed'
+                                                ? t('statusCodes.runStartFailed')
+                                                : `${runStage.kind === 'cancel' ? t('softwareRunMain.canceling') : t('softwareRunMain.preparing')}：${runStage.stage}`}
                             </span>
                         </div>
                         {runStage.detail && (
@@ -1669,7 +1974,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
                 <div ref={runListRef} onMouseDown={handleRunAreaMouseDown} onContextMenu={openBlankRunMenu} className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-3">
                     {!displayLoading && displayRuns.length === 0 ? (
-                        <div className="h-full min-h-[180px] flex items-center justify-center text-[13px] text-[#999]">{!connected ? '请先连接远程服务器' : (search.trim() ? '没有匹配的作业' : '暂无作业')}</div>
+                        <div className="h-full min-h-[180px] flex items-center justify-center text-[13px] text-[#999]">{!connected ? t('softwareRunMain.connectFirst') : (search.trim() ? t('softwareRunMain.noMatchJobs') : t('softwareRunMain.noJobs'))}</div>
                     ) : viewMode === 'card' ? (
                         <div className="flex flex-wrap gap-2">
                             {displayRuns.map((run) => (
@@ -1679,7 +1984,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     ) : (
                         <div className="bg-white border border-[#e0e0e0] rounded overflow-hidden">
                             <div className="grid grid-cols-[1fr_100px_180px_180px_220px] bg-[#f8f8f8] border-b border-[#e0e0e0] px-3 py-2 text-[11px] text-[#888]">
-                                <span>作业</span><span>状态</span><span>命令流程</span><span>创建时间</span><span>错误信息</span>
+                                <span>{t('softwareRunMain.colJob')}</span><span>{t('softwareRunMain.colStatus')}</span><span>{t('softwareRunMain.colFlow')}</span><span>{t('softwareRunMain.colCreated')}</span><span>{t('softwareRunMain.colError')}</span>
                             </div>
                             {displayRuns.map((run) => (
                                 <button
@@ -1712,7 +2017,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         type="button"
                         onClick={() => setEditorWin((prev) => ({ ...prev, minimized: false }))}
                         className="h-6 px-3 rounded-full bg-[#4a90d9] text-white text-[11px] leading-none shadow hover:bg-[#3a7bc8] whitespace-nowrap"
-                    >{draftId ? '编辑作业' : '新作业'}</button>,
+                    >{draftId ? t('softwareRunEditor.editJob') : t('softwareRunEditor.newJobAction')}</button>,
                     titleBarSlot
                 )
                 : (
@@ -1720,12 +2025,13 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         type="button"
                         onClick={() => setEditorWin((prev) => ({ ...prev, minimized: false }))}
                         className="absolute top-1.5 left-1/2 -translate-x-1/2 z-[120] h-6 px-3 rounded-full bg-[#4a90d9] text-white text-[11px] leading-none shadow hover:bg-[#3a7bc8] whitespace-nowrap"
-                    >{draftId ? '编辑作业' : '新作业'}</button>
+                    >{draftId ? t('softwareRunEditor.editJob') : t('softwareRunEditor.newJobAction')}</button>
                 )
             )}
 
             {createOpen && !editorWin.minimized && (
                 <div
+                    ref={editorRef}
                     className="absolute z-[100] bg-white border border-[#b8b8b8] rounded-lg shadow-2xl flex flex-col overflow-hidden"
                     style={{
                         left: editorWin.maximized ? 0 : editorWin.x,
@@ -1742,7 +2048,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         onDoubleClick={toggleEditorMaximized}
                     >
                         <div className="min-w-0 flex items-center gap-2">
-                            <span className="shrink-0 text-[12px] font-semibold text-[#555]">{draftId ? '编辑作业' : '新作业'}</span>
+                            <span className="shrink-0 text-[12px] font-semibold text-[#555]">{draftId ? t('softwareRunEditor.editJob') : t('softwareRunEditor.newJobAction')}</span>
                             {draft.name?.trim() && (
                                 <span className="max-w-[260px] truncate text-[12px] text-[#2f6fd0]" title={draft.name}>
                                     [{draft.name}]
@@ -1750,17 +2056,17 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                             )}
                         </div>
                         <div className="flex items-center gap-1" onMouseDown={(event) => event.stopPropagation()}>
-                            <button type="button" onClick={() => setEditorWin((prev) => ({ ...prev, minimized: true }))} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title="最小化">
+                            <button type="button" onClick={() => setEditorWin((prev) => ({ ...prev, minimized: true }))} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title={t('softwareRunEditor.minimize')}>
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg>
                             </button>
-                            <button type="button" onClick={toggleEditorMaximized} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title={editorWin.maximized ? '还原' : '最大化'}>
+                            <button type="button" onClick={toggleEditorMaximized} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666]" title={editorWin.maximized ? t('softwareRunEditor.restore') : t('softwareRunEditor.maximize')}>
                                 {editorWin.maximized ? (
                                     <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg>
                                 ) : (
                                     <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
                                 )}
                             </button>
-                            <button type="button" onClick={() => setCreateOpen(false)} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666]" title="关闭">
+                            <button type="button" onClick={() => setCreateOpen(false)} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666]" title={t('softwareRunMain.close')}>
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
                             </button>
                         </div>
@@ -1768,7 +2074,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
                     <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-4 flex flex-col gap-3">
                         <div className="flex items-center">
-                            {RUN_STEPS.map(([value, label], index) => {
+                            {RUN_STEPS.map(({ value, label }, index) => {
                                 const current = step === value;
                                 const complete = stepComplete(value);
                                 const reachable = true;
@@ -1799,15 +2105,15 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         <div className="flex flex-col gap-3 px-[17px]">
                         {step === 1 && (
                             <div className="flex flex-col gap-2">
-                                <label className="text-[12px] text-[#666]">作业名称</label>
+                                <label className="text-[12px] text-[#666]">{t('softwareRunEditor.jobName')}</label>
                                 <input
                                     autoFocus
                                     value={draft.name}
                                     onChange={(event) => patchDraft({ name: event.target.value })}
-                                    placeholder="请输入作业名称"
+                                    placeholder={t('softwareRunEditor.jobNamePlaceholder')}
                                     className="w-full px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
                                 />
-                                <label className="text-[12px] text-[#666]">中间文件地址</label>
+                                <label className="text-[12px] text-[#666]">{t('softwareRunEditor.intermediateDir')}</label>
                                 <div className="flex items-center gap-1 min-w-0">
                                     <div className="flex-1 min-w-0 flex items-center border border-[#d0d0d0] rounded bg-white overflow-hidden focus-within:border-[#4a90d9]">
                                         <input
@@ -1817,8 +2123,8 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                         />
                                         <div className="shrink-0 h-[28px] px-2 flex items-center border-l border-[#e0e0e0] bg-[#f5f5f5] text-[11px] font-mono text-[#666]">{intermediateBase}</div>
                                     </div>
-                                    <button type="button" onClick={() => defaultPath('intermediate')} className="shrink-0 px-2 h-[28px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:border-[#4a90d9] whitespace-nowrap">默认地址</button>
-                                    <button type="button" onClick={() => openPathPicker('intermediate')} className="shrink-0 px-2 h-[28px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:border-[#4a90d9] whitespace-nowrap">选择</button>
+                                    <button type="button" onClick={() => defaultPath('intermediate')} className="shrink-0 px-2 h-[28px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:border-[#4a90d9] whitespace-nowrap">{t('softwareRunEditor.defaultAddress')}</button>
+                                    <button type="button" onClick={() => openPathPicker('intermediate')} className="shrink-0 px-2 h-[28px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:border-[#4a90d9] whitespace-nowrap">{t('softwareRunEditor.choose')}</button>
                                 </div>
                             </div>
                         )}
@@ -1830,18 +2136,18 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                         type="button"
                                         onClick={() => { setFlowSearch(''); setFlowPickerOpen(true); }}
                                         className="self-start px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white hover:bg-[#3a7bc8]"
-                                    >选择命令流程</button>
+                                    >{t('softwareRunEditor.chooseFlow')}</button>
                                 ) : (
                                     <>
                                         <div className="flex items-center gap-2 min-w-0">
-                                            <span className="shrink-0 px-1 py-1.5 text-[12px] text-[#666]">{isFlowRecord(activeFlow) ? '已选择命令流程' : '已选择单元命令'}</span>
+                                            <span className="shrink-0 px-1 py-1.5 text-[12px] text-[#666]">{isFlowRecord(activeFlow) ? t('softwareRunEditor.flowChosen') : t('softwareRunEditor.unitChosen')}</span>
                                             <div className="relative inline-flex items-center gap-2 min-w-[180px] max-w-[280px] pl-2.5 pr-7 py-1.5 rounded border border-[#e0e0e0] bg-[#f4f8fc]">
-                                                <span className="min-w-0 truncate text-[12px] text-[#333]" title={draft.flowName}>{draft.flowName || '未命名'}</span>
+                                                <span className="min-w-0 truncate text-[12px] text-[#333]" title={draft.flowName}>{draft.flowName || t('softwareRunEditor.untitled')}</span>
                                                 <span className={`ml-auto shrink-0 px-1.5 py-0.5 rounded border text-[10px] leading-none ${isFlowRecord(activeFlow) ? 'bg-[#f3e8ff] border-[#e9d5ff] text-[#7c3aed]' : 'bg-[#d1fae5] text-[#047857] border-[#6ee7b7]'}`}>{isFlowRecord(activeFlow) ? 'flow' : 'unit'}</span>
-                                                <button type="button" onClick={clearRunFlow} className="absolute top-0.5 right-0.5 w-4 h-4 flex items-center justify-center rounded text-[#999] hover:text-[#b03030] hover:bg-[#fdecec]" title="清除">✕</button>
+                                                <button type="button" onClick={clearRunFlow} className="absolute top-0.5 right-0.5 w-4 h-4 flex items-center justify-center rounded text-[#999] hover:text-[#b03030] hover:bg-[#fdecec]" title={t('softwareRunEditor.clear')}>✕</button>
                                             </div>
                                             {flowSnapshot && (
-                                                <button type="button" onClick={() => openRunFlowViewer([])} className="shrink-0 px-2 h-[26px] text-[11px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] hover:bg-[#eef5ff]">流程视图</button>
+                                                <button type="button" onClick={() => openRunFlowViewer([])} className="shrink-0 px-2 h-[26px] text-[11px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] hover:bg-[#eef5ff]">{t('softwareRunEditor.flowView')}</button>
                                             )}
                                         </div>
                                         <CommandConfigTable
@@ -1900,21 +2206,24 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
                         {step === 5 && (
                             <div className="flex flex-col gap-2">
-                                <div className="text-[12px] text-[#666]">信息</div>
+                                <div className="text-[12px] text-[#666]">{t('softwareRunEditor.info')}</div>
                                 <div className="border border-[#e0e0e0] rounded-md bg-[#fafafa] p-2 flex flex-col gap-1 text-[11px] text-[#555] select-text">
-                                    <div>作业名称：{draft.name || '-'}</div>
-                                    <div>中间目录：{draft.intermediate || '-'}</div>
-                                    <div>命令流程：{draft.flowName || '-'}</div>
-                                    <div>输入参数：{Object.values(inputValues).filter(Boolean).length} / {inputFields.length} 个</div>
-                                    <div>运行方式：{draft.runMode === 'slurm' ? 'Slurm' : '直接运行'}</div>
+                                    <div>{t('softwareRunEditor.nameLabel')}{draft.name || '-'}</div>
+                                    <div>{t('softwareRunEditor.intermediateLabel')}{draft.intermediate || '-'}</div>
+                                    <div>{t('softwareRunEditor.flowLabel')}{draft.flowName || '-'}</div>
+                                    <div>{t('softwareRunEditor.inputParamsCount', { filled: Object.values(inputValues).filter(Boolean).length, total: inputFields.length })}</div>
+                                    <div>{draft.runMode === 'slurm' ? t('softwareRunEditor.runModeSlurm') : t('softwareRunEditor.runModeDirect')}</div>
+                                    <div>{t('softwareRunEditor.createdAtLabel')}{draftMeta.createdAt ? formatTime(draftMeta.createdAt) : t('softwareRunEditor.notSaved')}</div>
+                                    <div>{t('softwareRunEditor.saveCountLabel')}{draftMeta.saveCount || 0}</div>
+                                    <div>{t('softwareRunEditor.lastSavedLabel')}{draftMeta.updatedAt ? formatTime(draftMeta.updatedAt) : t('softwareRunEditor.notSaved')}</div>
                                 </div>
-                                <div className="text-[12px] text-[#666]">备注</div>
+                                <div className="text-[12px] text-[#666]">{t('softwareRunEditor.notes')}</div>
                                 <textarea
                                     value={draft.note}
                                     onChange={(event) => patchDraft({ note: event.target.value })}
-                                    rows={3}
-                                    placeholder="作业备注"
-                                    className="w-full px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9] resize-none"
+                                    rows={2}
+                                    placeholder={t('softwareRunEditor.notesPlaceholder')}
+                                    className="w-full px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9] resize-y min-h-[58px] max-h-[240px]"
                                 />
                             </div>
                         )}
@@ -1923,40 +2232,35 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
                     <div className="px-4 py-2 border-t border-[#e0e0e0] bg-[#fafafa] flex items-center justify-end gap-2 flex-shrink-0">
                         {step > 1 && (
-                            <button type="button" onClick={() => goStep(step - 1)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">上一步</button>
+                            <button type="button" onClick={() => goStep(step - 1)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">{t('softwareRunEditor.prevStep')}</button>
                         )}
                         {step < 5 && (
-                            <button type="button" onClick={() => goStep(step + 1)} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">下一步</button>
+                            <button type="button" onClick={() => goStep(step + 1)} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">{t('softwareRunEditor.nextStep')}</button>
                         )}
                         <button
                             type="button"
                             onClick={() => saveRun(false)}
                             disabled={saving}
                             className="px-3 py-1.5 text-[12px] rounded border border-[#4a90d9] bg-white text-[#4a90d9] disabled:opacity-50"
-                        >{saving ? '保存中...' : '保存'}</button>
-                        {(allComplete || editorActiveRun) && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    if (editorActiveRun?.session?.id) {
-                                        setCreateOpen(false);
-                                        setProgressRunId(editorActiveRun.session.id);
-                                        return;
-                                    }
-                                    saveRun(true, true);
-                                }}
-                                disabled={saving || (!editorActiveRun && !canExecute)}
-                                className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50"
-                            >{editorActiveRun ? '执行进度' : '执行'}</button>
-                        )}
-                        <button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
+                        >{saving ? t('softwareRunEditor.saving') : t('softwareRunEditor.save')}</button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                if (!draftId) return;
+                                setCreateOpen(false);
+                                setProgressRunId(editorActiveRun?.session?.id || draftId);
+                            }}
+                            disabled={saving || !draftId}
+                            className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white disabled:opacity-50"
+                        >{t('softwareRunEditor.execProgress')}</button>
+                        <button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">{t('softwareRunEditor.cancel')}</button>
                     </div>
 
                     {!editorWin.maximized && (
                         <div
                             onMouseDown={startEditorResize}
                             className="absolute right-0 bottom-0 w-4 h-4 cursor-nwse-resize"
-                            title="调整大小"
+                            title={t('softwareRunEditor.resize')}
                         >
                             <div className="absolute right-1 bottom-1 w-2 h-2 border-r border-b border-[#999]" />
                         </div>
@@ -1966,7 +2270,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             {runMenu && (
                 <div
                     className="fixed z-[150] w-[150px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0"
-                    style={{ left: Math.min(runMenu.x, window.innerWidth - 160), top: Math.min(runMenu.y, window.innerHeight - 80) }}
+                    style={{ left: Math.min(runMenu.x, window.innerWidth - 160), top: Math.min(runMenu.y, window.innerHeight - 120) }}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => event.stopPropagation()}
                 >
@@ -1974,25 +2278,29 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         type="button"
                         onClick={() => { openRunEditor(runMenu.run); setRunMenu(null); }}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                    >编辑作业</button>
+                    >{t('softwareRunEditor.editJobBtn')}</button>
                     {runMenu.run?.session?.id && (
                         <>
-                            <div className="h-px bg-[#eee]" />
                             <button
                                 type="button"
                                 onClick={() => { setProgressRunId(runMenu.run.session.id); setRunMenu(null); }}
                                 className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                            >执行进度</button>
+                            >{t('softwareRunEditor.execProgressBtn')}</button>
                         </>
                     )}
                     <div className="h-px bg-[#eee]" />
                     <button
                         type="button"
+                        onClick={() => duplicateRun(runMenu.run)}
+                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
+                    >{t('sharedUi.copy')}</button>
+                    <button
+                        type="button"
                         disabled={runMenuHasActive}
                         onClick={() => { if (!runMenuHasActive) setDeleteRunsConfirm(runMenu.ids); }}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#c0392b] hover:bg-[#fdf0ee] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                        title={runMenuHasActive ? '运行中的作业不能删除' : ''}
-                    >删除{runMenu.ids?.length > 1 ? `选中（${runMenu.ids.length}）` : ''}</button>
+                        title={runMenuHasActive ? t('softwareRunEditor.cannotDeleteRunning') : ''}
+                    >{t('softwareRunEditor.deleteSelected')}{runMenu.ids?.length > 1 ? t('softwareRunEditor.selectedCount', { count: runMenu.ids.length }) : ''}</button>
                 </div>
             )}
 
@@ -2006,15 +2314,15 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         type="button"
                         onClick={() => { setBlankRunMenu(null); setLastRunId(null); load(); }}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                    >刷新</button>
+                    >{t('softwareRunEditor.refresh')}</button>
                 </div>
             )}
 
             {deleteRunsConfirm && (
                 <ConfirmDialog
-                    title="删除作业"
-                    message={`确定删除选中的 ${deleteRunsConfirm.length} 个作业吗？此操作不可恢复。`}
-                    confirmText="删除"
+                    title={t('softwareRunEditor.deleteJobTitle')}
+                    message={t('softwareRunEditor.deleteConfirm', { count: deleteRunsConfirm.length })}
+                    confirmText={t('softwareRunEditor.deleteAction')}
                     danger
                     onCancel={() => setDeleteRunsConfirm(null)}
                     onConfirm={() => deleteRuns(deleteRunsConfirm)}
@@ -2023,14 +2331,141 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
             {cleanRunTarget && (
                 <ConfirmDialog
-                    title="清空任务文件夹"
-                    message={`将停止作业「${cleanRunTarget.name || cleanRunTarget.id}」，清空远端任务文件夹和旧任务输出，并把该运行重置为待执行状态。不会自动启动；清空后点击“开始执行”重新运行。确定继续吗？`}
-                    confirmText="清空"
+                    title={t('softwareRunEditor.clearFolderTitle')}
+                    message={t('softwareRunEditor.clearFolderMsg', { name: cleanRunTarget.name || cleanRunTarget.id })}
+                    confirmText={t('softwareRunEditor.clearAction')}
                     danger
                     onCancel={() => setCleanRunTarget(null)}
                     onConfirm={() => cleanRunNow(cleanRunTarget)}
                 />
             )}
+
+
+            {schedulerDialogOpen && createPortal((
+                <div
+                    className="fixed inset-0 z-[2147483500] bg-black/40 flex items-center justify-center"
+                    onMouseDown={(event) => { if (event.target === event.currentTarget) setSchedulerDialogOpen(false); }}
+                >
+                    <div className="w-[600px] max-w-[calc(100vw-40px)] max-h-[82vh] bg-white rounded-lg shadow-2xl flex flex-col overflow-hidden" onMouseDown={(event) => event.stopPropagation()}>
+                        <div className="px-4 py-2.5 border-b border-[#e5e5e5] bg-[#f7f7f7] flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-[13px] font-semibold text-[#333]">{t('softwareRunMain.schedulerDetails')}</span>
+                                <span className={`w-2 h-2 rounded-full shrink-0 ${schedulerWorking ? 'bg-[#2f9e5b]' : 'bg-[#b8b8b8]'}`} />
+                                <span className={`text-[11px] font-medium ${schedulerWorking ? 'text-[#2f9e5b]' : 'text-[#888]'}`}>{schedulerWorking ? 'work' : 'sleep'}</span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => { void openSchedulerSettings(); }}
+                                    className="px-2 py-1 text-[11px] rounded border border-[#c8c8c8] bg-white text-[#555] hover:bg-[#f2f2f2]"
+                                >{t('softwareRunMain.schedulerSettings')}</button>
+                                <button
+                                    type="button"
+                                    disabled={schedulerDiagnosticsCopying}
+                                    onClick={() => { void copySchedulerDiagnostics(); }}
+                                    className="px-2 py-1 text-[11px] rounded border border-[#c8c8c8] bg-white text-[#555] hover:bg-[#f2f2f2] disabled:opacity-40"
+                                >{schedulerDiagnosticsCopying ? '…' : t('softwareRunMain.schedulerDiagnostics')}</button>
+                                <button
+                                    type="button"
+                                    disabled={schedulerRepairing}
+                                    onClick={() => { void repairSchedulerConsistency(); }}
+                                    className="px-2 py-1 text-[11px] rounded border border-[#e3c98f] bg-[#fff9ee] text-[#8a5a12] hover:bg-[#fff1d6] disabled:opacity-40"
+                                >{schedulerRepairing ? '…' : t('softwareRunMain.schedulerRepair')}</button>
+                                <button
+                                    type="button"
+                                    disabled={schedulerExporting}
+                                    onClick={() => { void exportSchedulerDiagnostics(); }}
+                                    className="px-2 py-1 text-[11px] rounded border border-[#c8c8c8] bg-white text-[#555] hover:bg-[#f2f2f2] disabled:opacity-40"
+                                >{schedulerExporting ? '…' : t('softwareRunMain.schedulerExportDiagnostics')}</button>
+                                <button
+                                    type="button"
+                                    disabled={schedulerRestarting || schedulerBusy}
+                                    onClick={() => { void restartSchedulerNow(); }}
+                                    className="px-2 py-1 text-[11px] rounded border border-[#c8c8c8] bg-white text-[#555] hover:bg-[#f2f2f2] disabled:opacity-40 disabled:cursor-not-allowed"
+                                >{schedulerRestarting ? '…' : t('softwareRunMain.schedulerRestart')}</button>
+                                <button type="button" onClick={() => setSchedulerDialogOpen(false)} className="w-6 h-6 flex items-center justify-center rounded text-[#888] hover:bg-[#e5e5e5]">✕</button>
+                            </div>
+                        </div>
+                        <div className="p-4 overflow-y-auto thin-scrollbar flex-1 min-h-0">
+                            <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[12px]">
+                                {[
+                                    [t('softwareRunMain.schedulerStartTime'), schedulerStatus?.startedAt],
+                                    [t('softwareRunMain.schedulerEndTime'), schedulerStatus?.stoppedAt || (!schedulerStatus?.online ? schedulerStatus?.lastHeartbeatAt : null)],
+                                    [t('softwareRunMain.schedulerLastHeartbeat'), schedulerStatus?.lastHeartbeatAt],
+                                    [t('softwareRunMain.schedulerPid'), schedulerStatus?.pid || '-'],
+                                    [t('softwareRunMain.schedulerVersion'), schedulerStatus?.version || '-'],
+                                    [t('softwareRunMain.schedulerControlDir'), schedulerStatus?.controlDir || '-'],
+                                    [t('softwareRunMain.schedulerActiveRuns'), schedulerStatus?.activeRuns || 0],
+                                ].map(([label, value]) => (
+                                    <div key={label} className="contents">
+                                        <span className="text-[#888] truncate">{label}</span>
+                                        <span className="text-[#333] min-w-0 break-all">{value !== null && value !== undefined && value !== '' ? (typeof value === 'number' && value > 1e12 ? new Date(value).toLocaleString() : value) : '-'}</span>
+                                    </div>
+                                ))}
+                            </div>
+                            <div className="mt-4 flex items-center justify-between">
+                                <div className="flex items-center gap-1">
+                                    <span className="text-[12px] font-medium text-[#555]">{t('softwareRunMain.schedulerLogs')}</span>
+                                    <button type="button" onClick={() => setSchedulerLogMode('text')} className={`px-1.5 py-0.5 text-[10px] rounded ${schedulerLogMode === 'text' ? 'bg-[#4a90d9] text-white' : 'text-[#888] hover:bg-[#eee]'}`}>{t('softwareRunMain.schedulerTextLog')}</button>
+                                    <button type="button" onClick={() => setSchedulerLogMode('structured')} className={`px-1.5 py-0.5 text-[10px] rounded ${schedulerLogMode === 'structured' ? 'bg-[#4a90d9] text-white' : 'text-[#888] hover:bg-[#eee]'}`}>{t('softwareRunMain.schedulerStructuredLog')}</button>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => { void reloadSchedulerDetails(); }}
+                                    disabled={schedulerLogs.loading}
+                                    className="px-2 py-0.5 text-[11px] rounded border border-[#c8c8c8] bg-white text-[#555] hover:bg-[#f2f2f2] disabled:opacity-50"
+                                >{schedulerLogs.loading ? '…' : t('softwareRunMain.schedulerRefresh')}</button>
+                            </div>
+                            <pre className="mt-2 m-0 p-2 max-h-[300px] overflow-auto thin-scrollbar bg-[#1e1e1e] text-[#d4d4d4] text-[11px] leading-5 rounded whitespace-pre-wrap break-all">
+                                {schedulerLogs.loading && !schedulerLogs.log && !schedulerLogs.boot && !schedulerLogs.structured
+                                    ? '…'
+                                    : (schedulerLogMode === 'structured'
+                                        ? schedulerLogs.structured || schedulerLogs.error || t('softwareRunMain.schedulerNoLogs')
+                                        : ([schedulerLogs.log, schedulerLogs.boot].filter(Boolean).join('\n') || schedulerLogs.error || t('softwareRunMain.schedulerNoLogs')))}
+                            </pre>
+                            {schedulerConfigOpen && (
+                                <div className="mt-3 border-t border-[#eee] pt-2">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-[12px] font-medium text-[#555]">{t('softwareRunMain.schedulerSettings')}</span>
+                                        <button type="button" onClick={() => setSchedulerConfigOpen(false)} className="text-[11px] text-[#888] hover:text-[#333]">✕</button>
+                                    </div>
+                                    <label className="mt-2 flex items-center justify-between gap-3 text-[11px] text-[#666]">
+                                        <span>{t('softwareRunMain.schedulerIdleExitSeconds')}</span>
+                                        <input
+                                            type="number"
+                                            min={10}
+                                            max={3600}
+                                            value={schedulerConfig.idleExitSeconds}
+                                            onChange={(event) => setSchedulerConfig((previous) => ({ ...previous, idleExitSeconds: Number(event.target.value) }))}
+                                            className="w-24 px-2 py-1 border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
+                                        />
+                                    </label>
+                                    <label className="mt-2 flex items-center justify-between gap-3 text-[11px] text-[#666]">
+                                        <span>{t('softwareRunMain.schedulerLogMaxMb')}</span>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={100}
+                                            value={Math.round((Number(schedulerConfig.logMaxBytes) || 0) / 1024 / 1024)}
+                                            onChange={(event) => setSchedulerConfig((previous) => ({ ...previous, logMaxBytes: Math.max(1, Number(event.target.value) || 1) * 1024 * 1024 }))}
+                                            className="w-24 px-2 py-1 border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
+                                        />
+                                    </label>
+                                    <div className="mt-2 flex items-center justify-between gap-2">
+                                        <span className="text-[10px] text-[#a66a12]">{t('softwareRunMain.schedulerRestartRequired')}</span>
+                                        <button
+                                            type="button"
+                                            disabled={schedulerConfigSaving}
+                                            onClick={() => { void saveSchedulerSettings(); }}
+                                            className="px-2 py-1 text-[11px] rounded bg-[#4a90d9] text-white disabled:opacity-50"
+                                        >{schedulerConfigSaving ? '…' : t('softwareRunMain.schedulerSaveSettings')}</button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            ), document.body)}
 
             {progressRunId && (
                 <RunProgressModal runId={progressRunId} containerRef={runRootRef} onEditRun={openRunEditorFromProgress} onStartRun={startRunFromProgress} onClean={(sourceRunId, runId) => {
@@ -2050,7 +2485,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         type="button"
                         onClick={() => { setCommandSelections((prev) => ({ ...prev, [commandMenu.item.key]: '' })); setCommandMenu(null); }}
                         className="w-full text-left px-2.5 py-1.5 text-[11px] text-[#999] hover:bg-[#eef5ff]"
-                    >未配置</button>
+                    >{t('softwareRunEditor.notConfigured')}</button>
                     {commandMenu.item.options.map((option) => (
                         <button
                             key={option.id}
@@ -2060,7 +2495,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         >
                             <span className="flex items-center gap-1">
                                 <span className="px-1 py-[1px] rounded border text-[10px] bg-[#eef5ff] text-[#3f7fbf] border-[#d6e6f7]">
-                                    {ACTIVATION_LABELS[option.activation_type] || '本地'}
+                                    {ACTIVATION_LABELS[option.activation_type] || t('softwareRunEditor.localLabel')}
                                 </span>
                                 {activationSubDetail(option) && (
                                     <span className="px-1 py-[1px] rounded border text-[10px] bg-[#eaf7ee] text-[#2f7d4a] border-[#c8e6d3]">
@@ -2069,7 +2504,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 )}
                             </span>
                             <span className="text-[10px] font-mono text-[#666] truncate" title={option.check_target || option.address || ''}>
-                                {option.check_target || option.address || '无路径'}
+                                {option.check_target || option.address || t('softwareRunEditor.noPath')}
                             </span>
                         </button>
                     ))}
@@ -2077,27 +2512,83 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                 runRootRef.current || document.body
             )}
 
+            {savePathPrompt && createPortal((
+                <div
+                    className="fixed inset-0 bg-black/30 flex items-center justify-center"
+                    style={{ zIndex: 2147483600 }}
+                    onMouseDown={(event) => { if (event.target === event.currentTarget) setSavePathPrompt(null); }}
+                >
+                    <div className="w-[520px] max-w-[calc(100vw-40px)] bg-white rounded-lg border border-[#d0d0d0] shadow-2xl overflow-hidden">
+                        <div className="px-4 py-3 border-b border-[#e5e5e5] text-[14px] font-semibold text-[#333]">
+                            {t('softwareRunEditor.pathChangeTitle')}
+                        </div>
+                        <div className="px-4 py-3 text-[12px] text-[#555]">
+                            <div>{t('softwareRunEditor.pathChangeMessage')}</div>
+                            <div className="mt-2 space-y-1 font-mono text-[11px]">
+                                <div className="break-all"><span className="text-[#999]">{t('softwareRunEditor.oldPath')}: </span>{savePathPrompt.oldPath}</div>
+                                <div className="break-all"><span className="text-[#999]">{t('softwareRunEditor.newPath')}: </span><span className="text-[#a66a12]">{savePathPrompt.newPath}</span></div>
+                            </div>
+                        </div>
+                        <div className="px-4 py-3 border-t border-[#e5e5e5] bg-[#fafafa] flex items-center justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setSavePathPrompt(null)}
+                                className="px-3 py-1.5 text-[12px] rounded border border-[#cfcfcf] bg-white text-[#555]"
+                            >{t('softwareRunEditor.cancelSave')}</button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const prompt = savePathPrompt;
+                                    setSavePathPrompt(null);
+                                    setDraft((previous) => ({ ...previous, intermediate: prompt.oldPath }));
+                                    void saveRun(prompt.closeAfter, prompt.startAfter, prompt.openProgress, {
+                                        intermediateDir: prompt.oldPath,
+                                        skipPathConfirm: true,
+                                    });
+                                }}
+                                className="px-3 py-1.5 text-[12px] rounded border border-[#4a90d9] bg-white text-[#4a90d9]"
+                            >{t('softwareRunEditor.discardPathChange')}</button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const prompt = savePathPrompt;
+                                    setSavePathPrompt(null);
+                                    const newPath = regenerateRunIntermediate(prompt.newPath);
+                                    setDraft((previous) => ({ ...previous, intermediate: newPath }));
+                                    void saveRun(prompt.closeAfter, prompt.startAfter, prompt.openProgress, {
+                                        intermediateDir: newPath,
+                                        asNew: true,
+                                        skipPathConfirm: true,
+                                    });
+                                }}
+                                className="px-3 py-1.5 text-[12px] rounded bg-[#2f9e5b] text-white"
+                            >{t('softwareRunEditor.createNewJob')}</button>
+                        </div>
+                    </div>
+                </div>
+            ), document.body)}
+
             {inputTooltip && createPortal(
                 <div
                     className="fixed z-[230] w-[220px] bg-white border border-[#d0d0d0] rounded shadow-xl p-2 text-[11px] text-[#444] pointer-events-none"
                     style={{ left: Math.max(8, Math.min(inputTooltip.x, window.innerWidth - 230)), top: Math.min(inputTooltip.y, window.innerHeight - 150) }}
                 >
                     <div className="font-mono text-[#333]">[{inputTooltip.name}]</div>
-                    <div>类型：{inputTooltip.field.shape === 'path' ? '文件' : '文字'}</div>
-                    <div>名称：{inputTooltip.field.name || '<空>'}</div>
+                    <div>{t('softwareRunEditor.typeLabel')}{inputTooltip.field.shape === 'path' ? t('softwareRunInputs.file') : t('softwareRunInputs.text')}</div>
+                    <div>{t('softwareRunEditor.nameFieldLabel')}{inputTooltip.field.name || t('flowExtractor.emptyValue')}</div>
                     <div className="h-px bg-[#eee] my-1.5" />
                     <div className="text-[#777]">
-                        占位符类型：{({
-                            free: '自由字符串',
-                            pre_select: '执行前手动选择参数',
-                            auto_match: '执行时自动匹配扩展名',
-                        })[placeholderHints[inputTooltip.name]?.mode] || '自由字符串'}
+                        {t('softwareRunEditor.placeholderType')}{({
+                            free: t('flowIOSlots.freeString'),
+                            pre_select: t('flowIOSlots.preSelect'),
+                            auto_match: t('flowIOSlots.autoMatch'),
+                        })[placeholderHints[inputTooltip.name]?.mode] || t('flowIOSlots.freeString')}
                     </div>
                     {Array.isArray(placeholderHints[inputTooltip.name]?.choices) && placeholderHints[inputTooltip.name].choices.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-1.5">
                             {placeholderHints[inputTooltip.name].choices.map((choice, index) => (
                                 <span key={`${choice}-${index}`} className="px-1 py-[1px] rounded border border-[#d6e6f7] bg-[#eef5ff] text-[#3f7fbf] font-mono text-[10px]">
-                                    {choice === '__EMPTY__' ? '<空值>' : choice === '__UNSELECTED__' ? '<未选择>' : choice}
+                                    {choice === '__EMPTY__' ? t('flowExtractor.emptyValue') : choice === '__UNSELECTED__' ? t('flowRouteSplit.none') : choice}
                                 </span>
                             ))}
                         </div>
@@ -2117,9 +2608,9 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         type="button"
                         onClick={() => clearMatrixForField(matrixMenu.field)}
                         className="w-full text-left px-2.5 py-0.5 text-[10px] text-[#333] hover:bg-[#eef5ff]"
-                    >未选择</button>
+                    >{t('softwareRunInputs.notSelected')}</button>
                     {matrixLibrary.length === 0 ? (
-                        <div className="px-2.5 py-1.5 text-[10px] text-[#aaa]">暂无矩阵</div>
+                        <div className="px-2.5 py-1.5 text-[10px] text-[#aaa]">{t('softwareRunEditor.noMatrix')}</div>
                     ) : matrixLibrary.map((entry) => (
                         <div key={entry.id} className="flex items-center gap-1 px-2.5 hover:bg-[#eef5ff]">
                             <button
@@ -2128,19 +2619,19 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 className="flex-1 min-w-0 text-left py-0.5 flex items-center gap-1"
                             >
                                 <span className="min-w-0 text-[10px] text-[#333] truncate">{entry.label}</span>
-                                <span className="shrink-0 px-1 rounded bg-[#eef5ff] text-[#4a90d9] text-[9px]">{entry.warning ? '列数不一致' : `${entry.rows}行×${entry.columns}列`}</span>
+                                <span className="shrink-0 px-1 rounded bg-[#eef5ff] text-[#4a90d9] text-[9px]">{entry.warning ? t('softwareRunInputs.warningColumns') : t('softwareRunInputs.rowsCols', { rows: entry.rows, cols: entry.columns })}</span>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => { setMatrixMenu(null); openMatrixModal(matrixMenu.field, 'both', entry); }}
                                 className="shrink-0 px-1 text-[9px] text-[#4a90d9] hover:underline"
-                                title="编辑矩阵"
-                            >编辑</button>
+                                title={t('softwareRunEditor.editMatrix')}
+                            >{t('softwareRunEditor.editAction')}</button>
                             <button
                                 type="button"
                                 onClick={() => removeMatrixFromLibrary(entry)}
                                 className="shrink-0 w-4 h-4 flex items-center justify-center rounded text-[10px] text-[#999] hover:text-[#b03030] hover:bg-[#fdecec]"
-                                title="删除矩阵"
+                                title={t('softwareRunEditor.deleteMatrixTitle')}
                             >✕</button>
                         </div>
                     ))}
@@ -2149,7 +2640,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         type="button"
                         onClick={() => { const field = matrixMenu.field; setMatrixMenu(null); openMatrixModal(field, 'both'); }}
                         className="w-full text-left px-2.5 py-1 text-[11px] text-[#4a90d9] hover:bg-[#eef5ff]"
-                    >载入新矩阵</button>
+                    >{t('softwareRunEditor.loadNewMatrix')}</button>
                 </div>,
                 runRootRef.current || document.body
             )}
@@ -2215,13 +2706,13 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         onClick={() => setPickerMenu(null)}
                     >
                         <div className="h-9 px-3 flex items-center justify-between border-b border-[#e0e0e0] bg-[#f5f5f5] flex-shrink-0">
-                            <span className="text-[12px] font-semibold text-[#555]">{pathPicker.mode === 'file' ? '选择输入文件' : pathPicker.mode === 'matrix' ? '选择矩阵文件' : '选择目录'}</span>
+                            <span className="text-[12px] font-semibold text-[#555]">{pathPicker.mode === 'file' ? t('softwareRunPicker.chooseInputFile') : pathPicker.mode === 'matrix' ? t('softwareRunPicker.chooseMatrixFile') : t('softwareRunPicker.chooseDir')}</span>
                             <button type="button" onClick={() => setPathPicker((prev) => ({ ...prev, open: false }))} className="w-6 h-6 text-[#888] hover:text-[#333]">✕</button>
                         </div>
 
                         <div className="px-3 py-2 flex items-center gap-1.5 border-b border-[#eee] flex-shrink-0">
-                            <button type="button" onClick={homePickerDirectory} className="px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9]" title="返回家目录">家目录</button>
-                            <button type="button" onClick={backPickerDirectory} disabled={pathPicker.history.length === 0} className="px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9] disabled:opacity-40" title="上一次路径">上一次</button>
+                            <button type="button" onClick={homePickerDirectory} className="px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9]" title={t('softwareRunPicker.backHomeTitle')}>{t('softwareRunPicker.homeDir')}</button>
+                            <button type="button" onClick={backPickerDirectory} disabled={pathPicker.history.length === 0} className="px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9] disabled:opacity-40" title={t('softwareRunPicker.prevPathTitle')}>{t('softwareRunPicker.previous')}</button>
                             <button
                                 type="button"
                                 onClick={() => {
@@ -2229,7 +2720,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                     loadPickerPath(parent || '/');
                                 }}
                                 className="px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9]"
-                            >上级</button>
+                            >{t('softwareRunPicker.up')}</button>
                             <input
                                 value={pathPicker.input}
                                 onChange={(event) => setPathPicker((prev) => ({ ...prev, input: event.target.value }))}
@@ -2237,28 +2728,28 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 onBlur={commitPickerPath}
                                 className="flex-1 min-w-0 px-2 h-[26px] text-[11px] font-mono border border-[#e0e0e0] rounded-md bg-white focus:border-[#4a90d9] outline-none"
                             />
-                            <button type="button" onClick={commitPickerPath} className="shrink-0 px-2 h-[26px] text-[11px] rounded-md border border-[#4a90d9] bg-white text-[#4a90d9] hover:bg-[#eef5ff]">跳转</button>
-                            <button type="button" onClick={() => loadPickerPath(pathPicker.path, false)} className="shrink-0 px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9]">刷新</button>
+                            <button type="button" onClick={commitPickerPath} className="shrink-0 px-2 h-[26px] text-[11px] rounded-md border border-[#4a90d9] bg-white text-[#4a90d9] hover:bg-[#eef5ff]">{t('softwareRunPicker.go')}</button>
+                            <button type="button" onClick={() => loadPickerPath(pathPicker.path, false)} className="shrink-0 px-2 h-[26px] text-[11px] rounded-md border border-[#cfcfcf] bg-white hover:border-[#4a90d9]">{t('softwareRunEditor.refresh')}</button>
                         </div>
 
                         <div className="flex-1 min-h-0 flex">
                         <div className="flex-1 min-w-0 flex flex-col">
 
                         <div className="px-3 py-1.5 flex items-center gap-1 border-b border-[#f0f0f0] flex-shrink-0">
-                            <span className="text-[10px] text-[#999] shrink-0">过滤：</span>
+                            <span className="text-[10px] text-[#999] shrink-0">{t('softwareRunPicker.filter')}</span>
                             <input
                                 value={pickerFilter}
                                 onChange={(event) => setPickerFilter(event.target.value)}
-                                placeholder="输入文件名过滤..."
+                                placeholder={t('softwareRunPicker.filterPlaceholder')}
                                 className="flex-1 min-w-0 h-[24px] px-2 text-[11px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
                             />
                             <label className="shrink-0 flex items-center gap-1 text-[10px] text-[#666] cursor-pointer">
                                 <input type="checkbox" checked={pickerShowFolders} onChange={(event) => setPickerShowFolders(event.target.checked)} />
-                                文件夹
+                                {t('softwareRunPicker.folder')}
                             </label>
                             <label className="shrink-0 flex items-center gap-1 text-[10px] text-[#666] cursor-pointer">
                                 <input type="checkbox" checked={pickerShowFiles} onChange={(event) => setPickerShowFiles(event.target.checked)} />
-                                文件
+                                {t('softwareRunPicker.file')}
                             </label>
                         </div>
 
@@ -2270,10 +2761,10 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 setPickerMenu({ x: event.clientX, y: event.clientY, entry: null });
                             }}
                         >
-                            {pathPicker.loading && <div className="p-2 text-[11px] text-[#999]">加载中...</div>}
+                            {pathPicker.loading && <div className="p-2 text-[11px] text-[#999]">{t('softwareRunPicker.loading')}</div>}
                             {!pathPicker.loading && pathPicker.error && <div className="p-2 text-[11px] text-[#b03030]">{pathPicker.error}</div>}
                             {!pathPicker.loading && !pathPicker.error && filteredPickerEntries.length === 0 && (
-                                <div className="p-2 text-[11px] text-[#999]">{pickerFilter.trim() ? '没有匹配的文件' : '当前目录为空'}</div>
+                                <div className="p-2 text-[11px] text-[#999]">{pickerFilter.trim() ? t('softwareRunPicker.noMatch') : t('softwareRunPicker.emptyDir')}</div>
                             )}
                             {!pathPicker.loading && !pathPicker.error && pathPicker.entries.length > 0 && (
                                 <div style={{ height: pickerVirtualizer.getTotalSize(), position: 'relative' }}>
@@ -2315,19 +2806,19 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                             <div
                                 onMouseDown={startPickerResize}
                                 className="w-[5px] shrink-0 cursor-col-resize bg-[#f0f0f0] hover:bg-[#dbeafe] relative group"
-                                title="拖拽调整宽度"
+                                title={t('softwareRunPicker.dragWidth')}
                             >
                                 <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-[#e0e0e0] group-hover:bg-[#4a90d9]" />
                             </div>
                             <div className="shrink-0 border-l border-[#e0e0e0] bg-[#fafafa] flex flex-col" style={{ width: pickerPanelWidth }}>
                                 <div className="px-2 py-1.5 text-[11px] text-[#666] border-b border-[#eee] flex items-center justify-between gap-2">
-                                    <span>已选择文件 ({(inputMeta[pathPicker.target]?.files || []).length})</span>
+                                    <span>{t('softwareRunPicker.selectedFiles', { count: (inputMeta[pathPicker.target]?.files || []).length })}</span>
                                     <div className="shrink-0 flex items-center gap-2">
                                         <button
                                             type="button"
                                             onClick={() => setInputMeta((prev) => ({ ...prev, [pathPicker.target]: { ...(prev[pathPicker.target] || {}), files: [] } }))}
                                             className="text-[10px] text-[#b03030] hover:underline"
-                                        >清空</button>
+                                        >{t('softwareRunPicker.clear')}</button>
                                         <button
                                             type="button"
                                             onClick={() => setInputMeta((prev) => {
@@ -2336,7 +2827,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                                 return { ...prev, [pathPicker.target]: { ...(prev[pathPicker.target] || {}), files: next } };
                                             })}
                                             className="text-[10px] text-[#4a90d9] hover:underline"
-                                        >默认排序</button>
+                                        >{t('softwareRunPicker.defaultSort')}</button>
                                     </div>
                                 </div>
                                 <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-1 flex flex-col gap-1">
@@ -2383,7 +2874,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                         );
                                     })}
                                     {(inputMeta[pathPicker.target]?.files || []).length === 0 && (
-                                        <div className="text-[10px] text-[#aaa] p-1">尚未选择文件</div>
+                                        <div className="text-[10px] text-[#aaa] p-1">{t('softwareRunPicker.noSelected')}</div>
                                     )}
                                 </div>
                             </div>
@@ -2399,23 +2890,23 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                             type="button"
                                             onClick={selectAllPickerFolders}
                                             className="px-2 py-1.5 text-[12px] rounded border border-[#d0d0d0] bg-white text-[#555] hover:border-[#4a90d9]"
-                                            title="导入当前文件夹全部文件夹"
-                                        >导入全部文件夹 ({pickerFolderCount})</button>
+                                            title={t('softwareRunPicker.importAllFoldersTitle')}
+                                        >{t('softwareRunPicker.importAllFolders', { count: pickerFolderCount })}</button>
                                         <button
                                             type="button"
                                             onClick={selectAllPickerFiles}
                                             className="px-2 py-1.5 text-[12px] rounded border border-[#d0d0d0] bg-white text-[#555] hover:border-[#4a90d9]"
-                                            title="导入当前文件夹全部文件"
-                                        >导入全部文件 ({pickerFileCount})</button>
+                                            title={t('softwareRunPicker.importAllFilesTitle')}
+                                        >{t('softwareRunPicker.importAllFiles', { count: pickerFileCount })}</button>
                                     </>
                                 )}
                             </div>
-                            <button type="button" onClick={() => setPathPicker((prev) => ({ ...prev, open: false }))} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
+                            <button type="button" onClick={() => setPathPicker((prev) => ({ ...prev, open: false }))} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">{t('softwareRunEditor.cancel')}</button>
                             {pathPicker.mode === 'files' && (
-                                <button type="button" onClick={() => setPathPicker((prev) => ({ ...prev, open: false }))} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">完成</button>
+                                <button type="button" onClick={() => setPathPicker((prev) => ({ ...prev, open: false }))} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">{t('softwareRunPicker.done')}</button>
                             )}
                             {pathPicker.mode === 'dir' && (
-                                <button type="button" onClick={choosePath} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">选择当前目录</button>
+                                <button type="button" onClick={choosePath} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">{t('softwareRunPicker.chooseCurrentDir')}</button>
                             )}
                         </div>
                     </div>
@@ -2431,7 +2922,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 type="button"
                                 onClick={() => { setPickerNewFolder({ name: '' }); setPickerMenu(null); }}
                                 className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                            >新建文件夹</button>
+                            >{t('softwareRunPicker.newFolder')}</button>
                             {pathPicker.mode === 'files' && pickerMenu.entry?.isDirectory && (
                                 <button
                                     type="button"
@@ -2445,7 +2936,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                         setPickerMenu(null);
                                     }}
                                     className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
-                                >导入右侧</button>
+                                >{t('softwareRunPicker.importRight')}</button>
                             )}
                             {pickerMenu.entry && (
                                 <>
@@ -2457,7 +2948,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                             setPickerMenu(null);
                                         }}
                                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#b03030] hover:bg-[#fdecec]"
-                                    >删除{pickerMenu.entry.isDirectory ? '文件夹' : '文件'}</button>
+                                    >{t('softwareRunPicker.deleteAction')}{pickerMenu.entry.isDirectory ? t('softwareRunPicker.folder') : t('softwareRunPicker.file')}</button>
                                 </>
                             )}
                         </div>
@@ -2466,18 +2957,18 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     {pickerNewFolder && (
                         <div className="fixed inset-0 z-[170] bg-black/20 flex items-center justify-center" onMouseDown={(event) => { event.stopPropagation(); setPickerNewFolder(null); }}>
                             <div className="w-[320px] bg-white rounded-lg shadow-2xl p-3" onMouseDown={(event) => event.stopPropagation()}>
-                                <div className="text-[12px] font-semibold text-[#555]">新建文件夹</div>
+                                <div className="text-[12px] font-semibold text-[#555]">{t('softwareRunPicker.newFolder')}</div>
                                 <input
                                     autoFocus
                                     value={pickerNewFolder.name}
                                     onChange={(event) => setPickerNewFolder({ name: event.target.value })}
                                     onKeyDown={(event) => { if (event.key === 'Enter') createPickerFolder(); }}
-                                    placeholder="文件夹名称"
+                                    placeholder={t('softwareRunPicker.folderName')}
                                     className="mt-2 w-full px-2 py-1.5 text-[12px] border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
                                 />
                                 <div className="mt-3 flex justify-end gap-2">
-                                    <button type="button" onClick={() => setPickerNewFolder(null)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
-                                    <button type="button" onClick={createPickerFolder} disabled={!pickerNewFolder.name.trim()} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white disabled:opacity-50">创建</button>
+                                    <button type="button" onClick={() => setPickerNewFolder(null)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">{t('softwareRunEditor.cancel')}</button>
+                                    <button type="button" onClick={createPickerFolder} disabled={!pickerNewFolder.name.trim()} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white disabled:opacity-50">{t('softwareRunPicker.create')}</button>
                                 </div>
                             </div>
                         </div>
@@ -2487,17 +2978,17 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         <div className="fixed inset-0 z-[170] bg-black/20 flex items-center justify-center" onMouseDown={(event) => { event.stopPropagation(); setPickerDelete(null); }}>
                             <div className="w-[360px] bg-white rounded-lg shadow-2xl p-3" onMouseDown={(event) => event.stopPropagation()}>
                                 <div className="text-[12px] font-semibold text-[#b03030]">
-                                    删除{pickerDelete.isDirectory ? '文件夹' : '文件'}
+                                    {t('softwareRunPicker.deleteAction')}{pickerDelete.isDirectory ? t('softwareRunPicker.folder') : t('softwareRunPicker.file')}
                                 </div>
                                 <div className="mt-2 text-[11px] text-[#555] break-all">
                                     {pickerDelete.path}
                                 </div>
                                 <div className="mt-2 text-[11px] text-[#999]">
-                                    此操作不可恢复。
+                                    {t('softwareRunPicker.irreversible')}
                                 </div>
                                 <div className="mt-3 flex justify-end gap-2">
-                                    <button type="button" onClick={() => setPickerDelete(null)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">取消</button>
-                                    <button type="button" onClick={deletePickerEntry} className="px-3 py-1.5 text-[12px] rounded bg-[#c0392b] text-white">删除</button>
+                                    <button type="button" onClick={() => setPickerDelete(null)} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">{t('softwareRunEditor.cancel')}</button>
+                                    <button type="button" onClick={deletePickerEntry} className="px-3 py-1.5 text-[12px] rounded bg-[#c0392b] text-white">{t('softwareRunPicker.deleteAction')}</button>
                                 </div>
                             </div>
                         </div>

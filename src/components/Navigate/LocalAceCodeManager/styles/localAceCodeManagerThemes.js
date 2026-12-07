@@ -1,3 +1,4 @@
+import i18n from '../../../../i18n';
 // src/components/Navigate/LocalAceCodeManager/styles/localAceCodeManagerThemes.js
 
 // ============================================================
@@ -7,10 +8,10 @@
 // ============================================================
 
 export const CM_THEME_LIST = [
-    { value: 'default',  label: '默认' },
-    { value: 'dark',     label: '深色' },
+    { value: 'default',  get label() { return i18n.t('codeManagerMisc.themeDefault'); } },
+    { value: 'dark',     get label() { return i18n.t('codeManagerMisc.themeDark'); } },
     { value: 'centos',   label: 'CentOS' },
-    { value: 'eye-care', label: '护眼' },
+    { value: 'eye-care', get label() { return i18n.t('codeManagerMisc.themeEyeCare'); } },
 ];
 
 export const DEFAULT_CM_THEME = 'dark';

@@ -1,5 +1,7 @@
 // src/components/Navigate/SoftwareBase/FlowFileWindow/index.jsx
 import { useEffect, useMemo, useRef, useState } from 'react';
+import i18n from '../../../../i18n';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { FlowFileIcon } from '../../../icons/Function';
 import useSoftwareCommandStore from '../../../../store/softwareCommandStore';
@@ -66,7 +68,7 @@ function isFlowRecord(record) {
 function bundleItemFromRecord(record) {
     const flow = isFlowRecord(record);
     return {
-        name: record.name || '未命名流程',
+        name: record.name || i18n.t('flowFileWindow.untitledFlow'),
         category: record.category || '',
         // 数据库里 flow 记录也可能存成 command_type=software，
         // 以 content_json.kind/nodes 为准，避免导出后再导入被识别成 unit。
@@ -93,7 +95,7 @@ function normalizeBundleItems(parsed) {
             return {
                 ...item,
                 key: item.id || `import-${index}-${item.name || ''}`,
-                name: item.name || '未命名流程',
+                name: item.name || i18n.t('flowFileWindow.untitledFlow'),
                 category: item.category || '',
                 command_type: flow ? 'flow' : (item.command_type || 'software'),
                 content_json: content,
@@ -127,11 +129,12 @@ function KindBadge({ flow }) {
 }
 
 const OPTIONS = [
-    { key: 'import', label: '从文件导入', icon: ImportIcon },
-    { key: 'export', label: '导出到文件', icon: ExportIcon },
+    { key: 'import', get label() { return i18n.t('flowFileWindow.importFromFile'); }, icon: ImportIcon },
+    { key: 'export', get label() { return i18n.t('flowFileWindow.exportToFile'); }, icon: ExportIcon },
 ];
 
 export default function FlowFileWindow({ open, onClose, hostRef }) {
+    const { t } = useTranslation();
     const getWorkspaceRect = () => {
         const host = hostRef?.current;
         if (host?.getBoundingClientRect) {
@@ -171,6 +174,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
     const [minimized, setMinimized] = useState(false);
     const [active, setActive] = useState('import');
     const restoreRectRef = useRef(null);
+    const windowRef = useRef(null);
 
     const commands = useSoftwareCommandStore((state) => state.commands);
     const fetchCommands = useSoftwareCommandStore((state) => state.fetchCommands);
@@ -246,16 +250,28 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
         const startY = event.clientY;
         const startRect = rect;
         const bounds = getWorkspaceRect();
+        const latest = { x: startRect.x, y: startRect.y };
+        let frame = 0;
+        const apply = () => {
+            frame = 0;
+            if (!windowRef.current) return;
+            windowRef.current.style.left = `${latest.x}px`;
+            windowRef.current.style.top = `${latest.y}px`;
+            windowRef.current.style.width = `${startRect.width}px`;
+            windowRef.current.style.height = `${startRect.height}px`;
+        };
         const onMove = (moveEvent) => {
-            const nextX = clamp(startRect.x + moveEvent.clientX - startX, bounds.left, window.innerWidth - 120);
-            const nextY = clamp(startRect.y + moveEvent.clientY - startY, bounds.top, window.innerHeight - TITLE_HEIGHT);
-            setRect((prev) => ({ ...prev, x: nextX, y: nextY }));
+            latest.x = clamp(startRect.x + moveEvent.clientX - startX, bounds.left, window.innerWidth - 120);
+            latest.y = clamp(startRect.y + moveEvent.clientY - startY, bounds.top, window.innerHeight - TITLE_HEIGHT);
+            if (!frame) frame = requestAnimationFrame(apply);
         };
         const onUp = () => {
+            if (frame) cancelAnimationFrame(frame);
             document.body.style.userSelect = '';
             document.body.style.cursor = '';
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
+            setRect((prev) => ({ ...prev, x: latest.x, y: latest.y }));
         };
         document.body.style.userSelect = 'none';
         document.body.style.cursor = 'move';
@@ -271,6 +287,16 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
         const startY = event.clientY;
         const startRect = rect;
         const bounds = getWorkspaceRect();
+        const latest = { ...startRect };
+        let frame = 0;
+        const apply = () => {
+            frame = 0;
+            if (!windowRef.current) return;
+            windowRef.current.style.left = `${latest.x}px`;
+            windowRef.current.style.top = `${latest.y}px`;
+            windowRef.current.style.width = `${latest.width}px`;
+            windowRef.current.style.height = `${latest.height}px`;
+        };
         const onMove = (moveEvent) => {
             const dx = moveEvent.clientX - startX;
             const dy = moveEvent.clientY - startY;
@@ -289,12 +315,18 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
             y = clamp(y, bounds.top, window.innerHeight - TITLE_HEIGHT);
             width = Math.min(width, window.innerWidth - x);
             height = Math.min(height, window.innerHeight - y);
-            setRect({ x, y, width, height });
+            latest.x = x;
+            latest.y = y;
+            latest.width = width;
+            latest.height = height;
+            if (!frame) frame = requestAnimationFrame(apply);
         };
         const onUp = () => {
+            if (frame) cancelAnimationFrame(frame);
             document.body.style.userSelect = '';
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
+            setRect({ x: latest.x, y: latest.y, width: latest.width, height: latest.height });
         };
         document.body.style.userSelect = 'none';
         window.addEventListener('mousemove', onMove);
@@ -330,7 +362,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
     const handleExport = async () => {
         const selected = commands.filter((record) => selectedExportIds.includes(record.id));
         if (selected.length === 0) {
-            setNotice({ type: 'error', text: '请先选择要导出的流程' });
+            setNotice({ type: 'error', text: t('flowFileWindow.selectExportFirst') });
             return;
         }
         const bundle = {
@@ -342,7 +374,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
         const stamp = new Date().toISOString().slice(0, 10);
         const saveDialog = window.electronAPI?.dialogSaveFlowFile;
         if (typeof saveDialog !== 'function') {
-            setNotice({ type: 'error', text: '文件保存对话框未加载，请完全重启 BioSlurm 后重试' });
+            setNotice({ type: 'error', text: t('flowFileWindow.saveDialogMissing') });
             return;
         }
         setBusy(true);
@@ -352,7 +384,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                 content: JSON.stringify(bundle, null, 2),
             });
             if (result?.success) {
-                setNotice({ type: 'success', text: `已导出 ${selected.length} 个流程` });
+                setNotice({ type: 'success', text: t('flowFileWindow.exportedCount', { count: selected.length }) });
             } else if (result?.error) {
                 setNotice({ type: 'error', text: result.error });
             }
@@ -364,7 +396,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
     const handleChooseImportFile = async () => {
         const openDialog = window.electronAPI?.dialogOpenFlowFile;
         if (typeof openDialog !== 'function') {
-            setNotice({ type: 'error', text: '文件选择对话框未加载，请完全重启 BioSlurm 后重试' });
+            setNotice({ type: 'error', text: t('flowFileWindow.openDialogMissing') });
             return;
         }
         setBusy(true);
@@ -379,19 +411,19 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
             try {
                 parsed = JSON.parse(result.content || '{}');
             } catch (_) {
-                setNotice({ type: 'error', text: '文件不是有效的 BioSlurm 流程文件' });
+                setNotice({ type: 'error', text: t('flowFileWindow.invalidFile') });
                 return;
             }
             const items = normalizeBundleItems(parsed);
             if (items.length === 0) {
-                setNotice({ type: 'error', text: '文件中没有可导入的流程' });
+                setNotice({ type: 'error', text: t('flowFileWindow.noFlowsInFile') });
                 return;
             }
-            setImportFileName(result.path?.split(/[\\/]/).pop() || '流程文件');
+            setImportFileName(result.path?.split(/[\\/]/).pop() || t('flowFileWindow.flowFile'));
             setImportItems(items);
             setSelectedImportKeys(items.map((item) => item.key));
             setImportSearch('');
-            setNotice({ type: 'success', text: `已读取 ${items.length} 个流程` });
+            setNotice({ type: 'success', text: t('flowFileWindow.readCount', { count: items.length }) });
         } finally {
             setBusy(false);
         }
@@ -400,7 +432,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
     const handleImport = async () => {
         const selected = importItems.filter((item) => selectedImportKeys.includes(item.key));
         if (selected.length === 0) {
-            setNotice({ type: 'error', text: '请先选择要导入的流程' });
+            setNotice({ type: 'error', text: t('flowFileWindow.selectImportFirst') });
             return;
         }
         setBusy(true);
@@ -434,13 +466,13 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                 setNotice({
                     type: 'success',
                     text: errors.length > 0
-                        ? `已导入 ${imported} 个，失败 ${errors.length} 个`
-                        : `已导入 ${imported} 个流程`,
+                        ? t('flowFileWindow.importedWithErrors', { imported, failed: errors.length })
+                        : t('flowFileWindow.importedCount', { count: imported }),
                 });
                 setImportItems((prev) => prev.filter((item) => !selectedImportKeys.includes(item.key)));
                 setSelectedImportKeys([]);
             } else {
-                setNotice({ type: 'error', text: errors[0] || '导入失败' });
+                setNotice({ type: 'error', text: errors[0] || t('flowFileWindow.importFailed') });
             }
         } finally {
             setBusy(false);
@@ -454,10 +486,11 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
     return createPortal(
         <div className="fixed inset-0 z-[90000] pointer-events-none">
             <div
+                ref={windowRef}
                 className="pointer-events-auto absolute flex flex-col bg-[#f7f7f7] border border-[#a8a8a8] shadow-2xl overflow-hidden"
                 style={windowStyle}
                 role="dialog"
-                aria-label="流程文件"
+                aria-label={t('flowFileWindow.flowFiles')}
             >
                 <div
                     className="h-[34px] flex-shrink-0 flex items-center gap-2 px-2.5 bg-[#e8e8e8] border-b border-[#c8c8c8] select-none cursor-move"
@@ -465,13 +498,13 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                     onDoubleClick={toggleMaximize}
                 >
                     <FlowFileIcon className="w-4 h-4 text-[#03b8c4]" />
-                    <span className="text-[12px] font-semibold text-[#444]">流程文件</span>
+                    <span className="text-[12px] font-semibold text-[#444]">{t('flowFileWindow.flowFiles')}</span>
                     <div className="ml-auto flex items-center gap-1 px-2 flex-shrink-0" onMouseDown={(event) => event.stopPropagation()}>
                         <button
                             type="button"
                             onClick={() => setMinimized((value) => !value)}
                             className="w-6 h-6 flex items-center justify-center rounded text-[#555] hover:bg-[#d0d0d0]"
-                            title={minimized ? '还原' : '最小化'}
+                            title={minimized ? t('flowFileWindow.restore') : t('flowFileWindow.minimize')}
                         >
                             {minimized ? (
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
@@ -483,7 +516,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                             type="button"
                             onClick={toggleMaximize}
                             className="w-6 h-6 flex items-center justify-center rounded text-[#555] hover:bg-[#d0d0d0]"
-                            title={maximized ? '还原' : '最大化'}
+                            title={maximized ? t('flowFileWindow.restore') : t('flowFileWindow.maximize')}
                         >
                             {maximized ? (
                                 <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg>
@@ -495,7 +528,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                             type="button"
                             onClick={onClose}
                             className="w-6 h-6 flex items-center justify-center rounded text-[#555] hover:bg-red-500 hover:text-white"
-                            title="关闭"
+                            title={t('flowFileWindow.close')}
                         >✕</button>
                     </div>
                 </div>
@@ -503,7 +536,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                 {!minimized && (
                     <div className="flex-1 min-h-0 flex">
                         <aside className="w-40 flex-shrink-0 bg-[#efefef] border-r border-[#d0d0d0] p-2 flex flex-col gap-1">
-                            <div className="px-2 pb-1 text-[10px] font-semibold tracking-wide text-[#999] uppercase">流程文件</div>
+                            <div className="px-2 pb-1 text-[10px] font-semibold tracking-wide text-[#999] uppercase">{t('flowFileWindow.flowFiles')}</div>
                             {OPTIONS.map(({ key, label, icon: Icon }) => (
                                 <button
                                     key={key}
@@ -518,7 +551,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                                 </button>
                             ))}
                             <div className="mt-auto px-2 py-1 text-[10px] leading-4 text-[#aaa]">
-                                流程文件可离线分享，不依赖网站。
+                                {t('flowFileWindow.offlineShare')}
                             </div>
                         </aside>
 
@@ -528,16 +561,16 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                                     {active === 'import' ? <ImportIcon className="w-5 h-5" /> : <ExportIcon className="w-5 h-5" />}
                                 </div>
                                 <div className="flex-1 min-w-0 overflow-hidden">
-                                    <div className="text-[14px] font-semibold text-[#333] whitespace-nowrap">{active === 'import' ? '从文件导入' : '导出到文件'}</div>
+                                    <div className="text-[14px] font-semibold text-[#333] whitespace-nowrap">{active === 'import' ? t('flowFileWindow.importTitle') : t('flowFileWindow.exportTitle')}</div>
                                     <div className="text-[11px] text-[#888] mt-0.5 truncate whitespace-nowrap">
-                                        {active === 'import' ? '批量选择要导入的组合流程或单元命令' : '批量选择要导出的顶层条目'}
+                                        {active === 'import' ? t('flowFileWindow.importSubtitle') : t('flowFileWindow.exportSubtitle')}
                                     </div>
                                 </div>
                                 {active === 'import' && (
                                     <div className="ml-auto flex items-center gap-2 min-w-0 max-w-[55%] flex-shrink-0">
                                         {importFileName && (
                                             <span className="min-w-0 max-w-[130px] truncate text-[11px] text-[#888]" title={importFileName}>
-                                                {importFileName} · {importItems.length} 个条目
+                                                {t('flowFileWindow.fileItems', { name: importFileName, count: importItems.length })}
                                             </span>
                                         )}
                                         <button
@@ -545,7 +578,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                                             onClick={handleChooseImportFile}
                                             disabled={busy}
                                             className="px-3 h-8 rounded bg-[#03a9b5] text-white text-[11px] hover:bg-[#02939d] disabled:opacity-50 flex-shrink-0 whitespace-nowrap"
-                                        >{importItems.length > 0 ? '重新选择' : '选择文件'}</button>
+                                        >{importItems.length > 0 ? t('flowFileWindow.reselect') : t('flowFileWindow.selectFile')}</button>
                                     </div>
                                 )}
                             </div>
@@ -556,23 +589,23 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                                         <input
                                             value={exportSearch}
                                             onChange={(event) => setExportSearch(event.target.value)}
-                                            placeholder="搜索本地流程..."
+                                            placeholder={t('flowFileWindow.searchLocal')}
                                             className="flex-1 h-8 bg-white border border-[#d0d0d0] rounded px-2 text-[12px] outline-none focus:border-[#4a90d9]"
                                         />
                                         <button
                                             type="button"
                                             onClick={() => setSelectedExportIds(exportCandidates.map((record) => record.id))}
                                             className="px-2.5 h-8 rounded border border-[#d0d0d0] bg-white text-[11px] text-[#555] hover:bg-[#f0f0f0]"
-                                        >全选</button>
+                                        >{t('flowFileWindow.selectAll')}</button>
                                         <button
                                             type="button"
                                             onClick={() => setSelectedExportIds([])}
                                             className="px-2.5 h-8 rounded border border-[#d0d0d0] bg-white text-[11px] text-[#555] hover:bg-[#f0f0f0]"
-                                        >清空</button>
+                                        >{t('flowFileWindow.clear')}</button>
                                     </div>
                                     <div className="mt-2 flex-1 min-h-0 overflow-y-auto thin-scrollbar border border-[#e0e0e0] rounded bg-white p-2">
                                         {exportCandidates.length === 0 ? (
-                                            <div className="h-full min-h-[180px] flex items-center justify-center text-[12px] text-[#999]">没有可导出的顶层条目</div>
+                                            <div className="h-full min-h-[180px] flex items-center justify-center text-[12px] text-[#999]">{t('flowFileWindow.noExportTop')}</div>
                                         ) : (
                                             <div className="grid grid-cols-2 gap-2">
                                                 {exportCandidates.map((record) => {
@@ -588,7 +621,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                                                                 onChange={() => toggleExportId(record.id)}
                                                                 className="w-3.5 h-3.5 accent-[#4a90d9] flex-shrink-0"
                                                             />
-                                                            <span className="flex-1 min-w-0 truncate text-[12px] text-[#444]">{record.name || '未命名'}</span>
+                                                            <span className="flex-1 min-w-0 truncate text-[12px] text-[#444]">{record.name || t('flowFileWindow.untitled')}</span>
                                                             <KindBadge flow={isFlowRecord(record)} />
                                                         </label>
                                                     );
@@ -601,14 +634,14 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                                             {notice && (
                                                 <span className={`truncate text-[11px] ${notice.type === 'error' ? 'text-[#b03030]' : 'text-[#2f7d4a]'}`}>{notice.text}</span>
                                             )}
-                                            <span className="flex-shrink-0 text-[11px] text-[#888]">已选 {selectedExportIds.length} / {commands.length}</span>
+                                            <span className="flex-shrink-0 text-[11px] text-[#888]">{t('flowFileWindow.selectedCount', { selected: selectedExportIds.length, total: commands.length })}</span>
                                         </div>
                                         <button
                                             type="button"
                                             onClick={handleExport}
                                             disabled={busy || selectedExportIds.length === 0}
                                             className="px-4 py-1.5 rounded bg-[#4a90d9] text-white text-[12px] hover:bg-[#3a7bc8] disabled:opacity-50 disabled:cursor-not-allowed"
-                                        >{busy ? '导出中...' : '导出选中'}</button>
+                                        >{busy ? t('flowFileWindow.exporting') : t('flowFileWindow.exportSelected')}</button>
                                     </div>
                                 </div>
                             ) : (
@@ -617,7 +650,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                                         <input
                                             value={importSearch}
                                             onChange={(event) => setImportSearch(event.target.value)}
-                                            placeholder="搜索文件中的流程..."
+                                            placeholder={t('flowFileWindow.searchFileFlows')}
                                             disabled={importItems.length === 0}
                                             className="flex-1 h-8 bg-white border border-[#d0d0d0] rounded px-2 text-[12px] outline-none focus:border-[#4a90d9] disabled:bg-[#f5f5f5] disabled:text-[#aaa]"
                                         />
@@ -626,20 +659,20 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                                             onClick={() => setSelectedImportKeys(visibleImportItems.map((item) => item.key))}
                                             disabled={importItems.length === 0}
                                             className="px-2 h-8 rounded border border-[#d0d0d0] bg-white text-[11px] text-[#555] hover:bg-[#f0f0f0] disabled:opacity-50 disabled:cursor-not-allowed"
-                                        >全选</button>
+                                        >{t('flowFileWindow.selectAll')}</button>
                                         <button
                                             type="button"
                                             onClick={() => setSelectedImportKeys([])}
                                             disabled={importItems.length === 0}
                                             className="px-2 h-8 rounded border border-[#d0d0d0] bg-white text-[11px] text-[#555] hover:bg-[#f0f0f0] disabled:opacity-50 disabled:cursor-not-allowed"
-                                        >清空</button>
+                                        >{t('flowFileWindow.clear')}</button>
                                     </div>
 
                                     {importItems.length === 0 ? (
                                         <div className="mt-3 flex-1 min-h-0 rounded border border-dashed border-[#c8d4dc] bg-white flex flex-col items-center justify-center px-4 text-center">
                                             <FlowFileIcon className="w-12 h-12 text-[#9adfe3]" />
-                                            <div className="mt-3 text-[12px] text-[#555]">尚未选择流程文件</div>
-                                            <div className="mt-1 text-[11px] text-[#999]">支持 .bsflow 流程文件，可一次导入多个流程</div>
+                                            <div className="mt-3 text-[12px] text-[#555]">{t('flowFileWindow.notSelectedFile')}</div>
+                                            <div className="mt-1 text-[11px] text-[#999]">{t('flowFileWindow.supportedFile')}</div>
                                         </div>
                                     ) : (
                                         <>
@@ -673,14 +706,14 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                                             {notice && (
                                                 <span className={`truncate text-[11px] ${notice.type === 'error' ? 'text-[#b03030]' : 'text-[#2f7d4a]'}`}>{notice.text}</span>
                                             )}
-                                            <span className="flex-shrink-0 text-[11px] text-[#888]">已选 {selectedImportKeys.length} 个</span>
+                                            <span className="flex-shrink-0 text-[11px] text-[#888]">{t('flowFileWindow.selectedKeys', { count: selectedImportKeys.length })}</span>
                                         </div>
                                         <button
                                             type="button"
                                             onClick={handleImport}
                                             disabled={busy || selectedImportKeys.length === 0}
                                             className="px-4 py-1.5 rounded bg-[#4a90d9] text-white text-[12px] hover:bg-[#3a7bc8] disabled:opacity-50 disabled:cursor-not-allowed"
-                                        >{busy ? '导入中...' : '导入选中'}</button>
+                                        >{busy ? t('flowFileWindow.importing') : t('flowFileWindow.importSelected')}</button>
                                     </div>
                                 </div>
                             )}

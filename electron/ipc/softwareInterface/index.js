@@ -15,6 +15,16 @@ import {
     addSoftwareEnvPath,
     removeSoftwareEnvPath,
 } from '../../services/database/repositories/SoftwareEnvPathRepository.js';
+import {
+    getSoftwareEngineProbe,
+    saveSoftwareEngineProbe,
+    clearSoftwareEngineProbes,
+} from '../../services/database/repositories/SoftwareEngineProbeRepository.js';
+import {
+    getSoftwareSourceCache,
+    saveSoftwareSourceCache,
+    clearSoftwareSourceCache,
+} from '../../services/database/repositories/SoftwareSourceCacheRepository.js';
 
 export function registerSoftwareInterfaceIpc() {
     ipcMain.handle('software-interface:list', async (_e, search, userUuid) => {
@@ -145,6 +155,32 @@ export function registerSoftwareInterfaceIpc() {
     });
     ipcMain.handle('software-envpath:remove', async (_e, payload) => {
         try { return { success: true, ...(await removeSoftwareEnvPath(payload)) }; }
+        catch (e) { return { success: false, error: e.message }; }
+    });
+
+    ipcMain.handle('software-engine-probe:get', async (_e, payload = {}) => {
+        try { return { success: true, record: await getSoftwareEngineProbe(payload) }; }
+        catch (e) { return { success: false, error: e.message }; }
+    });
+    ipcMain.handle('software-engine-probe:save', async (_e, payload = {}) => {
+        try { return { success: true, record: await saveSoftwareEngineProbe(payload) }; }
+        catch (e) { return { success: false, error: e.message }; }
+    });
+    ipcMain.handle('software-engine-probe:clear', async (_e, payload = {}) => {
+        try { return { success: true, ...(await clearSoftwareEngineProbes(payload)) }; }
+        catch (e) { return { success: false, error: e.message }; }
+    });
+
+    ipcMain.handle('software-source-cache:get', async (_e, payload = {}) => {
+        try { return { success: true, record: await getSoftwareSourceCache(payload) }; }
+        catch (e) { return { success: false, error: e.message }; }
+    });
+    ipcMain.handle('software-source-cache:save', async (_e, payload = {}) => {
+        try { return { success: true, record: await saveSoftwareSourceCache(payload) }; }
+        catch (e) { return { success: false, error: e.message }; }
+    });
+    ipcMain.handle('software-source-cache:clear', async (_e, payload = {}) => {
+        try { return { success: true, ...(await clearSoftwareSourceCache(payload)) }; }
         catch (e) { return { success: false, error: e.message }; }
     });
 }

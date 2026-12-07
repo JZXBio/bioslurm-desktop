@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/AceCodeManager/FileTree/NewItemPlaceholder.jsx
 import { useState, useEffect, useRef, memo } from 'react';
+import i18n from '../../../../i18n';
 import { getFileIcon } from '../../../icons/FileTypes';
 import useAceFileTreeStore from '../../../../store/aceCodeManager/aceFileTreeStore';
 
@@ -10,7 +11,7 @@ const NewItemPlaceholder = memo(function NewItemPlaceholder({ type, depth }) {
     const inputRef = useRef(null);
     const committedRef = useRef(false);
 
-    const defaultName = type === 'folder' ? '新建文件夹' : '新建文件';
+    const defaultName = type === 'folder' ? i18n.t('codeManagerMisc.newFolder') : i18n.t('codeManagerMisc.newFile');
     const [value, setValue] = useState(defaultName);
 
     const IconComponent = getFileIcon({

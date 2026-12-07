@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/hooks/useCommandMutations.js
 import { useCallback, startTransition } from 'react';
+import i18n from '../../../../../../i18n';
 import {
     deriveVariables,
     recomputePlaceholderNames,
@@ -561,7 +562,7 @@ export function useCommandMutations({
     }, [formData, pushHistory, setFormData]);
 
     const saveCurrentCommand = useCallback(async () => {
-        if (!formData.name.trim()) return { ok: false, error: '命令名称不能为空' };
+        if (!formData.name.trim()) return { ok: false, error: i18n.t('finalUi.commandNameRequired') };
 
         const usedPlaceholderNames = new Set();
 
@@ -701,7 +702,7 @@ export function useCommandMutations({
                 droppedPlaceholderIds,
             };
         }
-        return { ok: false, error: res.error || '保存失败' };
+        return { ok: false, error: res.error || i18n.t('finalUi.saveFailed') };
     }, [formData, saveCommand]);
 
     return {

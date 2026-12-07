@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/CodeManager/FileTree/FileTreeContextMenu.jsx
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import {
     SetRootIcon,
@@ -11,6 +12,7 @@ import {
 } from '../../../icons/ContextMenu';
 
 function FileTreeContextMenu({ x, y, node, onClose, onAction }) {
+    const { t } = useTranslation();
     const ref = useRef(null);
 
     useEffect(() => {
@@ -34,18 +36,18 @@ function FileTreeContextMenu({ x, y, node, onClose, onAction }) {
 
     const items = [];
     if (isDir) {
-        items.push({ key: 'newFile', label: '新建文件', Icon: NewFileIcon });
-        items.push({ key: 'newFolder', label: '新建文件夹', Icon: NewFolderIcon });
+        items.push({ key: 'newFile', label: t('codeFileTree.newFile'), Icon: NewFileIcon });
+        items.push({ key: 'newFolder', label: t('codeFileTree.newFolder'), Icon: NewFolderIcon });
         items.push({ key: 'divider' });
-        items.push({ key: 'setAsRoot', label: '重定根', Icon: SetRootIcon });
-        items.push({ key: 'refreshBranch', label: '刷新此分支', Icon: RefreshIcon });
+        items.push({ key: 'setAsRoot', label: t('codeFileTree.setAsRoot'), Icon: SetRootIcon });
+        items.push({ key: 'refreshBranch', label: t('codeFileTree.refreshBranch'), Icon: RefreshIcon });
     } else {
-        items.push({ key: 'refresh', label: '刷新所在目录', Icon: RefreshIcon });
+        items.push({ key: 'refresh', label: t('codeFileTree.refreshParentDir'), Icon: RefreshIcon });
     }
 
     items.push({ key: 'divider' });
-    items.push({ key: 'rename', label: '重命名', Icon: RenameIcon });
-    items.push({ key: 'delete', label: '删除', Icon: DeleteIcon });
+    items.push({ key: 'rename', label: t('codeFileTree.rename'), Icon: RenameIcon });
+    items.push({ key: 'delete', label: t('codeFileTree.delete'), Icon: DeleteIcon });
 
     const menuWidth = 190;
     const itemHeight = 28;

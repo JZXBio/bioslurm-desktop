@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import useServerUserSoftwareStore from '../../../../store/serverUserSoftwareStore';
 import { dedupeEnginePaths, enginePathLabel } from '../utils/registerText';
+import i18n from '../../../../i18n';
 
 let apptainerProbeCache = null;
 let pythonProbeCache = null;
@@ -179,7 +180,7 @@ export default function useEnvironmentPaths({
         if (!moduleEngineStatus.found) {
             setModulePackages([]);
             setModuleLoading(false);
-            setModulePackageError('未检测到 module 引擎');
+            setModulePackageError(i18n.t('softwareInterfaceActions.noModuleEngine'));
             return undefined;
         }
         let cancelled = false;
@@ -194,7 +195,7 @@ export default function useEnvironmentPaths({
                 .then((res) => {
                     if (cancelled) return;
                     if (res?.success) setModulePackages(res.packages || []);
-                    else setModulePackageError(res?.error || '获取模块列表失败');
+                    else setModulePackageError(res?.error || i18n.t('softwareInterfaceActions.fetchModulesFailed'));
                 })
                 .catch((e) => { if (!cancelled) setModulePackageError(e.message); })
                 .finally(() => { if (!cancelled) setModuleLoading(false); });
@@ -460,7 +461,7 @@ export default function useEnvironmentPaths({
         if (!path) return;
         const ok = await addPath('conda', path);
         if (!ok) {
-            updateWindow(win.key, { message: '添加 Conda 地址失败' });
+            updateWindow(win.key, { message: i18n.t('softwareInterfaceActions.addCondaFailed') });
             return;
         }
         await scanConda('conda');
@@ -573,7 +574,7 @@ export default function useEnvironmentPaths({
         if (!path) return;
         const ok = await addPath('apptainer', path);
         if (!ok) {
-            updateWindow(win.key, { message: '添加 Apptainer 地址失败' });
+            updateWindow(win.key, { message: i18n.t('softwareInterfaceActions.addApptainerFailed') });
             return;
         }
         await loadPathConfig('apptainer');
@@ -617,7 +618,7 @@ export default function useEnvironmentPaths({
         if (!path) return;
         const ok = await addPath('sif', path);
         if (!ok) {
-            updateWindow(win.key, { message: '添加 SIF 镜像目录失败' });
+            updateWindow(win.key, { message: i18n.t('softwareInterfaceActions.addSifFailed') });
             return;
         }
         await scanConda('sif');
@@ -699,7 +700,7 @@ export default function useEnvironmentPaths({
                                 ...win.draft,
                                 activation_config: { ...(win.draft.activation_config || {}), image: '' },
                             },
-                            dockerImageMessage: '之前选择的镜像已不存在，请重新选择',
+                            dockerImageMessage: i18n.t('softwareInterfaceActions.imageMissing'),
                         });
                     }
                 } else if (win) {
@@ -716,7 +717,7 @@ export default function useEnvironmentPaths({
         if (!path) return;
         const ok = await addPath('docker', path);
         if (!ok) {
-            updateWindow(win.key, { message: '添加 Docker 地址失败' });
+            updateWindow(win.key, { message: i18n.t('softwareInterfaceActions.addDockerFailed') });
             return;
         }
         await scanConda('docker');
@@ -729,7 +730,7 @@ export default function useEnvironmentPaths({
     const removeDockerPath = async (win, path) => {
         const ok = await removePath('docker', path);
         if (!ok) {
-            updateWindow(win.key, { message: '删除 Docker 地址失败' });
+            updateWindow(win.key, { message: i18n.t('softwareInterfaceActions.deleteDockerFailed') });
             return;
         }
         if (win.draft.activation_config?.docker_root === path) {
@@ -742,7 +743,7 @@ export default function useEnvironmentPaths({
     const removeCondaPath = async (win, path) => {
         const ok = await removePath('conda', path);
         if (!ok) {
-            updateWindow(win.key, { message: '删除 Conda 地址失败' });
+            updateWindow(win.key, { message: i18n.t('softwareInterfaceActions.deleteCondaFailed') });
             return;
         }
         if (win.draft.activation_config?.conda_root === path) {

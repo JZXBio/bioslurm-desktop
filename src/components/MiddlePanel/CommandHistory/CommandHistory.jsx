@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/CommandHistory/CommandHistory.jsx
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import i18n from '../../../i18n';
 import CommandHistoryToolbar from './CommandHistoryToolbar';
 import CommandHistoryTree from './CommandHistoryTree';
 import CommandHistoryList from './CommandHistoryList';
@@ -13,6 +14,7 @@ import {
 import { CommandHistoryDialogRootContext } from './dialogs/DialogRoot';
 import { DialogConfirmHost } from './dialogs/DialogConfirm';
 import CommandHistoryToast from './common/CommandHistoryToast';
+import { useTranslation } from 'react-i18next';
 
 const DRAG_THRESHOLD = 5;
 
@@ -26,6 +28,7 @@ function CommandHistory({
     isWindowActive,
     isWindowMaximized,
 }) {
+    const { t } = useTranslation();
     const [userUuid, setUserUuid] = useState(() => getCurrentUserUuid() || '');
 
     useEffect(() => {
@@ -142,7 +145,7 @@ function CommandHistory({
                                 key,
                                 kind: 'terminal',
                                 displayId: did,
-                                label: `终端 ${did}`,
+                                label: i18n.t('commandHistory.terminal', { id: did }),
                                 count: 0,
                             });
                         }
@@ -156,7 +159,7 @@ function CommandHistory({
             options.push({
                 key: '__app__',
                 kind: 'app',
-                label: '文件操作',
+                label: t('commandHistory.fileOp'),
                 count: appCount,
             });
         }
@@ -175,7 +178,7 @@ function CommandHistory({
                 options.push({
                     key: '__terminal__',
                     kind: 'terminal',
-                    label: '终端命令',
+                    label: t('commandHistory.terminalCommands'),
                     count: terminalCount,
                 });
             }
@@ -287,7 +290,7 @@ function CommandHistory({
     if (!userUuid) {
         return (
             <div className="flex items-center justify-center h-full text-gray-500 text-sm">
-                请先连接服务器
+                {t('commandHistory.connectFirst')}
             </div>
         );
     }
@@ -378,18 +381,19 @@ function TerminalFilterBar({
     keyword,
     onKeywordChange,
 }) {
+    const { t } = useTranslation();
     return (
         <div className="flex items-center gap-1.5 px-4 py-2 border-b border-[#e8e8e8] bg-[#fafafa] flex-shrink-0">
             {/* 左：过滤器 */}
             <div className="flex items-center gap-1.5 flex-1 min-w-0 flex-wrap">
                 <span className="text-[10px] text-[#888888] flex-shrink-0 mr-1">
-                    过滤：
+                    {t('commandHistory.filter')}：
                 </span>
 
                 <FilterChip
                     active={value === null}
                     onClick={() => onChange(null)}
-                    label="全部"
+                    label={t('commandHistory.all')}
                     count={totalCount}
                 />
 
@@ -416,7 +420,7 @@ function TerminalFilterBar({
                     type="text"
                     value={keyword}
                     onChange={(e) => onKeywordChange(e.target.value)}
-                    placeholder="搜索命令 / 路径"
+                    placeholder={t('commandHistory.searchPlaceholder')}
                     className="w-48 px-2 py-1 pl-7 text-xs bg-white text-[#333333]
                                border border-[#d0d0d0] rounded
                                focus:outline-none focus:border-[#4a90d9]"
@@ -429,7 +433,7 @@ function TerminalFilterBar({
                     <button
                         onClick={() => onKeywordChange('')}
                         className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#888888] hover:text-[#333333] text-xs"
-                        title="清空"
+                        title={t('commandHistory.clear')}
                     >
                         ✕
                     </button>

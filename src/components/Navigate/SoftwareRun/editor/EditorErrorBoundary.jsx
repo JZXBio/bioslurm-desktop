@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/EditorErrorBoundary.jsx
 import { Component } from 'react';
+import i18n from '../../../../i18n';
 
 /**
  * 单个 tab 的渲染兜底：任何编辑器渲染异常都只影响这个标签页，
@@ -23,7 +24,7 @@ export default class EditorErrorBoundary extends Component {
         if (this.state.error) {
             return (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#fafafa] p-6">
-                    <div className="text-[13px] font-semibold text-[#b03030]">这个标签页渲染出错了</div>
+                    <div className="text-[13px] font-semibold text-[#b03030]">{i18n.t('sharedUi.renderError')}</div>
                     <div className="text-[12px] text-[#888] max-w-[560px] text-center break-all">
                         {String(this.state.error?.message || this.state.error)}
                     </div>
@@ -32,13 +33,13 @@ export default class EditorErrorBoundary extends Component {
                             onClick={() => this.setState({ error: null })}
                             className="px-3 py-1 text-[12px] rounded border border-[#d0d0d0] bg-white hover:bg-[#eee]"
                         >
-                            重试
+                            {i18n.t('finalUi.retry')}
                         </button>
                         <button
                             onClick={() => this.props.onClose?.()}
                             className="px-3 py-1 text-[12px] rounded bg-[#4a90d9] text-white hover:bg-[#3a7bc8]"
                         >
-                            关闭此标签
+                            {i18n.t('finalUi.closeTab')}
                         </button>
                     </div>
                 </div>

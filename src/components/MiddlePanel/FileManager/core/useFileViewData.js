@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/FileManager/core/useFileViewData.js
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import i18n from '../../../../i18n';
 
 const PAGE_SIZE_OPTIONS = [1, 100, 500, 1000, 2000, 5000, -1];
 const DEFAULT_PAGE_SIZE = 100;
@@ -117,9 +118,9 @@ export function useFileViewData({
       }
       if (key === 'type') {
         const getTypeKey = (item) => {
-          if (item.isDirectory) return '📁_文件夹';
+          if (item.isDirectory) return `📁_${i18n.t('miscUi.folderLabel')}`;
           const parts = item.name.split('.');
-          if (parts.length <= 1) return '📄_无扩展名';
+          if (parts.length <= 1) return `📄_${i18n.t('miscUi.noExtension')}`;
           return parts[parts.length - 1].toLowerCase();
         };
         return getTypeKey(a).localeCompare(getTypeKey(b)) * dir;

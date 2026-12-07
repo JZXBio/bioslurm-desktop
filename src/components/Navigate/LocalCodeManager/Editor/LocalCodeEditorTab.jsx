@@ -1,5 +1,6 @@
 // src/components/Navigate/LocalCodeManager/Editor/LocalCodeEditorTab.jsx
 import { memo, useState, useEffect, useRef } from 'react';
+import i18n from '../../../../i18n';
 import { createPortal } from 'react-dom';
 import useLocalCodeEditorStore from '../../../../store/localCodeManager/localCodeEditorStore';
 import { TerminalIcon, TreeIcon, FileManagerIcon } from '../../../icons/System';
@@ -28,7 +29,7 @@ function TabContextMenu({ x, y, tab, onClose, onAction }) {
     }, [onClose]);
 
     const items = [
-        { key: 'revealInFileTree', label: '跳转到文件树位置', Icon: TreeIcon },
+        { key: 'revealInFileTree', label: i18n.t('codeManagerMisc.revealInFileTree'), Icon: TreeIcon },
     ];
 
     const menuWidth = 220;

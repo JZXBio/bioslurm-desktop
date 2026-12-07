@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ListEditor.jsx
 import { useState, useRef, useMemo, useCallback } from 'react';
+import i18n from '../../../../../../i18n';
 import TokenEditor from './TokenEditor';
 import PlaceholderInsertMenu from './ParamVarList/PlaceholderInsertMenu';
 
@@ -94,14 +95,14 @@ function ListItemCard({
                     type="text"
                     value={item.name || ''}
                     onChange={handleChangeName}
-                    placeholder="名称"
+                    placeholder={i18n.t('commandEditorComponents.namePlaceholder')}
                     className="flex-1 min-w-0 h-[22px] text-[11px] font-mono text-[#333] bg-transparent border border-transparent rounded px-1.5 placeholder:text-gray-400 group-hover:bg-white/60 group-hover:border-[#d0d0d0] focus:border-[#4a90d9] focus:bg-white outline-none transition-colors"
                     spellCheck={false}
                 />
                 <button
                     onClick={() => onRemove(listKey, index)}
                     className="text-red-400 hover:text-red-600 shrink-0 w-5 h-5 flex items-center justify-center transition-colors"
-                    title="删除"
+                    title={i18n.t('commandEditorComponents.delete')}
                 >
                     ✕
                 </button>
@@ -121,9 +122,9 @@ function ListItemCard({
                                     ? 'z-10 bg-[#fdf0e0] text-[#c67a2a] border-[#e8b87a]'
                                     : 'bg-white/70 text-gray-400 border-[#e0e0e0] hover:bg-white hover:text-gray-600'
                             }`}
-                            title="文件：文件或目录的路径"
+                            title={i18n.t('commandEditorComponents.fileTitle')}
                         >
-                            文件
+                            {i18n.t('finalUi.file')}
                         </button>
                         <button
                             type="button"
@@ -133,9 +134,9 @@ function ListItemCard({
                                     ? 'z-10 bg-[#e5f0fa] text-[#4a90d9] border-[#4a90d9]'
                                     : 'bg-white/70 text-gray-400 border-[#e0e0e0] hover:bg-white hover:text-gray-600'
                             }`}
-                            title="文字：普通文本参数"
+                            title={i18n.t('commandEditorComponents.textTitle')}
                         >
-                            文字
+                            {i18n.t('finalUi.text')}
                         </button>
                     </div>
                 )}
@@ -163,7 +164,7 @@ function ListItemCard({
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={handleOpenInsertMenu}
                     className="flex-shrink-0 w-5 h-5 mt-[1px] flex items-center justify-center rounded border border-dashed border-[#b8cfe8] text-[#4a90d9] hover:bg-[#e8f0fe] hover:border-[#4a90d9] text-[11px] leading-none font-bold transition-colors"
-                    title="插入占位符"
+                    title={i18n.t('commandEditorComponents.insertPlaceholder')}
                 >
                     +p
                 </button>
@@ -199,7 +200,7 @@ export default function ListEditor({
     return (
         <div className="flex flex-col gap-1.5">
             {list.length === 0 ? (
-                <div className="text-[10px] text-gray-400 px-1 py-1">空</div>
+                <div className="text-[10px] text-gray-400 px-1 py-1">{i18n.t('commandEditorComponents.empty')}</div>
             ) : (
                 list.map((item, idx) => {
                     return (

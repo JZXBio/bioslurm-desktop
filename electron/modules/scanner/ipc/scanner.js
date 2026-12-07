@@ -194,7 +194,7 @@ export function registerScannerIpc() {
                         const parts = rel.split('/');
                         const clean = (value) => value.replace(/\.(lua|tcl)$/i, '');
                         const name = clean(parts[0]);
-                        const version = clean(parts.slice(1).join('/')) || '无版本';
+                        const version = clean(parts.slice(1).join('/')) || 'No version';
                         if (!name) continue;
                         packages.push({ name, version, channel: 'module' });
                     }
@@ -228,7 +228,7 @@ export function registerScannerIpc() {
                     for (const t of line.split(/\s+/).filter(Boolean)) {
                         if (/^[A-Za-z0-9_.+-]+(\/[A-Za-z0-9_.+-]+)?$/.test(t)) {
                             const [name, version] = t.split('/');
-                            packages.push({ name, version: version || '无版本', channel: 'module' });
+                            packages.push({ name, version: version || 'No version', channel: 'module' });
                         }
                     }
                 }

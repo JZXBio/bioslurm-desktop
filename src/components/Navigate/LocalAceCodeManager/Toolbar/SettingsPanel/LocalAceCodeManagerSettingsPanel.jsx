@@ -1,5 +1,6 @@
 // src/components/Navigate/LocalAceCodeManager/Toolbar/SettingsPanel/LocalAceCodeManagerSettingsPanel.jsx
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import useLocalAceFileTreeStore from '../../../../../store/localAceCodeManager/localAceFileTreeStore';
 import useLocalAceEditorAppearanceStore from '../../../../../store/localAceCodeManager/localAceEditorAppearanceStore';
 import useLocalAceCodeManagerThemeStore from '../../../../../store/localAceCodeManager/localAceCodeManagerThemeStore';
@@ -30,6 +31,7 @@ const THEME_SWATCHES = {
 };
 
 function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
+    const { t } = useTranslation();
     const showHiddenFiles = useLocalAceFileTreeStore((s) => s.showHiddenFiles);
     const setShowHiddenFiles = useLocalAceFileTreeStore((s) => s.setShowHiddenFiles);
 
@@ -192,7 +194,7 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
             {/* 界面主题 */}
             <div className="px-3 py-2">
                 <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-xs text-[#777777]">界面主题</span>
+                    <span className="text-xs text-[#777777]">{t('codeSettings.uiTheme')}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                     {CM_THEME_LIST.map((t) => {
@@ -250,7 +252,7 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
                         className="accent-[#4a90d9] cursor-pointer"
                         onClick={(e) => e.stopPropagation()}
                     />
-                    <span>显示隐藏文件夹</span>
+                    <span>{t('codeSettings.showHiddenFolders')}</span>
                 </label>
             </div>
 
@@ -259,8 +261,8 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
             {/* 编辑器主题 */}
             <div className="px-3 py-2">
                 <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs text-[#777777]">编辑器主题</span>
-                    <span className="text-[10px] text-[#aaaaaa]">（可鼠标滚轮切换）</span>
+                    <span className="text-xs text-[#777777]">{t('codeSettings.editorTheme')}</span>
+                    <span className="text-[10px] text-[#aaaaaa]">{t('codeSettings.wheelHint')}</span>
                 </div>
                 <select
                     ref={themeSelectRef}
@@ -279,7 +281,7 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
             {/* 字体大小 */}
             <div className="px-3 py-2">
                 <div className="flex items-center justify-between mb-0.5">
-                    <span className="text-xs text-[#777777]">字体大小</span>
+                    <span className="text-xs text-[#777777]">{t('codeSettings.fontSize')}</span>
                     <span className="text-xs text-[#4a90d9] font-medium">{fontSize}px</span>
                 </div>
                 <input
@@ -295,7 +297,7 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
             {/* 字体亮度 */}
             <div className="px-3 py-2">
                 <div className="flex items-center justify-between mb-0.5">
-                    <span className="text-xs text-[#777777]">字体亮度</span>
+                    <span className="text-xs text-[#777777]">{t('codeSettings.fontBrightness')}</span>
                     <span className="text-xs text-[#4a90d9] font-medium">
                         {fontBrightness > 0 ? '+' : ''}{fontBrightness}%
                     </span>
@@ -325,7 +327,7 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
             {/* 背景亮度 */}
             <div className="px-3 py-2">
                 <div className="flex items-center justify-between mb-0.5">
-                    <span className="text-xs text-[#777777]">背景亮度</span>
+                    <span className="text-xs text-[#777777]">{t('codeSettings.bgBrightness')}</span>
                     <span className="text-xs text-[#4a90d9] font-medium">
                         {backgroundBrightness > 0 ? '+' : ''}{backgroundBrightness}%
                     </span>
@@ -366,7 +368,7 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
                         className="accent-[#4a90d9] cursor-pointer"
                         onClick={(e) => e.stopPropagation()}
                     />
-                    <span>自动换行</span>
+                    <span>{t('codeSettings.wordWrap')}</span>
                 </label>
             </div>
 
@@ -384,7 +386,7 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
                         className="accent-[#4a90d9] cursor-pointer"
                         onClick={(e) => e.stopPropagation()}
                     />
-                    <span>高亮当前行</span>
+                    <span>{t('codeSettings.highlightCurrentLine')}</span>
                 </label>
             </div>
 
@@ -402,14 +404,14 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
                         className="accent-[#4a90d9] cursor-pointer"
                         onClick={(e) => e.stopPropagation()}
                     />
-                    <span>显示隐藏字符</span>
+                    <span>{t('codeSettings.showHiddenChars')}</span>
                 </label>
             </div>
 
             {/* 预设栏 */}
             <div className="px-2 pt-2 pb-1.5 flex items-center gap-1 relative border-t border-[#d0d0d0]">
                 <CompactPresetButton
-                    label="预设1"
+                    label={t('codeSettings.preset1')}
                     hasContent={!!presets.preset1}
                     isOpen={activeSlot === 'preset1'}
                     onToggle={() => setActiveSlot(activeSlot === 'preset1' ? null : 'preset1')}
@@ -419,7 +421,7 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
                 />
 
                 <CompactPresetButton
-                    label="预设2"
+                    label={t('codeSettings.preset2')}
                     hasContent={!!presets.preset2}
                     isOpen={activeSlot === 'preset2'}
                     onToggle={() => setActiveSlot(activeSlot === 'preset2' ? null : 'preset2')}
@@ -434,9 +436,9 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
                     className="flex-1 px-2 py-1 text-xs text-[#555555]
                                bg-[#e8e8e8] hover:bg-[#d8d8d8] rounded transition-colors
                                whitespace-nowrap"
-                    title="恢复默认外观"
+                    title={t('codeSettings.restoreDefaultTitle')}
                 >
-                    回到默认
+                    {t('codeSettings.resetDefault')}
                 </button>
             </div>
         </div>
@@ -444,6 +446,7 @@ function LocalAceCodeManagerSettingsPanel({ onClose, style }) {
 }
 
 function CompactPresetButton({ label, hasContent, isOpen, onToggle, onSave, onLoad, onClear }) {
+    const { t } = useTranslation();
     return (
         <div className="relative flex-1">
             <button
@@ -458,7 +461,7 @@ function CompactPresetButton({ label, hasContent, isOpen, onToggle, onSave, onLo
                             ? 'bg-[#d0d0d0] text-[#333333]'
                             : 'bg-[#e8e8e8] text-[#555555] hover:bg-[#d8d8d8]'
                     }`}
-                title={hasContent ? `${label}（已有内容）` : `${label}（空）`}
+                title={hasContent ? t('codeSettings.hasContent', { label }) : t('codeSettings.empty', { label })}
             >
                 <span>{label}</span>
                 {hasContent && <span className="text-[8px] leading-none">●</span>}
@@ -474,15 +477,15 @@ function CompactPresetButton({ label, hasContent, isOpen, onToggle, onSave, onLo
                 >
                     {hasContent && (
                         <MenuItem onClick={onLoad} color="text-[#2d7a2d] hover:bg-[#e6f4e6]">
-                            载入
+                            {t('codeSettings.load')}
                         </MenuItem>
                     )}
                     <MenuItem onClick={onSave} color="text-[#4a90d9] hover:bg-[#e8f0fe]">
-                        {hasContent ? '覆盖' : '存入'}
+                        {hasContent ? t('codeSettings.overwrite') : t('codeSettings.store')}
                     </MenuItem>
                     {hasContent && (
                         <MenuItem onClick={onClear} color="text-[#b03030] hover:bg-[#f7e6e6]">
-                            清空
+                            {t('codeSettings.clear')}
                         </MenuItem>
                     )}
                 </div>

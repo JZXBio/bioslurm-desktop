@@ -1,3 +1,4 @@
+import i18n from '../../../../i18n';
 // src/components/Navigate/softwareBase/utils/time.js
 
 export function formatRelativeTime(ts) {
@@ -5,11 +6,11 @@ export function formatRelativeTime(ts) {
     const time = typeof ts === 'number' ? ts : new Date(ts).getTime();
     if (!Number.isFinite(time)) return '';
     const diff = Date.now() - time;
-    if (diff < 0) return '刚刚';
-    if (diff < 60_000) return '刚刚';
-    if (diff < 3600_000) return `${Math.floor(diff / 60_000)}分钟前`;
-    if (diff < 86400_000) return `${Math.floor(diff / 3600_000)}小时前`;
-    return `${Math.floor(diff / 86400_000)}天前`;
+    if (diff < 0) return i18n.t('servicesCommon.justNow');
+    if (diff < 60_000) return i18n.t('servicesCommon.justNow');
+    if (diff < 3600_000) return i18n.t('servicesCommon.minutesAgo', { count: Math.floor(diff / 60_000) });
+    if (diff < 86400_000) return i18n.t('servicesCommon.hoursAgo', { count: Math.floor(diff / 3600_000) });
+    return i18n.t('servicesCommon.daysAgo', { count: Math.floor(diff / 86400_000) });
 }
 
 export function formatCompactDateTime(isoString) {

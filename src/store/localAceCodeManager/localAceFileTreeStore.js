@@ -1,5 +1,6 @@
 // src/store/localAceCodeManager/localAceFileTreeStore.js
 import { create } from 'zustand';
+import i18n from '../../i18n';
 import useLocalAceCodeManagerToastStore from './localAceCodeManagerToastStore';
 import useLocalAceCodeEditorStore from './localAceCodeEditorStore';
 
@@ -267,7 +268,7 @@ const useLocalAceFileTreeStore = create((set, get) => ({
         if (!trimmed) return;
 
         if (trimmed.includes('/') || trimmed.includes('\\')) {
-            useLocalAceCodeManagerToastStore.getState().pushToast('名称不能包含 "/" 或 "\\"', 'warning');
+            useLocalAceCodeManagerToastStore.getState().pushToast(i18n.t('fileTreeStore.nameInvalidSlash'), 'warning');
             return;
         }
 
@@ -276,9 +277,9 @@ const useLocalAceFileTreeStore = create((set, get) => ({
 
         const toast = useLocalAceCodeManagerToastStore.getState();
         if (r.success) {
-            toast.pushToast(`已创建${isFolder ? '文件夹' : '文件'} "${trimmed}"`, 'success');
+            toast.pushToast(i18n.t('fileTreeStore.created', { kind: isFolder ? i18n.t('fileTreeStore.folder') : i18n.t('fileTreeStore.file'), name: trimmed }), 'success');
         } else {
-            toast.pushToast(r.error || '创建失败', 'error');
+            toast.pushToast(r.error || i18n.t('fileTreeStore.createFailed'), 'error');
         }
     },
 
@@ -306,7 +307,7 @@ const useLocalAceFileTreeStore = create((set, get) => ({
         if (!trimmed || trimmed === oldName) return;
 
         if (trimmed.includes('/') || trimmed.includes('\\')) {
-            useLocalAceCodeManagerToastStore.getState().pushToast('名称不能包含 "/" 或 "\\"', 'warning');
+            useLocalAceCodeManagerToastStore.getState().pushToast(i18n.t('fileTreeStore.nameInvalidSlash'), 'warning');
             return;
         }
 
@@ -314,7 +315,7 @@ const useLocalAceFileTreeStore = create((set, get) => ({
         const toast = useLocalAceCodeManagerToastStore.getState();
 
         if (r.success) {
-            toast.pushToast(`已重命名为 "${trimmed}"`, 'success');
+            toast.pushToast(i18n.t('fileTreeStore.renamedTo', { name: trimmed }), 'success');
             set({ selectedIds: new Set([r.path]) });
 
             try {
@@ -333,7 +334,7 @@ const useLocalAceFileTreeStore = create((set, get) => ({
                 console.warn('⚠️ [localAceFileTreeStore] 同步重命名 tab 失败:', e);
             }
         } else {
-            toast.pushToast(r.error || '重命名失败', 'error');
+            toast.pushToast(r.error || i18n.t('fileTreeStore.renameFailed'), 'error');
         }
     },
 
@@ -372,14 +373,14 @@ const useLocalAceFileTreeStore = create((set, get) => ({
 
         const toast = useLocalAceCodeManagerToastStore.getState();
         if (r && r.success) {
-            toast.pushToast(`已删除 ${ids.length} 项`, 'success');
+            toast.pushToast(i18n.t('fileTreeStore.deletedCount', { count: ids.length }), 'success');
             try {
                 useLocalAceCodeEditorStore.getState().closeTabsByPaths(ids);
             } catch (e) {
                 console.warn('⚠️ [localAceFileTreeStore] 关闭残留 tab 失败:', e);
             }
         } else {
-            toast.pushToast(r?.error || '删除失败', 'error');
+            toast.pushToast(r?.error || i18n.t('fileTreeStore.deleteFailed'), 'error');
         }
     },
 
@@ -464,7 +465,7 @@ const useLocalAceFileTreeStore = create((set, get) => ({
         try {
             const res = await window.electronAPI.localFsList(path);
             if (!res || !res.success) {
-                throw new Error(res?.error || 'localFsList 失败');
+                throw new Error(res?.error || i18n.t('fileTreeStore.localFsListFailed'));
             }
             const children = buildTreeNodes(res.files || [], path, showHidden);
 
@@ -508,7 +509,7 @@ const useLocalAceFileTreeStore = create((set, get) => ({
             set({ loading: true });
             try {
                 const res = await window.electronAPI.localFsList(parentPath);
-                if (!res || !res.success) throw new Error(res?.error || 'localFsList 失败');
+                if (!res || !res.success) throw new Error(res?.error || i18n.t('fileTreeStore.localFsListFailed'));
                 cache = new Map(cache);
                 cache.set(parentPath, buildTreeNodes(res.files || [], parentPath, showHiddenFiles));
             } catch (e) {
@@ -874,10 +875,10 @@ const useLocalAceFileTreeStore = create((set, get) => ({
         try {
             const checkRes = await window.electronAPI.localFsStat(fullPath);
             if (checkRes && checkRes.success) {
-                return { success: false, error: `"${name}" 已存在` };
+                return { success: false, error: i18n.t('fileTreeStore.exists', { name }) };
             }
         } catch (e) {
-            return { success: false, error: `检查失败: ${e.message}` };
+            return { success: false, error: i18n.t('fileTreeStore.checkFailed', { error: e.message }) };
         }
 
         try {
@@ -890,7 +891,7 @@ const useLocalAceFileTreeStore = create((set, get) => ({
             }
 
             if (!res || !res.success) {
-                return { success: false, error: res?.error || '创建失败' };
+                return { success: false, error: res?.error || i18n.t('fileTreeStore.createFailed') };
             }
 
             await get().refreshDir(parentPath);
@@ -910,17 +911,17 @@ const useLocalAceFileTreeStore = create((set, get) => ({
         try {
             const checkRes = await window.electronAPI.localFsStat(newPath);
             if (checkRes && checkRes.success) {
-                return { success: false, error: `"${newName}" 已存在` };
+                return { success: false, error: i18n.t('fileTreeStore.exists', { name: newName }) };
             }
         } catch (e) {
-            return { success: false, error: `检查失败: ${e.message}` };
+            return { success: false, error: i18n.t('fileTreeStore.checkFailed', { error: e.message }) };
         }
 
         try {
             const res = await window.electronAPI.localFsRename(oldPath, newPath);
 
             if (!res || !res.success) {
-                return { success: false, error: res?.error || '重命名失败' };
+                return { success: false, error: res?.error || i18n.t('fileTreeStore.renameFailed') };
             }
 
             await get().refreshDir(parentPath);
@@ -944,7 +945,7 @@ const useLocalAceFileTreeStore = create((set, get) => ({
 
             if (res && res.success === false) {
                 const firstError = res.results?.find((r) => !r.success)?.error;
-                return { success: false, error: firstError || '删除失败' };
+                return { success: false, error: firstError || i18n.t('fileTreeStore.deleteFailed') };
             }
 
             return { success: true };
@@ -1085,7 +1086,7 @@ const useLocalAceFileTreeStore = create((set, get) => ({
 
         try {
             const res = await window.electronAPI.localFsList(path);
-            if (!res || !res.success) throw new Error(res?.error || 'localFsList 失败');
+            if (!res || !res.success) throw new Error(res?.error || i18n.t('fileTreeStore.localFsListFailed'));
 
             const children = buildTreeNodes(res.files || [], path, showHidden);
 

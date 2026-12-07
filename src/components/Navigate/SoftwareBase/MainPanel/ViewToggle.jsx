@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 // src/components/Navigate/softwareBase/MainPanel/ViewToggle.jsx
 
 /**
@@ -6,6 +7,7 @@
  *   onChange     (mode) => void
  */
 export default function ViewToggle({ value, onChange }) {
+    const { t } = useTranslation();
     return (
         <div className="flex items-center bg-[#e8e8e8] p-0.5 rounded select-none">
             <button
@@ -15,9 +17,9 @@ export default function ViewToggle({ value, onChange }) {
                         ? 'bg-white text-[#4a90d9] shadow-sm font-medium'
                         : 'text-[#666] hover:text-[#333]'
                 }`}
-                title="卡片模式"
+                title={t('editorCommon.cardMode')}
             >
-                卡片
+                {t('editorCommon.card')}
             </button>
             <button
                 onClick={() => onChange?.('list')}
@@ -26,9 +28,9 @@ export default function ViewToggle({ value, onChange }) {
                         ? 'bg-white text-[#4a90d9] shadow-sm font-medium'
                         : 'text-[#666] hover:text-[#333]'
                 }`}
-                title="列表模式"
+                title={t('editorCommon.listMode')}
             >
-                列表
+                {t('editorCommon.list')}
             </button>
         </div>
     );

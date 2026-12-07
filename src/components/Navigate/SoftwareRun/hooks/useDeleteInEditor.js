@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/hooks/useDeleteInEditor.js
 import { useCallback } from 'react';
+import i18n from '../../../../i18n';
 import { removeNodeById, removeEdgesByNodeId } from '../utils/tree';
 
 /**
@@ -28,7 +29,7 @@ export function useDeleteInEditor({
             try {
                 const resA = await window.electronAPI.softwareCommandGet(parentRootId);
                 if (!resA?.success || !resA.record) {
-                    setError?.('父流程已被删除，无法操作');
+                    setError?.(i18n.t('editorCommon.parentFlowDeleted'));
                     return { ok: false };
                 }
                 const aRecord = resA.record;
@@ -36,7 +37,7 @@ export function useDeleteInEditor({
 
                 const { nodes: nextNodes, removed } = removeNodeById(aContent.nodes || [], nodeId);
                 if (!removed) {
-                    setError?.('该节点已被从流程中移除');
+                    setError?.(i18n.t('editorCommon.nodeRemoved'));
                     return { ok: false };
                 }
 
@@ -52,7 +53,7 @@ export function useDeleteInEditor({
                 });
 
                 if (!saveRes?.success) {
-                    setError?.('删除失败: ' + (saveRes?.error || '未知'));
+                    setError?.(i18n.t('editorCommon.deleteFailedWith', { error: saveRes?.error || i18n.t('editorCommon.unknown') }));
                     return { ok: false };
                 }
 
@@ -67,7 +68,7 @@ export function useDeleteInEditor({
                 onClose?.();
                 return { ok: true };
             } catch (e) {
-                setError?.('删除异常: ' + e.message);
+                setError?.(i18n.t('editorCommon.deleteError', { error: e.message }));
                 return { ok: false };
             }
         }
@@ -75,7 +76,7 @@ export function useDeleteInEditor({
         // B. 根节点：直接删整条 software_command
         const targetId = formData?.id;
         if (!targetId) {
-            setError?.('没有可删除的对象');
+            setError?.(i18n.t('editorCommon.noDeleteTarget'));
             return { ok: false };
         }
 
@@ -86,7 +87,7 @@ export function useDeleteInEditor({
             return { ok: true };
         }
 
-        setError?.('删除失败');
+        setError?.(i18n.t('editorCommon.deleteFailed'));
         return { ok: false };
     }, [parentRootId, nodeId, formData, deleteCommand, onClose, onDeleted, setError]);
 

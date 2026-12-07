@@ -1,10 +1,12 @@
 // src/components/MiddlePanel/TerminalManager/TerminalManager.jsx
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 
 
 let terminalIdCounter = 0;
 
 function TerminalManager({ sshConnected, onDisconnect, terminalId: externalTerminalId }) {
+    const { t } = useTranslation();
     const [terminals, setTerminals] = useState([]);
     const [activeTerminalId, setActiveTerminalId] = useState(null);
     const terminalRefs = useRef({});
@@ -18,7 +20,7 @@ function TerminalManager({ sshConnected, onDisconnect, terminalId: externalTermi
             id,
             initialX: 80 + offset,
             initialY: 60 + offset,
-            title: `终端 ${id}`,
+            title: t('terminalContent.terminal', { id }),
             isConnected: sshConnected,
             isActive: true,
             shellReady: false,

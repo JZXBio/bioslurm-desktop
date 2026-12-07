@@ -46,6 +46,45 @@ let agentSwitchCancelled = false;
 let currentServerName = null;
 let connectionGeneration = 0;
 const connectionStateListeners = new Set();
+let lastConnectionConfig = null;
+let sshReconnectTimer = null;
+let sshReconnectAttempt = 0;
+let sshUserDisconnect = false;
+
+
+function clearSshReconnectTimer() {
+    if (sshReconnectTimer) {
+        clearTimeout(sshReconnectTimer);
+        sshReconnectTimer = null;
+    }
+}
+
+function scheduleSshReconnect() {
+    if (sshUserDisconnect || !lastConnectionConfig || sshReconnectTimer) return;
+    if (sshReconnectAttempt >= 10) {
+        console.warn('🔌 [SSH] 自动重连次数已达上限');
+        notifyDisconnected('ssh-close', '自动重连失败', { autoReconnect: false });
+        return;
+    }
+    sshReconnectAttempt += 1;
+    const delay = Math.min(30000, 1000 * Math.pow(2, sshReconnectAttempt - 1));
+    console.warn(`🔁 [SSH] ${delay}ms 后尝试第 ${sshReconnectAttempt} 次自动重连`);
+    sshReconnectTimer = setTimeout(async () => {
+        sshReconnectTimer = null;
+        if (sshUserDisconnect || !lastConnectionConfig) return;
+        const config = { ...lastConnectionConfig };
+        try {
+            await connectSsh(config, { auto: true });
+            sshReconnectAttempt = 0;
+            console.log('✅ [SSH] 自动重连成功');
+        } catch (error) {
+            console.warn('❌ [SSH] 自动重连失败:', error.message);
+            scheduleSshReconnect();
+        }
+    }, delay);
+    sshReconnectTimer.unref?.();
+}
+
 
 export function onConnectionStateChange(fn) {
     connectionStateListeners.add(fn);
@@ -141,7 +180,7 @@ function resetAgentSwitchState() {
 //   reason: 'ssh-close'        → SSH 连接关闭（keepalive 超时 / 对端主动关）
 //           'user-disconnect'  → 用户主动断开
 // ============================================================
-function notifyDisconnected(reason, detail = '') {
+function notifyDisconnected(reason, detail = '', options = {}) {
     console.warn(`🔌 [SSH] 推送断开: reason=${reason}, detail=${detail}`);
     try {
         const windows = BrowserWindow.getAllWindows();
@@ -150,6 +189,7 @@ function notifyDisconnected(reason, detail = '') {
                 w.webContents.send('ssh:disconnected', {
                     reason,
                     detail,
+                    autoReconnect: options.autoReconnect === true,
                     at: Date.now(),
                 });
             }
@@ -160,6 +200,17 @@ function notifyDisconnected(reason, detail = '') {
 // ============================================================
 // node 准备进度推送
 // ============================================================
+function notifyReconnected() {
+    try {
+        const windows = BrowserWindow.getAllWindows();
+        for (const w of windows) {
+            if (w && w.webContents && !w.webContents.isDestroyed()) {
+                w.webContents.send('ssh:reconnected', { at: Date.now() });
+            }
+        }
+    } catch (e) {}
+}
+
 function notifyNodePrep(stage, percent, message, remoteDir = '') {
     try {
         const windows = BrowserWindow.getAllWindows();
@@ -1504,6 +1555,9 @@ export function getSysInfoStatus() { return sysInfoStatus; }
 // 断开连接（用户主动）
 // ============================================================
 export function disconnectSsh() {
+    sshUserDisconnect = true;
+    lastConnectionConfig = null;
+    clearSshReconnectTimer();
     // 让还在进行中的连接回调失效，并立刻把标题切回“未连接”
     connectionGeneration++;
     resetAgentSwitchState();
@@ -1571,8 +1625,12 @@ export function disconnectSsh() {
 // ============================================================
 // 连接
 // ============================================================
-export function connectSsh(config) {
+export function connectSsh(config, options = {}) {
     const myGen = ++connectionGeneration;
+    lastConnectionConfig = { ...config };
+    sshUserDisconnect = false;
+    if (!options.auto) sshReconnectAttempt = 0;
+    clearSshReconnectTimer();
     resetAgentSwitchState();
     currentServerName = config.name || config.host || '';
     emitConnectionState('connecting', currentServerName, myGen);
@@ -1632,7 +1690,7 @@ export function connectSsh(config) {
                 let msg = err.message;
                 if (err.code === 'ENOTFOUND') msg = `主机 ${config.host} 不存在或无法解析`;
                 else if (err.code === 'ECONNREFUSED') msg = `端口 ${config.port || 22} 连接被拒绝`;
-                else if (err.code === 'ETIMEDOUT') msg = `连接超时，请检查网络或防火墙设置`;
+                else if (err.code === 'ETIMEDOUT') msg = 'CONNECT_TIMEOUT';
                 if (currentSessionId) {
                     updateServerUserSession(currentSessionId, {
                         status: 'aborted', error: msg,
@@ -1651,7 +1709,7 @@ export function connectSsh(config) {
                 resolved = true;
                 emitConnectionState('disconnected', null, myGen);
                 if (myGen === connectionGeneration) currentServerName = null;
-                reject(new Error('连接超时，请检查网络或防火墙设置'));
+                reject(new Error('CONNECT_TIMEOUT'));
             }
         });
 
@@ -1669,7 +1727,9 @@ export function connectSsh(config) {
                     sshClient._sock?.setKeepAlive?.(true, 10000);
                 } catch (_) {}
                 emitConnectionState('connected', currentServerName, myGen);
+                sshReconnectAttempt = 0;
                 sendConnectStep('auth', config.host);
+                if (options.auto) notifyReconnected();
 
                 if (currentSessionId) {
                     updateServerUserSession(currentSessionId, { status: 'connected' }).catch(() => {});
@@ -1757,11 +1817,16 @@ export function connectSsh(config) {
                 notifyAgentMode('disconnected');
 
                 // 只在之前确实连接着的时候推一次（避免握手失败/主动 end 时误推）
+                const willReconnect = wasConnected && !sshUserDisconnect && myGen === connectionGeneration;
                 if (wasConnected) {
                     notifyDisconnected(
                         'ssh-close',
-                        hadError ? '网络异常' : '连接关闭'
+                        hadError ? '网络异常' : '连接关闭',
+                        { autoReconnect: willReconnect }
                     );
+                }
+                if (willReconnect) {
+                    scheduleSshReconnect();
                 }
 
                 console.log('SSH 连接关闭, hadError:', hadError);
@@ -1821,7 +1886,7 @@ export function connectSsh(config) {
                     isConnected = false;
                     emitConnectionState('disconnected', null, myGen);
                     if (myGen === connectionGeneration) currentServerName = null;
-                    reject(new Error('SSH 握手超时 (10秒)'));
+                    reject(new Error('HANDSHAKE_TIMEOUT'));
                 }
             }, 10000);
 

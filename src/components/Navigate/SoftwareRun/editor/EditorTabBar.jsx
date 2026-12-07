@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/EditorTabBar.jsx
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { ArrowRightIcon, SoftwareCommandIcon, SoftwareFlowIcon } from '../../../icons/Navigate';
 
@@ -35,6 +36,7 @@ export default function EditorTabBar({
     onToggleBarMaximize,
     onOpenSegment,
 }) {
+    const { t } = useTranslation();
     const [hover, setHover] = useState(null);
     const hideTimerRef = useRef(null);
 
@@ -100,7 +102,7 @@ export default function EditorTabBar({
             onDoubleClick={handleBarDoubleClick}
         >
             <div className="px-3 flex items-center gap-2 flex-shrink-0 select-none">
-                <span className="text-[12px] font-semibold text-[#333]">编辑器</span>
+                <span className="text-[12px] font-semibold text-[#333]">{t('editorChrome.editor')}</span>
             </div>
 
             <div className="flex-1 flex items-end overflow-x-auto h-full pl-2 pr-2
@@ -123,7 +125,7 @@ export default function EditorTabBar({
                                     : 'text-[#555] hover:bg-[#dcdcdc]'
                                 }`}
                         >
-                            <span className="flex-shrink-0 flex items-center gap-[1px]" title={tab.nodeId ? '内部节点' : undefined}>
+                            <span className="flex-shrink-0 flex items-center gap-[1px]" title={tab.nodeId ? t('editorChrome.internalNode') : undefined}>
                                 {tab.nodeId && <ArrowRightIcon className="w-2.5 h-2.5" />}
                                 {tab.kind === 'flow'
                                     ? <SoftwareFlowIcon className="w-3 h-3" />
@@ -138,7 +140,7 @@ export default function EditorTabBar({
                             {tab.dirty && (
                                 <span
                                     className="flex-shrink-0 w-[13px] h-[13px] rounded-full bg-[#e5484d] text-black text-[9px] font-bold leading-none flex items-center justify-center"
-                                    title="本层有未保存的修改"
+                                    title={t('editorChrome.unsavedTab')}
                                 >
                                     !
                                 </span>
@@ -151,7 +153,7 @@ export default function EditorTabBar({
                                     onCloseTab?.(tab.id);
                                 }}
                                 className="ml-1 w-4 h-4 flex items-center justify-center rounded text-[10px] opacity-0 group-hover:opacity-100 hover:bg-red-500 hover:text-white transition-all"
-                                title="关闭"
+                                title={t('editorChrome.close')}
                             >
                                 ✕
                             </button>
@@ -162,12 +164,12 @@ export default function EditorTabBar({
 
             <div className="flex items-center gap-1 px-2 flex-shrink-0">
                 {onMinimize && (
-                    <button onClick={onMinimize} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#555]" title="最小化">
+                    <button onClick={onMinimize} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#555]" title={t('editorChrome.minimize')}>
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg>
                     </button>
                 )}
                 {onToggleMaximize && (
-                    <button onClick={onToggleMaximize} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#555]" title={maximized ? '还原' : '最大化'}>
+                    <button onClick={onToggleMaximize} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#555]" title={maximized ? t('editorChrome.restore') : t('editorChrome.maximize')}>
                         {maximized ? (
                             <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg>
                         ) : (
@@ -176,7 +178,7 @@ export default function EditorTabBar({
                     </button>
                 )}
                 {onCloseWindow && (
-                    <button onClick={onCloseWindow} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#555]" title="关闭全部标签">
+                    <button onClick={onCloseWindow} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#555]" title={t('editorChrome.closeAllTabs')}>
                         ✕
                     </button>
                 )}
@@ -211,7 +213,7 @@ export default function EditorTabBar({
                                         key={i}
                                         onClick={() => handleSegmentClick(seg.index)}
                                         className="flex items-center gap-1.5 px-1.5 py-1 rounded text-[12px] text-[#333] font-mono text-left hover:bg-[#eef4fb] hover:text-[#4a90d9] transition-colors"
-                                        title={`打开「${seg.name}」`}
+                                        title={t('editorChrome.openSegment', { name: seg.name })}
                                     >
                                         <span className="flex-shrink-0 flex items-center gap-[1px]">
                                             {seg.nodeId && <ArrowRightIcon className="w-2.5 h-2.5" />}

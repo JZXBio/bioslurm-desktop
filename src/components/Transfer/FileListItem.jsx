@@ -1,5 +1,6 @@
 // src/components/Transfer/FileListItem.jsx
 import { memo, useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { getFileIcon } from '../icons/FileTypes';
 
 function formatSize(bytes) {
@@ -42,6 +43,7 @@ function FileListItem({
     showSize = true,
     showTime = true,
 }) {
+    const { t } = useTranslation();
     const IconComponent = getFileIcon(file);
 
     const size = file.isDirectory ? '' : formatSize(file.size);
@@ -76,9 +78,9 @@ function FileListItem({
     }, [isEditing, file.name]);
 
     const validate = (name) => {
-        if (!name || !name.trim()) return '名称不能为空';
-        if (name.includes('/')) return '名称不能包含 "/"';
-        if (name.includes('\\')) return '名称不能包含 "\\"';
+        if (!name || !name.trim()) return t('transferChrome.nameRequired');
+        if (name.includes('/')) return t('transferChrome.noSlash');
+        if (name.includes('\\')) return t('transferChrome.noBackslash');
         return '';
     };
 
@@ -192,7 +194,7 @@ function FileListItem({
                         onToggleSelect?.(file.id);
                     }}
                     className="w-3.5 h-3.5 accent-[#4a90d9] cursor-pointer [color-scheme:dark]"
-                    title="勾选以选中"
+                    title={t('transferChrome.selectCheckbox')}
                 />
             </span>
 

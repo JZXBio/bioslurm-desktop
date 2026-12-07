@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/FlowEditor/FlowMetaPanel.jsx
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import SectionBox from '../CommandEditor/components/SectionBox';
 import ListEditor from '../CommandEditor/components/ListEditor';
 import PlaceholderList from '../CommandEditor/components/ParamVarList/PlaceholderList';
@@ -33,6 +34,7 @@ export default function FlowMetaPanel({
     onListUpdate,
     width = 260,
 }) {
+    const { t } = useTranslation();
     const panelRef = useRef(null);
     const [panelH, setPanelH] = useState(0);
     const [phH, setPhH] = useState(210);
@@ -98,7 +100,7 @@ export default function FlowMetaPanel({
         <div
             onMouseDown={startDrag(which)}
             className="h-[6px] flex-shrink-0 cursor-row-resize group relative select-none"
-            title="拖动调整上下两块的高度"
+            title={t('flowPaletteMeta.heightHint')}
         >
             <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-px bg-[#e5e5e5] group-hover:bg-[#4a90d9]" />
         </div>
@@ -112,10 +114,10 @@ export default function FlowMetaPanel({
         >
             <div style={{ height: effPhH }} className="flex-shrink-0 min-h-0 px-2 pt-2 flex flex-col">
                 <SectionBox
-                    title="占位符"
+                    title={t('flowPaletteMeta.placeholders')}
                     count={placeholders.length}
                     onAdd={onAddPlaceholder}
-                    addTitle="添加占位符"
+                    addTitle={t('flowPaletteMeta.addPlaceholder')}
                     className="flex-1 min-h-0"
                 >
                     <PlaceholderList
@@ -135,17 +137,17 @@ export default function FlowMetaPanel({
 
             <div style={{ height: effInputH }} className="flex-shrink-0 min-h-0 px-2 pt-1 flex flex-col">
                 <SectionBox
-                    title="输入列表"
+                    title={t('flowPaletteMeta.inputList')}
                     count={inputList.length}
                     onAdd={() => onListAdd?.('inputList', { type: 'literal', value: '' })}
-                    addTitle="添加输入"
+                    addTitle={t('flowPaletteMeta.addInput')}
                     badge={(
                         <button
                             onClick={() => onAddInputNode?.()}
                             className="flex items-center gap-0.5 rounded px-1 text-[10px] text-[#4a90d9] hover:bg-[#e8f0fe] transition-colors whitespace-nowrap"
-                            title="在画布上添加一个组件；列表为空时同时补一条输入列表条目"
+                            title={t('flowPaletteMeta.addInputHint')}
                         >
-                            画布组件 ＋
+                            {t('flowPaletteMeta.canvasComponent')}
                         </button>
                     )}
                     className="flex-1 min-h-0"
@@ -174,17 +176,17 @@ export default function FlowMetaPanel({
 
             <div className="flex-1 min-h-0 px-2 pt-1 pb-2 flex flex-col">
                 <SectionBox
-                    title="输出列表"
+                    title={t('flowPaletteMeta.outputList')}
                     count={outputList.length}
                     onAdd={() => onListAdd?.('outputList', { type: 'literal', value: '' })}
-                    addTitle="添加输出"
+                    addTitle={t('flowPaletteMeta.addOutput')}
                     badge={(
                         <button
                             onClick={() => onAddOutputNode?.()}
                             className="flex items-center gap-0.5 rounded px-1 text-[10px] text-[#4a90d9] hover:bg-[#e8f0fe] transition-colors whitespace-nowrap"
-                            title="在画布上添加一个组件；列表为空时同时补一条输出列表条目"
+                            title={t('flowPaletteMeta.addOutputHint')}
                         >
-                            画布组件 ＋
+                            {t('flowPaletteMeta.canvasComponent')}
                         </button>
                     )}
                     className="flex-1 min-h-0"

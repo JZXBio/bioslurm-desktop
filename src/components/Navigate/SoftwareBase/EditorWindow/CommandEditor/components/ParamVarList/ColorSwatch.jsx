@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ParamVarList/ColorSwatch.jsx
 import { useRef, memo } from 'react';
+import i18n from '../../../../../../../i18n';
 
 const DOUBLE_CLICK_MS = 260;
 
@@ -28,7 +29,7 @@ const ColorSwatch = memo(function ColorSwatch({
             type="button"
             data-color-swatch="true"
             onPointerDown={handlePointerDown}
-            title="单击随机换色，双击打开调色板"
+            title={i18n.t('paramVarList.randomColor')}
             style={{
                 flexShrink: 0,
                 width: 16,

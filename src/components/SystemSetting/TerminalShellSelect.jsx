@@ -1,5 +1,6 @@
 // src/components/SystemSetting/TerminalShellSelect.jsx
 import { useEffect, useState, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 
 function guessType(p) {
     if (!p) return '';
@@ -20,6 +21,7 @@ const C = {
 };
 
 function TerminalShellSelect() {
+    const { t } = useTranslation();
     const [setting, setSetting] = useState({
         mode: 'auto',
         forcePath: '',
@@ -53,10 +55,10 @@ function TerminalShellSelect() {
             if (res?.success) {
                 setSetting(next);
             } else {
-                setError(res?.error || '保存失败');
+                setError(res?.error || t('settingsSubpages.shell.saveFailed'));
             }
         } catch (e) {
-            setError(e.message || '保存失败');
+            setError(e.message || t('settingsSubpages.shell.saveFailed'));
         } finally {
             setSaving(false);
         }
@@ -70,16 +72,16 @@ function TerminalShellSelect() {
                 setDetected({ shell: d.shell || '', source: d.source || '' });
             }
         } catch (e) {
-            setError(e.message || '检测失败');
+            setError(e.message || t('settingsSubpages.shell.detectFailed'));
         } finally {
             setDetecting(false);
         }
     }, []);
 
     const sourceLabel = {
-        passwd: '系统默认',
-        'bashrc-exec': '.bashrc 中的 exec',
-        fallback: '回退',
+        passwd: t('settingsSubpages.shell.sources.passwd'),
+        'bashrc-exec': t('settingsSubpages.shell.sources.bashrc-exec'),
+        fallback: t('settingsSubpages.shell.sources.fallback'),
     }[detected.source] || '';
 
     const isCustomActive =
@@ -103,15 +105,15 @@ function TerminalShellSelect() {
                 />
                 <div className="flex-1 min-w-0">
                     <div style={{ color: C.text, fontWeight: 500 }}>
-                        自动检测（推荐）
+                        {t('settingsSubpages.shell.auto')}
                     </div>
                     {detected.shell && (
                         <div
                             className="mt-1 break-all"
                             style={{ fontSize: 12, color: C.textDim }}
                         >
-                            当前：{detected.shell}
-                            {sourceLabel && `（${sourceLabel}）`}
+                            {t('settingsSubpages.shell.current', { shell: detected.shell })}
+                            {sourceLabel && t('settingsSubpages.shell.source', { source: sourceLabel })}
                             <button
                                 type="button"
                                 onClick={redetect}
@@ -119,7 +121,7 @@ function TerminalShellSelect() {
                                 className="ml-2 hover:underline disabled:opacity-50"
                                 style={{ color: C.accent }}
                             >
-                                {detecting ? '检测中...' : '重新检测'}
+                                {detecting ? t('settingsSubpages.shell.detecting') : t('settingsSubpages.shell.redetect')}
                             </button>
                         </div>
                     )}
@@ -137,7 +139,7 @@ function TerminalShellSelect() {
                     disabled={saving}
                     style={{ accentColor: C.accent }}
                 />
-                <span style={{ color: C.text }}>强制 bash（/bin/bash）</span>
+                <span style={{ color: C.text }}>{t('settingsSubpages.shell.forceBash')}</span>
             </label>
 
             {/* 强制 zsh */}
@@ -151,7 +153,7 @@ function TerminalShellSelect() {
                     disabled={saving}
                     style={{ accentColor: C.accent }}
                 />
-                <span style={{ color: C.text }}>强制 zsh（/bin/zsh）</span>
+                <span style={{ color: C.text }}>{t('settingsSubpages.shell.forceZsh')}</span>
             </label>
 
             {/* 自定义 */}
@@ -162,20 +164,20 @@ function TerminalShellSelect() {
                     onChange={() => {
                         const p = (customPath || '').trim();
                         if (!p) {
-                            setError('请先填写自定义路径');
+                            setError(t('settingsSubpages.shell.pathRequired'));
                             return;
                         }
                         if (!p.startsWith('/')) {
-                            setError('必须是绝对路径');
+                            setError(t('settingsSubpages.shell.absolute'));
                             return;
                         }
                         if (/\s/.test(p)) {
-                            setError('路径不能含空格');
+                            setError(t('settingsSubpages.shell.noSpaces'));
                             return;
                         }
                         const type = guessType(p);
                         if (!type) {
-                            setError('仅支持 bash 或 zsh 路径');
+                            setError(t('settingsSubpages.shell.onlyBashZsh'));
                             return;
                         }
                         setError('');
@@ -190,7 +192,7 @@ function TerminalShellSelect() {
                     style={{ accentColor: C.accent }}
                 />
                 <div className="flex-1 min-w-0">
-                    <div style={{ color: C.text, fontWeight: 500 }}>自定义路径</div>
+                    <div style={{ color: C.text, fontWeight: 500 }}>{t('settingsSubpages.shell.custom')}</div>
                     <div
                         style={{
                             fontSize: 11,
@@ -198,7 +200,7 @@ function TerminalShellSelect() {
                             marginTop: 1,
                         }}
                     >
-                        仅支持 bash / zsh 的可执行路径
+                        {t('settingsSubpages.shell.customHint')}
                     </div>
                     <input
                         type="text"
@@ -213,16 +215,16 @@ function TerminalShellSelect() {
                             const p = (customPath || '').trim();
                             if (!p) return;
                             if (!p.startsWith('/')) {
-                                setError('必须是绝对路径');
+                                setError(t('settingsSubpages.shell.absolute'));
                                 return;
                             }
                             if (/\s/.test(p)) {
-                                setError('路径不能含空格');
+                                setError(t('settingsSubpages.shell.noSpaces'));
                                 return;
                             }
                             const type = guessType(p);
                             if (!type) {
-                                setError('仅支持 bash 或 zsh 路径');
+                                setError(t('settingsSubpages.shell.onlyBashZsh'));
                                 return;
                             }
                             setError('');
@@ -249,11 +251,10 @@ function TerminalShellSelect() {
                 <div style={{ fontSize: 12, color: C.error }}>{error}</div>
             )}
             {saving && (
-                <div style={{ fontSize: 12, color: C.textDim }}>保存中...</div>
+                <div style={{ fontSize: 12, color: C.textDim }}>{t('settingsSubpages.shell.saving')}</div>
             )}
             <div style={{ fontSize: 12, color: C.textFaint, paddingTop: 4 }}>
-                修改后，<span style={{ color: C.accent }}>新打开的终端</span>生效；
-                已打开的终端不受影响。
+                {t('settingsSubpages.shell.footerPrefix')}<span style={{ color: C.accent }}>{t('settingsSubpages.shell.newTerminals')}</span>{t('settingsSubpages.shell.footerSuffix')}
             </div>
         </div>
     );

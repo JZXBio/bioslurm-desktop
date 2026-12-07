@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 // src/components/Navigate/SoftwareInterface/components/HelpWindow.jsx
 import { createPortal } from 'react-dom';
 import { formatDateTime } from '../../SoftwareBase/utils/time';
@@ -24,6 +25,7 @@ export default function HelpWindow({
     setHelpMenu,
     stripAnsi,
 }) {
+    const { t } = useTranslation();
     if (!helpModal || !root) return null;
     return createPortal(
         <div
@@ -45,7 +47,7 @@ export default function HelpWindow({
                     className="px-4 py-2.5 border-b border-[#e0e0e0] flex items-center gap-3 cursor-move select-none shrink-0"
                     onMouseDown={helpWin.maximized ? undefined : startHelpDrag}
                 >
-                    <span className="text-[14px] font-semibold text-[#333]">{helpModal.name} · 帮助</span>
+                    <span className="text-[14px] font-semibold text-[#333]">{helpModal.name} · {t('softwareInterfaceList.helpTitle')}</span>
                     {helpModal.version && <span className="text-[11px] text-[#999]">v{String(helpModal.version).replace(/^v/i, '')}</span>}
                     <span className="text-[11px] text-[#888] font-mono">{helpModal.command}</span>
                     <div className="ml-auto flex items-center gap-1" onMouseDown={(e) => e.stopPropagation()}>
@@ -53,7 +55,7 @@ export default function HelpWindow({
                             type="button"
                             onClick={() => setHelpWin((prev) => ({ ...prev, maximized: !prev.maximized }))}
                             className="w-5 h-5 text-[#888] hover:text-[#333]"
-                            title={helpWin.maximized ? '还原' : '最大化'}
+                            title={helpWin.maximized ? t('softwareInterfaceList.restore') : t('softwareInterfaceList.maximize')}
                         >{helpWin.maximized ? '❐' : '□'}</button>
                         <button type="button" onClick={() => setHelpModal(null)} className="w-5 h-5 text-[#888] hover:text-[#333]">✕</button>
                     </div>
@@ -66,7 +68,7 @@ export default function HelpWindow({
                                 type="button"
                                 onClick={() => switchHelpCommand(command)}
                                 className={`px-2 py-0.5 rounded border text-[11px] font-mono ${helpModal.command === command ? 'bg-[#e5f0fa] border-[#4a90d9] text-[#2f6fae]' : 'bg-white border-[#d8d8d8] text-[#666] hover:border-[#4a90d9] hover:text-[#4a90d9]'}`}
-                            >{command}{helpRefreshing[command] ? ' 检测中...' : ''}</button>
+                            >{command}{helpRefreshing[command] ? ` ${t('softwareInterfaceList.fetchingHelp')}` : ''}</button>
                         ))}
                     </div>
                 )}
@@ -87,7 +89,7 @@ export default function HelpWindow({
                                 title={heading.text}
                             >{heading.text}</button>
                         )) : (
-                            <div className="px-2 py-1 text-[11px] text-[#aaa]">无小标题</div>
+                            <div className="px-2 py-1 text-[11px] text-[#aaa]">{t('softwareInterfaceList.noSubtitle')}</div>
                         )}
                         <button
                             type="button"
@@ -109,7 +111,7 @@ export default function HelpWindow({
                             });
                         }}
                     >
-                    {helpModal.loading && <div className="text-[12px] text-[#888]">正在获取帮助...</div>}
+                    {helpModal.loading && <div className="text-[12px] text-[#888]">{t('softwareInterfaceList.fetchingHelp')}</div>}
                     {!helpModal.loading && helpModal.error && (
                         <div className="text-[12px] text-[#b03030] mb-2">{helpModal.error}</div>
                     )}
@@ -157,7 +159,7 @@ export default function HelpWindow({
                         );
                     })()}
                     {!helpModal.loading && !helpModal.output && !helpModal.error && (
-                        <div className="text-[12px] text-[#888]">没有帮助输出</div>
+                        <div className="text-[12px] text-[#888]">{t('softwareInterfaceList.noHelpOutput')}</div>
                     )}
                 </div>
                 </div>
@@ -168,18 +170,18 @@ export default function HelpWindow({
                             onClick={refreshAllHelp}
                             disabled={Object.keys(helpRefreshing).length > 0}
                             className="px-2 py-1 text-[11px] rounded border border-[#4a90d9] text-[#4a90d9] bg-white hover:bg-[#eef5ff] disabled:opacity-50"
-                        >重新检测</button>
+                        >{t('softwareInterfaceList.redetect')}</button>
                         <span className="text-[10px] text-[#999] truncate">
-                            上次更新：{helpModal.updatedAt ? formatDateTime(helpModal.updatedAt) : '未知'}
+                            {t('softwareInterfaceList.lastUpdated')}{helpModal.updatedAt ? formatDateTime(helpModal.updatedAt) : t('softwareInterfaceList.unknownTime')}
                         </span>
                     </div>
-                    <button type="button" onClick={() => setHelpModal(null)} className="px-4 py-1.5 text-[12px] border border-[#c8c8c8] rounded bg-white shrink-0">关闭</button>
+                    <button type="button" onClick={() => setHelpModal(null)} className="px-4 py-1.5 text-[12px] border border-[#c8c8c8] rounded bg-white shrink-0">{t('softwareInterfaceList.close')}</button>
                 </div>
                 {!helpWin.maximized && (
                     <div
                         onMouseDown={startHelpResize}
                         className="absolute right-0 bottom-0 w-4 h-4 cursor-nwse-resize"
-                        title="调整大小"
+                        title={t('softwareInterfaceList.resize')}
                     >
                         <div className="absolute right-1 bottom-1 w-2 h-2 border-r border-b border-[#999]" />
                     </div>

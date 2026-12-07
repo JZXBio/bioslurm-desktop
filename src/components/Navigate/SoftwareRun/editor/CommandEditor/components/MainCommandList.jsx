@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/MainCommandList.jsx
 import { useState, useEffect, useRef } from 'react';
+import i18n from '../../../../../../i18n';
 import { createPortal } from 'react-dom';
 
 export default function MainCommandList({
@@ -85,7 +86,7 @@ export default function MainCommandList({
                 const inputCount = group.tags.filter(t => t.start >= 0).length;
                 const vr = group.tags[0]?.versionRequirement || {};
                 const versionValue = vr.mode === 'specific' ? (vr.value || '') : '';
-                const versionLabel = versionValue || '无限制';
+                const versionLabel = versionValue || i18n.t('commandEditorComponents.unlimitedVersion');
 
                 return (
                     <div
@@ -101,7 +102,7 @@ export default function MainCommandList({
                         }`}
                         title={
                             inputCount > 1
-                                ? `共 ${inputCount} 处相同主命令，hover 会高亮全部，删除会一起删掉`
+                                ? i18n.t('commandEditorComponents.sameCommands', { count: inputCount })
                                 : group.text
                         }
                     >
@@ -118,9 +119,9 @@ export default function MainCommandList({
                             type="button"
                             onClick={(e) => openVersionEditor(e, group)}
                             className="shrink-0 px-1 py-0 rounded border border-transparent bg-transparent text-[10px] leading-4 text-[#8a8a8a] hover:border-[#d8d8d8] hover:bg-[#fafafa] hover:text-[#4a90d9]"
-                            title="点击编辑版本要求；留空表示无限制"
+                            title={i18n.t('commandEditorComponents.versionEditTitle')}
                         >
-                            版本：{versionLabel}
+                            {i18n.t('commandEditorComponents.versionLabel')}{versionLabel}
                         </button>
 
                         {inputCount > 1 && (
@@ -132,7 +133,7 @@ export default function MainCommandList({
                         <button
                             onClick={() => onRemoveCommand?.(group.key)}
                             className="text-red-400 hover:text-red-600 shrink-0"
-                            title={`删除全部 ${group.tags.length} 处主命令标记`}
+                            title={i18n.t('commandEditorComponents.deleteAllMarks', { count: group.tags.length })}
                         >
                             ✕
                         </button>
@@ -167,7 +168,7 @@ export default function MainCommandList({
                                 }
                             }, 100);
                         }}
-                        placeholder="输入主命令名称（如 python）"
+                        placeholder={i18n.t('commandEditorComponents.mainCommandPlaceholder')}
                         className="flex-1 min-w-0 border-none outline-none bg-transparent text-[11px] font-mono text-[#333333]"
                         spellCheck={false}
                     />
@@ -176,7 +177,7 @@ export default function MainCommandList({
                         onClick={commit}
                         className="flex-shrink-0 px-1.5 py-0.5 rounded bg-[#4a90d9] hover:bg-[#3a7bc8] text-white text-[10px]"
                     >
-                        添加
+                        {i18n.t('commandEditorComponents.add')}
                     </button>
                     <button
                         onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
@@ -189,7 +190,7 @@ export default function MainCommandList({
             )}
 
             {!adding && mainCommands.length === 0 && (
-                <div className="text-[10px] text-gray-400 py-1 px-1">空</div>
+                <div className="text-[10px] text-gray-400 py-1 px-1">{i18n.t('commandEditorComponents.empty')}</div>
             )}
 
             {versionEditor && createPortal(
@@ -199,7 +200,7 @@ export default function MainCommandList({
                     style={{ left: versionEditor.left, top: versionEditor.top }}
                     onMouseDown={(e) => e.stopPropagation()}
                 >
-                    <div className="text-[11px] text-[#555] font-semibold mb-1">版本要求</div>
+                    <div className="text-[11px] text-[#555] font-semibold mb-1">{i18n.t('commandEditorComponents.versionReq')}</div>
                     <input
                         autoFocus
                         value={versionEditor.value}
@@ -208,16 +209,16 @@ export default function MainCommandList({
                             if (e.key === 'Enter') { e.preventDefault(); saveVersion(); }
                             if (e.key === 'Escape') { e.preventDefault(); setVersionEditor(null); }
                         }}
-                        placeholder="留空 = 无限制，如 >=1.10,<2 或 1.9.*"
+                        placeholder={i18n.t('commandEditorComponents.versionPlaceholder')}
                         className="w-full h-[24px] text-[11px] border border-[#d8d8d8] rounded px-1.5 font-mono focus:outline-none focus:border-[#4a90d9]"
                         spellCheck={false}
                     />
                     <div className="text-[10px] text-[#999] mt-1 leading-snug">
-                        留空表示无限制。可填写 conda 风格约束，例如 &gt;=1.10, &lt;2。
+                        {i18n.t('commandEditorComponents.versionHelp')}
                     </div>
                     <div className="flex justify-end gap-1 mt-1.5">
-                        <button type="button" className="px-2 py-0.5 text-[11px] border rounded" onClick={() => setVersionEditor(null)}>取消</button>
-                        <button type="button" className="px-2 py-0.5 text-[11px] text-white rounded bg-[#4a90d9]" onClick={saveVersion}>保存</button>
+                        <button type="button" className="px-2 py-0.5 text-[11px] border rounded" onClick={() => setVersionEditor(null)}>{i18n.t('commandEditorComponents.cancel')}</button>
+                        <button type="button" className="px-2 py-0.5 text-[11px] text-white rounded bg-[#4a90d9]" onClick={saveVersion}>{i18n.t('commandEditorComponents.save')}</button>
                     </div>
                 </div>,
                 document.body

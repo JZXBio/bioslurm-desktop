@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/index.jsx
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useSoftwareCommandStore from '../../../../../store/softwareCommandStore';
 import useQuickUseStore from '../../../../../store/quickUseStore';
@@ -95,6 +96,7 @@ export default function CommandEditor({
     onDirtyChange,
     onDraftChange,
 }) {
+    const { t } = useTranslation();
     const saveCommand = useSoftwareCommandStore(s => s.saveCommand);
     const deleteCommand = useSoftwareCommandStore(s => s.deleteCommand);
     const quickItems = useQuickUseStore(s => s.items);
@@ -420,7 +422,7 @@ export default function CommandEditor({
 
     const addPlaceholderAtCursor = useCallback((kind = 'free') => {
         if (!selection.selectionState?.active) {
-            setFormError('请先在命令输入区放置光标或选择位置');
+            setFormError(t('commandEditor.cursorFirst'));
             return false;
         }
         const mode = kind === 'extension' ? 'auto_match' : (kind === 'variable' ? 'pre_select' : 'free');
@@ -473,7 +475,7 @@ export default function CommandEditor({
 
     const insertResourceAtCursor = useCallback((tokenName) => {
         if (!selection.selectionState?.active) {
-            setFormError('请先在命令输入区放置光标或选择位置');
+            setFormError(t('commandEditor.cursorFirst'));
             return false;
         }
         const text = formData.raw_command || '';
@@ -593,16 +595,16 @@ export default function CommandEditor({
         const placeholderNames = new Set((formData.placeholders || []).map((p) => p.name));
         const tokens = trimmed.match(/\[([A-Za-z0-9_]+)\]/g) || [];
         if (tokens.some((token) => placeholderNames.has(token.slice(1, -1)))) {
-            setFormError('主命令不能包含占位符');
+            setFormError(t('commandEditor.noPlaceholderInMain'));
             return;
         }
         if (/\{\{(CPU|RAM|GPU)\}\}/.test(trimmed)) {
-            setFormError('主命令不能包含资源标签');
+            setFormError(t('commandEditor.noResourceTag'));
             return;
         }
         const exists = formData.tags.some(t => t.type === 'executor' && (t.text || '').trim() === trimmed);
         if (exists) {
-            setFormError(`"${trimmed}" 已存在`);
+            setFormError(t('commandEditor.nameExists', { name: trimmed }));
             return;
         }
 
@@ -635,7 +637,7 @@ export default function CommandEditor({
             key: quickKey,
             rootId: quickRootId,
             nodeId: quickNodeId,
-            name: formData.name || '未命名',
+            name: formData.name || t('commandEditor.untitled'),
             kind: 'command',
             category: formData.category || '',
             addedAt: Date.now(),
@@ -647,7 +649,7 @@ export default function CommandEditor({
         try {
             const snapshot = {
                 kind: 'command',
-                name: (formData.name || '').trim() || '未命名',
+                name: (formData.name || '').trim() || t('commandEditor.untitled'),
                 category: formData.category || '',
                 raw_command: formData.raw_command || '',
                 tags: formData.tags || [],
@@ -663,7 +665,7 @@ export default function CommandEditor({
             const res = await saveCommand({
                 id: undefined,
                 // 提取出来的是一条复制记录，名字带上“(复制)”
-                name: `${snapshot.name || '未命名'} (复制)`,
+                name: `${snapshot.name || t('commandEditor.untitled')}${t('commandEditor.copiedName')}`,
                 category: snapshot.category,
                 command_type: 'software',
                 content_json: snapshot,
@@ -673,21 +675,21 @@ export default function CommandEditor({
                 useSoftwareCommandStore.getState().fetchCommands?.();
                 addExtractedHistory({
                     id: res.id || res.record?.id,
-                    name: res.name || `${snapshot.name || '未命名'} (复制)`,
+                    name: res.name || `${snapshot.name || t('commandEditor.untitled')}${t('commandEditor.copiedName')}`,
                     kind: 'command',
                 });
-                setFormError('✅ 已提取为单独记录');
+                setFormError(t('commandEditor.extractedOk'));
             } else {
-                setFormError('提取失败: ' + (res?.error || '未知'));
+                setFormError(t('commandEditor.extractFailed', { error: res?.error || t('softwareCondaPython.unknown') }));
             }
         } catch (e) {
-            setFormError('提取异常: ' + e.message);
+            setFormError(t('commandEditor.extractError', { error: e.message }));
         }
     }, [formData, saveCommand]);
 
     const handleSave = useCallback(async () => {
         if (!formData.name.trim()) {
-            setFormError('名称不能为空');
+            setFormError(t('commandEditor.nameRequired'));
             return;
         }
 
@@ -766,15 +768,15 @@ export default function CommandEditor({
                 });
 
                 if (!res.success) {
-                    setFormError('保存失败: ' + (res.error || '未知'));
+                    setFormError(t('commandEditor.saveFailed', { error: res.error || t('softwareCondaPython.unknown') }));
                     return;
                 }
 
                 markClean();
-                setFormError('✅ 已保存');
+                setFormError(t('commandEditor.saved'));
                 onSaved?.({ id: rootFlowId, name: formData.name, content_json: newSnapshot });
             } catch (e) {
-                setFormError('保存异常: ' + e.message);
+                setFormError(t('commandEditor.saveError', { error: e.message }));
             }
             return;
         }
@@ -783,7 +785,7 @@ export default function CommandEditor({
             try {
                 const resA = await window.electronAPI.softwareCommandGet(rootFlowId);
                 if (!resA?.success || !resA.record) {
-                    setFormError('根流程已被删除，无法保存');
+                    setFormError(t('commandEditor.rootDeleted'));
                     return;
                 }
 
@@ -792,7 +794,7 @@ export default function CommandEditor({
                 const targetNode = findNodeById(aContent.nodes, nodeId);
 
                 if (!targetNode) {
-                    setFormError('该节点已被从流程中移除，无法保存');
+                    setFormError(t('commandEditor.nodeRemoved'));
                     return;
                 }
 
@@ -807,12 +809,12 @@ export default function CommandEditor({
                 });
 
                 if (!res?.success) {
-                    setFormError('保存失败: ' + (res?.error || '未知'));
+                    setFormError(t('commandEditor.saveFailed', { error: res?.error || t('softwareCondaPython.unknown') }));
                     return;
                 }
 
                 markClean();
-                setFormError('✅ 已保存');
+                setFormError(t('commandEditor.saved'));
                 onSaved?.({
                     id: rootFlowId,
                     name: formData.name,
@@ -820,14 +822,14 @@ export default function CommandEditor({
                     root_content_json: aContent,
                 });
             } catch (e) {
-                setFormError('保存异常: ' + e.message);
+                setFormError(t('commandEditor.saveError', { error: e.message }));
             }
             return;
         }
 
         const res = await mutations.saveCurrentCommand();
         if (res && !res.ok) {
-            setFormError(res.error || '保存失败');
+            setFormError(res.error || t('commandEditor.saveFailedShort'));
             return;
         }
         setFormError('');
@@ -849,8 +851,8 @@ export default function CommandEditor({
         }
 
         setFormError(dropped.length > 0
-            ? `✅ 已保存，自动清理了 ${dropped.length} 个未使用的占位符`
-            : '✅ 已保存');
+            ? t('commandEditor.autoCleaned', { count: dropped.length })
+            : t('commandEditor.saved'));
         markClean();
         onSaved?.({ id: newId, name: formData.name, content_json: newSnapshot });
     }, [mutations, formData, rootFlowId, nodeId, onSaved, setFormDataSafe, saveCommand, markClean]);
@@ -877,7 +879,7 @@ export default function CommandEditor({
         if (!canDelete) return;
         setPendingDeleteInEditor({
             id: formData.id,
-            name: formData.name || '未命名',
+            name: formData.name || t('commandEditor.untitled'),
             isInside: !!(rootFlowId && nodeId),
         });
     }, [rootFlowId, nodeId, formData.id, formData.name]);
@@ -931,13 +933,13 @@ export default function CommandEditor({
                             className="invisible absolute px-2 py-0.5 text-sm font-semibold whitespace-pre pointer-events-none"
                             style={{ fontFamily: 'inherit' }}
                         >
-                            {formData.name || '新命令脚本（必填）'}
+                            {formData.name || t('commandEditor.newCommandRequired')}
                         </span>
 
                         <div className="flex-shrink-0 flex items-center relative">
                             <input
                                 type="text"
-                                placeholder="新命令脚本（必填）"
+                                placeholder={t('commandEditor.newCommandRequired')}
                                 value={formData.name}
                                 onChange={(e) => {
                                     const val = e.target.value || '';
@@ -956,7 +958,7 @@ export default function CommandEditor({
                         <div className="flex-shrink-0 flex items-center w-[120px] ml-2">
                             <input
                                 type="text"
-                                placeholder="添加分类..."
+                                placeholder={t('commandEditor.addCategory')}
                                 value={formData.category}
                                 onChange={(e) => setFormDataSafe(prev => ({ ...prev, category: e.target.value }))}
                                 className="w-full bg-transparent hover:bg-white/50 focus:bg-white border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] rounded px-2 py-0.5 text-xs text-[#666] focus:outline-none transition-colors"
@@ -1009,9 +1011,9 @@ export default function CommandEditor({
                                             ${revealAll
                                                 ? 'bg-[#4a90d9] border-[#4a90d9] text-white'
                                                 : 'bg-white border-[#c8c8c8] text-[#555555] hover:bg-[#f0f0f0]'}`}
-                                        title="按住显示所有占位符属性"
+                                        title={t('commandEditor.placeholderAttrs')}
                                     >
-                                        👁 占位符
+                                        {t('commandEditor.placeholderEye')}
                                     </button>
                                 )}
                             </div>
@@ -1045,12 +1047,12 @@ export default function CommandEditor({
                         {/* 列 1 */}
                         <div className={`flex flex-col min-w-0 ${colWidths.col1 === null ? 'flex-1' : ''}`} style={{ width: colWidths.col1 !== null ? colWidths.col1 : undefined }} data-col-key="col1">
                             <div className="flex-[1] min-h-0 flex flex-col border-b border-[#c8c8c8]">
-                                <SectionBox title="主命令" count={mainCommands.length} onAdd={() => setMainAddOpen(true)} addTitle="添加主命令" className="flex-1 min-h-0 px-2 pt-2">
+                                <SectionBox title={t('commandEditor.mainCommand')} count={mainCommands.length} onAdd={() => setMainAddOpen(true)} addTitle={t('commandEditor.addMainCommand')} className="flex-1 min-h-0 px-2 pt-2">
                                     <MainCommandList mainCommands={mainCommands} hoveredTagId={hoveredTagId} setHoveredTagId={setHoveredTagId} onRemoveCommand={removeExecutorByKey} onAddCustom={handleAddExecutorByText} onUpdateVersionCommand={(group, next) => group.tags.forEach(t => ops.updateVersionRequirement(t.id, next))} adding={mainAddOpen} onAddingChange={setMainAddOpen} />
                                 </SectionBox>
                             </div>
                             <div className="flex-[1] min-h-0 flex flex-col">
-                                <SectionBox title="附属脚本" count={formData.scripts.length} onAdd={mutations.addScript} addTitle="添加脚本" className="flex-1 min-h-0 px-2 pt-2">
+                                <SectionBox title={t('commandEditor.subScripts')} count={formData.scripts.length} onAdd={mutations.addScript} addTitle={t('commandEditor.addScript')} className="flex-1 min-h-0 px-2 pt-2">
                                     <ScriptListEditor scripts={formData.scripts} onAdd={mutations.addScript} onUpdate={mutations.updateScript} onRemove={mutations.removeScript} />
                                 </SectionBox>
                             </div>
@@ -1060,7 +1062,7 @@ export default function CommandEditor({
 
                         {/* 列 2 */}
                         <div className={`flex flex-col min-w-0 ${colWidths.col2 === null ? 'flex-1' : ''}`} style={{ width: colWidths.col2 !== null ? colWidths.col2 : undefined }} data-col-key="col2">
-                            <SectionBox title="占位符" count={(formData.placeholders || []).length} onAdd={mutations.addPlaceholder} addTitle="添加占位符" className="flex-1 min-h-0 px-2 pt-2">
+                            <SectionBox title={t('commandEditor.placeholders')} count={(formData.placeholders || []).length} onAdd={mutations.addPlaceholder} addTitle={t('commandEditor.addPlaceholder')} className="flex-1 min-h-0 px-2 pt-2">
                                 <div className="h-full overflow-y-auto pr-1 thin-scrollbar">
                                     <PlaceholderList
                                         placeholders={sortedPlaceholders}
@@ -1081,10 +1083,10 @@ export default function CommandEditor({
                         {/* 列 3：输入列表 */}
                         <div className={`flex flex-col min-w-0 ${colWidths.col4 === null ? 'flex-1' : ''}`} style={{ width: colWidths.col4 !== null ? colWidths.col4 : undefined }} data-col-key="col4">
                             <SectionBox
-                                title="输入列表"
+                                title={t('commandEditor.inputList')}
                                 count={(formData.inputList || []).length}
                                 onAdd={() => mutations.addListItem('inputList', { type: 'literal', value: '' })}
-                                addTitle="添加输入"
+                                addTitle={t('commandEditor.addInput')}
                                 className="flex-1 min-h-0 px-2 pt-2"
                                 badge={
                                     missingInputPlaceholders.length > 0
@@ -1102,7 +1104,7 @@ export default function CommandEditor({
 
                         {/* 列 5 */}
                         <div className={`flex flex-col min-w-0 ${colWidths.col5 === null ? 'flex-1' : ''}`} style={{ width: colWidths.col5 !== null ? colWidths.col5 : undefined }} data-col-key="col5">
-                            <SectionBox title="输出列表" count={(formData.outputList || []).length} onAdd={() => mutations.addListItem('outputList', { type: 'literal', value: '' })} addTitle="添加输出" className="flex-1 min-h-0 px-2 pt-2">
+                            <SectionBox title={t('commandEditor.outputList')} count={(formData.outputList || []).length} onAdd={() => mutations.addListItem('outputList', { type: 'literal', value: '' })} addTitle={t('commandEditor.addOutput')} className="flex-1 min-h-0 px-2 pt-2">
                                 <div className="h-full overflow-y-auto pr-1 thin-scrollbar">
                                     <ListEditor listKey="outputList" list={formData.outputList || []} placeholders={formData.placeholders || []} onAdd={mutations.addListItem} onRemove={mutations.removeListItem} onUpdate={mutations.updateListItem} onPlaceholderValueChange={handlePlaceholderValueChange} onPlaceholderChoicesChange={mutations.updatePlaceholderChoices} onPlaceholderDisplayChange={mutations.updatePlaceholderDisplay} onPlaceholderModeChange={mutations.updatePlaceholderMode} onPlaceholderColorChange={mutations.setPlaceholderColor} onRemovePlaceholder={mutations.removePlaceholderCascade} />
                                 </div>
@@ -1119,25 +1121,25 @@ export default function CommandEditor({
                                 onClick={handleDeleteInEditor}
                                 className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] text-[#333] rounded hover:bg-[#f0f0f0] transition-colors"
                             >
-                                删除
+                                {t('commandEditor.delete')}
                             </button>
                         ) : nodeId ? (
                             <button
                                 type="button"
-                                title="内部节点不能在自己的编辑页删除：请到父流程画布上右键删除（或选中后按 Delete）"
+                                title={t('commandEditor.internalDeleteTitle')}
                                 className="px-4 py-1.5 text-sm bg-[#eeeeee] border border-[#d8d8d8] text-[#9a9a9a] rounded cursor-not-allowed"
                                 onClick={(e) => e.preventDefault()}
                             >
-                                删除
+                                {t('commandEditor.delete')}
                             </button>
                         ) : null}
                         <button
                             onClick={handleExtractRecord}
                             className="px-3 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0] inline-flex items-center gap-1.5"
-                            title="以当前命令内容新建一条独立记录"
+                            title={t('commandEditor.extractTitle')}
                         >
                             <ExtractRecordIcon className="w-3.5 h-3.5" />
-                            提取为单独记录
+                            {t('commandEditor.extractRecord')}
                         </button>
                         <button
                             onClick={handleAddToQuickUse}
@@ -1149,17 +1151,17 @@ export default function CommandEditor({
                                         ? 'bg-[#f5f5f5] border-[#d8d8d8] text-[#bbb] cursor-not-allowed'
                                         : 'bg-white border-[#c8c8c8] text-[#333] hover:bg-[#f0f0f0]')
                             }`}
-                            title={!quickRootId ? '请先保存记录后再加入素材库' : (inQuickUse ? '从素材库 · 快速使用中移除' : '加入到素材库 · 快速使用')}
+                            title={!quickRootId ? t('commandEditor.quickSaveFirst') : (inQuickUse ? t('commandEditor.quickRemove') : t('commandEditor.quickAdd'))}
                         >
                             <span className={inQuickUse ? 'text-[#e8a33d]' : 'text-[#bbbbbb]'} style={{ fontSize: 13 }}>
                                 {inQuickUse ? '★' : '☆'}
                             </span>
-                            {inQuickUse ? '已加入素材库' : '加入到素材库'}
+                            {inQuickUse ? t('commandEditor.addedToLibrary') : t('commandEditor.addToLibrary')}
                         </button>
                     </div>
 
                     <div className="flex gap-2">
-                        <button onClick={onClose} className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0]">关闭</button>
+                        <button onClick={onClose} className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0]">{t('commandEditor.close')}</button>
                         <button
                             onClick={handleSave}
                             disabled={!formData.name.trim()}
@@ -1168,9 +1170,9 @@ export default function CommandEditor({
                                     ? 'bg-[#c8c8c8] text-[#888888] cursor-not-allowed'
                                     : 'bg-[#4a90d9] text-white hover:bg-[#3a7bc8]'
                             }`}
-                            title={!formData.name.trim() ? '请先填写命令名称' : '保存'}
+                            title={!formData.name.trim() ? t('commandEditor.nameFirst') : t('commandEditor.save')}
                         >
-                            保存
+                            {t('commandEditor.save')}
                         </button>
                     </div>
                 </div>
@@ -1202,14 +1204,11 @@ export default function CommandEditor({
 
             {pendingDeleteInEditor && (
                 <ConfirmDialog
-                    title={pendingDeleteInEditor.isInside ? '从流程中移除节点' : '删除命令'}
+                    title={pendingDeleteInEditor.isInside ? t('commandEditor.removeFromFlow') : t('commandEditor.deleteCommand')}
                     message={
                         pendingDeleteInEditor.isInside
-                            ? `确定要从父流程中移除节点 "${pendingDeleteInEditor.name}" 吗？\n\n` +
-                              `该节点及其所有子节点会从父流程画布上移除，` +
-                              `相关连线也会一并清除。\n\n` +
-                              `（如果该节点曾作为独立命令保存，独立记录不会被删除）`
-                            : `确定要删除 "${pendingDeleteInEditor.name}" 吗？\n\n此操作不可恢复。`
+                            ? t('commandEditor.removeNodeMessage', { name: pendingDeleteInEditor.name })
+                            : t('commandEditor.deleteCommandMessage', { name: pendingDeleteInEditor.name })
                     }
                     onConfirm={handleConfirmDeleteInEditor}
                     onCancel={handleCancelDeleteInEditor}
@@ -1223,7 +1222,7 @@ export default function CommandEditor({
                     onMouseDown={(e) => e.stopPropagation()}
                 >
                     <div className="flex justify-end mb-1">
-                        <button type="button" className="text-[11px] text-[#999]" onClick={() => setListPhPopover(null)}>关闭</button>
+                        <button type="button" className="text-[11px] text-[#999]" onClick={() => setListPhPopover(null)}>{t('commandEditor.close')}</button>
                     </div>
                     <PlaceholderRow
                         item={listPhPopover.ph}
@@ -1243,6 +1242,7 @@ export default function CommandEditor({
 }
 
 function UnusedPlaceholderBadge({ placeholders }) {
+    const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     const timerRef = useRef(null);
     const rootRef = useRef(null);
@@ -1277,7 +1277,7 @@ function UnusedPlaceholderBadge({ placeholders }) {
         >
             <span
                 className="inline-flex items-center justify-center cursor-help select-none"
-                aria-label="有自由字符串缺少输入声明"
+                aria-label={t('commandEditor.freeStringMissing')}
             >
                 <WarningIcon className="w-3.5 h-3.5" />
             </span>
@@ -1291,7 +1291,7 @@ function UnusedPlaceholderBadge({ placeholders }) {
                                     shadow-2xl px-3 py-2 text-[11px] text-[#333333]
                                     min-w-[200px] max-w-[300px]">
                         <div className="text-[#B8860B] font-medium mb-1.5">
-                            {placeholders.length} 个自由字符串缺少输入声明
+                            {t('commandEditor.freeStringCount', { count: placeholders.length })}
                         </div>
                         <div className="flex flex-col gap-1">
                             {placeholders.map(p => {
@@ -1314,7 +1314,7 @@ function UnusedPlaceholderBadge({ placeholders }) {
                             })}
                         </div>
                         <div className="text-[10px] text-[#888888] mt-1.5 pt-1.5 border-t border-[#e0e0e0]">
-                            命令输入区使用了这些自由字符串，但输入列表中没有对应条目
+                            {t('commandEditor.freeStringHint')}
                         </div>
                     </div>
                 </div>,

@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/FileViewer/ContextMenu.jsx
 import { useRef, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 
 export function CopyToast({ message, type = 'success' }) {
     if (!message) return null;
@@ -17,6 +18,7 @@ export function CopyToast({ message, type = 'success' }) {
 }
 
 export default function ContextMenu({ x, y, canCopy, isImage, onCopy, onRefresh, onClose }) {
+    const { t } = useTranslation();
     const menuRef = useRef(null);
 
     useEffect(() => {
@@ -74,7 +76,7 @@ export default function ContextMenu({ x, y, canCopy, isImage, onCopy, onRefresh,
                         <rect x="9" y="9" width="13" height="13" rx="2" ry="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                     </svg>
                 </span>
-                <span className="flex-1 min-w-0">{isImage ? '复制图片' : '复制'}</span>
+                <span className="flex-1 min-w-0">{isImage ? t('fileViewerMore.copyImage') : t('fileViewerMore.copy')}</span>
             </button>
 
             <div className="border-t border-[#d0d0d0] my-0" />
@@ -88,7 +90,7 @@ export default function ContextMenu({ x, y, canCopy, isImage, onCopy, onRefresh,
                         <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" /><path d="M13.5 2.5V5.5H10.5" />
                     </svg>
                 </span>
-                <span className="flex-1 min-w-0">刷新</span>
+                <span className="flex-1 min-w-0">{t('fileViewerMore.refresh')}</span>
             </button>
         </div>
     );

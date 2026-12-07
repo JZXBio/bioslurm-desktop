@@ -3,6 +3,7 @@ import {
     useEffect, useMemo, useRef, useState, useCallback,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import PdfJsViewer from './PdfJsViewer';
 import VirtualTextViewer from './VirtualTextViewer';
 import ImageViewer from './ImageViewer';
@@ -28,6 +29,7 @@ function FileViewerContent({
     onWindowDoubleClick,
     onWindowClick,
 }) {
+    const { t } = useTranslation();
     // ============================================================
     // 基础 state / ref
     // ============================================================
@@ -299,16 +301,16 @@ function FileViewerContent({
         setContextMenu(null);
         const sel = window.getSelection();
         if (!sel || sel.rangeCount === 0) {
-            showCopyToast('没有选中内容', 'warning');
+            showCopyToast(t('fileViewer.noSelection'), 'warning');
             return;
         }
         const extracted = extractSelectedText(sel.getRangeAt(0));
         if (!extracted) {
-            showCopyToast('没有选中内容', 'warning');
+            showCopyToast(t('fileViewer.noSelection'), 'warning');
             return;
         }
         const ok = await writeToClipboard(extracted);
-        if (ok) showCopyToast('已复制');
+        if (ok) showCopyToast(t('fileViewer.copied'));
     };
 
     const handleMenuSelectAll = () => {
@@ -338,7 +340,7 @@ function FileViewerContent({
             e.stopPropagation();
 
             const ok = await writeToClipboard(extracted);
-            if (ok) showCopyToast('已复制');
+            if (ok) showCopyToast(t('fileViewer.copied'));
         };
         document.addEventListener('copy', handleCopy);
         return () => document.removeEventListener('copy', handleCopy);
@@ -483,12 +485,12 @@ function FileViewerContent({
                     const res = await window.electronAPI.fileViewerReadAuto(fullPath);
                     if (res?.requestId) currentRequestIdRef.current = res.requestId;
                     if (cancelled) { if (res?.requestId) window.electronAPI.fileViewerCancel?.(res.requestId); return; }
-                    if (!res.success) setError(res.error || '读取失败');
+                    if (!res.success) setError(res.error || t('fileViewer.readFailed'));
                     else {
                         setAutoResult({ mode: res.mode, text: res.text || '', size: res.size || 0, headSize: res.headSize || 0 });
                         setSize(res.size || 0);
                     }
-                } catch (e) { if (!cancelled) setError(e.message || '未知错误'); }
+                } catch (e) { if (!cancelled) setError(e.message || t('fileViewer.unknownError')); }
                 finally { if (!cancelled) setLoading(false); }
             })();
             return () => {
@@ -531,7 +533,7 @@ function FileViewerContent({
                         setSize(res.size || 0);
                         setViewMode('full'); setStartLineNo(1); setLoading(false); return;
                     }
-                    if (!res.success) setError(res.error || '读取失败');
+                    if (!res.success) setError(res.error || t('fileViewer.readFailed'));
                     else {
                         setText(res.text || ''); setSize(res.size || 0); setLoaded(res.size || 0); setTotal(res.size || 0); setTooLarge(null);
                         if (res.mode !== 'full') { setHeadSize(res.headSize || 0); setStartLineNo(res.startLineNo || 1); }
@@ -542,14 +544,14 @@ function FileViewerContent({
                     const res = await window.electronAPI.fileViewerReadBinary(fullPath);
                     if (res?.requestId) currentRequestIdRef.current = res.requestId;
                     if (cancelled || res.cancelled) return;
-                    if (!res.success) setError(res.error || '读取失败');
+                    if (!res.success) setError(res.error || t('fileViewer.readFailed'));
                     else {
                         const binary = atob(res.base64);
                         const bytes = new Uint8Array(binary.length);
                         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
                         if (kind === 'pdf') {
                             const head = String.fromCharCode(bytes[0] || 0, bytes[1] || 0, bytes[2] || 0, bytes[3] || 0, bytes[4] || 0);
-                            if (head !== '%PDF-') { setError('该文件不是有效的 PDF（文件头不匹配 %PDF-）'); setLoading(false); return; }
+                            if (head !== '%PDF-') { setError(t('fileViewer.invalidPdf')); setLoading(false); return; }
                         }
                         const blob = new Blob([bytes], { type: res.mime });
                         const url = URL.createObjectURL(blob); objectUrlToRevoke = url;
@@ -557,7 +559,7 @@ function FileViewerContent({
                         setCache(fullPath, 'full', { kind, blobUrl: url, size: res.size || 0, loadedAt: Date.now() });
                     }
                 }
-            } catch (e) { if (!cancelled) setError(e.message || '未知错误'); }
+            } catch (e) { if (!cancelled) setError(e.message || t('fileViewer.unknownError')); }
             finally { if (!cancelled) setLoading(false); }
         })();
 
@@ -635,20 +637,20 @@ function FileViewerContent({
     // 🔥 复制图片
     // ============================================================
     const copyImageToClipboard = useCallback(async (blob) => {
-        if (!blob) throw new Error('没有图片数据');
+        if (!blob) throw new Error(t('fileViewer.noImageData'));
         let pngBlob = blob;
         if (blob.type !== 'image/png') {
             const url = URL.createObjectURL(blob);
             try {
                 const img = new Image(); img.src = url;
-                await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(new Error('图片加载失败')); });
+                await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(new Error(t('fileViewer.imageLoadFailed'))); });
                 const canvas = document.createElement('canvas'); canvas.width = img.naturalWidth || img.width; canvas.height = img.naturalHeight || img.height;
-                const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('无法创建 canvas');
+                const ctx = canvas.getContext('2d'); if (!ctx) throw new Error(t('fileViewer.noCanvas'));
                 ctx.drawImage(img, 0, 0);
-                pngBlob = await new Promise((resolve, reject) => { canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('转换 PNG 失败'))), 'image/png'); });
+                pngBlob = await new Promise((resolve, reject) => { canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(t('fileViewer.pngFailed')))), 'image/png'); });
             } finally { URL.revokeObjectURL(url); }
         }
-        if (typeof ClipboardItem === 'undefined') throw new Error('当前环境不支持复制图片');
+        if (typeof ClipboardItem === 'undefined') throw new Error(t('fileViewer.clipboardUnsupported'));
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
     }, []);
 
@@ -677,27 +679,27 @@ function FileViewerContent({
 
                 <div className="flex items-center gap-1 flex-shrink-0 no-drag">
                     {canEdit && (
-                        <button onClick={handleOpenInEditor} className="w-6 h-6 flex items-center justify-center rounded text-[#368EE0] hover:bg-[#368EE0]/15 hover:text-[#1d6fc0] transition-colors" title="用代码编辑器打开（Monaco）">
+                        <button onClick={handleOpenInEditor} className="w-6 h-6 flex items-center justify-center rounded text-[#368EE0] hover:bg-[#368EE0]/15 hover:text-[#1d6fc0] transition-colors" title={t('fileViewer.openMonaco')}>
                             <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
                         </button>
                     )}
                     {canEdit && (
-                        <button onClick={handleOpenInAceEditor} className="w-6 h-6 flex items-center justify-center rounded text-[#5FC4FA] hover:bg-[#5FC4FA]/15 hover:text-[#2b9fe0] transition-colors" title="用代码编辑器打开（ACE）">
+                        <button onClick={handleOpenInAceEditor} className="w-6 h-6 flex items-center justify-center rounded text-[#5FC4FA] hover:bg-[#5FC4FA]/15 hover:text-[#2b9fe0] transition-colors" title={t('fileViewer.openAce')}>
                             <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
                         </button>
                     )}
                     {canRefresh && (
-                        <button onClick={handleRefresh} disabled={loading} className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${loading ? 'text-[#bbbbbb] cursor-not-allowed' : 'text-[#666666] hover:text-[#333333] hover:bg-[#d0d0d0]'}`} title="刷新">
+                        <button onClick={handleRefresh} disabled={loading} className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${loading ? 'text-[#bbbbbb] cursor-not-allowed' : 'text-[#666666] hover:text-[#333333] hover:bg-[#d0d0d0]'}`} title={t('fileViewer.refresh')}>
                             <svg viewBox="0 0 16 16" className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" /><path d="M13.5 2.5V5.5H10.5" /></svg>
                         </button>
                     )}
-                    <button onClick={(e) => { e.stopPropagation(); handleActivateWindow(); onWindowMinimize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors" title="最小化">
+                    <button onClick={(e) => { e.stopPropagation(); handleActivateWindow(); onWindowMinimize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors" title={t('fileViewer.minimize')}>
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg>
                     </button>
-                    <button onClick={(e) => { e.stopPropagation(); handleActivateWindow(); onWindowMaximize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors" title={isWindowMaximized ? '还原' : '最大化'}>
+                    <button onClick={(e) => { e.stopPropagation(); handleActivateWindow(); onWindowMaximize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors" title={isWindowMaximized ? t('fileViewer.restore') : t('fileViewer.maximize')}>
                         {isWindowMaximized ? <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg> : <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="0.5" y="0.5" width="9" height="9" /></svg>}
                     </button>
-                    <button onClick={(e) => { e.stopPropagation(); handleActivateWindow(); onWindowClose?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666666] transition-colors" title="关闭">
+                    <button onClick={(e) => { e.stopPropagation(); handleActivateWindow(); onWindowClose?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666666] transition-colors" title={t('fileViewer.close')}>
                         <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
                     </button>
                 </div>
@@ -709,9 +711,9 @@ function FileViewerContent({
                     <div className="absolute inset-0 flex items-center justify-center bg-[#fafafa] z-30">
                         <div className="flex flex-col items-center gap-3 w-[280px]">
                             <svg className="animate-spin h-8 w-8 text-blue-500" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" /></svg>
-                            <span className="text-sm text-[#555555]">加载中...</span>
+                            <span className="text-sm text-[#555555]">{t('fileViewer.loading')}</span>
                             {total > 0 && <div className="w-full"><div className="w-full h-1.5 bg-[#e0e0e0] rounded-full overflow-hidden"><div className="h-full bg-[#4a90d9] rounded-full transition-all duration-150" style={{ width: `${percent}%` }} /></div></div>}
-                            <div className="flex items-center justify-between w-full text-xs text-[#888888]"><span>{total > 0 ? `${formatSize(loaded)} / ${formatSize(total)}` : '正在获取文件信息...'}</span>{speed > 0 && <span className="text-[#4a90d9] font-medium">{formatSpeed(speed)}</span>}</div>
+                            <div className="flex items-center justify-between w-full text-xs text-[#888888]"><span>{total > 0 ? `${formatSize(loaded)} / ${formatSize(total)}` : t('fileViewer.fetchingInfo')}</span>{speed > 0 && <span className="text-[#4a90d9] font-medium">{formatSpeed(speed)}</span>}</div>
                         </div>
                     </div>
                 )}
@@ -720,32 +722,32 @@ function FileViewerContent({
                     <div className="absolute inset-0 flex items-center justify-center bg-[#fafafa] z-30">
                         <div className="text-center max-w-[600px] px-6">
                             <div className="text-5xl mb-4">📄</div>
-                            <h3 className="text-base font-semibold text-[#333333] mb-4">文件过大</h3>
+                            <h3 className="text-base font-semibold text-[#333333] mb-4">{t('fileViewer.tooLarge')}</h3>
                             <div className="inline-flex items-center gap-4 px-4 py-2 mb-6 rounded-lg bg-[#f0f2f5] text-[13px] text-[#666666]">
                                 <span className="flex items-center gap-1.5">
-                                    <span className="text-[#888888]">大小</span>
+                                    <span className="text-[#888888]">{t('fileViewer.size')}</span>
                                     <span className="font-mono text-[#333333]">{formatSize(tooLarge.size)}</span>
                                 </span>
                                 <span className="w-px h-3.5 bg-[#d0d0d0]" />
                                 <span className="flex items-center gap-1.5">
-                                    <span className="text-[#888888]">行数</span>
+                                    <span className="text-[#888888]">{t('fileViewer.lines')}</span>
                                     <span className="font-mono text-[#333333]">
-                                        {countingLines ? '统计中...' : totalLines !== null ? totalLines.toLocaleString() : '未知'}
+                                        {countingLines ? t('fileViewer.counting') : totalLines !== null ? totalLines.toLocaleString() : t('fileViewer.unknown')}
                                     </span>
                                 </span>
                             </div>
                             <div className="flex items-center justify-center gap-3 flex-wrap">
                                 <button onClick={() => handleViewMode('head')} className="px-5 py-2.5 text-sm rounded text-white bg-[#4a90d9] hover:bg-[#3a7bc8] transition-colors leading-tight text-center">
-                                    查看开头<br />（前 64 KB）
+                                    {t('fileViewer.viewHead')}<br />{t('fileViewer.headHint')}
                                 </button>
                                 <button onClick={() => handleViewMode('tail')} className="px-5 py-2.5 text-sm rounded text-white bg-[#4a90d9] hover:bg-[#3a7bc8] transition-colors leading-tight text-center">
-                                    查看最后<br />（后 64 KB）
+                                    {t('fileViewer.viewTail')}<br />{t('fileViewer.tailHint')}
                                 </button>
                                 <button onClick={handleUseLineJump} className="px-5 py-2.5 text-sm rounded text-white bg-[#8e44ad] hover:bg-[#732d91] transition-colors leading-tight text-center">
-                                    查看第 N 行<br />（每次 64 KB）
+                                    {t('fileViewer.viewLine')}<br />{t('fileViewer.lineHint')}
                                 </button>
                                 <button onClick={() => setUseVirtualMode(true)} className="px-5 py-2.5 text-sm rounded text-white bg-[#e67e22] hover:bg-[#d35400] transition-colors leading-tight text-center">
-                                    查看全部<br />（~130w行）
+                                    {t('fileViewer.viewAll')}<br />{t('fileViewer.allHint')}
                                 </button>
                             </div>
                         </div>
@@ -755,8 +757,8 @@ function FileViewerContent({
                 {!loading && !error && useVirtualMode && size > 0 && (
                     <div className="absolute inset-0 z-20 flex flex-col">
                         <div className="flex items-center gap-2 px-3 py-1.5 bg-[#fff8e0] border-b border-[#e6c34a] text-[11px] text-[#8a6d1a]">
-                            <span>⚠️</span><span>全量模式（滚动自动加载，全文大小 {formatSize(size)}）</span>
-                            <button onClick={handleBackToChoice} className="ml-auto px-2 py-0.5 rounded border border-[#e6c34a] hover:bg-[#e6c34a] hover:text-white transition-colors">← 返回选择</button>
+                            <span>⚠️</span><span>{t('fileViewer.fullMode', { size: formatSize(size) })}</span>
+                            <button onClick={handleBackToChoice} className="ml-auto px-2 py-0.5 rounded border border-[#e6c34a] hover:bg-[#e6c34a] hover:text-white transition-colors">{t('fileViewer.backToChoice')}</button>
                         </div>
                         <div className="flex-1 min-h-0">
                             <VirtualTextViewer key={fullPath} filePath={fullPath} totalSize={size} />
@@ -770,13 +772,13 @@ function FileViewerContent({
                         <div className="flex items-center gap-2 px-3 py-1.5 bg-[#f3e8ff] border-b border-[#c9a3e8]
                                         text-[11px] text-[#6b2d8a] flex-shrink-0">
                             <span>🎯</span>
-                            <span>按行跳转模式（每次只读 64 KB）</span>
+                            <span>{t('fileViewer.lineJumpMode')}</span>
                             <button
                                 onClick={handleBackToChoice}
                                 className="ml-auto px-2 py-0.5 rounded border border-[#c9a3e8]
                                            hover:bg-[#c9a3e8] hover:text-white transition-colors"
                             >
-                                ← 返回选择
+                                {t('fileViewer.backToChoice')}
                             </button>
                         </div>
                         <div className="flex-1 min-h-0">
@@ -796,7 +798,7 @@ function FileViewerContent({
                 )}
 
                 {!loading && !error && !tooLarge && !useVirtualMode && !useLineJump && kind === 'folder' && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-[#fafafa] z-30"><div className="text-center"><div className="text-6xl mb-3 text-[#d0d0d0]">📁</div><p className="text-sm text-[#666666]">这是一个文件夹</p></div></div>
+                    <div className="absolute inset-0 flex items-center justify-center bg-[#fafafa] z-30"><div className="text-center"><div className="text-6xl mb-3 text-[#d0d0d0]">📁</div><p className="text-sm text-[#666666]">{t('fileViewer.folder')}</p></div></div>
                 )}
 
                 {!loading && !error && !tooLarge && !useVirtualMode && !useLineJump && kind === 'text' && (
@@ -805,11 +807,11 @@ function FileViewerContent({
                             <div className={`flex-shrink-0 px-3 py-1.5 border-b text-[11px] flex items-center gap-2 ${viewMode === 'head' ? 'bg-[#e8f0fa] border-[#b8d4ee] text-[#2d6a9e]' : 'bg-[#fdf0e0] border-[#e6c34a] text-[#8a6d1a]'}`}>
                                 <span>⚠️</span>
                                 <span>
-                                    仅显示 {viewMode === 'head' ? '前' : '后'} {formatSize(headSize)}
-                                    {viewMode === 'tail' && startLineNo > 1 && <> （起始行 {startLineNo}）</>}
+                                    {(viewMode === 'head' ? t('fileViewer.onlyShowHead', { size: formatSize(headSize) }) : t('fileViewer.onlyShowTail', { size: formatSize(headSize) }))}
+                                    {viewMode === 'tail' && startLineNo > 1 && <> {t('fileViewer.startLineHint', { line: startLineNo })}</>}
                                 </span>
-                                <button onClick={handleBackToChoice} className={`ml-auto flex-shrink-0 px-2 h-5 text-[11px] rounded border transition-colors ${viewMode === 'head' ? 'border-[#b8d4ee] text-[#4a7fae] hover:bg-[#2d6a9e] hover:border-[#2d6a9e] hover:text-white' : 'border-[#e6c34a] text-[#a08322] hover:bg-[#8a6d1a] hover:border-[#8a6d1a] hover:text-white'}`}>← 返回选择</button>
-                                <button onClick={() => handleViewMode(viewMode === 'head' ? 'tail' : 'head')} className={`flex-shrink-0 px-2 h-5 text-[11px] rounded border transition-colors ${viewMode === 'head' ? 'border-[#b8d4ee] text-[#4a7fae] hover:bg-[#2d6a9e] hover:border-[#2d6a9e] hover:text-white' : 'border-[#e6c34a] text-[#a08322] hover:bg-[#8a6d1a] hover:border-[#8a6d1a] hover:text-white'}`}>{viewMode === 'head' ? '查看尾部' : '查看头部'}</button>
+                                <button onClick={handleBackToChoice} className={`ml-auto flex-shrink-0 px-2 h-5 text-[11px] rounded border transition-colors ${viewMode === 'head' ? 'border-[#b8d4ee] text-[#4a7fae] hover:bg-[#2d6a9e] hover:border-[#2d6a9e] hover:text-white' : 'border-[#e6c34a] text-[#a08322] hover:bg-[#8a6d1a] hover:border-[#8a6d1a] hover:text-white'}`}>{t('fileViewer.backToChoice')}</button>
+                                <button onClick={() => handleViewMode(viewMode === 'head' ? 'tail' : 'head')} className={`flex-shrink-0 px-2 h-5 text-[11px] rounded border transition-colors ${viewMode === 'head' ? 'border-[#b8d4ee] text-[#4a7fae] hover:bg-[#2d6a9e] hover:border-[#2d6a9e] hover:text-white' : 'border-[#e6c34a] text-[#a08322] hover:bg-[#8a6d1a] hover:border-[#8a6d1a] hover:text-white'}`}>{viewMode === 'head' ? t('fileViewer.viewTailBtn') : t('fileViewer.viewHeadBtn')}</button>
                             </div>
                         )}
                         <div className="flex-1 min-h-0 relative">
@@ -837,7 +839,7 @@ function FileViewerContent({
                     <div className="absolute inset-0 z-20 flex flex-col">
                         {autoResult.mode === 'head' && (
                             <div className="flex-shrink-0 px-3 py-1.5 bg-[#fff8e0] border-b border-[#e6c34a] text-[11px] text-[#8a6d1a] flex items-center gap-2">
-                                <span>⚠️</span><span>文件过大（{formatSize(autoResult.size)}），仅显示前 {formatSize(autoResult.headSize)}</span>
+                                <span>⚠️</span><span>{t('fileViewer.tooLargeHeadOnly', { size: formatSize(autoResult.size), headSize: formatSize(autoResult.headSize) })}</span>
                             </div>
                         )}
                         <div className="flex-1 min-h-0 relative">
@@ -854,7 +856,7 @@ function FileViewerContent({
                 )}
 
                 {!loading && !error && !tooLarge && !useVirtualMode && !useLineJump && kind === null && !autoResult && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-[#fafafa] z-30"><div className="text-center"><div className="text-5xl mb-3 text-[#cccccc]">📄</div><p className="text-sm text-[#666666]">暂不支持预览该文件类型</p><p className="text-xs text-[#aaaaaa] mt-1">{file?.name || ''}</p></div></div>
+                    <div className="absolute inset-0 flex items-center justify-center bg-[#fafafa] z-30"><div className="text-center"><div className="text-5xl mb-3 text-[#cccccc]">📄</div><p className="text-sm text-[#666666]">{t('fileViewer.unsupportedPreview')}</p><p className="text-xs text-[#aaaaaa] mt-1">{file?.name || ''}</p></div></div>
                 )}
             </div>
 
@@ -876,14 +878,14 @@ function FileViewerContent({
                         className="w-full flex items-center gap-2 text-left px-3 py-1.5 text-[13px] text-[#333333] hover:bg-[#4a90d9] hover:text-white transition-colors"
                     >
                         <CopyIcon className="w-4 h-4 flex-shrink-0" />
-                        <span>复制</span>
+                        <span>{t('fileViewer.copy')}</span>
                     </button>
                     <button
                         onClick={handleMenuSelectAll}
                         className="w-full flex items-center gap-2 text-left px-3 py-1.5 text-[13px] text-[#333333] hover:bg-[#4a90d9] hover:text-white transition-colors"
                     >
                         <SelectAllIcon className="w-4 h-4 flex-shrink-0" />
-                        <span>全选</span>
+                        <span>{t('fileViewer.selectAll')}</span>
                     </button>
                     <div className="border-t border-[#d0d0d0] my-0" />
                     <button
@@ -891,7 +893,7 @@ function FileViewerContent({
                         className="w-full flex items-center gap-2 text-left px-3 py-1.5 text-[13px] text-[#333333] hover:bg-[#4a90d9] hover:text-white transition-colors"
                     >
                         <RefreshIcon className="w-4 h-4 flex-shrink-0" />
-                        <span>刷新</span>
+                        <span>{t('fileViewer.refresh')}</span>
                     </button>
                 </div>,
                 document.body

@@ -54,15 +54,45 @@ export async function listFiles(path) {
             if (name !== 'unknown') group = name;
         }
 
+        let linkTarget = '';
+        let linkBroken = false;
+        let linkTargetIsDirectory = false;
+        let linkTargetSize = 0;
+        let realTargetPath = '';
+        if (isLink) {
+            try {
+                const info = await readLink(`${String(targetPath).replace(/\/+$/, '')}/${item.filename}`);
+                if (info?.success) {
+                    linkTarget = info.linkTarget || '';
+                    linkBroken = info.linkBroken === true;
+                    linkTargetIsDirectory = info.linkTargetIsDirectory === true;
+                    linkTargetSize = Number(info.linkTargetSize) || 0;
+                }
+            } catch { /* ignore link read errors */ }
+            try {
+                realTargetPath = await new Promise((resolve) => {
+                    sftpClient.realpath(`${String(targetPath).replace(/\/+$/, '')}/${item.filename}`, (error, resolved) => {
+                        resolve(error ? '' : String(resolved || ''));
+                    });
+                });
+            } catch { /* ignore realpath errors */ }
+        }
+
         result.push({
             name: item.filename,
-            isDirectory: isDir,
+            isDirectory: isDir || linkTargetIsDirectory,
             isFile: !isDir && !isLink && !isChar && !isBlock,
             isLink: isLink,
+            isSymlinkToDirectory: isLink && linkTargetIsDirectory,
+            linkTarget,
+            linkBroken,
+            linkTargetIsDirectory,
+            linkTargetSize,
+            realTargetPath,
             nlink: nlink,
             isCharDevice: isChar,
             isBlockDevice: isBlock,
-            size: size,
+            size: linkTargetIsDirectory ? 0 : (linkTargetSize || size),
             permissions: permStr || (attrs.mode ? attrs.mode.toString(8) : ''),
             owner: owner,
             group: group,

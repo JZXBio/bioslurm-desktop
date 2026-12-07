@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import '../../styles/ace-editor.css';
 import { computeAceColors } from '../../services/aceColorService';
 import {
@@ -68,6 +69,7 @@ export default function ScriptCodeEditor({
     onComplete,
     onCancel,
 }) {
+    const { t } = useTranslation();
     const hostRef = useRef(null);
     const editorRef = useRef(null);
     const panelRef = useRef(null);
@@ -282,27 +284,27 @@ export default function ScriptCodeEditor({
                         {engine === 'ace' ? 'ACE' : 'Monaco'}
                     </span>
                     <span className="text-[12px] text-[#555] font-mono truncate">{fileName}</span>
-                    <span className="text-[10px] text-[#999]">{content.length} 字符</span>
+                    <span className="text-[10px] text-[#999]">{t('scriptCodeEditor.chars', { count: content.length })}</span>
                     <span className="flex-1" />
                     <button
                         type="button"
                         onClick={() => setPanel((prev) => (prev === 'shortcuts' ? null : 'shortcuts'))}
                         className={`w-6 h-6 flex items-center justify-center rounded text-[12px] ${panel === 'shortcuts' ? 'bg-[#dbe9f8] text-[#4a90d9]' : 'text-[#666] hover:bg-[#d0d0d0]'}`}
                         data-script-editor-panel-trigger="shortcuts"
-                        title="快捷键"
+                        title={t('scriptCodeEditor.shortcuts')}
                     >⌨</button>
                     <button
                         type="button"
                         onClick={() => setPanel((prev) => (prev === 'settings' ? null : 'settings'))}
                         className={`w-6 h-6 flex items-center justify-center rounded text-[13px] ${panel === 'settings' ? 'bg-[#dbe9f8] text-[#4a90d9]' : 'text-[#666] hover:bg-[#d0d0d0]'}`}
                         data-script-editor-panel-trigger="settings"
-                        title="编辑器设置"
+                        title={t('scriptCodeEditor.editorSettings')}
                     >⚙</button>
                     <button
                         type="button"
                         onClick={() => setMaximized((prev) => !prev)}
                         className="w-6 h-6 flex items-center justify-center rounded text-[#666] hover:bg-[#d0d0d0]"
-                        title={maximized ? '还原' : '最大化'}
+                        title={maximized ? t('scriptCodeEditor.restore') : t('scriptCodeEditor.maximize')}
                     >
                         {maximized ? '❐' : '□'}
                     </button>
@@ -310,7 +312,7 @@ export default function ScriptCodeEditor({
                         type="button"
                         onClick={() => onCancel?.()}
                         className="w-6 h-6 flex items-center justify-center rounded text-[#666] hover:bg-[#d0d0d0]"
-                        title="关闭 (Esc)"
+                        title={t('scriptCodeEditor.closeEsc')}
                     >
                         ✕
                     </button>
@@ -318,17 +320,17 @@ export default function ScriptCodeEditor({
 
                 {panel === 'shortcuts' && (
                     <div ref={panelRef} className="absolute right-2 top-9 z-30 w-[310px] rounded-md border border-[#c8c8c8] bg-white shadow-xl p-2">
-                        <div className="text-[12px] font-semibold text-[#555] mb-1.5">快捷键</div>
+                        <div className="text-[12px] font-semibold text-[#555] mb-1.5">{t('scriptCodeEditor.shortcuts')}</div>
                         <div className="flex flex-col gap-1">
                             {[
-                                ['保存并完成', 'Ctrl+S / Cmd+S'],
-                                ['关闭', 'Esc'],
-                                ['查找', 'Ctrl+F'],
-                                ['替换', 'Ctrl+H'],
-                                ['撤销 / 重做', 'Ctrl+Z / Ctrl+Y'],
-                                ['注释', 'Ctrl+/'],
-                                ['移动行', 'Alt+↑ / Alt+↓'],
-                                ['复制行', 'Shift+Alt+↑ / ↓'],
+                                [t('scriptCodeEditor.scSave'), 'Ctrl+S / Cmd+S'],
+                                [t('scriptCodeEditor.scClose'), 'Esc'],
+                                [t('scriptCodeEditor.scFind'), 'Ctrl+F'],
+                                [t('scriptCodeEditor.scReplace'), 'Ctrl+H'],
+                                [t('scriptCodeEditor.scUndo'), 'Ctrl+Z / Ctrl+Y'],
+                                [t('scriptCodeEditor.scComment'), 'Ctrl+/'],
+                                [t('scriptCodeEditor.scMoveLine'), 'Alt+↑ / Alt+↓'],
+                                [t('scriptCodeEditor.scCopyLine'), 'Shift+Alt+↑ / ↓'],
                             ].map(([label, key]) => (
                                 <div key={label} className="flex items-center justify-between text-[12px] text-[#555]">
                                     <span>{label}</span>
@@ -341,9 +343,9 @@ export default function ScriptCodeEditor({
 
                 {panel === 'settings' && (
                     <div ref={panelRef} className="absolute right-2 top-9 z-30 w-[280px] max-h-[calc(78vh-100px)] overflow-y-auto rounded-md border border-[#c8c8c8] bg-white shadow-xl p-3 flex flex-col gap-1.5">
-                        <div className="text-[12px] font-semibold text-[#555]">编辑器设置</div>
+                        <div className="text-[12px] font-semibold text-[#555]">{t('scriptCodeEditor.editorSettings')}</div>
                         <label className="flex items-center justify-between gap-2 text-[12px] text-[#555]">
-                            <span className="shrink-0">主题</span>
+                            <span className="shrink-0">{t('scriptCodeEditor.theme')}</span>
                             <select
                                 value={appearance.preset || ''}
                                 onChange={(e) => updateAppearance('setPreset', e.target.value)}
@@ -355,7 +357,7 @@ export default function ScriptCodeEditor({
                             </select>
                         </label>
                         <SliderRow
-                            label="字体大小"
+                            label={t('scriptCodeEditor.fontSize')}
                             min={8}
                             max={32}
                             value={appearance.fontSize || 14}
@@ -365,7 +367,7 @@ export default function ScriptCodeEditor({
                         {engine === 'monaco' && (
                             <>
                                 <SliderRow
-                                    label="字体亮度"
+                                    label={t('scriptCodeEditor.fontBrightness')}
                                     min={-30}
                                     max={30}
                                     step={5}
@@ -374,7 +376,7 @@ export default function ScriptCodeEditor({
                                     onChange={(value) => updateAppearance('setFontBrightness', value)}
                                 />
                                 <SliderRow
-                                    label="背景亮度"
+                                    label={t('scriptCodeEditor.bgBrightness')}
                                     min={-50}
                                     max={50}
                                     value={appearance.backgroundBrightness ?? 5}
@@ -382,7 +384,7 @@ export default function ScriptCodeEditor({
                                     onChange={(value) => updateAppearance('setBackgroundBrightness', value)}
                                 />
                                 <SliderRow
-                                    label="对比度"
+                                    label={t('scriptCodeEditor.contrast')}
                                     min={-50}
                                     max={50}
                                     step={5}
@@ -391,7 +393,7 @@ export default function ScriptCodeEditor({
                                     onChange={(value) => updateAppearance('setContrast', value)}
                                 />
                                 <SliderRow
-                                    label="色相偏移"
+                                    label={t('scriptCodeEditor.hueShift')}
                                     min={-180}
                                     max={180}
                                     step={15}
@@ -404,7 +406,7 @@ export default function ScriptCodeEditor({
                         {engine === 'ace' && (
                             <>
                                 <SliderRow
-                                    label="字体亮度"
+                                    label={t('scriptCodeEditor.fontBrightness')}
                                     min={-50}
                                     max={50}
                                     value={appearance.fontBrightness ?? -5}
@@ -412,7 +414,7 @@ export default function ScriptCodeEditor({
                                     onChange={(value) => updateAppearance('setFontBrightness', value)}
                                 />
                                 <SliderRow
-                                    label="背景亮度"
+                                    label={t('scriptCodeEditor.bgBrightness')}
                                     min={-50}
                                     max={50}
                                     value={appearance.backgroundBrightness ?? 0}
@@ -423,23 +425,23 @@ export default function ScriptCodeEditor({
                         )}
                         <label className="flex items-center gap-1.5 text-[12px] text-[#555]">
                             <input type="checkbox" checked={!!appearance.wordWrap} onChange={(e) => updateAppearance('setWordWrap', e.target.checked)} />
-                            自动换行
+                            {t('scriptCodeEditor.wordWrap')}
                         </label>
                         <label className="flex items-center gap-1.5 text-[12px] text-[#555]">
                             <input type="checkbox" checked={appearance.highlightActiveLine !== false} onChange={(e) => updateAppearance('setHighlightActiveLine', e.target.checked)} />
-                            高亮当前行
+                            {t('scriptCodeEditor.highlightLine')}
                         </label>
                         <label className="flex items-center gap-1.5 text-[12px] text-[#555]">
                             <input type="checkbox" checked={appearance.showInvisibles === true} onChange={(e) => updateAppearance('setShowInvisibles', e.target.checked)} />
-                            显示隐藏字符
+                            {t('scriptCodeEditor.showInvisible')}
                         </label>
                         <button
                             type="button"
                             onClick={resetAppearance}
                             className="mt-1 w-full px-2 py-1 text-xs text-[#555555] bg-[#e8e8e8] hover:bg-[#d8d8d8] rounded transition-colors"
-                            title="恢复默认外观"
+                            title={t('scriptCodeEditor.resetAppearance')}
                         >
-                            回到默认
+                            {t('scriptCodeEditor.backToDefault')}
                         </button>
                     </div>
                 )}
@@ -459,14 +461,14 @@ export default function ScriptCodeEditor({
                         onClick={() => onCancel?.()}
                         className="px-3 py-1 text-[12px] bg-white border border-[#d0d0d0] rounded hover:bg-[#f5f5f5]"
                     >
-                        取消
+                        {t('scriptCodeEditor.cancel')}
                     </button>
                     <button
                         type="button"
                         onClick={() => onComplete?.(content)}
                         className="px-3 py-1 text-[12px] text-white bg-[#4a90d9] rounded hover:bg-[#3a7bc8]"
                     >
-                        完成
+                        {t('scriptCodeEditor.done')}
                     </button>
                 </div>
             </div>

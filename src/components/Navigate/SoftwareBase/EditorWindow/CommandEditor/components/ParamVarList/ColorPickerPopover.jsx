@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/EditorWindow/CommandEditor/components/ParamVarList/ColorPickerPopover.jsx
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import i18n from '../../../../../../../i18n';
 import { createPortal } from 'react-dom';
 import { normalizeColor, colorToCss } from '../../utils';
 
@@ -189,7 +190,7 @@ function ColorPickerPopover({ anchorRect, color, onChange, onClose }) {
                         background: curCss,
                         border: '1px solid #111',
                     }}
-                    title="预览"
+                    title={i18n.t('paramVarList.preview')}
                 />
                 <span className="font-mono flex-1 min-w-0 truncate">
                     H {Math.round(cursorH)}° · S {SATURATION}% · L {Math.round(cursorL)}%
@@ -200,7 +201,7 @@ function ColorPickerPopover({ anchorRect, color, onChange, onClose }) {
                                bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300
                                text-[11px] transition-colors"
                 >
-                    关闭
+                    {i18n.t('paramVarList.close')}
                 </button>
             </div>
         </div>,

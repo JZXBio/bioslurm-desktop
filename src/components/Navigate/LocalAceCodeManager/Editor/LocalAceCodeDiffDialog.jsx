@@ -1,5 +1,6 @@
 // src/components/Navigate/LocalAceCodeManager/Editor/LocalAceCodeDiffDialog.jsx
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { monaco, initMonaco, extToLanguage } from '../../../../services/monacoService';
 import { formatTimeWithTimezoneSync } from '../../../../services/timezoneService';
@@ -16,6 +17,7 @@ function LocalAceCodeDiffDialog({
     onRestore,
     rootRef,
 }) {
+    const { t } = useTranslation();
     const tz = useTimezone();
 
     const containerRef = useRef(null);
@@ -70,7 +72,7 @@ function LocalAceCodeDiffDialog({
             diffRef.current = diff;
         } catch (e) {
             console.error('❌ [LocalAceCodeDiffDialog] Monaco DiffEditor 初始化失败:', e);
-            setError(e.message || 'DiffEditor 初始化失败');
+            setError(e.message || t('codeManagerChrome.diffInitFailed'));
         }
 
         return () => {
@@ -129,23 +131,23 @@ function LocalAceCodeDiffDialog({
                 <SoftwarePanelIcon className="w-4 h-4" />
                 <div className="flex-1 min-w-0 flex items-center gap-3">
                     <span className="text-sm font-semibold text-[#333333] flex-shrink-0">
-                        版本对比
+                        {t('codeManagerChrome.versionCompare')}
                     </span>
                     <span
                         className="text-xs text-[#888888] truncate font-mono flex-shrink min-w-0"
                         title={file?.path || ''}
                     >
-                        {file?.path || '(未命名)'}
+                        {file?.path || t('codeManagerChrome.unnamed')}
                     </span>
                 </div>
 
                 <div className="flex items-center gap-2 text-xs flex-shrink-0">
                     <span className="px-2 py-0.5 rounded text-[#2d6a9e] bg-[#e8f0fa]">
-                        左 · 当前
+                        {t('codeManagerChrome.leftCurrent')}
                     </span>
                     <span className="text-[#999999]">←→</span>
                     <span className="px-2 py-0.5 rounded text-[#c47a2a] bg-[#fdf0e0]">
-                        右 · 历史 {historyRecord
+                        {t('codeManagerChrome.rightHistory')} {historyRecord
                             ? formatTimeWithTimezoneSync(historyRecord.created_at, tz)
                             : '—'}
                     </span>
@@ -157,25 +159,25 @@ function LocalAceCodeDiffDialog({
                         className="px-3 py-1 text-xs rounded
                                    text-[#555555] bg-[#e8e8e8] hover:bg-[#d8d8d8]
                                    transition-colors"
-                        title="关闭对比，回到编辑器"
+                        title={t('codeManagerChrome.closeCompare')}
                     >
-                        回到当前状态
+                        {t('codeManagerChrome.backCurrent')}
                     </button>
                     <button
                         onClick={handleRestore}
                         className="px-3 py-1 text-xs rounded
                                    text-white bg-[#4a90d9] hover:bg-[#3a7bc8]
                                    transition-colors"
-                        title="恢复此历史版本到本地文件和编辑器"
+                        title={t('codeManagerChrome.restoreHistoryLocalTitle')}
                     >
-                        恢复历史状态
+                        {t('codeManagerChrome.restoreHistory')}
                     </button>
                     <button
                         onClick={onClose}
                         className="w-6 h-6 flex items-center justify-center rounded
                                    text-[#666666] hover:text-[#333333] hover:bg-[#d8d8d8]
                                    transition-colors flex-shrink-0"
-                        title="关闭 (Esc)"
+                        title={t('codeManagerChrome.closeEsc')}
                     >
                         ✕
                     </button>

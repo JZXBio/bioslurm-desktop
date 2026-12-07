@@ -29,6 +29,8 @@ export {
 export {
     createRunTasks,
     createRunTaskDeps,
+    deleteRunTaskDepsByRunId,
+    deleteRunTasksByIds,
     updateRunTask,
     getRunTask,
     getRunTaskByKey,

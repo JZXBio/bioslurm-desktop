@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/FileManager/components/IconSizeToast.jsx
 import { memo } from 'react';
+import i18n from '../../../../i18n';
 
 function IconSizeToast({ visible, value }) {
     if (!visible) return null;
@@ -25,7 +26,7 @@ function IconSizeToast({ visible, value }) {
                 }}
             >
                 <div className="text-xs text-white/70 tracking-wider">
-                    显示大小
+                    {i18n.t('finalUi.showSize')}
                 </div>
 
                 <div className="text-2xl font-semibold tabular-nums">

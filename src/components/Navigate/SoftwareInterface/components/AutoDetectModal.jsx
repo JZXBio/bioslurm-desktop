@@ -1,5 +1,6 @@
 // src/components/Navigate/SoftwareInterface/components/AutoDetectModal.jsx
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 
 export default function AutoDetectModal({
     root,
@@ -42,6 +43,18 @@ export default function AutoDetectModal({
     openFlowPicker,
     activationDetail,
 }) {
+    const { t } = useTranslation();
+    const passedPrefix = t('softwareInterfaceDetect.passed', { detail: '\u0000' }).split('\u0000')[0];
+    const failedPrefix = t('softwareInterfaceDetect.failedDetail', { detail: '\u0000' }).split('\u0000')[0];
+    const helpNotFoundText = t('softwareInterfaceEditor.helpNotFound');
+    const statusLabel = (status) => ({
+        added: t('autoDetect.added'),
+        failed: t('autoDetect.failed'),
+        notFound: t('autoDetect.notFound'),
+        notWritten: t('statusCodes.autoNotWritten'),
+        exists: t('statusCodes.autoExists'),
+    }[status] || status || '-');
+    const statusClass = (status) => (['added', 'exists'].includes(status) ? 'text-[#2f7d4a]' : ['failed', 'notFound'].includes(status) ? 'text-[#b03030]' : 'text-[#888]');
     if (!registerOpen || registerMinimized || !root) return null;
     return createPortal(
         <div
@@ -49,21 +62,21 @@ export default function AutoDetectModal({
         >
             <div className="w-[720px] max-w-full h-[560px] max-h-[88%] bg-white rounded-lg shadow-2xl flex flex-col overflow-hidden">
                 <div className="h-10 px-3 flex items-center justify-between border-b border-[#e0e0e0] bg-[#f7f7f7] flex-shrink-0">
-                    <span className="text-[13px] font-semibold text-[#333]">自动检测</span>
+                    <span className="text-[13px] font-semibold text-[#333]">{t('autoDetect.title')}</span>
                     <div className="flex items-center gap-1">
-                        <button type="button" onClick={() => { setDeepEnvPopup(null); setRegisterMinimized(true); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#e0e0e0] text-[#666]" title="最小化">
+                        <button type="button" onClick={() => { setDeepEnvPopup(null); setRegisterMinimized(true); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#e0e0e0] text-[#666]" title={t('autoDetect.minimize')}>
                             <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor"><rect width="10" height="1" y="4.5" /></svg>
                         </button>
-                        <button type="button" onClick={requestCloseRegister} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#e0e0e0] text-[#666]" title="关闭">✕</button>
+                        <button type="button" onClick={requestCloseRegister} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#e0e0e0] text-[#666]" title={t('autoDetect.close')}>✕</button>
                     </div>
                 </div>
 
                 <div className="flex flex-1 min-h-0">
                     <div className="w-[150px] flex-shrink-0 border-r border-[#e6e6e6] bg-[#fafafa] p-2 flex flex-col gap-1">
                         {[
-                            ['engine', '常用引擎检测'],
-                            ['deep', '环境命令检测'],
-                            ['help', '只检测帮助'],
+                            ['engine', t('autoDetect.engineDetect')],
+                            ['deep', t('autoDetect.envDetect')],
+                            ['help', t('autoDetect.helpOnly')],
                         ].map(([id, label]) => (
                             <button
                                 key={id}
@@ -74,7 +87,7 @@ export default function AutoDetectModal({
                                 <span className="truncate">{label}</span>
                                 {(id === 'engine' ? engineDetect.loading : id === 'deep' ? deepDetect.loading : helpOnlyDetect.loading) && (
                                     <span className="shrink-0 text-[10px] text-[#4a90d9]">
-                                        {(id === 'deep' && deepDetect.stopping) || (id === 'help' && helpOnlyDetect.stopping) ? '终止中' : '进行中'}
+                                        {(id === 'deep' && deepDetect.stopping) || (id === 'help' && helpOnlyDetect.stopping) ? t('autoDetect.stopping') : t('autoDetect.running')}
                                     </span>
                                 )}
                             </button>
@@ -86,13 +99,13 @@ export default function AutoDetectModal({
                             <div className="flex flex-col gap-3">
                                 <div className="flex items-center gap-2">
                                     {deepFlow ? (
-                                        <span className="px-1 py-1.5 text-[12px] text-[#666]">已选择命令流程</span>
+                                        <span className="px-1 py-1.5 text-[12px] text-[#666]">{t('autoDetect.flowSelected')}</span>
                                     ) : (
                                         <button
                                             type="button"
                                             onClick={() => openFlowPicker('deep')}
                                             className="px-3 py-1.5 rounded border border-[#4a90d9] bg-[#4a90d9] text-white text-[12px] hover:bg-[#3a7bc8] hover:border-[#3a7bc8]"
-                                        >选择命令流程</button>
+                                        >{t('autoDetect.chooseFlow')}</button>
                                     )}
                                     {deepFlow && (
                                         <div className="relative inline-flex items-center gap-2 max-w-full pl-2.5 pr-7 py-1.5 rounded border border-[#e0e0e0] bg-[#f4f8fc] min-w-[180px]">
@@ -104,7 +117,7 @@ export default function AutoDetectModal({
                                                 type="button"
                                                 onClick={() => { setDeepFlow(null); setDeepCommands([]); setDeepChecked({}); setDeepSubSelected({}); setDeepEnvPopup(null); setDeepDetect({ loading: false, error: '', note: '', logs: [], progress: null }); }}
                                                 className="absolute top-0.5 right-0.5 w-4 h-4 flex items-center justify-center rounded text-[#999] hover:text-[#b03030] hover:bg-[#fdecec]"
-                                                title="清除"
+                                                title={t('autoDetect.clear')}
                                             >✕</button>
                                         </div>
                                     )}
@@ -113,10 +126,10 @@ export default function AutoDetectModal({
                                 {deepFlow && (
                                     <>
                                         <div className="border border-[#e0e0e0] rounded p-2">
-                                            <div className="text-[11px] text-[#888] mb-1.5">需要检测的主命令</div>
+                                            <div className="text-[11px] text-[#888] mb-1.5">{t('autoDetect.mainCommands')}</div>
                                             <div className="flex flex-wrap gap-1 max-h-[120px] overflow-y-auto thin-scrollbar">
                                                 {deepCommands.length === 0 ? (
-                                                    <span className="text-[11px] text-[#b03030]">{deepFlow.commands.length ? '已移除全部主命令' : '未找到可检测的主命令'}</span>
+                                                    <span className="text-[11px] text-[#b03030]">{deepFlow.commands.length ? t('autoDetect.removedAll') : t('autoDetect.noMain')}</span>
                                                 ) : deepCommands.map((command) => (
                                                     <span key={command} className="relative inline-flex items-center pl-1.5 pr-4 py-0.5 rounded bg-[#f3f6f9] border border-[#e0e8ef] text-[11px] font-mono text-[#444]">
                                                         {command}
@@ -124,7 +137,7 @@ export default function AutoDetectModal({
                                                             type="button"
                                                             onClick={() => setDeepCommands((prev) => prev.filter((item) => item !== command))}
                                                             className="absolute top-0.5 right-0.5 w-3 h-3 flex items-center justify-center rounded text-[9px] leading-none text-[#999] hover:text-[#b03030] hover:bg-[#fdecec]"
-                                                            title="移除"
+                                                            title={t('autoDetect.remove')}
                                                         >✕</button>
                                                     </span>
                                                 ))}
@@ -132,7 +145,7 @@ export default function AutoDetectModal({
                                         </div>
 
                                         <div className="border border-[#e0e0e0] rounded p-2">
-                                            <div className="text-[11px] text-[#888] mb-1.5">检测环境</div>
+                                            <div className="text-[11px] text-[#888] mb-1.5">{t('autoDetect.detectEnv')}</div>
                                             <div className="grid grid-cols-2 gap-1.5">
                                                 {deepEnvironments.map((env) => (
                                                     <div key={env.key} className={`flex items-center gap-2 px-2 py-1.5 rounded border text-[12px] ${env.ready ? 'border-[#e0e0e0] bg-white text-[#333]' : 'border-[#eee] bg-[#f7f7f7] text-[#aaa]'}`}>
@@ -157,7 +170,7 @@ export default function AutoDetectModal({
                                                     checked={deepSkipExisting}
                                                     onChange={(e) => setDeepSkipExisting(e.target.checked)}
                                                 />
-                                                跳过已有命令
+                                                {t('autoDetect.skipExisting')}
                                             </label>
                                             <label className="flex items-center gap-1.5 cursor-pointer">
                                                 <input
@@ -165,7 +178,7 @@ export default function AutoDetectModal({
                                                     checked={deepCheckHelp}
                                                     onChange={(e) => setDeepCheckHelp(e.target.checked)}
                                                 />
-                                                同时检测帮助命令
+                                                {t('autoDetect.detectHelp')}
                                             </label>
                                         </div>
                                     </>
@@ -173,13 +186,13 @@ export default function AutoDetectModal({
 
                                 {deepDetect.progress && (
                                     <div className="text-[11px] text-[#666]">
-                                        {deepDetect.loading ? '检测中' : '检测进度'}：{deepDetect.progress.done}/{deepDetect.progress.total}，已找到 {deepDetect.progress.found || 0} 个命令，新增 {deepDetect.progress.saved || 0} 条
+                                        {deepDetect.loading ? t('autoDetect.detecting') : t('autoDetect.progress')}：{t('autoDetect.progressLine', { done: deepDetect.progress.done, total: deepDetect.progress.total, found: deepDetect.progress.found || 0, saved: deepDetect.progress.saved || 0 })}
                                     </div>
                                 )}
                                 {deepDetect.logs.length > 0 && (
                                     <div className="h-[190px] overflow-y-auto thin-scrollbar rounded border border-[#2d2d2d] bg-[#1f1f1f] p-2 font-mono text-[10px] leading-5 text-[#c9d6e3]">
                                         {deepDetect.logs.map((line, index) => (
-                                            <div key={`${index}_${line}`} className={line.includes('通过') ? 'text-[#8fd19e]' : line.includes('失败') ? 'text-[#e6a8a8]' : 'text-[#c9d6e3]'}>{line}</div>
+                                            <div key={`${index}_${line}`} className={line.includes(passedPrefix) ? 'text-[#8fd19e]' : line.includes(failedPrefix) ? 'text-[#e6a8a8]' : 'text-[#c9d6e3]'}>{line}</div>
                                         ))}
                                     </div>
                                 )}
@@ -188,25 +201,25 @@ export default function AutoDetectModal({
                             </div>
                         ) : registerSection === 'help' ? (
                             <div className="flex flex-col gap-2">
-                                <div className="text-[11px] text-[#888]">以下软件接口的帮助参数或帮助内容不完整，勾选后自动检测并保存。</div>
+                                <div className="text-[11px] text-[#888]">{t('autoDetect.helpIncomplete')}</div>
                                 <div className="flex items-center gap-2">
                                     <button
                                         type="button"
                                         onClick={() => setHelpOnlySelected({})}
                                         className="text-[11px] text-[#4a90d9] hover:underline"
-                                    >全选</button>
+                                    >{t('autoDetect.selectAll')}</button>
                                     <button
                                         type="button"
                                         onClick={() => setHelpOnlySelected(Object.fromEntries(helpMissingSoftware.map((record) => [record.id, false])))}
                                         className="text-[11px] text-[#999] hover:text-[#333]"
-                                    >清空</button>
+                                    >{t('autoDetect.clear')}</button>
                                     <span className="ml-auto text-[10px] text-[#999]">
                                         {helpMissingSoftware.filter((record) => helpOnlySelected[record.id] !== false).length}/{helpMissingSoftware.length}
                                     </span>
                                 </div>
                                 <div className="max-h-[230px] overflow-y-auto thin-scrollbar border border-[#e0e0e0] rounded divide-y divide-[#f0f0f0]">
                                     {helpMissingSoftware.length === 0 ? (
-                                        <div className="py-6 text-center text-[11px] text-[#999]">所有软件接口的帮助参数和帮助内容都完整</div>
+                                        <div className="py-6 text-center text-[11px] text-[#999]">{t('autoDetect.allHelpComplete')}</div>
                                     ) : helpMissingSoftware.map((record) => (
                                         <label key={record.id} className="flex items-center gap-2 px-2.5 py-2 text-[11px] hover:bg-[#f7fbff] cursor-pointer">
                                             <input
@@ -214,21 +227,21 @@ export default function AutoDetectModal({
                                                 checked={helpOnlySelected[record.id] !== false}
                                                 onChange={(e) => setHelpOnlySelected((prev) => ({ ...prev, [record.id]: e.target.checked }))}
                                             />
-                                            <span className="font-medium text-[#333] truncate">{record.name || '未命名'}</span>
+                                            <span className="font-medium text-[#333] truncate">{record.name || t('autoDetect.untitled')}</span>
                                             <span className="ml-auto shrink-0 text-[#999] truncate max-w-[180px]" title={activationDetail(record)}>{activationDetail(record)}</span>
-                                            <span className="shrink-0 text-[#999] font-mono">{record.version || '未知'}</span>
+                                            <span className="shrink-0 text-[#999] font-mono">{record.version || t('autoDetect.unknown')}</span>
                                         </label>
                                     ))}
                                 </div>
                                 {helpOnlyDetect.progress && (
                                     <div className="text-[11px] text-[#666]">
-                                        {helpOnlyDetect.loading ? '检测中' : '检测完成'}：{helpOnlyDetect.progress.done}/{helpOnlyDetect.progress.total}，已补全 {helpOnlyDetect.progress.found || 0} 项
+                                        {helpOnlyDetect.loading ? t('autoDetect.detecting') : t('autoDetect.helpDone')}：{t('autoDetect.progressHelp', { done: helpOnlyDetect.progress.done, total: helpOnlyDetect.progress.total, found: helpOnlyDetect.progress.found || 0 })}
                                     </div>
                                 )}
                                 {helpOnlyDetect.logs.length > 0 && (
                                     <div className="h-[140px] overflow-y-auto thin-scrollbar rounded border border-[#2d2d2d] bg-[#1f1f1f] p-2 font-mono text-[10px] leading-5 text-[#c9d6e3]">
                                         {helpOnlyDetect.logs.map((line, index) => (
-                                            <div key={`${index}_${line}`} className={line.includes('未找到') ? 'text-[#e6a8a8]' : 'text-[#c9d6e3]'}>{line}</div>
+                                            <div key={`${index}_${line}`} className={line.includes(helpNotFoundText) ? 'text-[#e6a8a8]' : 'text-[#c9d6e3]'}>{line}</div>
                                         ))}
                                     </div>
                                 )}
@@ -237,25 +250,25 @@ export default function AutoDetectModal({
                             </div>
                         ) : registerSection === 'engine' ? (
                             <div className="flex flex-col gap-2">
-                                <div className="text-[11px] text-[#888]">仅检测当前环境变量 PATH 中的 Python 和 R 引擎，检测到的结果会自动写入软件接口。</div>
+                                <div className="text-[11px] text-[#888]">{t('autoDetect.helpOnlyDesc')}</div>
                                 {engineDetect.error && <div className="text-[11px] text-[#b03030]">{engineDetect.error}</div>}
                                 {engineDetect.loading ? (
-                                    <div className="py-10 text-center text-[12px] text-[#777]">检测中...</div>
+                                    <div className="py-10 text-center text-[12px] text-[#777]">{t('autoDetect.detectingEllipsis')}</div>
                                 ) : engineDetect.engines.length === 0 ? (
-                                    <div className="py-10 text-center text-[12px] text-[#999]">点击自动检测开始</div>
+                                    <div className="py-10 text-center text-[12px] text-[#999]">{t('autoDetect.clickStart')}</div>
                                 ) : (
                                     <div className="border border-[#e0e0e0] rounded overflow-hidden">
                                         <div className="grid grid-cols-[70px_120px_1fr_100px_80px_70px] bg-[#f5f5f5] px-2 py-1.5 text-[11px] text-[#666] border-b border-[#e0e0e0]">
-                                            <span>引擎</span><span>命令</span><span>路径</span><span>版本</span><span>帮助</span><span>状态</span>
+                                            <span>{t('autoDetect.engine')}</span><span>{t('autoDetect.command')}</span><span>{t('autoDetect.path')}</span><span>{t('autoDetect.version')}</span><span>{t('autoDetect.help')}</span><span>{t('autoDetect.status')}</span>
                                         </div>
                                         {engineDetect.engines.map((engine) => (
                                             <div key={engine.id} className="grid grid-cols-[70px_120px_1fr_100px_80px_70px] items-center px-2 py-2 border-b border-[#f0f0f0] last:border-b-0 text-[11px]">
                                                 <span className="font-medium text-[#333]">{engine.label}</span>
-                                                <span className={`font-mono truncate ${engine.found ? 'text-[#2f7d4a]' : 'text-[#aaa]'}`} title={engine.command}>{engine.found ? engine.command : '未找到'}</span>
+                                                <span className={`font-mono truncate ${engine.found ? 'text-[#2f7d4a]' : 'text-[#aaa]'}`} title={engine.command}>{engine.found ? engine.command : t('autoDetect.notFound')}</span>
                                                 <span className="font-mono text-[#555] truncate" title={engine.path}>{engine.path || '-'}</span>
                                                 <span className="font-mono text-[#555] truncate" title={engine.version}>{engine.version || '-'}</span>
                                                 <span className="font-mono text-[#555] truncate" title={(engine.help_commands || []).join(' ')}>{(engine.help_commands || []).join(' ') || '-'}</span>
-                                                <span className={`truncate ${engine.status === '已新增' ? 'text-[#2f7d4a]' : engine.status === '失败' ? 'text-[#b03030]' : 'text-[#888]'}`}>{engine.status || '-'}</span>
+                                                <span className={`truncate ${statusClass(engine.status)}`}>{statusLabel(engine.status)}</span>
                                             </div>
                                         ))}
                                     </div>
@@ -267,7 +280,7 @@ export default function AutoDetectModal({
                 </div>
 
                 <div className="px-3 py-2 border-t border-[#e0e0e0] bg-[#fafafa] flex items-center justify-end gap-2 flex-shrink-0">
-                    <button type="button" onClick={requestCloseRegister} className="px-3 py-1.5 rounded border border-[#c8c8c8] bg-white text-[12px] text-[#555]">取消</button>
+                    <button type="button" onClick={requestCloseRegister} className="px-3 py-1.5 rounded border border-[#c8c8c8] bg-white text-[12px] text-[#555]">{t('autoDetect.cancel')}</button>
                     <button
                         type="button"
                         onClick={() => {
@@ -279,24 +292,24 @@ export default function AutoDetectModal({
                         disabled={otherDetectionRunning || (registerSection === 'engine' && engineDetect.loading) || (registerSection === 'deep' && deepDetect.stopping) || (registerSection === 'help' && helpOnlyDetect.stopping)}
                         className="px-3 py-1.5 rounded bg-[#4a90d9] text-white text-[12px] disabled:opacity-50"
                     >{otherDetectionRunning
-                        ? '检测进行中'
+                        ? t('autoDetect.inProgress')
                         : registerSection === 'engine' && engineDetect.loading
-                            ? '检测中...'
+                            ? t('autoDetect.detectingEllipsis')
                             : registerSection === 'deep' && deepDetect.loading
-                                ? (deepDetect.stopping ? '终止中...' : '终止')
+                                ? (deepDetect.stopping ? t('autoDetect.stopping') : t('autoDetect.terminate'))
                                 : registerSection === 'help' && helpOnlyDetect.loading
-                                    ? (helpOnlyDetect.stopping ? '终止中...' : '终止')
-                                    : '自动检测'}</button>
+                                    ? (helpOnlyDetect.stopping ? t('autoDetect.stopping') : t('autoDetect.terminate'))
+                                    : t('autoDetect.autoDetect')}</button>
                 </div>
             </div>
             {registerCloseConfirm && (
                 <div className="absolute inset-0 z-[30] bg-black/40 flex items-center justify-center p-4">
                     <div className="w-[360px] bg-white rounded-lg shadow-2xl p-4">
-                        <div className="text-[13px] font-semibold text-[#333]">检测正在进行</div>
-                        <div className="mt-2 text-[12px] text-[#666] leading-5">关闭窗口会终止当前检测，是否继续？</div>
+                        <div className="text-[13px] font-semibold text-[#333]">{t('autoDetect.confirmTitle')}</div>
+                        <div className="mt-2 text-[12px] text-[#666] leading-5">{t('autoDetect.confirmMessage')}</div>
                         <div className="mt-4 flex items-center justify-end gap-2">
-                            <button type="button" onClick={() => setRegisterCloseConfirm(false)} className="px-3 py-1.5 rounded border border-[#c8c8c8] bg-white text-[12px] text-[#555]">继续检测</button>
-                            <button type="button" onClick={confirmCloseRegister} className="px-3 py-1.5 rounded bg-[#d9534f] text-white text-[12px]">终止并关闭</button>
+                            <button type="button" onClick={() => setRegisterCloseConfirm(false)} className="px-3 py-1.5 rounded border border-[#c8c8c8] bg-white text-[12px] text-[#555]">{t('autoDetect.continueDetect')}</button>
+                            <button type="button" onClick={confirmCloseRegister} className="px-3 py-1.5 rounded bg-[#d9534f] text-white text-[12px]">{t('autoDetect.terminateClose')}</button>
                         </div>
                     </div>
                 </div>

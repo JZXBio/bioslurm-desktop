@@ -329,7 +329,7 @@ export function registerTransferPlanIpc() {
                 return { success: false, error: '缺少远端目录' };
             }
 
-            const plan = await buildUploadPlan({ taskId, localPaths, remoteDir });
+            const plan = await buildUploadPlan({ taskId, localPaths, remoteDir, conflictAction });
 
             if (plan.totalFiles === 0 && plan.dirs.length === 0) {
                 return { success: false, error: '扫描结果为空' };
@@ -389,7 +389,7 @@ export function registerTransferPlanIpc() {
                 return { success: false, error: '缺少本地目录' };
             }
 
-            const plan = await buildDownloadPlan({ taskId, remotePaths, localDir });
+            const plan = await buildDownloadPlan({ taskId, remotePaths, localDir, conflictAction });
 
             if (plan.totalFiles === 0 && plan.dirs.length === 0) {
                 return { success: false, error: '扫描结果为空' };

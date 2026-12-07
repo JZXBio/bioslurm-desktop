@@ -1,5 +1,6 @@
 // src/components/Navigate/SoftwareBase/history/HistoryItem.jsx
 import { Fragment, useState, useCallback } from 'react';
+import i18n from '../../../../../i18n';
 import { SoftwareCommandIcon, SoftwareFlowIcon } from '../../../../icons/Navigate';
 import { formatRelativeTime } from '../../utils/time';
 
@@ -49,7 +50,7 @@ function HistoryItem({ record, onSelect, onSelectSegment, onRemove }) {
                                     className={`flex items-center gap-1 px-1.5 py-0.5 rounded border max-w-[160px] truncate cursor-pointer select-none transition-colors text-black text-[12px] ${
                                         isLast ? topClass : parentClass
                                     }`}
-                                    title={`${seg.name}\n点击打开此层`}
+                                    title={`${seg.name}\n${i18n.t('finalUi.openLayerTitle')}`}
                                 >
                                     <span
                                         className="flex-shrink-0 flex items-center justify-center"
@@ -91,7 +92,7 @@ function HistoryItem({ record, onSelect, onSelectSegment, onRemove }) {
                         ? 'opacity-100 bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white'
                         : 'opacity-0 pointer-events-none'
                 }`}
-                title="删除此记录"
+                title={i18n.t('finalUi.deleteRecord')}
             >
                 ✕
             </button>

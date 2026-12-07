@@ -1,4 +1,5 @@
 // src/services/commandHistory.js
+import i18n from '../i18n';
 
 export const OPERATION_TYPE = {
     RENAME: 'rename',
@@ -24,17 +25,17 @@ export const STATUS = {
 };
 
 export const OPERATION_LABELS = {
-    [OPERATION_TYPE.RENAME]: '重命名',
-    [OPERATION_TYPE.DELETE]: '删除',
-    [OPERATION_TYPE.COPY]: '复制',
-    [OPERATION_TYPE.MOVE]: '移动',
-    [OPERATION_TYPE.COMPRESS]: '压缩',
-    [OPERATION_TYPE.EXTRACT]: '解压',
-    [OPERATION_TYPE.CHANGE_PERMISSION]: '修改权限',
-    [OPERATION_TYPE.UPLOAD]: '上传',
-    [OPERATION_TYPE.DOWNLOAD]: '下载',
-    [OPERATION_TYPE.NEW_FOLDER]: '新建文件夹',
-    [OPERATION_TYPE.NEW_FILE]: '新建文件',
+    get [OPERATION_TYPE.RENAME]() { return i18n.t('servicesCommon.opRename'); },
+    get [OPERATION_TYPE.DELETE]() { return i18n.t('servicesCommon.opDelete'); },
+    get [OPERATION_TYPE.COPY]() { return i18n.t('servicesCommon.opCopy'); },
+    get [OPERATION_TYPE.MOVE]() { return i18n.t('servicesCommon.opMove'); },
+    get [OPERATION_TYPE.COMPRESS]() { return i18n.t('servicesCommon.opCompress'); },
+    get [OPERATION_TYPE.EXTRACT]() { return i18n.t('servicesCommon.opExtract'); },
+    get [OPERATION_TYPE.CHANGE_PERMISSION]() { return i18n.t('servicesCommon.opChmod'); },
+    get [OPERATION_TYPE.UPLOAD]() { return i18n.t('servicesCommon.opUpload'); },
+    get [OPERATION_TYPE.DOWNLOAD]() { return i18n.t('servicesCommon.opDownload'); },
+    get [OPERATION_TYPE.NEW_FOLDER]() { return i18n.t('servicesCommon.opNewFolder'); },
+    get [OPERATION_TYPE.NEW_FILE]() { return i18n.t('servicesCommon.opNewFile'); },
 };
 
 export const OPERATION_ICONS = {
@@ -52,12 +53,12 @@ export const OPERATION_ICONS = {
 };
 
 export const STATUS_LABELS = {
-    [STATUS.PENDING]: '等待中',
-    [STATUS.RUNNING]: '执行中',
-    [STATUS.SUCCESS]: '成功',
-    [STATUS.FAILED]: '失败',
-    [STATUS.CANCELLED]: '已取消',
-    [STATUS.PARTIAL]: '部分完成',
+    get [STATUS.PENDING]() { return i18n.t('servicesCommon.statusPending'); },
+    get [STATUS.RUNNING]() { return i18n.t('servicesCommon.statusRunning'); },
+    get [STATUS.SUCCESS]() { return i18n.t('servicesCommon.statusSuccess'); },
+    get [STATUS.FAILED]() { return i18n.t('servicesCommon.statusFailed'); },
+    get [STATUS.CANCELLED]() { return i18n.t('servicesCommon.statusCancelled'); },
+    get [STATUS.PARTIAL]() { return i18n.t('servicesCommon.statusPartial'); },
 };
 
 export const STATUS_COLORS = {

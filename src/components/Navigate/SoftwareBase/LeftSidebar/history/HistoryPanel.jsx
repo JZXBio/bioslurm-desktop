@@ -1,5 +1,6 @@
 // src/components/Navigate/SoftwareBase/history/HistoryPanel.jsx
 import HistoryItem from './HistoryItem';
+import i18n from '../../../../../i18n';
 
 function HistoryPanel({
     historyGroups,
@@ -10,9 +11,9 @@ function HistoryPanel({
     if (!Array.isArray(historyGroups) || historyGroups.length === 0) {
         return (
             <div className="flex flex-col items-center justify-center h-full text-gray-400 select-none py-8">
-                <div className="text-[12px]">还没有编辑历史</div>
+                <div className="text-[12px]">{i18n.t('finalUi.noHistory')}</div>
                 <div className="text-[11px] text-gray-400 mt-1 text-center px-4">
-                    打开任意命令/流程编辑器后会记录在这里
+                    {i18n.t('finalUi.historyHint')}
                 </div>
             </div>
         );

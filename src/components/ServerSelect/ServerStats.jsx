@@ -1,5 +1,6 @@
 // src/components/ServerSelect/ServerStats.jsx
 import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useTimezone } from '../../hooks/useTimezone';
 import { formatTimeWithTimezoneSync } from '../../services/timezoneService';
 import snailIcon from '../icons/System/snail.svg';
@@ -32,6 +33,7 @@ const globalCache = {
 };
 
 const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
+    const { t } = useTranslation();
     const tz = useTimezone();
 
     const [stats, setStats] = useState(globalCache.stats);
@@ -215,12 +217,12 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
 
         setSysInfoLoaded(false);
         setSysInfo({
-            hostname: '加载中...',
-            os: { name: '加载中...', version: '', kernel: '', arch: '' },
-            shell: '加载中...',
-            lang: '加载中...',
-            timezone: '加载中...',
-            cpuModel: '加载中...',
+            hostname: t('serverStats.loading'),
+            os: { name: t('serverStats.loading'), version: '', kernel: '', arch: '' },
+            shell: t('serverStats.loading'),
+            lang: t('serverStats.loading'),
+            timezone: t('serverStats.loading'),
+            cpuModel: t('serverStats.loading'),
             cores: 0,
         });
         setStats({
@@ -397,9 +399,9 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
         const days = Math.floor(seconds / 86400);
         const hours = Math.floor((seconds % 86400) / 3600);
         const mins = Math.floor((seconds % 3600) / 60);
-        if (days > 0) return `${days}天 ${hours}小时`;
-        if (hours > 0) return `${hours}小时 ${mins}分钟`;
-        return `${mins}分钟`;
+        if (days > 0) return t('serverStats.uptime.daysHours', { days, hours });
+        if (hours > 0) return t('serverStats.uptime.hoursMins', { hours, mins });
+        return t('serverStats.uptime.mins', { mins });
     };
 
     const formatBytes = (mb) => {
@@ -412,7 +414,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
         switch (agentMode) {
             case 'agent': return 'Agent';
             case 'exec': return 'Exec';
-            case 'disconnected': return '已断开';
+            case 'disconnected': return t('serverStats.disconnected');
             default: return '—';
         }
     };
@@ -427,11 +429,11 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                 setAgentMode('agent');
                 setAgentSwitchState({ status: 'idle', error: '' });
             } else {
-                const message = res?.error || '切换失败';
+                const message = res?.error || t('serverStats.switchFailed');
                 setAgentSwitchState({ status: 'failed', error: message });
             }
         } catch (e) {
-            const message = e.message || '切换失败';
+            const message = e.message || t('serverStats.switchFailed');
             setAgentSwitchState({ status: 'failed', error: message });
         } finally {
             setAgentRetrying(false);
@@ -470,7 +472,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                 <div className="flex items-center justify-between mb-3">
                     <h4 className="text-sm font-semibold text-gray-400 flex items-center gap-1.5">
                         <SoftwarePanelIcon className="w-4 h-4" />
-                        服务器资源
+                        {t('serverStats.resourceTitle')}
                     </h4>
                 </div>
                 <div className="bg-[#252526] rounded-lg p-4 text-center text-gray-500 text-sm">
@@ -479,7 +481,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                         </svg>
-                        正在获取系统信息...
+                        {t('serverStats.fetchingInfo')}
                     </div>
                 </div>
             </div>
@@ -492,49 +494,49 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
     return (
         <div className="w-full">
             <div className="flex items-center justify-between mb-0.5">
-                <h4 className="text-sm font-semibold text-gray-400">服务器信息</h4>
+                <h4 className="text-sm font-semibold text-gray-400">{t('serverStats.infoTitle')}</h4>
 
             </div>
             <div className="space-y-3 bg-[#252526] rounded-lg p-4">
                 <div className="text-xs text-gray-400 space-y-0.5 pb-2 border-b border-[#3d3d3d]">
                     <div className="flex justify-between">
-                        <span>主机名</span>
-                        <span className="select-text text-gray-300 font-mono">{displaySysInfo.hostname || '加载中...'}</span>
+                        <span>{t('serverStats.hostname')}</span>
+                        <span className="select-text text-gray-300 font-mono">{displaySysInfo.hostname || t('serverStats.loading')}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span>系统</span>
-                        <span className="select-text text-gray-300">{displaySysInfo.os.name ? `${displaySysInfo.os.name} ${displaySysInfo.os.version}` : '加载中...'}</span>
+                        <span>{t('serverStats.system')}</span>
+                        <span className="select-text text-gray-300">{displaySysInfo.os.name ? `${displaySysInfo.os.name} ${displaySysInfo.os.version}` : t('serverStats.loading')}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span>内核</span>
-                        <span className="select-text text-gray-300 font-mono">{displaySysInfo.os.kernel || '加载中...'}</span>
+                        <span>{t('serverStats.kernel')}</span>
+                        <span className="select-text text-gray-300 font-mono">{displaySysInfo.os.kernel || t('serverStats.loading')}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span>架构</span>
-                        <span className="select-text text-gray-300">{displaySysInfo.os.arch || '加载中...'}</span>
+                        <span>{t('serverStats.arch')}</span>
+                        <span className="select-text text-gray-300">{displaySysInfo.os.arch || t('serverStats.loading')}</span>
                     </div>
                     <div className="flex justify-between">
                         <span>Shell</span>
-                        <span className="select-text text-gray-300 font-mono">{displaySysInfo.shell || '加载中...'}</span>
+                        <span className="select-text text-gray-300 font-mono">{displaySysInfo.shell || t('serverStats.loading')}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span>语言</span>
-                        <span className="select-text text-gray-300">{displaySysInfo.lang || '加载中...'}</span>
+                        <span>{t('serverStats.language')}</span>
+                        <span className="select-text text-gray-300">{displaySysInfo.lang || t('serverStats.loading')}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span>时区</span>
-                        <span className="select-text text-gray-300">{displaySysInfo.timezone || '加载中...'}</span>
+                        <span>{t('serverStats.timezone')}</span>
+                        <span className="select-text text-gray-300">{displaySysInfo.timezone || t('serverStats.loading')}</span>
                     </div>
                     <div className="flex justify-between">
                         <span>CPU</span>
-                        <span className="select-text text-gray-300 text-xs">{displaySysInfo.cpuModel || '加载中...'}</span>
+                        <span className="select-text text-gray-300 text-xs">{displaySysInfo.cpuModel || t('serverStats.loading')}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span>核心数</span>
-                        <span className="select-text text-gray-300">{displaySysInfo.cores || '加载中...'}</span>
+                        <span>{t('serverStats.cores')}</span>
+                        <span className="select-text text-gray-300">{displaySysInfo.cores || t('serverStats.loading')}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span>上次登录</span>
+                        <span>{t('serverStats.lastLogin')}</span>
                         <span className="select-text text-gray-300">
                             {formatTimeWithTimezoneSync(connectedServer?.lastConnectTime, tz)}
                         </span>
@@ -544,16 +546,16 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                 <>
                     {lastUpdate && (
                         <div className="text-xs text-gray-500 text-right">
-                            更新: {formatTimeWithTimezoneSync(lastUpdate.toISOString(), tz)}
+                            {t('serverStats.updated', { time: formatTimeWithTimezoneSync(lastUpdate.toISOString(), tz) })}
                         </div>
                     )}
 
                     <div>
                         <div className="flex justify-between text-sm">
                             <span className="text-gray-400">
-                                CPU 使用率
+                                {t('serverStats.cpuUsage')}
                                 <span className="text-xs text-gray-500 ml-2">
-                                    负载: {displayStats.loadAvg.join(' ')}
+                                    {t('serverStats.load', { value: displayStats.loadAvg.join(' ') })}
                                 </span>
                             </span>
                             <span className="text-gray-300">{displayStats.cpu.usage}%</span>
@@ -571,7 +573,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
 
                     <div>
                         <div className="flex justify-between text-sm">
-                            <span className="text-gray-400">内存</span>
+                            <span className="text-gray-400">{t('serverStats.memory')}</span>
                             <span className="text-gray-300">
                                 {formatBytes(displayStats.memory.used)} / {formatBytes(displayStats.memory.total)}
                             </span>
@@ -589,7 +591,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
 
                     <div>
                         <div className="flex justify-between text-sm">
-                            <span className="text-gray-400">磁盘</span>
+                            <span className="text-gray-400">{t('serverStats.disk')}</span>
                         </div>
                         {displayStats.disk.slice(0, 2).map((disk, idx) => (
                             <div key={idx} className="mt-1">
@@ -612,7 +614,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
 
                     <div className="flex justify-between text-xs text-gray-500 pt-1 border-t border-[#3d3d3d] gap-2">
                         <span className="flex items-center gap-1.5 min-w-0">
-                            <span>连接模式:</span>
+                            <span>{t('serverStats.connectionMode')}</span>
 
                             {agentMode === 'agent' ? (
                                 <span className="group relative inline-flex items-center gap-1 text-yellow-300">
@@ -637,22 +639,22 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                                         <div className="w-[280px] rounded-md border border-[#4a4a4a]
                                                         bg-[#252526] p-2.5 shadow-xl text-gray-300">
                                             <div className="mb-1 text-[11px] font-medium text-yellow-300">
-                                                Agent 模式
+                                                {t('serverStats.agentMode')}
                                             </div>
                                             <div className="text-[10px] leading-4 text-gray-400">
-                                                通过远端常驻 Agent 执行命令，支持完整交互终端，命令延迟更低。
+                                                {t('serverStats.agentDesc')}
                                             </div>
                                             <div className="my-2 border-t border-[#3d3d3d]" />
                                             <div className="mb-1.5 text-[10px] leading-4 text-gray-400">
-                                                EXEC 模式：每条命令通过 SSH 单独执行，兼容性更好，但终端能力受限。
+                                                {t('serverStats.execCompatible')}
                                             </div>
                                             {switchingExec ? (
                                                 <div className="flex items-center gap-1 text-[11px] whitespace-nowrap">
-                                                    <span>正在从</span>
+                                                    <span>{t('serverStats.switchingFrom')}</span>
                                                     <img src={lightningIcon} alt="" className="w-3 h-3" />
-                                                    <span>Agent 模式切换到</span>
+                                                    <span>{t('serverStats.switchToAgent')}</span>
                                                     <img src={snailIcon} alt="" className="w-3.5 h-3.5" />
-                                                    <span>EXEC 模式</span>
+                                                    <span>{t('serverStats.execMode')}</span>
                                                 </div>
                                             ) : (
                                                 <button
@@ -662,7 +664,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                                                                text-[#e6a8a8] hover:text-white
                                                                hover:bg-[#9d4a4a]/30 transition-colors"
                                                 >
-                                                    退回到 EXEC 模式
+                                                    {t('serverStats.fallbackExec')}
                                                 </button>
                                             )}
                                         </div>
@@ -691,23 +693,23 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                                         <div className="w-[290px] rounded-md border border-[#4a4a4a]
                                                         bg-[#252526] p-2.5 shadow-xl text-gray-300">
                                             <div className="mb-1 text-[11px] font-medium text-gray-200">
-                                                EXEC 模式
+                                                {t('serverStats.execMode')}
                                             </div>
                                             <div className="text-[10px] leading-4 text-gray-400">
-                                                每条命令通过 SSH exec 独立执行，不依赖远端 Agent，兼容性更好。
+                                                {t('serverStats.execDesc')}
                                             </div>
                                             <div className="my-2 border-t border-[#3d3d3d]" />
                                             <div className="mb-1.5 text-[10px] leading-4 text-gray-400">
-                                                Agent 模式：远端常驻 Agent，支持完整交互终端和更低的命令延迟。
+                                                {t('serverStats.agentDescShort')}
                                             </div>
                                             {isAgentSwitching ? (
                                                 <div className="space-y-1.5">
                                                     <div className="flex items-center gap-1 text-[11px] whitespace-nowrap">
-                                                        <span>正在从</span>
+                                                        <span>{t('serverStats.switchingFrom')}</span>
                                                         <img src={snailIcon} alt="" className="w-3.5 h-3.5" />
-                                                        <span>EXEC 模式切换到</span>
+                                                        <span>{t('serverStats.switchToExec')}</span>
                                                         <img src={lightningIcon} alt="" className="w-3 h-3" />
-                                                        <span>Agent 模式</span>
+                                                        <span>{t('serverStats.agentMode')}</span>
                                                     </div>
                                                     <button
                                                         type="button"
@@ -716,7 +718,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                                                                    text-[#e6a8a8] hover:text-white
                                                                    hover:bg-[#9d4a4a]/30 transition-colors"
                                                     >
-                                                        终止切换
+                                                        {t('serverStats.cancelSwitch')}
                                                     </button>
                                                 </div>
                                             ) : (
@@ -727,7 +729,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                                                                text-[#7db8ef] hover:text-white
                                                                hover:bg-[#4a90d9]/20 transition-colors"
                                                 >
-                                                    {agentSwitchFailed ? '重试切换到 Agent' : '切换到 Agent 模式'}
+                                                    {agentSwitchFailed ? t('serverStats.retryAgent') : t('serverStats.switchAgent')}
                                                 </button>
                                             )}
                                         </div>
@@ -737,7 +739,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                                 <span>{getAgentModeText()}</span>
                             )}
                         </span>
-                        <span className="flex-shrink-0">运行: {formatUptime(displayStats.uptime)}</span>
+                        <span className="flex-shrink-0">{t('serverStats.running', { time: formatUptime(displayStats.uptime) })}</span>
                     </div>
                 </>
             </div>

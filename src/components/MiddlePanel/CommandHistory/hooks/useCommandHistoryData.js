@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/CommandHistory/hooks/useCommandHistoryData.js
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import i18n from '../../../../i18n';
 import {
     getCommandHistoryTree,
     getMergedCommandList,
@@ -40,7 +41,7 @@ export function useCommandHistoryData({
                 setError(null);
             } else {
                 setTree([]);
-                setError(res.error || '加载树失败');
+                setError(res.error || i18n.t('miscUi.loadTreeFailed'));
             }
         } catch (e) {
             setError(e.message);
@@ -65,7 +66,7 @@ export function useCommandHistoryData({
                 setError(null);
             } else {
                 setRawCommands([]);
-                setError(res.error || '加载列表失败');
+                setError(res.error || i18n.t('miscUi.loadListFailed'));
             }
         } catch (e) {
             setError(e.message);

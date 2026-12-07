@@ -1,5 +1,6 @@
 // src/components/ServerSelect/ServerEditor.jsx
 import { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import useServerStore from '../../store/serverStore';
 import ServerStats from './ServerStats';
 
@@ -10,6 +11,7 @@ function ServerEditor({
     isVisible,
     isConnecting = false,   // 🔥 新增
 }) {
+    const { t } = useTranslation();
     const { servers, selectedId, updateServer } = useServerStore();
     const server = servers.find((s) => s.id === selectedId);
     const isConnected = connectedServer?.id === selectedId;
@@ -102,7 +104,7 @@ function ServerEditor({
                 handleChange('privateKeyPath', result.path);
             }
         } catch (error) {
-            console.error('选择私钥文件失败:', error);
+            console.error(t('serverEditor.selectKeyFailed', { error }));
         }
     };
 
@@ -119,8 +121,8 @@ function ServerEditor({
             <div className="h-full flex items-center justify-center text-gray-500">
                 <div className="text-center">
                     <div className="text-4xl mb-3">📂</div>
-                    <p className="text-sm">选择或创建一个站点</p>
-                    <p className="text-xs text-gray-600 mt-1">左侧点击「新站点」添加</p>
+                    <p className="text-sm">{t('serverEditor.empty')}</p>
+                    <p className="text-xs text-gray-600 mt-1">{t('serverEditor.emptyHint')}</p>
                 </div>
             </div>
         );
@@ -138,15 +140,15 @@ function ServerEditor({
     return (
         <div className="h-full flex flex-col bg-[#1e1e1e] overflow-hidden">
             <div className="flex items-center gap-3 px-6 pt-4 pb-2 flex-shrink-0">
-                <h3 className="text-lg font-semibold text-gray-300">编辑站点</h3>
+                <h3 className="text-lg font-semibold text-gray-300">{t('serverEditor.editTitle')}</h3>
                 {isConnected && (
                     <span className="text-sm text-green-400 bg-green-500/10 px-3 py-1 rounded-full border border-green-500/30">
-                        ● 已连接
+                        {t('serverEditor.connected')}
                     </span>
                 )}
                 {isConnecting && (
                     <span className="text-sm text-blue-400 bg-blue-500/10 px-3 py-1 rounded-full border border-blue-500/30">
-                        ● 连接中...
+                        {t('serverEditor.connecting')}
                     </span>
                 )}
             </div>
@@ -155,13 +157,13 @@ function ServerEditor({
                 <div className="flex flex-wrap gap-6">
                     <div className="space-y-4 flex-1 min-w-[340px] max-w-[420px]">
                         <div>
-                            <label className="block text-sm text-gray-400 mb-1">站点名称</label>
+                            <label className="block text-sm text-gray-400 mb-1">{t('serverEditor.name')}</label>
                             <input
                                 type="text"
                                 value={form.name}
                                 onChange={(e) => handleChange('name', e.target.value)}
                                 className="w-full px-3 py-2 bg-[#252526] text-gray-300 border border-[#3d3d3d] rounded focus:outline-none focus:border-blue-500"
-                                placeholder="如：集群A"
+                                placeholder={t('serverEditor.namePlaceholder')}
                                 spellCheck={false}
                             />
                         </div>
@@ -169,18 +171,18 @@ function ServerEditor({
                         <div>
                             <div className="flex gap-2">
                                 <div className="flex-1">
-                                    <label className="block text-sm text-gray-400 mb-1">主机</label>
+                                    <label className="block text-sm text-gray-400 mb-1">{t('serverEditor.host')}</label>
                                     <input
                                         type="text"
                                         value={form.host}
                                         onChange={(e) => handleChange('host', e.target.value)}
                                         className="w-full px-3 py-2 bg-[#252526] text-gray-300 border border-[#3d3d3d] rounded focus:outline-none focus:border-blue-500"
-                                        placeholder="192.168.1.100 或 example.com"
+                                        placeholder={t('serverEditor.hostPlaceholder')}
                                         spellCheck={false}
                                     />
                                 </div>
                                 <div className="flex-shrink-0 w-28">
-                                    <label className="block text-sm text-gray-400 mb-1">端口</label>
+                                    <label className="block text-sm text-gray-400 mb-1">{t('serverEditor.port')}</label>
                                     <input
                                         type="number"
                                         value={form.port}
@@ -193,7 +195,7 @@ function ServerEditor({
                         </div>
 
                         <div>
-                            <label className="block text-sm text-gray-400 mb-1">认证方式</label>
+                            <label className="block text-sm text-gray-400 mb-1">{t('serverEditor.authType')}</label>
                             <div className="flex flex-col gap-2">
                                 <label className="flex items-center gap-3 text-gray-300 cursor-pointer hover:bg-[#252526] px-2 py-1 rounded">
                                     <input
@@ -202,8 +204,8 @@ function ServerEditor({
                                         onChange={() => handleChange('authType', 'password')}
                                         className="accent-blue-500"
                                     />
-                                    <span>密码</span>
-                                    <span className="text-xs text-gray-500">用户名 + 密码</span>
+                                    <span>{t('serverEditor.password')}</span>
+                                    <span className="text-xs text-gray-500">{t('serverEditor.passwordDesc')}</span>
                                 </label>
                                 <label className="flex items-center gap-3 text-gray-300 cursor-pointer hover:bg-[#252526] px-2 py-1 rounded">
                                     <input
@@ -212,8 +214,8 @@ function ServerEditor({
                                         onChange={() => handleChange('authType', 'key')}
                                         className="accent-blue-500"
                                     />
-                                    <span>密钥</span>
-                                    <span className="text-xs text-gray-500">用户名 + 私钥文件</span>
+                                    <span>{t('serverEditor.key')}</span>
+                                    <span className="text-xs text-gray-500">{t('serverEditor.keyDesc')}</span>
                                 </label>
                                 <label className="flex items-center gap-3 text-gray-300 cursor-pointer hover:bg-[#252526] px-2 py-1 rounded">
                                     <input
@@ -222,14 +224,14 @@ function ServerEditor({
                                         onChange={() => handleChange('authType', 'key+password')}
                                         className="accent-blue-500"
                                     />
-                                    <span>密钥 + 密码</span>
-                                    <span className="text-xs text-gray-500">用户名 + 私钥 + 密码</span>
+                                    <span>{t('serverEditor.keyPassword')}</span>
+                                    <span className="text-xs text-gray-500">{t('serverEditor.keyPasswordDesc')}</span>
                                 </label>
                             </div>
                         </div>
 
                         <div>
-                            <label className="block text-sm text-gray-400 mb-1">用户名</label>
+                            <label className="block text-sm text-gray-400 mb-1">{t('serverEditor.username')}</label>
                             <input
                                 type="text"
                                 value={form.username}
@@ -243,21 +245,21 @@ function ServerEditor({
                         {requiresPassword() && (
                             <div>
                                 <label className="block text-sm text-gray-400 mb-1">
-                                    {form.authType === 'key+password' ? '密码（Passphrase）' : '密码'}
+                                    {form.authType === 'key+password' ? t('serverEditor.passwordField') : t('serverEditor.password')}
                                 </label>
                                 <input
                                     type="password"
                                     value={form.password}
                                     onChange={(e) => handleChange('password', e.target.value)}
                                     className="w-full px-3 py-2 bg-[#252526] text-gray-300 border border-[#3d3d3d] rounded focus:outline-none focus:border-blue-500"
-                                    placeholder={form.authType === 'key+password' ? '私钥密码（Passphrase）' : '••••••••'}
+                                    placeholder={form.authType === 'key+password' ? t('serverEditor.passwordPlaceholder') : '••••••••'}
                                 />
                             </div>
                         )}
 
                         {requiresPrivateKey() && (
                             <div>
-                                <label className="block text-sm text-gray-400 mb-1">私钥路径</label>
+                                <label className="block text-sm text-gray-400 mb-1">{t('serverEditor.keyPath')}</label>
                                 <div className="flex gap-2">
                                     <input
                                         type="text"
@@ -271,7 +273,7 @@ function ServerEditor({
                                         onClick={handleBrowsePrivateKey}
                                         className="px-4 py-2 bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 rounded transition-colors"
                                     >
-                                        📂 浏览
+                                        {t('serverEditor.browse')}
                                     </button>
                                 </div>
                             </div>
@@ -287,14 +289,14 @@ function ServerEditor({
                                         : 'bg-blue-600 hover:bg-blue-700 text-white'
                                 }`}
                             >
-                                {isConnecting ? '连接中...' : '连接'}
+                                {isConnecting ? t('serverEditor.connecting') : t('serverEditor.connect')}
                             </button>
                             {isConnected && onDisconnect && (
                                 <button
                                     onClick={onDisconnect}
                                     className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
                                 >
-                                    断开连接
+                                    {t('serverEditor.disconnect')}
                                 </button>
                             )}
                         </div>

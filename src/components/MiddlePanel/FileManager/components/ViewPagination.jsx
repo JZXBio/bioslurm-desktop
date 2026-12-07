@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileManager/components/ViewPagination.jsx
 
 import React, { useState, useCallback, useMemo, memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 // 🔥 内置兜底默认值，避免上游漏传时渲染出零个 <option>
 const DEFAULT_PAGE_SIZE_OPTIONS = [1, 100, 500, 1000, 2000, 5000, -1];
@@ -16,6 +17,7 @@ const ViewPagination = memo(({
   totalCount = 0,
   pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
 }) => {
+  const { t } = useTranslation();
   const [goToPage, setGoToPage] = useState('');
 
   const options = useMemo(() => {
@@ -79,9 +81,9 @@ const ViewPagination = memo(({
   }, [onPageSizeChange]);
 
   const getPageSizeLabel = useCallback((size) => {
-    if (size === -1) return '不分页';
+    if (size === -1) return t('fileItems.pagination.noPagination');
     return size;
-  }, []);
+  }, [t]);
 
   const fontSize = Math.round(12 * (displaySize?.scale || 1));
 
@@ -108,7 +110,7 @@ const ViewPagination = memo(({
             ? 'text-[#bbbbbb] cursor-not-allowed'
             : 'text-[#555555] hover:bg-[#e0e0e0]'
         }`}
-        title="首页"
+        title={t('fileItems.pagination.first')}
       >
         «
       </button>
@@ -121,7 +123,7 @@ const ViewPagination = memo(({
             ? 'text-[#bbbbbb] cursor-not-allowed'
             : 'text-[#555555] hover:bg-[#e0e0e0]'
         }`}
-        title="上一页"
+        title={t('fileItems.pagination.prev')}
       >
         ‹
       </button>
@@ -152,7 +154,7 @@ const ViewPagination = memo(({
             ? 'text-[#bbbbbb] cursor-not-allowed'
             : 'text-[#555555] hover:bg-[#e0e0e0]'
         }`}
-        title="下一页"
+        title={t('fileItems.pagination.next')}
       >
         ›
       </button>
@@ -165,7 +167,7 @@ const ViewPagination = memo(({
             ? 'text-[#bbbbbb] cursor-not-allowed'
             : 'text-[#555555] hover:bg-[#e0e0e0]'
         }`}
-        title="末页"
+        title={t('fileItems.pagination.last')}
       >
         »
       </button>
@@ -183,11 +185,11 @@ const ViewPagination = memo(({
         ))}
       </select>
 
-      <span className="text-[#888888]">共 {totalPages} 页</span>
+      <span className="text-[#888888]">{t('fileItems.pagination.totalPages', { count: totalPages })}</span>
 
       {/* 🔥 noValidate：禁用浏览器原生 min/max 校验，完全交给 handleGoToPage 处理 */}
       <form onSubmit={handleGoToPage} noValidate className="flex items-center gap-0.5">
-        <span className="text-[#888888] text-xs">跳至</span>
+        <span className="text-[#888888] text-xs">{t('fileItems.pagination.goTo')}</span>
         <input
           type="number"
           min={1}
@@ -196,13 +198,13 @@ const ViewPagination = memo(({
           onChange={(e) => setGoToPage(e.target.value)}
           className="w-8 px-0.5 py-0.5 bg-white border border-[#d0d0d0] rounded text-sm text-center focus:outline-none focus:border-[#4a90d9] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
           style={{ fontSize: `${fontSize}px` }}
-          placeholder="页"
+          placeholder={t('fileItems.pagination.pagePlaceholder')}
         />
         <button
           type="submit"
           className="px-1.5 py-0.5 text-[#555555] hover:bg-[#e0e0e0] rounded transition-colors text-xs"
         >
-          跳转
+          {t('fileItems.pagination.go')}
         </button>
       </form>
     </div>

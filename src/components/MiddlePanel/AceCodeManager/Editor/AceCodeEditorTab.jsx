@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/AceCodeManager/Editor/AceCodeEditorTab.jsx
 import { memo, useState, useEffect, useRef } from 'react';
+import i18n from '../../../../i18n';
 import { createPortal } from 'react-dom';
 import useAceCodeEditorStore from '../../../../store/aceCodeManager/aceCodeEditorStore';
 import { TerminalIcon, TreeIcon, FileManagerIcon } from '../../../icons/System';
@@ -32,9 +33,9 @@ function TabContextMenu({ x, y, tab, onClose, onAction }) {
     }, [onClose]);
 
     const items = [
-        { key: 'revealInFileTree', label: '跳转到文件树位置', Icon: TreeIcon },
-        { key: 'revealInFileManager', label: '跳转到所在文件管理器', Icon: FileManagerIcon },
-        { key: 'openInTerminal', label: '跳转到所在终端', Icon: TerminalIcon },
+        { key: 'revealInFileTree', label: i18n.t('codeManagerMisc.revealInFileTree'), Icon: TreeIcon },
+        { key: 'revealInFileManager', label: i18n.t('codeManagerMisc.revealInFileManager'), Icon: FileManagerIcon },
+        { key: 'openInTerminal', label: i18n.t('codeManagerMisc.openInTerminal'), Icon: TerminalIcon },
     ];
 
     const menuWidth = 220;

@@ -13,6 +13,7 @@ import {
 import useTransferDialogStore from '../../../store/transferDialogStore';
 import { useConfirm } from './hooks/useConfirm';
 import { useToast } from './hooks/useToast';
+import { useTranslation } from 'react-i18next';
 
 function CommandHistoryToolbar({
     onReload,
@@ -22,6 +23,7 @@ function CommandHistoryToolbar({
     onMinimize,
     onMaximize,
 }) {
+    const { t } = useTranslation();
     const [menuOpen, setMenuOpen] = useState(false);
     const [cleaning, setCleaning] = useState(false);
     const menuRef = useRef(null);
@@ -52,15 +54,15 @@ function CommandHistoryToolbar({
         const KEEP_H2 = 1000;
 
         const label =
-            which === 'h1'  ? `文件操作记录（保留最近 ${KEEP_H1} 条）` :
-            which === 'h2'  ? `终端命令记录（保留最近 ${KEEP_H2} 条）` :
-                              `全部记录（文件操作保留 ${KEEP_H1} 条、终端命令保留 ${KEEP_H2} 条）`;
+            which === 'h1'  ? t('commandHistory.fileKeep', { count: KEEP_H1 }) :
+            which === 'h2'  ? t('commandHistory.terminalKeep', { count: KEEP_H2 }) :
+                              t('commandHistory.allKeep', { h1: KEEP_H1, h2: KEEP_H2 });
 
         const ok = await confirm({
-            title: '清理旧记录',
-            message: `确定要清理旧记录吗？\n\n${label}\n其余旧记录将被永久删除。此操作不可恢复。`,
-            confirmText: '清理',
-            cancelText: '取消',
+            title: t('commandHistory.cleanTitle'),
+            message: t('commandHistory.cleanMessage', { label }),
+            confirmText: t('commandHistory.cleanConfirm'),
+            cancelText: t('commandHistory.cancel'),
             danger: true,
         });
         if (!ok) return;
@@ -79,7 +81,7 @@ function CommandHistoryToolbar({
             }
             onReload?.();
         } catch (e) {
-            toast.error(`清理失败: ${e.message}`);
+            toast.error(t('commandHistory.cleanFailed', { error: e.message }));
         } finally {
             setCleaning(false);
         }
@@ -93,15 +95,15 @@ function CommandHistoryToolbar({
         setMenuOpen(false);
 
         const label =
-            which === 'h1'  ? '全部文件操作记录' :
-            which === 'h2'  ? '全部终端命令记录' :
-                              '全部命令记录（文件操作 + 终端命令）';
+            which === 'h1'  ? t('commandHistory.fileAll') :
+            which === 'h2'  ? t('commandHistory.terminalAll') :
+                              t('commandHistory.allAll');
 
         const ok = await confirm({
-            title: '⚠️ 危险操作',
-            message: `将永久删除${label}，不可恢复！\n\n确定要继续吗？`,
-            confirmText: '全部删除',
-            cancelText: '取消',
+            title: t('commandHistory.dangerTitle'),
+            message: t('commandHistory.dangerMessage', { label }),
+            confirmText: t('commandHistory.deleteAll'),
+            cancelText: t('commandHistory.cancel'),
             danger: true,
         });
         if (!ok) return;
@@ -120,7 +122,7 @@ function CommandHistoryToolbar({
             }
             onReload?.();
         } catch (e) {
-            toast.error(`清空失败: ${e.message}`);
+            toast.error(t('commandHistory.clearFailed', { error: e.message }));
         } finally {
             setCleaning(false);
         }
@@ -131,7 +133,7 @@ function CommandHistoryToolbar({
             {/* 左：标题 */}
             <div className="flex items-center gap-2">
                 <CommandHistoryIcon className="w-5 h-5" />
-                <h3 className="text-base font-semibold text-[#333333]">命令记录</h3>
+                <h3 className="text-base font-semibold text-[#333333]">{t('commandHistory.title')}</h3>
             </div>
 
             {/* 右：刷新 + 清理 + 关闭 */}
@@ -144,9 +146,9 @@ function CommandHistoryToolbar({
                             ? 'text-[#bbbbbb] cursor-not-allowed bg-[#e8e8e8]'
                             : 'text-[#555555] hover:text-[#1a1a1a] hover:bg-[#e0e0e0]'
                     }`}
-                    title="刷新命令记录"
+                    title={t('commandHistory.refresh')}
                 >
-                    {loading ? '刷新中...' : '刷新'}
+                    {loading ? t('commandHistory.refreshing') : t('commandHistory.refresh')}
                 </button>
                 <div className="relative">
                     <button
@@ -158,9 +160,9 @@ function CommandHistoryToolbar({
                                 ? 'text-[#bbbbbb] cursor-not-allowed bg-[#e8e8e8]'
                                 : 'text-[#555555] hover:text-[#1a1a1a] hover:bg-[#e0e0e0]'
                         }`}
-                        title="清理旧记录"
+                        title={t('commandHistory.cleanTitle')}
                     >
-                        {cleaning ? '处理中...' : '清理'}
+                        {cleaning ? t('commandHistory.cleaning') : t('commandHistory.clean')}
                     </button>
 
                     {menuOpen && (
@@ -170,54 +172,54 @@ function CommandHistoryToolbar({
                                        rounded shadow-xl py-0 min-w-[260px]"
                         >
                             {/* 保留型 */}
-                            <MenuSection>清理旧记录（保留最近）</MenuSection>
+                            <MenuSection>{t('commandHistory.cleanMenu')}</MenuSection>
 
                             <CleanupItem onClick={() => handleCleanup('h1')}>
                                 <FileManagerIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                                <span>清理文件操作</span>
+                                <span>{t('commandHistory.cleanFile')}</span>
                                 <span className="text-[10px] text-[#888888] group-hover:text-white ml-auto transition-colors">
-                                    保留 500 条
+                                    {t('commandHistory.keep500')}
                                 </span>
                             </CleanupItem>
                             <CleanupItem onClick={() => handleCleanup('h2')}>
                                 <TerminalIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                                <span>清理终端命令</span>
+                                <span>{t('commandHistory.cleanTerminal')}</span>
                                 <span className="text-[10px] text-[#888888] group-hover:text-white ml-auto transition-colors">
-                                    保留 1000 条
+                                    {t('commandHistory.keep1000')}
                                 </span>
                             </CleanupItem>
                             <CleanupItem onClick={() => handleCleanup('all')}>
                                 <span className="w-3.5 h-3.5 flex-shrink-0" />
-                                <span>清理全部</span>
+                                <span>{t('commandHistory.cleanAll')}</span>
                                 <span className="text-[10px] text-[#888888] group-hover:text-white ml-auto transition-colors">
-                                    保留最近
+                                    {t('commandHistory.keepRecent')}
                                 </span>
                             </CleanupItem>
 
                             <div className="border-t border-[#e0e0e0] my-0" />
 
                             {/* 清空型 */}
-                            <MenuSection>⚠️ 清空全部（不可恢复）</MenuSection>
+                            <MenuSection>{t('commandHistory.clearMenu')}</MenuSection>
 
                             <CleanupItem onClick={() => handleClearAll('h1')} danger>
                                 <FileManagerIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                                <span>清空文件操作</span>
+                                <span>{t('commandHistory.clearFile')}</span>
                                 <span className="text-[10px] text-red-500 group-hover:text-white ml-auto transition-colors">
-                                    全部删除
+                                    {t('commandHistory.deleteAll')}
                                 </span>
                             </CleanupItem>
                             <CleanupItem onClick={() => handleClearAll('h2')} danger>
                                 <TerminalIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                                <span>清空终端命令</span>
+                                <span>{t('commandHistory.clearTerminal')}</span>
                                 <span className="text-[10px] text-red-500 group-hover:text-white ml-auto transition-colors">
-                                    全部删除
+                                    {t('commandHistory.deleteAll')}
                                 </span>
                             </CleanupItem>
                             <CleanupItem onClick={() => handleClearAll('all')} danger>
                                 <span className="w-3.5 h-3.5 flex-shrink-0" />
-                                <span>清空全部</span>
+                                <span>{t('commandHistory.clearAll')}</span>
                                 <span className="text-[10px] text-red-500 group-hover:text-white ml-auto transition-colors">
-                                    全部删除
+                                    {t('commandHistory.deleteAll')}
                                 </span>
                             </CleanupItem>
                         </div>
@@ -228,7 +230,7 @@ function CommandHistoryToolbar({
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={onMinimize}
                     className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
-                    title="最小化"
+                    title={t('commandHistory.minimize')}
                 >
                     <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
                         <rect width="10" height="1" y="4.5" />
@@ -239,7 +241,7 @@ function CommandHistoryToolbar({
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={onMaximize}
                     className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
-                    title="最大化/还原"
+                    title={t('commandHistory.maximize')}
                 >
                     <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
                         <rect x="0.5" y="0.5" width="9" height="9" />
@@ -251,7 +253,7 @@ function CommandHistoryToolbar({
                     onClick={onClose}
                     className="w-7 h-7 flex items-center justify-center rounded
                                hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
-                    title="关闭"
+                    title={t('commandHistory.close')}
                 >
                     ✕
                 </button>

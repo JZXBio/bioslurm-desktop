@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import {
   FileGridViewIcon,
   FileListViewIcon,
@@ -16,19 +17,19 @@ const VIEW_ICONS = {
 };
 
 const VIEW_LABELS = {
-  grid: '网格',
-  list: '列表',
-  table: '详细信息',
+  grid: 'fileManager.view.grid',
+  list: 'fileManager.view.list',
+  table: 'fileManager.view.table',
 };
 
 const VIEW_ORDER = ['grid', 'table', 'list'];
 
 const SORT_OPTIONS = [
-  { key: 'default', label: '默认' },
-  { key: 'name', label: '名称' },
-  { key: 'size', label: '大小' },
-  { key: 'type', label: '类型' },
-  { key: 'modified', label: '时间' },
+  { key: 'default', labelKey: 'fileManager.sort.default' },
+  { key: 'name', labelKey: 'fileManager.sort.name' },
+  { key: 'size', labelKey: 'fileManager.sort.size' },
+  { key: 'type', labelKey: 'fileManager.sort.type' },
+  { key: 'modified', labelKey: 'fileManager.sort.modified' },
 ];
 
 const PAGE_SIZE_OPTIONS = [1, 100, 500, 1000, 2000, 5000, -1];
@@ -49,6 +50,7 @@ function ViewToolbar({
   pageSize = 100,
   onPageSizeChange,
 }) {
+  const { t } = useTranslation();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const settingsRef = useRef(null);
   const buttonRef = useRef(null);
@@ -227,7 +229,7 @@ function ViewToolbar({
       }}
     >
       {/* 排序 */}
-      <div className="text-xs text-[#777777] mb-1">排序</div>
+      <div className="text-xs text-[#777777] mb-1">{t('fileManager.sort.title')}</div>
       <div className="flex flex-wrap gap-1">
         {SORT_OPTIONS.map((option) => {
           const isActive = isSortActive(option.key);
@@ -249,7 +251,7 @@ function ViewToolbar({
                 gap: '2px',
               }}
             >
-              <span>{option.label}</span>
+              <span>{t(option.labelKey)}</span>
               {isActive && option.key !== 'default' && (
                 <span className="text-[10px] flex-shrink-0" style={{ minWidth: '10px' }}>
                   {arrow}
@@ -268,7 +270,7 @@ function ViewToolbar({
       <div className="border-t border-[#d0d0d0] my-2" />
 
       {/* 视图选择 */}
-      <div className="text-xs text-[#777777] mb-1">视图</div>
+      <div className="text-xs text-[#777777] mb-1">{t('fileManager.toolbar.view')}</div>
       <div className="flex flex-wrap gap-1">
         {VIEW_ORDER.map((mode) => {
           const IconComponent = VIEW_ICONS[mode];
@@ -290,7 +292,7 @@ function ViewToolbar({
               }}
             >
               <IconComponent className="w-3.5 h-3.5 flex-shrink-0" />
-              <span>{VIEW_LABELS[mode]}</span>
+              <span>{t(VIEW_LABELS[mode])}</span>
             </button>
           );
         })}
@@ -311,14 +313,14 @@ function ViewToolbar({
           className="accent-[#4a90d9] cursor-pointer"
           onClick={(e) => e.stopPropagation()}
         />
-        <span>显示隐藏文件</span>
+        <span>{t('fileManager.toolbar.showHidden')}</span>
       </label>
 
       <div className="border-t border-[#d0d0d0] my-2" />
 
       {/* 分页设置 */}
       <div className="flex items-center justify-between gap-2 mb-1">
-        <span className="text-xs text-[#777777] whitespace-nowrap">分页设置</span>
+        <span className="text-xs text-[#777777] whitespace-nowrap">{t('fileManager.toolbar.pagination')}</span>
         <select
           value={pageSize}
           onChange={(e) => {
@@ -335,7 +337,7 @@ function ViewToolbar({
         >
           {PAGE_SIZE_OPTIONS.map((size) => (
             <option key={size} value={size}>
-              {size === -1 ? '不分页' : `${size}`}
+              {size === -1 ? t('fileManager.toolbar.noPagination') : String(size)}
             </option>
           ))}
         </select>
@@ -345,7 +347,7 @@ function ViewToolbar({
 
       {/* 图标大小 - 范围 75-200 */}
       <div className="flex items-center justify-between">
-        <span className="text-xs text-[#777777]">图标大小</span>
+        <span className="text-xs text-[#777777]">{t('fileManager.toolbar.iconSize')}</span>
         <span className="text-xs text-[#4a90d9] font-medium">{iconSize}%</span>
       </div>
       <input
@@ -391,7 +393,7 @@ function ViewToolbar({
                 ? 'bg-[#d0d0d0] text-[#1a1a1a]'
                 : 'text-[#555555] hover:text-[#1a1a1a] hover:bg-[#e0e0e0]'
             }`}
-            title={VIEW_LABELS[mode] || mode}
+            title={VIEW_LABELS[mode] ? t(VIEW_LABELS[mode]) : mode}
           >
             <IconComponent className="w-4 h-4" />
           </button>
@@ -405,7 +407,7 @@ function ViewToolbar({
             isSettingsOpen ? 'bg-[#d0d0d0] text-[#1a1a1a]' : 'text-[#555555] hover:text-[#1a1a1a] hover:bg-[#e0e0e0]'
           }`}
           onClick={handleSettingsToggle}
-          title="设置"
+          title={t('fileManager.toolbar.settings')}
         >
           <FileSettingIcon className="w-4 h-4" />
         </button>

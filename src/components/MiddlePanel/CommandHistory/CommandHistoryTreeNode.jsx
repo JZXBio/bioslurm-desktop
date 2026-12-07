@@ -3,6 +3,7 @@ import React, { useMemo } from 'react';
 import { ServerBootIcon } from '../../icons/system';
 import { useTimezone } from '../../../hooks/useTimezone';
 import { formatTimeWithTimezoneSync } from '../../../services/timezoneService';
+import { useTranslation } from 'react-i18next';
 
 const SESSION_ROW_HEIGHT = 34;
 
@@ -27,6 +28,7 @@ function CommandHistoryTreeNode({
     onSelectBoot,
     onSelectSession,
 }) {
+    const { t } = useTranslation();
     // 🔥 订阅时区
     const tz = useTimezone();
 
@@ -96,7 +98,7 @@ function CommandHistoryTreeNode({
                 className={`flex items-center gap-2 px-2 py-1.5 cursor-pointer transition-colors select-none ${bootBgClass}`}
                 onClick={handleBootClick}
                 onDoubleClick={handleBootDoubleClick}
-                title={isExpanded ? '单击选中，双击收起' : '单击选中，双击展开'}
+                title={isExpanded ? t('commandHistory.selectCollapse') : t('commandHistory.selectExpand')}
             >
                 <span className="w-5 h-5 flex items-center justify-center flex-shrink-0">
                     <ServerBootIcon className="w-5 h-5" />
@@ -104,7 +106,7 @@ function CommandHistoryTreeNode({
 
                 <div className="flex-1 min-w-0 ml-1">
                     <div className="text-sm font-medium truncate">
-                        {boot.sessions[0]?.host || '未知主机'}
+                        {boot.sessions[0]?.host || t('commandHistory.unknownHost')}
                     </div>
                 </div>
 

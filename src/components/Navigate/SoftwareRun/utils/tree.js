@@ -1,3 +1,4 @@
+import i18n from '../../../../i18n';
 // src/components/Navigate/softwareBase/utils/tree.js
 
 export function findNodeById(nodes, nodeId) {
@@ -15,7 +16,7 @@ export function findNodeById(nodes, nodeId) {
 export function findNodePathWithIds(nodes, targetNodeId, parentPath = []) {
     if (!Array.isArray(nodes)) return null;
     for (const n of nodes) {
-        const name = n.snapshot?.name || n.source?.name || n.id || '未命名';
+        const name = n.snapshot?.name || n.source?.name || n.id || i18n.t('finalUi.untitled');
         const isFlow = n.snapshot?.kind === 'flow' || Array.isArray(n.snapshot?.nodes);
         const kind = isFlow ? 'flow' : 'command';
         const currentPath = [...parentPath, { name, nodeId: n.id, kind }];
@@ -83,7 +84,7 @@ export function collectTreeRows(commands, opts = {}) {
             const depth = parentHierarchy.length;
             // 🔥 simpletree 里已经是真实节点实例 id；缺失时用路径生成唯一 id
             const nodeId = depth === 0 ? rootId : (node.id || `${rootId}::path${pathKey}`);
-            const name = node.name || '未命名';
+            const name = node.name || i18n.t('finalUi.untitled');
             const kind = node.kind === 'flow' ? 'flow' : 'command';
             const hierarchy = [...parentHierarchy, name];
             const children = Array.isArray(node.children) ? node.children : [];

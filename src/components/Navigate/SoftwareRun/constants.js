@@ -1,5 +1,7 @@
 // src/components/Navigate/softwareBase/constants.js
 
+import i18n from '../../../i18n';
+
 export const DEFAULT_COL_WIDTHS = {
     kind:   90,
     name:   300,
@@ -17,11 +19,11 @@ export const ROW_HEIGHT = 37;
 export const VIEW_MODES = ['card', 'list'];
 
 export const FILTER_TABS = [
-    { value: 'all',         label: '全部' },
-    { value: 'unit',        label: '单元命令' },
-    { value: 'flow',        label: '组合流程' },
-    { value: 'inside-unit', label: '内部-单元命令' },
-    { value: 'inside-flow', label: '内部-组合流程' },
+    { value: 'all',         get label() { return i18n.t('softwareRunMisc.filterAll'); } },
+    { value: 'unit',        get label() { return i18n.t('softwareRunMisc.filterUnit'); } },
+    { value: 'flow',        get label() { return i18n.t('softwareRunMisc.filterFlow'); } },
+    { value: 'inside-unit', get label() { return i18n.t('softwareRunMisc.filterInsideUnit'); } },
+    { value: 'inside-flow', get label() { return i18n.t('softwareRunMisc.filterInsideFlow'); } },
 ];
 
 export const DEPTH_MODES = ['shallow', 'deep'];
@@ -47,7 +49,7 @@ export const SOURCE_BADGE_CLS = {
 };
 
 export const SOURCE_BADGE_LABEL = {
-    origin:     '原创',
-    directCopy: '复制',
-    derived:    '衍生',
+    origin:     i18n.t('softwareRunMisc.originOriginal'),
+    directCopy: i18n.t('softwareRunMisc.originCopy'),
+    derived:    i18n.t('softwareRunMisc.originDerived'),
 };

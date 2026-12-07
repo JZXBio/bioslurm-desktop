@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import useServerStore from '../store/serverStore';
 import BioSlurmOrbitLogo, { ORBIT_FEATURES } from './BioSlurmOrbitLogo';
 import { PointerIcon } from './icons/System';
@@ -15,11 +16,11 @@ const BOKEH = [
     { left: '48%', top: '48%', size: 3, delay: '-3s', duration: '12s' },
 ];
 
-function HomePage({ onOpenServerManager, onQuickStart }) {
+function HomePage({ onOpenServerManager, onQuickStart, connecting = false }) {
+    const { t } = useTranslation();
     const { servers, lastConnectedId } = useServerStore();
     const [activeFeature, setActiveFeature] = useState(0);
     const [orbitPaused, setOrbitPaused] = useState(false);
-    const [quickStarting, setQuickStarting] = useState(false);
     const [missionWidth, setMissionWidth] = useState(null);
     const titleLineRef = useRef(null);
     const lastServer = (servers || []).find(
@@ -60,13 +61,8 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
     }, [orbitPaused]);
 
     const handleQuickStart = async () => {
-        if (!lastServer || quickStarting) return;
-        setQuickStarting(true);
-        try {
-            await onQuickStart?.(lastServer);
-        } finally {
-            setQuickStarting(false);
-        }
+        if (!lastServer || connecting) return;
+        await onQuickStart?.(lastServer);
     };
 
     return (
@@ -116,11 +112,11 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
                 <main className="home-hero">
                     <div className="home-copy">
                         <h1 className="home-title">
-                            <span ref={titleLineRef} className="home-title-line">面向生物信息的</span>
-                            <span className="home-title-line home-title-accent">Linux 图形桌面</span>
+                            <span ref={titleLineRef} className="home-title-line">{t('homePage.titleA')}</span>
+                            <span className="home-title-line home-title-accent">{t('homePage.titleB')}</span>
                         </h1>
                         <p className="home-lead">
-                            从一台服务器开始，管理远程终端、文件、代码与任务。
+                            {t('homePage.lead')}
                         </p>
 
                         <div className="home-actions">
@@ -129,7 +125,7 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
                                 className="home-cta"
                                 onClick={onOpenServerManager}
                             >
-                                <span>选择服务器</span>
+                                <span>{t('homePage.selectServer')}</span>
                                 <PointerIcon className="w-4 h-4" />
                             </button>
 
@@ -138,8 +134,8 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
                                     type="button"
                                     className="home-quickstart"
                                     onClick={handleQuickStart}
-                                    disabled={quickStarting}
-                                    title={`快速连接 ${lastServer.name || lastServer.host} (${lastServer.host})`}
+                                    disabled={connecting}
+                                    title={t('homePage.quickStartTitle', { name: lastServer.name || lastServer.host, host: lastServer.host })}
                                 >
                                     <span className="home-quickstart-icon">
                                         <svg viewBox="0 0 24 24" fill="currentColor">
@@ -147,7 +143,7 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
                                         </svg>
                                     </span>
                                     <span className="home-quickstart-copy">
-                                        <strong>{quickStarting ? '连接中...' : '快速启动'}</strong>
+                                        <strong>{connecting ? t('homePage.connecting') : t('homePage.quickStart')}</strong>
                                         <span>
                                             {lastServer.name ? `${lastServer.name} · ${lastServer.host}` : lastServer.host}
                                         </span>
@@ -164,23 +160,20 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
                         >
                             <div className="home-mission-label">Introduction</div>
                             <p>
-                                BioSlurm 是面向生物信息学的 Linux 可视化工作台，把远程计算环境
-                                以桌面方式呈现，让终端、文件、代码、流程与任务在同一个界面中完成；
-                                服务器配置、任务记录和流程信息保存在本地数据库中，
-                                让分析过程更清晰、更便于回溯。
+                                {t('homePage.intro')}
                             </p>
 
                             <div className="home-mission-project">
                                 <p className="home-project-line">
-                                    <b>项目资助：</b>
+                                    <b>{t('homePage.funding')}</b>
                                     2024 年“崖州湾”菁英人才项目，SKJC-JYRC-2024-80，中国三亚
                                 </p>
                                 <p className="home-project-line">
-                                    <b>完成单位：</b>
+                                    <b>{t('homePage.affiliation')}</b>
                                     中国热带农业科学院三亚研究院，热带作物生物育种全国重点实验室
                                 </p>
                                 <p className="home-project-line">
-                                    <b>问题咨询：</b>
+                                    <b>{t('homePage.contact')}</b>
                                     429362103@qq.com
                                 </p>
                                 <p className="home-project-line">
@@ -195,8 +188,8 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
                                     </a>
                                 </p>
                                 <p className="home-project-line">
-                                    <b>引用：</b>
-                                    暂无
+                                    <b>{t('homePage.citation')}</b>
+                                    {t('homePage.citationNone')}
                                 </p>
                             </div>
                         </div>
@@ -217,8 +210,8 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
 
                         <div className="home-feature-panel">
                             <div className="home-feature-panel-head">
-                                <span>核心功能</span>
-                                <span>{orbitPaused ? '已暂停' : `${String(activeFeature + 1).padStart(2, '0')} / 06`}</span>
+                                <span>{t('homePage.coreFeatures')}</span>
+                                <span>{orbitPaused ? t('homePage.paused') : `${String(activeFeature + 1).padStart(2, '0')} / 06`}</span>
                             </div>
 
                             <div className="home-feature-list">
@@ -232,7 +225,7 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
                                         <span className="home-feature-index">
                                             {String(index + 1).padStart(2, '0')}
                                         </span>
-                                        <span className="home-feature-name">{feature.title}</span>
+                                        <span className="home-feature-name">{t(feature.titleKey)}</span>
                                     </button>
                                 ))}
                             </div>
@@ -242,7 +235,7 @@ function HomePage({ onOpenServerManager, onQuickStart }) {
                                 className="home-feature-detail"
                                 aria-live="polite"
                             >
-                                {ORBIT_FEATURES[activeFeature].desc}
+                                {t(ORBIT_FEATURES[activeFeature].descKey)}
                             </div>
                         </div>
                     </div>

@@ -1,0 +1,12 @@
+export default {
+    'zh-CN': { runFinished: '终止完成', runTerminateFailed: '终止失败', runStartFailed: '启动失败', autoExists: '已存在', autoNotWritten: '未写入', mergePrefix: '汇合' , shellInitTimeout: 'Shell 初始化超时（{{seconds}} 秒）'},
+    'en-US': { runFinished: 'Finished', runTerminateFailed: 'Termination failed', runStartFailed: 'Start failed', autoExists: 'Exists', autoNotWritten: 'Not written', mergePrefix: 'Merge' , shellInitTimeout: 'Shell initialization timed out ({{seconds}}s)'},
+    'zh-TW': { runFinished: '終止完成', runTerminateFailed: '終止失敗', runStartFailed: '啟動失敗', autoExists: '已存在', autoNotWritten: '未寫入', mergePrefix: '匯合' , shellInitTimeout: 'Shell 初始化逾時（{{seconds}} 秒）'},
+    'ja-JP': { runFinished: '終了完了', runTerminateFailed: '終了失敗', runStartFailed: '起動失敗', autoExists: '既存', autoNotWritten: '未書き込み', mergePrefix: '合流' , shellInitTimeout: 'Shell 初期化がタイムアウトしました（{{seconds}} 秒）'},
+    'ko-KR': { runFinished: '종료 완료', runTerminateFailed: '종료 실패', runStartFailed: '시작 실패', autoExists: '이미 존재', autoNotWritten: '기록 안 됨', mergePrefix: '병합' , shellInitTimeout: 'Shell 초기화 시간 초과({{seconds}}초)'},
+    'de-DE': { runFinished: 'Beendet', runTerminateFailed: 'Beenden fehlgeschlagen', runStartFailed: 'Start fehlgeschlagen', autoExists: 'Vorhanden', autoNotWritten: 'Nicht geschrieben', mergePrefix: 'Zusammenführung' , shellInitTimeout: 'Shell-Initialisierung nach {{seconds}} s abgelaufen'},
+    'fr-FR': { runFinished: 'Terminé', runTerminateFailed: 'Échec de la terminaison', runStartFailed: 'Échec du démarrage', autoExists: 'Existe', autoNotWritten: 'Non écrit', mergePrefix: 'Fusion' , shellInitTimeout: 'Délai d’initialisation du shell dépassé ({{seconds}} s)'},
+    'es-ES': { runFinished: 'Finalizado', runTerminateFailed: 'Error al terminar', runStartFailed: 'Error al iniciar', autoExists: 'Existe', autoNotWritten: 'No escrito', mergePrefix: 'Fusión' , shellInitTimeout: 'Se agotó el tiempo de inicialización del shell ({{seconds}} s)'},
+    'ru-RU': { runFinished: 'Завершено', runTerminateFailed: 'Ошибка завершения', runStartFailed: 'Ошибка запуска', autoExists: 'Существует', autoNotWritten: 'Не записано', mergePrefix: 'Слияние' , shellInitTimeout: 'Истекло время инициализации оболочки ({{seconds}} с)'},
+    'pt-BR': { runFinished: 'Finalizado', runTerminateFailed: 'Falha ao encerrar', runStartFailed: 'Falha ao iniciar', autoExists: 'Existe', autoNotWritten: 'Não gravado', mergePrefix: 'Junção' , shellInitTimeout: 'Tempo limite de inicialização do shell ({{seconds}} s)'},
+};

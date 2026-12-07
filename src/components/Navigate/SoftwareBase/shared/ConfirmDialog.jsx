@@ -1,5 +1,6 @@
 // src/components/Navigate/softwareBase/shared/ConfirmDialog.jsx
 import { createPortal } from 'react-dom';
+import i18n from '../../../../i18n';
 
 const overlayStyle = {
     position: 'fixed',
@@ -21,22 +22,25 @@ const panelStyle = {
 };
 
 export default function ConfirmDialog({
-    title = '确认',
+    title = i18n.t('sharedUi.confirm'),
     message = '',
-    confirmText = '确定',
-    cancelText = '取消',
+    confirmText = i18n.t('sharedUi.ok'),
+    cancelText = i18n.t('sharedUi.cancel'),
     danger = false,
+    wide = false,
+    content = null,
     onConfirm,
     onCancel,
 }) {
     return createPortal(
         <div style={overlayStyle}>
-            <div style={panelStyle}>
+            <div style={{ ...panelStyle, width: wide ? '560px' : panelStyle.width }}>
                 <div style={{ padding: '12px 16px', borderBottom: '1px solid #e0e0e0', fontSize: '14px', fontWeight: 600, color: '#333' }}>
                     {title}
                 </div>
                 <div style={{ padding: '16px', fontSize: '13px', color: '#555', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.6, maxHeight: '50vh', overflowY: 'auto' }}>
                     {message}
+                    {content}
                 </div>
                 <div style={{ padding: '10px 16px', borderTop: '1px solid #e0e0e0', display: 'flex', justifyContent: 'flex-end', gap: '8px', background: '#fafafa' }}>
                     <button

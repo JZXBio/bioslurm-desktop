@@ -1,5 +1,7 @@
 // src/components/Navigate/TransferHistory/TransferHistoryList.jsx
 import { memo, useMemo, useState, useRef, useEffect, useCallback } from 'react';
+import i18n from '../../../i18n';
+import { useTranslation } from 'react-i18next';
 
 function formatSize(bytes) {
     if (!bytes || bytes <= 0) return '0 B';
@@ -65,6 +67,7 @@ async function copyToClipboard(text) {
 }
 
 function CopyToast({ x, y, text }) {
+    const { t } = useTranslation();
     return (
         <div
             className="fixed z-[999999] px-2 py-1 rounded text-[11px] text-white
@@ -77,16 +80,16 @@ function CopyToast({ x, y, text }) {
 }
 
 const COLUMNS = [
-    { key: 'select', label: '选', width: 34, minWidth: 34, align: 'center', resizable: false },
-    { key: 'direction', label: '方向', width: 54, minWidth: 44, align: 'left', resizable: true },
-    { key: 'user', label: '用户', width: 84, minWidth: 60, align: 'left', resizable: true },
-    { key: 'name', label: '名称', width: 180, minWidth: 100, align: 'left', resizable: true },
-    { key: 'size', label: '大小', width: 80, minWidth: 60, align: 'right', resizable: true },
-    { key: 'status', label: '状态', width: 44, minWidth: 36, align: 'center', resizable: true },
-    { key: 'source', label: '源路径', width: null, minWidth: 120, align: 'left', resizable: true, flex: true },
-    { key: 'target', label: '目标路径', width: null, minWidth: 120, align: 'left', resizable: true, flex: true },
-    { key: 'time', label: '时间', width: 128, minWidth: 110, align: 'left', resizable: true },
-    { key: 'op', label: '操作', width: 40, minWidth: 36, align: 'center', resizable: false },
+    { key: 'select', get label() { return i18n.t('transferHistory.colSelect'); }, width: 34, minWidth: 34, align: 'center', resizable: false },
+    { key: 'direction', get label() { return i18n.t('transferHistory.colDirection'); }, width: 54, minWidth: 44, align: 'left', resizable: true },
+    { key: 'user', get label() { return i18n.t('transferHistory.colUser'); }, width: 84, minWidth: 60, align: 'left', resizable: true },
+    { key: 'name', get label() { return i18n.t('transferHistory.colName'); }, width: 180, minWidth: 100, align: 'left', resizable: true },
+    { key: 'size', get label() { return i18n.t('transferHistory.colSize'); }, width: 80, minWidth: 60, align: 'right', resizable: true },
+    { key: 'status', get label() { return i18n.t('transferHistory.colStatus'); }, width: 44, minWidth: 36, align: 'center', resizable: true },
+    { key: 'source', get label() { return i18n.t('transferHistory.colSource'); }, width: null, minWidth: 120, align: 'left', resizable: true, flex: true },
+    { key: 'target', get label() { return i18n.t('transferHistory.colTarget'); }, width: null, minWidth: 120, align: 'left', resizable: true, flex: true },
+    { key: 'time', get label() { return i18n.t('transferHistory.colTime'); }, width: 128, minWidth: 110, align: 'left', resizable: true },
+    { key: 'op', get label() { return i18n.t('transferHistory.colOp'); }, width: 40, minWidth: 36, align: 'center', resizable: false },
 ];
 
 // 🔥 默认宽度（只在挂载时用一次，之后由 colRefs 直接操作 DOM）
@@ -129,6 +132,7 @@ function TransferHistoryList({
     onToggleSelect,
     onDelete,
 }) {
+    const { t } = useTranslation();
     const prepared = useMemo(() => prepareRows(rows || []), [rows]);
     const scrollRef = useRef(null);
     const [viewport, setViewport] = useState({ scrollTop: 0, height: 600 });
@@ -290,7 +294,7 @@ function TransferHistoryList({
         if (sel && sel.toString().length > 0) return;
 
         const ok = await copyToClipboard(value);
-        showCopyToast(e.clientX, e.clientY, ok ? '已复制' : '复制失败');
+        showCopyToast(e.clientX, e.clientY, ok ? t('transferHistory.copied') : t('transferHistory.copyFailed'));
     }, [showCopyToast]);
 
     if (loading) {
@@ -303,7 +307,7 @@ function TransferHistoryList({
                     <path className="opacity-75" fill="currentColor"
                           d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                 </svg>
-                加载中...
+                {t('transferHistory.loading')}
             </div>
         );
     }
@@ -313,9 +317,9 @@ function TransferHistoryList({
             <div className="flex-1 flex items-center justify-center text-sm text-[#888888]">
                 <div className="text-center select-none">
                     <div className="text-4xl mb-2">📭</div>
-                    <div>暂无传输历史</div>
+                    <div>{t('transferHistory.noHistory')}</div>
                     <div className="text-xs text-[#aaaaaa] mt-1">
-                        执行传输任务后会自动记录
+                        {t('transferHistory.noHistoryHint')}
                     </div>
                 </div>
             </div>
@@ -457,7 +461,7 @@ const Row = memo(function Row({ row, selected, onToggleSelect, onDelete, onCopyC
 
     const showTaskFields = _isTaskFirst;
 
-    const dirLabel = task_direction === 'download' ? '下载' : '上传';
+    const dirLabel = task_direction === 'download' ? i18n.t('transferHistory.download') : i18n.t('transferHistory.upload');
     const dirColor = task_direction === 'download'
         ? 'text-[#2d6a9e]'
         : 'text-[#c47a2a]';
@@ -498,7 +502,7 @@ const Row = memo(function Row({ row, selected, onToggleSelect, onDelete, onCopyC
 
             <td
                 className={`px-2 py-1.5 align-middle text-[#333333] truncate ${copyableCls}`}
-                title={`${file_name || ''}\n\n点击复制`}
+                title={`${file_name || ''}\n\n${i18n.t('transferHistory.clickCopy')}`}
                 onClick={(e) => onCopyCell(e, file_name)}
             >
                 <span className="inline-flex items-center gap-1 max-w-full">
@@ -508,7 +512,7 @@ const Row = memo(function Row({ row, selected, onToggleSelect, onDelete, onCopyC
             </td>
 
             <td className="px-2 py-1.5 align-middle text-right text-[#555555] whitespace-nowrap font-mono">
-                {isDir ? '目录' : formatSize(size)}
+                {isDir ? i18n.t('transferHistory.dir') : formatSize(size)}
             </td>
 
             <td className={`px-1 py-1.5 align-middle text-center whitespace-nowrap ${statusCls}`}>
@@ -519,7 +523,7 @@ const Row = memo(function Row({ row, selected, onToggleSelect, onDelete, onCopyC
 
             <td
                 className={`px-2 py-1.5 align-middle text-[#666666] truncate font-mono text-[11px] ${copyableCls}`}
-                title={`${file_source_path || ''}\n\n点击复制`}
+                title={`${file_source_path || ''}\n\n${i18n.t('transferHistory.clickCopy')}`}
                 onClick={(e) => onCopyCell(e, file_source_path)}
             >
                 {file_source_path || '—'}
@@ -527,7 +531,7 @@ const Row = memo(function Row({ row, selected, onToggleSelect, onDelete, onCopyC
 
             <td
                 className={`px-2 py-1.5 align-middle text-[#666666] truncate font-mono text-[11px] ${copyableCls}`}
-                title={`${file_target_path || ''}\n\n点击复制`}
+                title={`${file_target_path || ''}\n\n${i18n.t('transferHistory.clickCopy')}`}
                 onClick={(e) => onCopyCell(e, file_target_path)}
             >
                 {file_target_path || '—'}
@@ -544,7 +548,7 @@ const Row = memo(function Row({ row, selected, onToggleSelect, onDelete, onCopyC
                         className="w-6 h-6 inline-flex items-center justify-center rounded
                                    text-[#b03030] hover:bg-[#f7e6e6]
                                    transition-colors"
-                        title="彻底删除该任务"
+                        title={i18n.t('transferHistory.deleteTask')}
                     >
                         🗑️
                     </button>

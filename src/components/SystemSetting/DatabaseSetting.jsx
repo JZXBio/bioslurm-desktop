@@ -1,5 +1,7 @@
 // src/components/SystemSetting/DatabaseSetting.jsx
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import i18n from '../../i18n';
+import { useTranslation } from 'react-i18next';
 
 function formatBytes(bytes) {
     if (bytes == null) return '—';
@@ -10,16 +12,14 @@ function formatBytes(bytes) {
     return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
-function formatRows(n) {
-    if (n == null) return '—';
-    return n.toLocaleString('zh-CN');
-}
-
 function DatabaseSetting() {
+    const { t, i18n } = useTranslation();
+    const formatRows = (n) => (n == null ? '—' : n.toLocaleString(i18n.language));
     // ---------- 路径 ----------
     const [dbPath, setDbPath] = useState('');
     const [inputPath, setInputPath] = useState('');
     const [message, setMessage] = useState('');
+    const [messageKind, setMessageKind] = useState('error');
     const [loading, setLoading] = useState(false);
 
     // ---------- 表占用 ----------
@@ -51,10 +51,10 @@ function DatabaseSetting() {
             if (res.success) {
                 setOverview(res);
             } else {
-                setOverviewError(res.error || '加载失败');
+                setOverviewError(res.error || t('databaseSetting.loadFailed'));
             }
         } catch (e) {
-            setOverviewError(e.message || '加载异常');
+            setOverviewError(e.message || t('databaseSetting.loadError'));
         } finally {
             setOverviewLoading(false);
         }
@@ -68,7 +68,7 @@ function DatabaseSetting() {
     const openFolder = async () => {
         const result = await window.electronAPI.dbOpenFolder();
         if (!result.success) {
-            setMessage('打开文件夹失败: ' + result.error);
+            setMessage(t('databaseSetting.openFailed', { error: result.error })); setMessageKind('error');
         } else {
             setMessage('');
         }
@@ -76,14 +76,14 @@ function DatabaseSetting() {
 
     const handleSavePath = async () => {
         if (!inputPath || !inputPath.trim()) {
-            setMessage('请输入有效路径');
+            setMessage(t('databaseSetting.invalidPath')); setMessageKind('error');
             return;
         }
         setLoading(true);
         setMessage('');
         const result = await window.electronAPI.dbSetPath(inputPath.trim());
         if (result.success) {
-            setMessage('数据库路径已更新');
+            setMessage(t('databaseSetting.updated')); setMessageKind('success');
             setDbPath(result.path);
             setInputPath(result.path);
             await loadOverview();
@@ -99,7 +99,7 @@ function DatabaseSetting() {
         return parts[parts.length - 1];
     };
 
-    const isSuccessMessage = message && message.includes('已更新');
+    const isSuccessMessage = messageKind === 'success';
 
     // ============================================================
     // 清空表
@@ -110,13 +110,13 @@ function DatabaseSetting() {
         try {
             const res = await window.electronAPI.dbManagerClearTable(table);
             if (res.success) {
-                showToast(`已清空（${res.deleted} 行）`, 'success');
+                showToast(t('databaseSetting.clearedRows', { count: res.deleted }), 'success');
                 await loadOverview();
             } else {
-                showToast(res.error || '清空失败', 'error');
+                showToast(res.error || t('databaseSetting.clearFailed'), 'error');
             }
         } catch (e) {
-            showToast(e.message || '清空异常', 'error');
+            showToast(e.message || t('databaseSetting.clearError'), 'error');
         } finally {
             setBusyTable(null);
         }
@@ -133,10 +133,10 @@ function DatabaseSetting() {
         try {
             const res = await window.electronAPI.dbManagerClearTables(clearables);
             const okCount = (res.results || []).filter((r) => r.success).length;
-            showToast(`已清空 ${okCount}/${clearables.length} 张表`, 'success');
+            showToast(t('databaseSetting.clearedTables', { ok: okCount, total: clearables.length }), 'success');
             await loadOverview();
         } catch (e) {
-            showToast(e.message || '清空异常', 'error');
+            showToast(e.message || t('databaseSetting.clearError'), 'error');
         } finally {
             setBusyTable(null);
         }
@@ -166,12 +166,12 @@ function DatabaseSetting() {
             {/* ============================================================ */}
             {/* 路径设置 */}
             {/* ============================================================ */}
-            <h3 className="text-base font-medium text-gray-300">数据库设置</h3>
-            <p className="text-sm text-gray-500">配置 BioSlurm 数据库文件的位置</p>
+            <h3 className="text-base font-medium text-gray-300">{t('databaseSetting.title')}</h3>
+            <p className="text-sm text-gray-500">{t('databaseSetting.desc')}</p>
 
             <div className="bg-[#252526] rounded-lg p-3">
                 <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-400">当前数据库</span>
+                    <span className="text-sm text-gray-400">{t('databaseSetting.currentDb')}</span>
                     <span className="select-text text-sm text-green-400 font-mono">
                         {getDbName(dbPath) || 'bioslurm.db'}
                     </span>
@@ -179,26 +179,26 @@ function DatabaseSetting() {
             </div>
 
             <div>
-                <label className="block text-sm text-gray-400 mb-1">数据库路径</label>
+                <label className="block text-sm text-gray-400 mb-1">{t('databaseSetting.pathLabel')}</label>
                 <div className="flex items-center gap-2">
                     <input
                         type="text"
                         value={inputPath}
                         onChange={(e) => setInputPath(e.target.value)}
                         className="flex-1 px-3 py-2 bg-[#1e1e1e] text-gray-300 border border-[#3d3d3d] rounded text-sm focus:outline-none focus:border-blue-500 font-mono text-xs"
-                        placeholder="输入完整的 .db 文件路径"
+                        placeholder={t('databaseSetting.placeholder')}
                         disabled={loading}
                     />
                     <button
                         onClick={openFolder}
                         className="px-3 py-2 bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 rounded text-sm transition-colors flex-shrink-0"
-                        title="打开文件夹"
+                        title={t('databaseSetting.openFolder')}
                     >
-                        打开文件夹
+                        {t('databaseSetting.openFolder')}
                     </button>
                 </div>
                 <div className="text-xs text-gray-500 mt-1">
-                    输入完整的 .db 文件路径后点击「保存」
+                    {t('databaseSetting.pathHint')}
                 </div>
             </div>
 
@@ -208,7 +208,7 @@ function DatabaseSetting() {
                     disabled={loading}
                     className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 text-white rounded text-sm transition-colors"
                 >
-                    {loading ? '保存中...' : '保存'}
+                    {loading ? t('databaseSetting.saving') : t('databaseSetting.save')}
                 </button>
                 {message && (
                     <span className={`text-sm ${isSuccessMessage ? 'text-green-400' : 'text-red-400'}`}>
@@ -223,9 +223,9 @@ function DatabaseSetting() {
             <div className="border-t border-[#3d3d3d] pt-5">
                 <div className="flex items-center justify-between mb-3">
                     <div>
-                        <h3 className="text-base font-medium text-gray-300">数据表管理</h3>
+                        <h3 className="text-base font-medium text-gray-300">{t('databaseSetting.tablesTitle')}</h3>
                         <p className="text-xs text-gray-500 mt-0.5">
-                            查看各表占用空间，并清理不需要的数据
+                            {t('databaseSetting.tablesDesc')}
                         </p>
                     </div>
 
@@ -238,7 +238,7 @@ function DatabaseSetting() {
                                     ? 'text-gray-600 cursor-not-allowed'
                                     : 'text-gray-400 hover:text-white hover:bg-[#3d3d3d]'
                             }`}
-                            title="刷新"
+                            title={t('databaseSetting.refresh')}
                         >
                             <svg viewBox="0 0 16 16"
                                  className={`w-3.5 h-3.5 ${overviewLoading ? 'animate-spin' : ''}`}
@@ -257,9 +257,9 @@ function DatabaseSetting() {
                                         ? 'bg-[#3d3d3d] text-gray-500 cursor-not-allowed'
                                         : 'bg-red-600 hover:bg-red-700 text-white'
                                 }`}
-                                title="清空所有有数据的可清空表"
+                                title={t('databaseSetting.clearAllTitle')}
                             >
-                                ⚠️ 清空所有可清空表
+                                {t('databaseSetting.clearAll')}
                             </button>
                         )}
                     </div>
@@ -268,26 +268,26 @@ function DatabaseSetting() {
                 {/* 汇总 */}
                 <div className="bg-[#252526] rounded-lg p-3 mb-3 grid grid-cols-2 gap-y-1.5 gap-x-6 text-xs">
                     <div className="flex justify-between">
-                        <span className="text-gray-500">文件总大小</span>
+                        <span className="text-gray-500">{t('databaseSetting.totalFileSize')}</span>
                         <span className="text-gray-300 font-mono">{formatBytes(overview?.fileSize)}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span className="text-gray-500">表数据合计</span>
+                        <span className="text-gray-500">{t('databaseSetting.totalTableData')}</span>
                         <span className="text-gray-300 font-mono">{formatBytes(totalBytes)}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span className="text-gray-500">总行数</span>
+                        <span className="text-gray-500">{t('databaseSetting.totalRows')}</span>
                         <span className="text-gray-300 font-mono">{formatRows(totalRows)}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span className="text-gray-500">可清空表</span>
+                        <span className="text-gray-500">{t('databaseSetting.clearableTables')}</span>
                         <span className="text-gray-300 font-mono">{clearableCount}</span>
                     </div>
                 </div>
 
                 {!overview?.dbstatOk && overview && (
                     <div className="mb-3 px-3 py-2 bg-orange-500/10 border border-orange-500/30 rounded text-xs text-orange-300">
-                        ⚠️ 当前 SQLite 未启用 dbstat，无法测量单表占用大小（行数仍可见）
+                        {t('databaseSetting.dbstatWarning')}
                     </div>
                 )}
 
@@ -295,7 +295,7 @@ function DatabaseSetting() {
                 <div className="rounded-lg border border-[#3d3d3d] overflow-hidden">
                     {overviewLoading && !overview ? (
                         <div className="flex items-center justify-center py-8 text-sm text-gray-500">
-                            加载中...
+                            {t('databaseSetting.loading')}
                         </div>
                     ) : overviewError ? (
                         <div className="flex items-center justify-center py-8 text-sm text-red-400">
@@ -313,26 +313,26 @@ function DatabaseSetting() {
 
                             <thead className="whitespace-nowrap">
                                 <tr className="bg-[#2d2d30] border-b border-[#3d3d3d] text-gray-400 font-medium">
-                                    <th className="px-3 py-2 text-left">名称</th>
-                                    <th className="px-3 py-2 text-right">行数</th>
-                                    <th className="px-3 py-2 text-right">占用</th>
-                                    <th className="px-3 py-2 text-left">占比</th>
-                                    <th className="px-3 py-2 text-center">操作</th>
+                                    <th className="px-3 py-2 text-left">{t('databaseSetting.name')}</th>
+                                    <th className="px-3 py-2 text-right">{t('databaseSetting.rows')}</th>
+                                    <th className="px-3 py-2 text-right">{t('databaseSetting.size')}</th>
+                                    <th className="px-3 py-2 text-left">{t('databaseSetting.share')}</th>
+                                    <th className="px-3 py-2 text-center">{t('databaseSetting.actions')}</th>
                                 </tr>
                             </thead>
 
                             <tbody>
-                                {tables.map((t, idx) => {
-                                    const pct = totalBytes > 0 && t.bytes != null
-                                        ? (t.bytes / totalBytes) * 100
+                                {tables.map((tbl, idx) => {
+                                    const pct = totalBytes > 0 && tbl.bytes != null
+                                        ? (tbl.bytes / totalBytes) * 100
                                         : 0;
                                     const isBusy =
-                                        busyTable === t.name || busyTable === '__all__';
+                                        busyTable === tbl.name || busyTable === '__all__';
                                     const bg = idx % 2 === 0 ? 'bg-[#1e1e1e]' : 'bg-[#232326]';
 
                                     return (
                                         <tr
-                                            key={t.name}
+                                            key={tbl.name}
                                             className={`${bg} border-t border-[#2d2d2d] hover:bg-[#2d3d4d] transition-colors`}
                                         >
                                             {/* 🔥 名称列：只显示中文名，原始表名 + 说明在 title 里换行 */}
@@ -340,21 +340,21 @@ function DatabaseSetting() {
                                                 <span
                                                     className="text-gray-200 truncate block"
                                                     title={
-                                                        t.desc
-                                                            ? `${t.label}\n${t.name}\n${t.desc}`
-                                                            : `${t.label}\n${t.name}`
+                                                        tbl.desc
+                                                            ? `${tbl.label}\n${tbl.name}\n${tbl.desc}`
+                                                            : `${tbl.label}\n${tbl.name}`
                                                     }
                                                 >
-                                                    {t.label}
+                                                    {tbl.label}
                                                 </span>
                                             </td>
 
                                             <td className="px-3 py-2 align-middle text-right text-gray-400 font-mono">
-                                                {formatRows(t.rows)}
+                                                {formatRows(tbl.rows)}
                                             </td>
 
                                             <td className="px-3 py-2 align-middle text-right text-gray-400 font-mono">
-                                                {formatBytes(t.bytes)}
+                                                {formatBytes(tbl.bytes)}
                                             </td>
 
                                             <td className="px-3 py-2 align-middle">
@@ -372,9 +372,9 @@ function DatabaseSetting() {
                                             </td>
 
                                             <td className="px-3 py-2 align-middle text-center">
-                                                {t.clearable ? (
+                                                {tbl.clearable ? (
                                                     <button
-                                                        onClick={() => setPendingClear({ table: t.name, label: t.label })}
+                                                        onClick={() => setPendingClear({ table: tbl.name, label: tbl.label })}
                                                         disabled={isBusy || t.rows === 0}
                                                         className={`px-2 py-0.5 text-[11px] rounded transition-colors ${
                                                             isBusy
@@ -383,13 +383,13 @@ function DatabaseSetting() {
                                                                     ? 'text-gray-600 cursor-not-allowed'
                                                                     : 'text-red-400 bg-[#4a2d2d] hover:bg-red-600 hover:text-white'
                                                         }`}
-                                                        title={t.rows === 0 ? '表已为空' : `清空「${t.label}」`}
+                                                        title={t.rows === 0 ? i18n.t('databaseSetting.emptyTable') : i18n.t('databaseSetting.clearTableTitle', { label: t.label })}
                                                     >
-                                                        清空
+                                                        {i18n.t('databaseSetting.clear')}
                                                     </button>
                                                 ) : (
-                                                    <span className="text-[10px] text-gray-600" title="此表不允许清空">
-                                                        保护
+                                                    <span className="text-[10px] text-gray-600" title={i18n.t('databaseSetting.notClearable')}>
+                                                        {i18n.t('databaseSetting.protected')}
                                                     </span>
                                                 )}
                                             </td>
@@ -417,12 +417,12 @@ function DatabaseSetting() {
                         onMouseDown={(e) => e.stopPropagation()}
                     >
                         <div className="text-sm font-semibold text-gray-200 mb-2">
-                            ⚠️ 确认清空
+                            {t('databaseSetting.confirmTitle')}
                         </div>
                         <div className="text-xs text-gray-400 leading-relaxed mb-5 whitespace-pre-wrap">
                             {pendingClear.all
-                                ? `将清空所有「可清空」且有数据的表，此操作不可恢复。\n\n服务器配置、用户身份、收藏夹等关键表不受影响。`
-                                : `将清空「${pendingClear.label || pendingClear.table}」的全部数据，此操作不可恢复。`}
+                                ? t('databaseSetting.confirmAll')
+                                : t('databaseSetting.confirmOne', { label: pendingClear.label || pendingClear.table })}
                         </div>
                         <div className="flex justify-end gap-2">
                             <button
@@ -430,7 +430,7 @@ function DatabaseSetting() {
                                 className="px-3 py-1.5 text-xs rounded bg-[#3d3d3d] hover:bg-[#4d4d4d]
                                            text-gray-300 transition-colors"
                             >
-                                取消
+                                {t('databaseSetting.cancel')}
                             </button>
                             <button
                                 onClick={() => {
@@ -440,7 +440,7 @@ function DatabaseSetting() {
                                 className="px-3 py-1.5 text-xs rounded bg-red-600 hover:bg-red-700
                                            text-white transition-colors"
                             >
-                                确认清空
+                                {t('databaseSetting.confirmClear')}
                             </button>
                         </div>
                     </div>

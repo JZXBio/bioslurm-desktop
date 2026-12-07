@@ -1,5 +1,6 @@
 // src/store/desktopConfigStore.js
 import { create } from 'zustand';
+import i18n from '../i18n';
 
 export const PRESET_WALLPAPERS = [
     { id: 'blank', label: 'blank',   type: 'color', value: '#fafafa' },
@@ -197,10 +198,10 @@ const useDesktopConfigStore = create((set, get) => ({
     // ============================================================
     // 自定义壁纸
     // ============================================================
-    addCustomWallpaper: (url, name = '自定义壁纸', filePath = '') => {
+    addCustomWallpaper: (url, name = i18n.t('finalUi.customWallpaper'), filePath = '') => {
         const { customWallpapers } = get();
         if (customWallpapers.length >= 5) {
-            return { success: false, error: '最多只能保存 5 个自定义壁纸' };
+            return { success: false, error: i18n.t('finalUi.maxWallpapers') };
         }
         const id = `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const newWallpaper = { id, name, url, filePath, fontColor: '#ffffff' };

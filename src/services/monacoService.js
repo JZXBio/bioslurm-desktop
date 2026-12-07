@@ -1,5 +1,7 @@
 // src/services/monacoService.js
 import * as monaco from 'monaco-editor';
+import i18n from '../i18n';
+import { applyPythonTokenizerOverride } from './pythonLanguage.js';
 
 let initialized = false;
 
@@ -642,6 +644,7 @@ export function applyMonacoTheme(options = {}) {
 export function initMonaco() {
     if (initialized) return;
     initialized = true;
+    applyPythonTokenizerOverride(monaco);
 
     let saved = null;
     try {
@@ -732,7 +735,7 @@ export function fixMonacoAria(container) {
     const apply = () => {
         container.querySelectorAll('.ime-text-area, textarea[aria-hidden="true"]').forEach((el) => {
             el.removeAttribute('aria-hidden');
-            el.setAttribute('aria-label', '代码编辑器输入');
+            el.setAttribute('aria-label', i18n.t('miscUi.codeEditorInput'));
         });
     };
     apply();

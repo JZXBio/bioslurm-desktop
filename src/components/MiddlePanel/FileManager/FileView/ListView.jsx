@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/FileManager/FileView/ListView.jsx
 
 import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from 'react';
+import { useTranslation } from 'react-i18next';
 import ListItem from '../components/ListItem';
 import EmptyDirectoryIcon from '../../../icons/FileTypes/EmptyDirectoryIcon';
 import useClipboardStore from '../../../../store/clipboardStore';
@@ -18,6 +19,7 @@ function ListView({
   onRename,
   selectionController,
 }) {
+  const { t } = useTranslation();
   const containerRef = useRef(null);
   const [selectionBox, setSelectionBox] = useState(null);
   const selectionBoxRef = useRef(null);
@@ -373,7 +375,7 @@ function ListView({
       <div className="w-full h-full flex items-center justify-center bg-[#fafafa] select-none">
         <div className="text-center">
           <EmptyDirectoryIcon className="w-20 h-20 mx-auto mb-2" />
-          <p className="text-[#555555]">此目录为空</p>
+          <p className="text-[#555555]">{t('fileView.empty')}</p>
         </div>
       </div>
     );

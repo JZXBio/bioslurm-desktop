@@ -1,5 +1,6 @@
 // src/components/SystemSetting/TimezoneSetting.jsx
 import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
     TIMEZONES,
     getUserTimezone,
@@ -8,6 +9,7 @@ import {
 } from '../../services/timezoneService';
 
 function TimezoneSetting() {
+    const { t, i18n } = useTranslation();
     const [selectedTimezone, setSelectedTimezone] = useState('Asia/Shanghai');
     const [originalTimezone, setOriginalTimezone] = useState('Asia/Shanghai');
     const [timezoneInfo, setTimezoneInfo] = useState(null);
@@ -15,6 +17,7 @@ function TimezoneSetting() {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [message, setMessage] = useState('');
+    const [messageKind, setMessageKind] = useState('info');
 
     // 加载当前时区
     useEffect(() => {
@@ -32,7 +35,7 @@ function TimezoneSetting() {
             if (selectedTimezone) {
                 const now = new Date();
                 try {
-                    const formatted = now.toLocaleString('zh-CN', {
+                    const formatted = now.toLocaleString(i18n.language, {
                         year: 'numeric',
                         month: '2-digit',
                         day: '2-digit',
@@ -66,7 +69,8 @@ function TimezoneSetting() {
 
     const handleSave = async () => {
         if (selectedTimezone === originalTimezone) {
-            setMessage('时区未发生变化');
+            setMessage(t('settingsSubpages.timezone.unchanged'));
+            setMessageKind('info');
             setTimeout(() => setMessage(''), 2000);
             return;
         }
@@ -78,10 +82,11 @@ function TimezoneSetting() {
         
         if (success) {
             setOriginalTimezone(selectedTimezone);
-            setMessage('时区已更新');
+            setMessage(t('settingsSubpages.timezone.updated'));
+            setMessageKind('success');
             setTimeout(() => setMessage(''), 2000);
         } else {
-            setMessage('保存失败，请重试');
+            setMessage(t('settingsSubpages.timezone.saveFailed')); setMessageKind('error');
         }
         setSaving(false);
     };
@@ -94,9 +99,8 @@ function TimezoneSetting() {
 
     const hasChanged = selectedTimezone !== originalTimezone;
 
-    // 根据消息内容判断颜色
-    const isSuccessMessage = message && message.includes('已更新');
-    const isInfoMessage = message && message.includes('未发生变化');
+    const isSuccessMessage = messageKind === 'success';
+    const isInfoMessage = messageKind === 'info';
 
     if (loading) {
         return (
@@ -105,18 +109,18 @@ function TimezoneSetting() {
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                 </svg>
-                加载时区配置...
+                {t('settingsSubpages.timezone.loading')}
             </div>
         );
     }
 
     return (
         <div className="space-y-4">
-            <h3 className="text-base font-medium text-gray-300">时区设置</h3>
-            <p className="text-sm text-gray-500">选择你所在时区，所有时间显示将自动调整</p>
+            <h3 className="text-base font-medium text-gray-300">{t('settingsSubpages.timezone.title')}</h3>
+            <p className="text-sm text-gray-500">{t('settingsSubpages.timezone.desc')}</p>
 
             <div>
-                <label className="block text-sm text-gray-400 mb-1">选择时区</label>
+                <label className="block text-sm text-gray-400 mb-1">{t('settingsSubpages.timezone.select')}</label>
                 <select
                     value={selectedTimezone}
                     onChange={handleTimezoneChange}
@@ -133,15 +137,15 @@ function TimezoneSetting() {
             {timezoneInfo && (
                 <div className="bg-[#252526] rounded-lg p-3 space-y-1 text-sm max-w-md">
                     <div className="flex justify-between">
-                        <span className="text-gray-500">时区标识</span>
+                        <span className="text-gray-500">{t('settingsSubpages.timezone.identifier')}</span>
                         <span className="text-gray-300 font-mono">{timezoneInfo.timezone}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span className="text-gray-500">UTC 偏移</span>
+                        <span className="text-gray-500">{t('settingsSubpages.timezone.offset')}</span>
                         <span className="text-gray-300">{timezoneInfo.offsetDisplay || timezoneInfo.offset}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span className="text-gray-500">当前时间</span>
+                        <span className="text-gray-500">{t('settingsSubpages.timezone.currentTime')}</span>
                         <span className="text-green-400 font-mono">{currentTime}</span>
                     </div>
                 </div>
@@ -157,7 +161,7 @@ function TimezoneSetting() {
                             : 'bg-blue-600 hover:bg-blue-700 text-white'
                     }`}
                 >
-                    {saving ? '保存中...' : '确定'}
+                    {saving ? t('settingsSubpages.timezone.saving') : t('settingsSubpages.timezone.save')}
                 </button>
                 <button
                     onClick={handleCancel}
@@ -168,7 +172,7 @@ function TimezoneSetting() {
                             : 'bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300'
                     }`}
                 >
-                    取消
+                    {t('common.cancel')}
                 </button>
                 {message && (
                     <span className={`text-sm ${
@@ -183,7 +187,7 @@ function TimezoneSetting() {
 
             {hasChanged && (
                 <div className="text-xs text-yellow-400">
-                    时区已更改，点击「确定」保存生效
+                    {t('settingsSubpages.timezone.changed')}
                 </div>
             )}
         </div>

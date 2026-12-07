@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/SoftwareManager/common/SourcePanelShell.jsx
 import { useState, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import PathManagerBar from './PathManagerBar';
 
 function SourcePanelShell({
@@ -35,6 +36,7 @@ function SourcePanelShell({
     activeItem,
     children,
 }) {
+    const { t } = useTranslation();
     const [isDragging, setIsDragging] = useState(false);
     const isDraggingRef = useRef(false);
     const mouseDownPosRef = useRef({ x: 0, y: 0 });
@@ -90,7 +92,7 @@ function SourcePanelShell({
                     </span>
                     {data?.scanned && (
                         <span className="text-xs text-[#888888] flex-shrink-0">
-                            {data?.items?.length || 0} 项
+                            {t('softwareShared.itemCount', { count: data?.items?.length || 0 })}
                         </span>
                     )}
                 </div>
@@ -99,7 +101,7 @@ function SourcePanelShell({
                     <button
                         onClick={(e) => { e.stopPropagation(); onMinimize?.(); }}
                         className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
-                        title="最小化"
+                        title={t('softwareShared.minimize')}
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" fill="currentColor">
                             <rect width="10" height="1" y="4.5" />
@@ -109,7 +111,7 @@ function SourcePanelShell({
                     <button
                         onClick={(e) => { e.stopPropagation(); onWindowMaximize?.(); }}
                         className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
-                        title="最大化/还原"
+                        title={t('softwareShared.maximizeRestore')}
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none">
                             <rect x="0.5" y="0.5" width="9" height="9" />
@@ -119,7 +121,7 @@ function SourcePanelShell({
                     <button
                         onClick={(e) => { e.stopPropagation(); onClose?.(); }}
                         className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666666] transition-colors"
-                        title="关闭"
+                        title={t('softwareShared.close')}
                     >
                         <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none">
                             <line x1="1.5" y1="1.5" x2="8.5" y2="8.5" />
@@ -139,12 +141,12 @@ function SourcePanelShell({
                 {/* 顶部的路径标签栏 */}
                 {!hidePathBar && (
                     <PathManagerBar
-                    title={pathTitle || '引擎'}
-                    addLabel={pathAddLabel || '添加引擎'}
+                    title={pathTitle || t('softwareShared.engine')}
+                    addLabel={pathAddLabel || t('softwareShared.addEngine')}
                     addButtonClass={pathAddButtonClass || 'text-xs text-[#4a90d9] hover:underline'}
                     extraTagClass={pathExtraTagClass || ''}
                     extraActiveTagClass={pathExtraActiveTagClass || ''}
-                    placeholder={pathPlaceholder || '引擎名、路径或 module load/ml 命令'}
+                    placeholder={pathPlaceholder || t('softwareShared.enginePlaceholder')}
                     statusMap={pathStatusMap}
                     defaults={pathConfig?.defaults || []}
                     extra={pathConfig?.extra || []}

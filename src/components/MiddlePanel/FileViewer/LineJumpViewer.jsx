@@ -5,6 +5,7 @@ import TextWithLineNumbers from './TextWithLineNumbers';
 import SelectionStatsToast from './SelectionStatsToast';
 import { CopyToast } from './ContextMenu';
 import { CopyIcon, SelectAllIcon, RefreshIcon } from '../../icons/ContextMenu';
+import { useTranslation } from 'react-i18next';
 
 const JUMP_CHUNK_SIZE = 64 * 1024;
 const MAX_CACHE_ENTRIES = 100;
@@ -41,6 +42,7 @@ function clearCacheForFile(filePath) {
 
 // ============================================================
 export default function LineJumpViewer({ filePath, totalLines }) {
+    const { t } = useTranslation();
     const [targetLine, setTargetLine] = useState(1);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -101,7 +103,7 @@ export default function LineJumpViewer({ filePath, totalLines }) {
             if (myGen !== generationRef.current) return;
 
             if (!res || !res.success) {
-                setError(res?.error || '读取失败');
+                setError(res?.error || t('fileViewerMore.readFailed'));
                 return;
             }
 
@@ -117,7 +119,7 @@ export default function LineJumpViewer({ filePath, totalLines }) {
             setData(page);
         } catch (e) {
             if (myGen !== generationRef.current) return;
-            setError(e.message || '未知错误');
+            setError(e.message || t('fileViewerMore.unknownError'));
         } finally {
             if (myGen === generationRef.current) setLoading(false);
         }
@@ -144,7 +146,7 @@ export default function LineJumpViewer({ filePath, totalLines }) {
     const commitJump = () => {
         const n = parseInt(targetLine, 10);
         if (isNaN(n) || n < 1) {
-            showCopyToast('请输入正整数行号', 'warning');
+            showCopyToast(t('fileViewerMore.positiveLine'), 'warning');
             return;
         }
         jumpTo(n);
@@ -246,7 +248,7 @@ export default function LineJumpViewer({ filePath, totalLines }) {
             e.preventDefault();
             e.stopPropagation();
             const ok = await writeToClipboard(text);
-            if (ok) showCopyToast('已复制');
+            if (ok) showCopyToast(t('fileViewerMore.copied'));
         };
         document.addEventListener('copy', handleCopy);
         return () => document.removeEventListener('copy', handleCopy);
@@ -298,9 +300,9 @@ export default function LineJumpViewer({ filePath, totalLines }) {
     const handleMenuCopy = async () => {
         setContextMenu(null);
         const text = extractNativeSelectionText();
-        if (!text) { showCopyToast('没有选中内容', 'warning'); return; }
+        if (!text) { showCopyToast(t('fileViewerMore.noSelection'), 'warning'); return; }
         const ok = await writeToClipboard(text);
-        if (ok) showCopyToast('已复制');
+        if (ok) showCopyToast(t('fileViewerMore.copied'));
     };
     const handleMenuSelectAll = () => { setContextMenu(null); selectAllText(); };
     const handleMenuRefresh = () => {
@@ -320,7 +322,7 @@ export default function LineJumpViewer({ filePath, totalLines }) {
         >
             {/* 工具栏 */}
             <div className="flex items-center gap-2 px-3 py-1.5 bg-[#f0f0f0] border-b border-[#d0d0d0] flex-shrink-0 text-xs">
-                <span className="text-gray-500">跳到第</span>
+                <span className="text-gray-500">{t('fileViewerMore.jumpTo')}</span>
 
                 {/* 🔥 输入框 + 自绘上下箭头 */}
                 <div className="relative flex items-stretch">
@@ -332,7 +334,7 @@ export default function LineJumpViewer({ filePath, totalLines }) {
                         onKeyDown={handleInputKeyDown}
                         className="w-24 pl-2 pr-2 py-0.5 bg-white border border-[#c0c0c0] rounded-l
                                    text-right font-mono focus:outline-none focus:border-[#4a90d9]"
-                        placeholder="行号"
+                        placeholder={t('fileViewerMore.lineNumber')}
                     />
                     <div className="flex flex-col w-5 border border-l-0 border-[#c0c0c0] rounded-r overflow-hidden bg-white">
                         <button
@@ -340,7 +342,7 @@ export default function LineJumpViewer({ filePath, totalLines }) {
                             onClick={handleUpClick}
                             disabled={loading}
                             tabIndex={-1}
-                            title="上一行（自动跳转）"
+                            title={t('fileViewerMore.prevLine')}
                             className="flex-1 flex items-center justify-center text-[8px]
                                        text-[#666] hover:bg-[#e6e6e6] active:bg-[#d0d0d0]
                                        disabled:opacity-40 disabled:cursor-not-allowed
@@ -353,7 +355,7 @@ export default function LineJumpViewer({ filePath, totalLines }) {
                             onClick={handleDownClick}
                             disabled={loading}
                             tabIndex={-1}
-                            title="下一行（自动跳转）"
+                            title={t('fileViewerMore.nextLine')}
                             className="flex-1 flex items-center justify-center text-[8px]
                                        text-[#666] hover:bg-[#e6e6e6] active:bg-[#d0d0d0]
                                        disabled:opacity-40 disabled:cursor-not-allowed
@@ -364,26 +366,26 @@ export default function LineJumpViewer({ filePath, totalLines }) {
                     </div>
                 </div>
 
-                <span className="text-gray-500">行</span>
+                <span className="text-gray-500">{t('fileViewerMore.lineUnit')}</span>
                 <button
                     onClick={commitJump}
                     disabled={loading}
                     className="px-3 py-0.5 rounded bg-[#4a90d9] hover:bg-[#3a7bc8]
                                disabled:bg-gray-400 text-white transition-colors"
                 >
-                    {loading ? '读取中...' : '跳转'}
+                    {loading ? t('fileViewerMore.readingShort') : t('fileViewerMore.jump')}
                 </button>
 
                 {data && (
                     <span className="ml-2 text-gray-500">
-                        起始行{' '}
+                        {t('fileViewerMore.startLine')}
                         <span className="text-[#4a90d9] font-mono">{data.startLineNo}</span>
                         {' · '}
-                        {data.truncated ? '已截断' : '完整读取'}
+                        {data.truncated ? t('fileViewerMore.truncated') : t('fileViewerMore.fullRead')}
                         {totalLines ? (
                             <span className="text-gray-400">
-                                {' · 总 '}
-                                {totalLines.toLocaleString()} 行
+                                {t('fileViewerMore.totalLines', { count: totalLines })}
+                                {totalLines.toLocaleString()} {t('fileViewerMore.lineUnit')}
                             </span>
                         ) : null}
                     </span>
@@ -408,7 +410,7 @@ export default function LineJumpViewer({ filePath, totalLines }) {
                                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                             </svg>
-                            <span className="text-sm text-gray-500">正在读取第 {targetLine} 行...</span>
+                            <span className="text-sm text-gray-500">{t('fileViewerMore.readingLine', { line: targetLine })}</span>
                         </div>
                     </div>
                 )}
@@ -450,18 +452,18 @@ export default function LineJumpViewer({ filePath, totalLines }) {
                     <button onClick={handleMenuCopy}
                         className="w-full flex items-center gap-2 text-left px-3 py-1.5 text-[13px] text-[#333333] hover:bg-[#4a90d9] hover:text-white transition-colors">
                         <CopyIcon className="w-4 h-4 flex-shrink-0" />
-                        <span>复制</span>
+                        <span>{t('fileViewerMore.copy')}</span>
                     </button>
                     <button onClick={handleMenuSelectAll}
                         className="w-full flex items-center gap-2 text-left px-3 py-1.5 text-[13px] text-[#333333] hover:bg-[#4a90d9] hover:text-white transition-colors">
                         <SelectAllIcon className="w-4 h-4 flex-shrink-0" />
-                        <span>全选</span>
+                        <span>{t('fileViewerMore.selectAll')}</span>
                     </button>
                     <div className="border-t border-[#d0d0d0] my-0" />
                     <button onClick={handleMenuRefresh}
                         className="w-full flex items-center gap-2 text-left px-3 py-1.5 text-[13px] text-[#333333] hover:bg-[#4a90d9] hover:text-white transition-colors">
                         <RefreshIcon className="w-4 h-4 flex-shrink-0" />
-                        <span>刷新</span>
+                        <span>{t('fileViewerMore.refresh')}</span>
                     </button>
                 </div>,
                 document.body

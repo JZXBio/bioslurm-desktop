@@ -4,6 +4,7 @@ import {
     scanSource as apiScanSource,
     getPathConfig as apiGetPathConfig,
 } from '../services/scannerService';
+import { getCurrentUserUuid, getCurrentConnectId } from '../services/userService';
 
 const SOURCES = ['conda', 'sif', 'docker', 'module', 'python', 'r'];
 
@@ -120,6 +121,57 @@ const useServerUserSoftwareStore = create((set, get) => ({
         return false;
     },
 
+    getCacheIdentity() {
+        return {
+            userUuid: getCurrentUserUuid() || '',
+            connectId: getCurrentConnectId() || '',
+        };
+    },
+
+    async loadSourceCache(source) {
+        const { userUuid, connectId } = get().getCacheIdentity();
+        if (!userUuid) return false;
+        try {
+            const res = await window.electronAPI?.softwareSourceCacheGet?.({ userUuid, connectId, source });
+            const record = res?.record;
+            if (!res?.success || !record) return false;
+            const payload = typeof record.payload === 'string'
+                ? (() => { try { return JSON.parse(record.payload); } catch { return null; } })()
+                : record.payload;
+            if (!payload) return false;
+            set((state) => ({
+                data: {
+                    ...state.data,
+                    [source]: {
+                        available: !!payload.available,
+                        items: payload.items || [],
+                        errors: payload.errors || [],
+                        loading: false,
+                        scanned: true,
+                        checkedAt: record.checked_at || '',
+                    },
+                },
+            }));
+            return true;
+        } catch {
+            return false;
+        }
+    },
+
+    async saveSourceCache(source, payload) {
+        const { userUuid, connectId } = get().getCacheIdentity();
+        if (!userUuid) return;
+        try {
+            await window.electronAPI?.softwareSourceCacheSave?.({
+                userUuid,
+                connectId,
+                source,
+                payload,
+                checkedAt: new Date().toISOString(),
+            });
+        } catch { /* cache failure must not break scanning */ }
+    },
+
     async scan(source) {
         set((state) => ({
             data: {
@@ -131,18 +183,18 @@ const useServerUserSoftwareStore = create((set, get) => ({
         try {
             const cfg = get().pathConfig[source];
             const res = await apiScanSource(source, cfg);
+            const payload = {
+                available: !!res.available,
+                items: res.items || [],
+                errors: res.errors || [],
+            };
             set((state) => ({
                 data: {
                     ...state.data,
-                    [source]: {
-                        available: !!res.available,
-                        items: res.items || [],
-                        errors: res.errors || [],
-                        loading: false,
-                        scanned: true,
-                    },
+                    [source]: { ...payload, loading: false, scanned: true },
                 },
             }));
+            get().saveSourceCache(source, payload);
             return res;
         } catch (e) {
             set((state) => ({

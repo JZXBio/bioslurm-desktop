@@ -1,3 +1,4 @@
+import i18n from '../../../../i18n';
 // src/components/MiddlePanel/FileManager/utils/fileHelpers.js
 
 // 数字权限 → 符号权限
@@ -42,10 +43,10 @@ export const parseHumanSize = (str) => {
 
 // 格式化时间
 export const formatTime = (isoString) => {
-  if (!isoString) return '未知';
+  if (!isoString) return i18n.t('miscUi.unknown');
   try {
     return new Date(isoString).toLocaleString('zh-CN');
   } catch {
-    return '未知';
+    return i18n.t('miscUi.unknown');
   }
 };

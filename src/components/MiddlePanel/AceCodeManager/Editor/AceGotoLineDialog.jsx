@@ -1,5 +1,6 @@
 // src/components/MiddlePanel/AceCodeManager/Editor/AceGotoLineDialog.jsx
 import { useEffect, useRef, useState } from 'react';
+import i18n from '../../../../i18n';
 
 /**
  * 自定义跳转行模态框（对齐 Monaco 的 Ctrl+G 体验）
@@ -91,7 +92,7 @@ function AceGotoLineDialog({
                     className="px-3 py-2 text-[12px] border-b"
                     style={{ borderColor: '#3d3d3d', color: '#9a9a9a' }}
                 >
-                    跳转到行
+                    {i18n.t('finalUi.gotoLine')}
                 </div>
 
                 <div className="flex items-center gap-2 px-3 py-3">
@@ -113,7 +114,7 @@ function AceGotoLineDialog({
                             color: '#e5e5e5',
                             borderColor: '#4a90d9',
                         }}
-                        placeholder="行号"
+                        placeholder={i18n.t('codeManagerMisc.lineNumberPlaceholder')}
                         spellCheck={false}
                         autoComplete="off"
                     />
@@ -126,8 +127,8 @@ function AceGotoLineDialog({
                     className="px-3 py-2 text-[11px] border-t flex items-center justify-end gap-3"
                     style={{ borderColor: '#3d3d3d', color: '#8a8a8a' }}
                 >
-                    <span>Enter 跳转</span>
-                    <span>Esc 取消</span>
+                    <span>{i18n.t('codeManagerMisc.enterJump')}</span>
+                    <span>{i18n.t('codeManagerMisc.escCancel')}</span>
                 </div>
             </div>
         </div>
