@@ -85,11 +85,9 @@ patchPythonTokenizer();
 
 export function applyPythonTokenizerOverride(monaco) {
     try {
-        // Force the patched grammar to be used even when Monaco's lazy Python
-        // loader runs later. The factory replaces the built-in factory.
-        monaco?.languages?.registerTokensProviderFactory?.('python', {
-            create: async () => pythonLanguage,
-        });
+        // Set a synchronous Monarch fallback first. Shiki is loaded async;
+        // without this a newly opened Python file can render before the Shiki
+        // provider is installed and stay unstyled until the editor is reloaded.
         monaco?.languages?.setMonarchTokensProvider?.('python', pythonLanguage);
         monaco?.languages?.setLanguageConfiguration?.('python', pythonConf);
     } catch (error) {

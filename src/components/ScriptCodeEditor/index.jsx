@@ -9,6 +9,7 @@ import {
     fixMonacoAria,
     applyMonacoTheme,
     THEME_PRESET_LIST,
+    getEditorThemeName,
 } from '../../services/monacoService';
 import {
     ace,
@@ -152,7 +153,7 @@ export default function ScriptCodeEditor({
             const editor = monaco.editor.create(host, {
                 value: value || '',
                 language,
-                theme: 'editor-current',
+                theme: getEditorThemeName(),
                 automaticLayout: true,
                 minimap: { enabled: false },
                 fontSize,

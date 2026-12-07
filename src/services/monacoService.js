@@ -2,8 +2,16 @@
 import * as monaco from 'monaco-editor';
 import i18n from '../i18n';
 import { applyPythonTokenizerOverride } from './pythonLanguage.js';
+import {
+    installShikiHighlighting,
+    applyShikiThemeOptions,
+    isShikiReady,
+    shikiThemeName,
+} from './shikiService.js';
 
 let initialized = false;
+let currentThemeOptions = null;
+let shikiStarting = false;
 
 // ============================================================
 // 主题预设：10 深色 + 5 浅色 + 1 宝塔 monokai
@@ -463,6 +471,9 @@ export function applyMonacoTheme(options = {}) {
         hueShift = 0,
         backgroundOpacity = 100,
     } = options;
+    currentThemeOptions = {
+        preset, fontBrightness, backgroundBrightness, contrast, hueShift, backgroundOpacity,
+    };
 
     const p = THEME_PRESETS[preset] || THEME_PRESETS['vscode-dark'];
     const t = p.tokens;
@@ -496,6 +507,32 @@ export function applyMonacoTheme(options = {}) {
         c = adjustBrightness(c, fontAmt);
         return c;
     };
+
+    if (isShikiReady()) {
+        applyShikiThemeOptions(monaco, {
+            preset,
+            base,
+            foreground: adjustBrightness(base === 'vs' ? '24292F' : 'D4D4D4', fontAmt),
+            background: bg,
+            lineHighlight: line,
+            lineNumber: ln,
+            lineNumberActive: lnActive,
+            tokens: {
+                comment: processToken(t.comment),
+                keyword: processToken(t.keyword),
+                keywordControl: processToken(t.keywordControl),
+                string: processToken(t.string),
+                number: processToken(t.number),
+                function: processToken(t.function),
+                type: processToken(t.type),
+                variable: processToken(t.variable),
+                constant: processToken(t.constant),
+                regexp: processToken(t.regexp),
+                operator: processToken(t.operator),
+            },
+        });
+        return;
+    }
 
     // ============================================================
     // rules（Monarch 词法 token）
@@ -639,19 +676,25 @@ export function applyMonacoTheme(options = {}) {
 }
 
 // ============================================================
+// 当前编辑器主题名（Shiki 接管后使用生成主题）
+// ============================================================
+export function getEditorThemeName(preset = currentThemeOptions?.preset || 'vscode-dark') {
+    return isShikiReady() ? shikiThemeName(preset) : 'editor-current';
+}
+
+// ============================================================
 // 初始化
 // ============================================================
 export function initMonaco() {
-    if (initialized) return;
-    initialized = true;
-    applyPythonTokenizerOverride(monaco);
-
     let saved = null;
     try {
         const raw = localStorage.getItem('bioslurm_editor_appearance');
         if (raw) saved = JSON.parse(raw);
     } catch (_) {}
 
+    // Re-apply the theme on every call. The first editor can mount before
+    // Monaco's standalone theme service has produced token colors; if we only
+    // define it once, all tokens stay at the default foreground.
     applyMonacoTheme({
         preset: saved?.preset || 'vscode-dark',
         fontBrightness: saved?.fontBrightness ?? -10,
@@ -660,6 +703,20 @@ export function initMonaco() {
         hueShift: saved?.hueShift ?? 0,
         backgroundOpacity: saved?.backgroundOpacity ?? 100,
     });
+
+    if (initialized) return;
+    initialized = true;
+    applyPythonTokenizerOverride(monaco);
+    if (!shikiStarting) {
+        shikiStarting = true;
+        installShikiHighlighting(monaco, THEME_PRESETS, currentThemeOptions?.preset || 'vscode-dark')
+            .then(() => {
+                if (currentThemeOptions) applyMonacoTheme(currentThemeOptions);
+            })
+            .catch((error) => {
+                console.warn('Shiki highlighting unavailable, keeping Monarch fallback:', error);
+            });
+    }
 
     try {
         if (monaco.languages?.typescript?.typescriptDefaults) {

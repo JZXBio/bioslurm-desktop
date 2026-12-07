@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
-import { monaco, initMonaco, extToLanguage, fixMonacoAria } from '../../../../services/monacoService';
+import { monaco, initMonaco, extToLanguage, fixMonacoAria, getEditorThemeName } from '../../../../services/monacoService';
 import { formatTimeWithTimezoneSync } from '../../../../services/timezoneService';
 import { useTimezone } from '../../../../hooks/useTimezone';
 import SoftwarePanelIcon from '../../../icons/System/software_scanner/SoftwarePanelIcon';
@@ -49,7 +49,7 @@ function LocalCodeDiffDialog({
             modifiedModelRef.current = modifiedModel;
 
             const diff = monaco.editor.createDiffEditor(containerRef.current, {
-                theme: 'editor-current',
+                theme: getEditorThemeName(),
                 readOnly: true,
                 renderSideBySide: true,
                 automaticLayout: true,

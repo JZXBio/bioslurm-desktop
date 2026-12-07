@@ -2,7 +2,7 @@
 import { useEffect, useRef, memo, useState, useCallback } from 'react';
 import i18n from '../../../../i18n';
 import { createPortal } from 'react-dom';
-import { monaco, initMonaco, fixMonacoAria } from '../../../../services/monacoService';
+import { monaco, initMonaco, fixMonacoAria, getEditorThemeName } from '../../../../services/monacoService';
 import useLocalCodeEditorStore from '../../../../store/localCodeManager/localCodeEditorStore';
 import useLocalEditorAppearanceStore from '../../../../store/localCodeManager/localEditorAppearanceStore';
 import {
@@ -187,7 +187,7 @@ function LocalMonacoEditorPane() {
         if (!containerRef.current) return;
 
         const editor = monaco.editor.create(containerRef.current, {
-            theme: 'editor-current',
+            theme: getEditorThemeName(),
             automaticLayout: false,
             fontSize,
             fontFamily: 'Consolas, "Courier New", monospace',
