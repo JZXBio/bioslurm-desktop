@@ -14,6 +14,7 @@
         "test:planner": "node scripts/test-run-planner.cjs",
         "test:scheduler-core": "node scripts/test-scheduler-core.mjs",
         "test:python-highlight": "node scripts/test-python-highlight.mjs",
+        "licenses:generate": "node scripts/generate-third-party-notices.mjs",
         "test:python-textmate": "node scripts/test-python-textmate.mjs",
         "generate:onig-wasm": "node scripts/generate-onig-wasm.mjs",
         "test:scheduler-faults": "node scripts/test-scheduler-faults.mjs",
@@ -100,6 +101,10 @@
             {
                 "from": "resources/run-controller",
                 "to": "run-controller"
+            },
+            {
+                "from": "node_modules/electron/dist/LICENSES.chromium.html",
+                "to": "third-party/LICENSES.chromium.html"
             }
         ],
         "win": {
