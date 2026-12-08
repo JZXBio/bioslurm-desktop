@@ -7,8 +7,8 @@ const LS_VERSION = 2;   // 🔥 从 1 升到 2
 const DEFAULT_STATE = {
     preset: 'vscode-dark',
     fontSize: 14,
-    fontBrightness: -10,
-    backgroundBrightness: 5,
+    fontBrightness: 0,
+    backgroundBrightness: 0,
     contrast: 0,
     hueShift: 0,
     backgroundOpacity: 100,
@@ -33,8 +33,8 @@ function loadFromLS() {
             return {
                 preset: p.preset || DEFAULT_STATE.preset,
                 fontSize: typeof p.fontSize === 'number' ? p.fontSize : DEFAULT_STATE.fontSize,
-                fontBrightness: typeof p.fontBrightness === 'number' ? p.fontBrightness : DEFAULT_STATE.fontBrightness,
-                backgroundBrightness: typeof p.backgroundBrightness === 'number' ? p.backgroundBrightness : DEFAULT_STATE.backgroundBrightness,
+                fontBrightness: legacyBrightnessDefaults ? 0 : (typeof p.fontBrightness === 'number' ? p.fontBrightness : DEFAULT_STATE.fontBrightness),
+                backgroundBrightness: legacyBrightnessDefaults ? 0 : (typeof p.backgroundBrightness === 'number' ? p.backgroundBrightness : DEFAULT_STATE.backgroundBrightness),
                 contrast: typeof p.contrast === 'number' ? p.contrast : DEFAULT_STATE.contrast,
                 hueShift: typeof p.hueShift === 'number' ? p.hueShift : DEFAULT_STATE.hueShift,
                 backgroundOpacity: typeof p.backgroundOpacity === 'number' ? p.backgroundOpacity : DEFAULT_STATE.backgroundOpacity,

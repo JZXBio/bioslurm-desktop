@@ -208,12 +208,46 @@ const language = {
       [/[,:;]/, "delimiter"],
       [/[{}\[\]()]/, "@brackets"],
       [/@[a-zA-Z_]\w*/, "tag"],
+
+      // Method/attribute access: f.write(...), os.path.exists(...)
+      [/(\.)([a-zA-Z_]\w*)(?=\s*\()/, ["delimiter", "support.function"]],
+      [/(\.)([a-zA-Z_]\w*)/, ["delimiter", "variable.other.property"]],
+
+      // Function and class definition names
+      [/(\bdef)(\s+)([a-zA-Z_]\w*)/, ["keyword", "white", "entity.name.function"]],
+      [/(\bclass)(\s+)([a-zA-Z_]\w*)/, ["keyword", "white", "entity.name.class"]],
+
+      [/\b(True|False|None)\b/, "constant.language"],
+      [/[A-Z][A-Za-z0-9_]*/, "type"],
+
+      [/\bsubprocess\b/, "module.subprocess"],
+
+      // Function call names
+      [
+        /[a-zA-Z_]\w*(?=\s*\()/,
+        {
+          cases: {
+            "@controlKeywords": "keyword.control",
+            "@keywords": "keyword",
+            "@builtinFunctions": "support.function",
+            "@default": "support.function"
+          }
+        }
+      ],
+
+      // Operators
+      [/[=!<>+\-*/%&|^~]+/, "keyword.operator"],
+      [/\./, "delimiter"],
+
       [
         /[a-zA-Z_]\w*/,
         {
           cases: {
+            "@controlKeywords": "keyword.control",
+            "@modules": "namespace",
+            "@builtinFunctions": "support.function",
             "@keywords": "keyword",
-            "@default": "identifier"
+            "@default": "variable"
           }
         }
       ]
@@ -290,5 +324,33 @@ const language = {
     ]
   }
 };
+
+// Control-flow keywords use VS Code Dark+ purple (keyword.control) rather
+// than the plain blue keyword color used by def/class.
+language.controlKeywords = [
+  'if','elif','else','for','while','try','except','finally','with','as',
+  'return','yield','break','continue','pass','raise','assert','import','from',
+  'global','nonlocal','lambda','async','await','in','is','not','and','or','match','case',
+];
+
+// Common Python modules: color as namespace so they differ from ordinary variables.
+language.modules = [
+  'os','sys','re','json','math','time','timeit','datetime','subprocess','csv','shutil','glob',
+  'argparse','logging','collections','itertools','functools','pathlib','tempfile','random',
+  'statistics','hashlib','base64','pickle','struct','io','codecs','locale','getpass','platform',
+  'socket','urllib','requests','numpy','pandas','scipy','matplotlib','Bio','pysam','gzip',
+  'tarfile','zipfile','sqlite3','yaml','psutil','tqdm','typing','dataclasses','asyncio',
+  'multiprocessing','threading','ctypes','inspect','traceback','warnings','unittest','pytest',
+];
+
+// Split Python builtins from reserved keywords so the Monarch fallback can
+// render them as support.function instead of keyword.
+{
+  const builtinStart = language.keywords.indexOf('int');
+  if (builtinStart > 0) {
+    language.builtinFunctions = language.keywords.slice(builtinStart);
+    language.keywords = language.keywords.slice(0, builtinStart);
+  }
+}
 
 export { conf, language };

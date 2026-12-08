@@ -2,7 +2,8 @@
 import { useEffect, useRef, memo, useState, useCallback } from 'react';
 import i18n from '../../../../i18n';
 import { createPortal } from 'react-dom';
-import { monaco, initMonaco, fixMonacoAria, getEditorThemeName } from '../../../../services/monacoService';
+import { monaco, initMonaco, fixMonacoAria, getEditorThemeName, refreshMonacoTheme, applyMonacoTheme } from '../../../../services/monacoService';
+import { applyPythonTokenizerOverride } from '../../../../services/pythonLanguage';
 import useLocalCodeEditorStore from '../../../../store/localCodeManager/localCodeEditorStore';
 import useLocalEditorAppearanceStore from '../../../../store/localCodeManager/localEditorAppearanceStore';
 import {
@@ -42,6 +43,11 @@ function LocalMonacoEditorPane() {
     const updateStatusOptions = useLocalCodeEditorStore((s) => s.updateStatusOptions);
     const setEditorInstance = useLocalCodeEditorStore((s) => s.setEditorInstance);
 
+    const preset = useLocalEditorAppearanceStore((s) => s.preset);
+    const fontBrightness = useLocalEditorAppearanceStore((s) => s.fontBrightness);
+    const backgroundBrightness = useLocalEditorAppearanceStore((s) => s.backgroundBrightness);
+    const contrast = useLocalEditorAppearanceStore((s) => s.contrast);
+    const hueShift = useLocalEditorAppearanceStore((s) => s.hueShift);
     const fontSize = useLocalEditorAppearanceStore((s) => s.fontSize);
     const wordWrap = useLocalEditorAppearanceStore((s) => s.wordWrap);
     const highlightActiveLine = useLocalEditorAppearanceStore((s) => s.highlightActiveLine);
@@ -183,7 +189,29 @@ function LocalMonacoEditorPane() {
     // 创建编辑器（只跑一次）
     // ============================================================
     useEffect(() => {
+        applyMonacoTheme({
+            preset,
+            fontBrightness,
+            backgroundBrightness,
+            contrast,
+            hueShift,
+        });
+    }, [preset, fontBrightness, backgroundBrightness, contrast, hueShift]);
+
+    useEffect(() => {
         initMonaco();
+        // Apply local editor appearance before first paint; the settings panel
+        // is not mounted until the wrench is clicked.
+        {
+            const appearance = useLocalEditorAppearanceStore.getState();
+            applyMonacoTheme({
+                preset: appearance.preset,
+                fontBrightness: appearance.fontBrightness,
+                backgroundBrightness: appearance.backgroundBrightness,
+                contrast: appearance.contrast,
+                hueShift: appearance.hueShift,
+            });
+        }
         if (!containerRef.current) return;
 
         const editor = monaco.editor.create(containerRef.current, {
@@ -214,6 +242,8 @@ function LocalMonacoEditorPane() {
         });
         editorRef.current = editor;
         setEditorInstance(editor);
+        setTimeout(() => refreshMonacoTheme(), 0);
+        setTimeout(() => refreshMonacoTheme(), 150);
         const ariaObserver = fixMonacoAria(containerRef.current);
 
         // ============================================================
@@ -425,6 +455,21 @@ function LocalMonacoEditorPane() {
 
             try {
                 editor.setModel(nextModel);
+            if (nextModel.getLanguageId?.() === 'python') {
+                const applyPy = () => { try { applyPythonTokenizerOverride(monaco); } catch (_) {} };
+                setTimeout(applyPy, 0);
+                setTimeout(applyPy, 300);
+                setTimeout(applyPy, 1200);
+            }
+                if (nextModel.getLanguageId?.() === 'python') {
+                    const applyPy = () => { try { applyPythonTokenizerOverride(monaco); } catch (_) {} };
+                    setTimeout(applyPy, 0);
+                    setTimeout(applyPy, 300);
+                    setTimeout(applyPy, 1200);
+                }
+                // Re-apply theme after the deferred model is attached.
+                setTimeout(() => refreshMonacoTheme(), 0);
+                setTimeout(() => refreshMonacoTheme(), 120);
             } catch (e) {
                 console.warn('⚠️ [LocalPane] setModel 失败:', e.message);
                 return;

@@ -1,10 +1,11 @@
 // src/services/monacoService.js
 import * as monaco from 'monaco-editor';
+// Register Python eagerly so shikiToMonaco sees it when providers are installed.
 import i18n from '../i18n';
 import { applyPythonTokenizerOverride } from './pythonLanguage.js';
 import {
     installShikiHighlighting,
-    applyShikiThemeOptions,
+    setShikiTheme,
     isShikiReady,
     shikiThemeName,
 } from './shikiService.js';
@@ -134,7 +135,7 @@ const THEME_PRESETS = {
         lineNumberActive: '#ffffff',
         tokens: {
             comment: '637777',
-            keyword: '82AAFF',
+            keyword: 'C792EA',
             keywordControl: 'C792EA',
             string: 'ECC48D',
             number: 'F78C6C',
@@ -465,8 +466,8 @@ function hexWithAlpha(hex, alphaPercent) {
 export function applyMonacoTheme(options = {}) {
     const {
         preset = 'vscode-dark',
-        fontBrightness = -10,
-        backgroundBrightness = 5,
+        fontBrightness = 0,
+        backgroundBrightness = 0,
         contrast = 0,
         hueShift = 0,
         backgroundOpacity = 100,
@@ -474,7 +475,6 @@ export function applyMonacoTheme(options = {}) {
     currentThemeOptions = {
         preset, fontBrightness, backgroundBrightness, contrast, hueShift, backgroundOpacity,
     };
-
     const p = THEME_PRESETS[preset] || THEME_PRESETS['vscode-dark'];
     const t = p.tokens;
     const base = p.base || 'vs-dark';
@@ -507,32 +507,6 @@ export function applyMonacoTheme(options = {}) {
         c = adjustBrightness(c, fontAmt);
         return c;
     };
-
-    if (isShikiReady()) {
-        applyShikiThemeOptions(monaco, {
-            preset,
-            base,
-            foreground: adjustBrightness(base === 'vs' ? '24292F' : 'D4D4D4', fontAmt),
-            background: bg,
-            lineHighlight: line,
-            lineNumber: ln,
-            lineNumberActive: lnActive,
-            tokens: {
-                comment: processToken(t.comment),
-                keyword: processToken(t.keyword),
-                keywordControl: processToken(t.keywordControl),
-                string: processToken(t.string),
-                number: processToken(t.number),
-                function: processToken(t.function),
-                type: processToken(t.type),
-                variable: processToken(t.variable),
-                constant: processToken(t.constant),
-                regexp: processToken(t.regexp),
-                operator: processToken(t.operator),
-            },
-        });
-        return;
-    }
 
     // ============================================================
     // rules（Monarch 词法 token）
@@ -573,6 +547,7 @@ export function applyMonacoTheme(options = {}) {
         { token: 'type', foreground: processToken(t.type) },
 
         { token: 'variable', foreground: processToken(t.variable) },
+        { token: 'identifier', foreground: processToken(t.variable) },
         { token: 'variable.parameter', foreground: processToken(t.variable) },
         { token: 'variable.name', foreground: processToken(t.variable) },
         { token: 'variable.other.property', foreground: processToken(t.variable) },
@@ -586,6 +561,7 @@ export function applyMonacoTheme(options = {}) {
 
         { token: 'regexp', foreground: processToken(t.regexp) },
         { token: 'namespace', foreground: processToken(t.type) },
+        { token: 'module.subprocess', foreground: processToken(t.constant) },
 
         { token: 'invalid', foreground: 'FF6B6B' },
         { token: 'invalid.deprecated', foreground: 'FFFFFF', fontStyle: 'strikethrough' },
@@ -657,7 +633,8 @@ export function applyMonacoTheme(options = {}) {
         'comment': processToken(t.comment),
     };
 
-    monaco.editor.defineTheme('editor-current', {
+    const themeName = isShikiReady() ? shikiThemeName(THEME_PRESETS[preset] ? preset : 'vscode-dark') : 'editor-current';
+    monaco.editor.defineTheme(themeName, {
         base,
         inherit: true,
         rules,
@@ -666,7 +643,8 @@ export function applyMonacoTheme(options = {}) {
         semanticTokenColors,
     });
 
-    monaco.editor.setTheme('editor-current');
+    monaco.editor.setTheme(themeName);
+    requestAnimationFrame(refreshMonacoEditors);
 
     console.log('🎨 Monaco 主题已应用:', {
         preset, fontBrightness, backgroundBrightness,
@@ -680,6 +658,37 @@ export function applyMonacoTheme(options = {}) {
 // ============================================================
 export function getEditorThemeName(preset = currentThemeOptions?.preset || 'vscode-dark') {
     return isShikiReady() ? shikiThemeName(preset) : 'editor-current';
+}
+
+// ============================================================
+// 刷新已有编辑器（主题异步加载完成后触发重绘）
+// ============================================================
+function scheduleMonacoRepaint() {
+    for (const delay of [0, 120, 500, 1200, 2500]) {
+        setTimeout(() => {
+            try {
+                if (currentThemeOptions) applyMonacoTheme(currentThemeOptions);
+            } catch (_) {}
+            try { refreshMonacoEditors(); } catch (_) {}
+        }, delay);
+    }
+}
+
+function refreshMonacoEditors() {
+    try {
+        for (const editor of monaco.editor.getEditors()) {
+            try { editor.layout(); } catch (_) {}
+            try { editor.render(true); } catch (_) {}
+        }
+    } catch (_) {}
+}
+
+// ============================================================
+// 重新应用当前主题（等价于打开设置面板时触发的那次刷新）
+// ============================================================
+export function refreshMonacoTheme() {
+    if (currentThemeOptions) applyMonacoTheme(currentThemeOptions);
+    scheduleMonacoRepaint();
 }
 
 // ============================================================
@@ -697,8 +706,8 @@ export function initMonaco() {
     // define it once, all tokens stay at the default foreground.
     applyMonacoTheme({
         preset: saved?.preset || 'vscode-dark',
-        fontBrightness: saved?.fontBrightness ?? -10,
-        backgroundBrightness: saved?.backgroundBrightness ?? 5,
+        fontBrightness: (saved?.fontBrightness === -10 && saved?.backgroundBrightness === 5) ? 0 : (saved?.fontBrightness ?? 0),
+        backgroundBrightness: (saved?.fontBrightness === -10 && saved?.backgroundBrightness === 5) ? 0 : (saved?.backgroundBrightness ?? 0),
         contrast: saved?.contrast ?? 0,
         hueShift: saved?.hueShift ?? 0,
         backgroundOpacity: saved?.backgroundOpacity ?? 100,
@@ -709,14 +718,48 @@ export function initMonaco() {
     applyPythonTokenizerOverride(monaco);
     if (!shikiStarting) {
         shikiStarting = true;
-        installShikiHighlighting(monaco, THEME_PRESETS, currentThemeOptions?.preset || 'vscode-dark')
-            .then(() => {
-                if (currentThemeOptions) applyMonacoTheme(currentThemeOptions);
-            })
-            .catch((error) => {
-                console.warn('Shiki highlighting unavailable, keeping Monarch fallback:', error);
-            });
+        try {
+            // Shiki is initialized synchronously here so the first editor does
+            // not briefly render with Monarch/default theme colors.
+            installShikiHighlighting(monaco, THEME_PRESETS, currentThemeOptions?.preset || 'vscode-dark');
+            if (currentThemeOptions) applyMonacoTheme(currentThemeOptions);
+            scheduleMonacoRepaint();
+        } catch (error) {
+            console.warn('Shiki highlighting unavailable, keeping Monarch fallback:', error);
+            if (currentThemeOptions) applyMonacoTheme(currentThemeOptions);
+            scheduleMonacoRepaint();
+        }
     }
+
+    // Apply the theme once after every Monaco editor is created. This mirrors
+    // opening the settings panel and fixes first-open editors that were mounted
+    // before Monaco's theme style was ready.
+    try {
+        const refreshedModels = new WeakSet();
+        monaco.editor.onDidCreateModel((model) => {
+            const refreshOnce = () => {
+                if (refreshedModels.has(model)) return;
+                refreshedModels.add(model);
+                setTimeout(() => refreshMonacoTheme(), 0);
+            };
+            model.onDidChangeContent(refreshOnce);
+            model.onDidChangeModelLanguage?.(refreshOnce);
+            if (model.getValue && model.getValue().length > 0) refreshOnce();
+            if (model.getLanguageId && model.getLanguageId() === 'python') {
+                const reapplyPython = () => { try { applyPythonTokenizerOverride(monaco); } catch (_) {} };
+                setTimeout(reapplyPython, 0);
+                setTimeout(reapplyPython, 300);
+                setTimeout(reapplyPython, 1200);
+            }
+        });
+    } catch (_) {}
+
+    try {
+        monaco.editor.onDidCreateEditor(() => {
+            setTimeout(() => refreshMonacoTheme(), 0);
+            setTimeout(() => refreshMonacoTheme(), 120);
+        });
+    } catch (_) {}
 
     try {
         if (monaco.languages?.typescript?.typescriptDefaults) {

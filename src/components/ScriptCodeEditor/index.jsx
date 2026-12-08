@@ -10,6 +10,7 @@ import {
     applyMonacoTheme,
     THEME_PRESET_LIST,
     getEditorThemeName,
+    refreshMonacoTheme,
 } from '../../services/monacoService';
 import {
     ace,
@@ -167,6 +168,8 @@ export default function ScriptCodeEditor({
                 renderWhitespace: appearance.showInvisibles ? 'all' : 'selection',
             });
             editorRef.current = editor;
+            setTimeout(() => refreshMonacoTheme(), 0);
+            setTimeout(() => refreshMonacoTheme(), 150);
             const ariaObserver = fixMonacoAria(host);
             const sub = editor.onDidChangeModelContent(() => {
                 const next = editor.getValue();

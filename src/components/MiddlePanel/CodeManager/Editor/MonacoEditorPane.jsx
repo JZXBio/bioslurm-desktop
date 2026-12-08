@@ -2,7 +2,8 @@
 import { useEffect, useRef, memo, useState, useCallback } from 'react';
 import i18n from '../../../../i18n';
 import { createPortal } from 'react-dom';
-import { monaco, initMonaco, fixMonacoAria, getEditorThemeName } from '../../../../services/monacoService';
+import { monaco, initMonaco, fixMonacoAria, getEditorThemeName, refreshMonacoTheme, applyMonacoTheme } from '../../../../services/monacoService';
+import { applyPythonTokenizerOverride } from '../../../../services/pythonLanguage';
 import useCodeEditorStore from '../../../../store/codeManager/codeEditorStore';
 import useEditorAppearanceStore from '../../../../store/codeManager/editorAppearanceStore';
 import {
@@ -29,6 +30,11 @@ function MonacoEditorPane() {
     const updateStatusOptions = useCodeEditorStore((s) => s.updateStatusOptions);
     const setEditorInstance = useCodeEditorStore((s) => s.setEditorInstance);
 
+    const preset = useEditorAppearanceStore((s) => s.preset);
+    const fontBrightness = useEditorAppearanceStore((s) => s.fontBrightness);
+    const backgroundBrightness = useEditorAppearanceStore((s) => s.backgroundBrightness);
+    const contrast = useEditorAppearanceStore((s) => s.contrast);
+    const hueShift = useEditorAppearanceStore((s) => s.hueShift);
     const fontSize = useEditorAppearanceStore((s) => s.fontSize);
     const wordWrap = useEditorAppearanceStore((s) => s.wordWrap);
     const highlightActiveLine = useEditorAppearanceStore((s) => s.highlightActiveLine);
@@ -170,7 +176,27 @@ function MonacoEditorPane() {
     // 创建编辑器（只跑一次）
     // ============================================================
     useEffect(() => {
+        applyMonacoTheme({
+            preset,
+            fontBrightness,
+            backgroundBrightness,
+            contrast,
+            hueShift,
+        });
+    }, [preset, fontBrightness, backgroundBrightness, contrast, hueShift]);
+
+    useEffect(() => {
         initMonaco();
+        {
+            const appearance = useEditorAppearanceStore.getState();
+            applyMonacoTheme({
+                preset: appearance.preset,
+                fontBrightness: appearance.fontBrightness,
+                backgroundBrightness: appearance.backgroundBrightness,
+                contrast: appearance.contrast,
+                hueShift: appearance.hueShift,
+            });
+        }
         if (!containerRef.current) return;
 
         const editor = monaco.editor.create(containerRef.current, {
@@ -201,6 +227,8 @@ function MonacoEditorPane() {
         });
         editorRef.current = editor;
         setEditorInstance(editor);
+        setTimeout(() => refreshMonacoTheme(), 0);
+        setTimeout(() => refreshMonacoTheme(), 150);
         const ariaObserver = fixMonacoAria(containerRef.current);
 
         // ============================================================
@@ -394,6 +422,15 @@ function MonacoEditorPane() {
 
         if (currentModel !== nextModel) {
             editor.setModel(nextModel);
+            if (nextModel.getLanguageId?.() === 'python') {
+                const applyPy = () => { try { applyPythonTokenizerOverride(monaco); } catch (_) {} };
+                setTimeout(applyPy, 0);
+                setTimeout(applyPy, 300);
+                setTimeout(applyPy, 1200);
+            }
+            // Re-apply theme after the deferred model is attached.
+            setTimeout(() => refreshMonacoTheme(), 0);
+            setTimeout(() => refreshMonacoTheme(), 120);
         }
 
         if (nextModel && !isLoading) {
