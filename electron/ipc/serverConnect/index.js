@@ -4,6 +4,7 @@ import {
     getAllServers,
     addServer,
     updateServer,
+    duplicateServer,
     deleteServer,
 } from '../../services/database/repositories/ServerConnectRepository.js';
 
@@ -40,6 +41,16 @@ export function registerServerConnectIpc() {
     });
 
     // 删除服务器连接配置
+    // 复制服务器连接配置（主进程复制已加密凭据）
+    ipcMain.handle('db:duplicate-server', async (event, id, overrides) => {
+        try {
+            const newId = await duplicateServer(id, overrides || {});
+            return { success: true, id: newId };
+        } catch (error) {
+            return { success: false, error: error.message };
+        }
+    });
+
     ipcMain.handle('db:delete-server', async (event, id) => {
         try {
             await deleteServer(id);

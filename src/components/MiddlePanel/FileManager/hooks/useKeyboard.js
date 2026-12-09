@@ -2,6 +2,14 @@
 import { useEffect, useRef } from 'react';
 import useClipboardStore, { CLIPBOARD_ACTION } from '../../../../store/clipboardStore';
 
+// Ctrl/Cmd + letter shortcuts should not depend on Caps Lock or the character
+// produced by the keyboard layout. Keep Shift as a separate modifier so that
+// Ctrl+Shift+... remains available for distinct actions.
+function isPlainCtrlLetter(e, letter) {
+    const mod = e.ctrlKey || e.metaKey;
+    return mod && !e.shiftKey && !e.altKey && String(e.key || '').toLowerCase() === letter;
+}
+
 export function useKeyboard({
     containerRef,                     // 🔥 本 FileManager 的容器 ref
     files,
@@ -166,7 +174,7 @@ export function useKeyboard({
             }
 
             // Ctrl+C 复制
-            if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
+            if (isPlainCtrlLetter(e, 'c')) {
                 const selected = state.selectedFiles;
                 if (selected && selected.length > 0) {
                     e.preventDefault();
@@ -180,7 +188,7 @@ export function useKeyboard({
             }
 
             // Ctrl+X 剪切
-            if ((e.ctrlKey || e.metaKey) && e.key === 'x') {
+            if (isPlainCtrlLetter(e, 'x')) {
                 const selected = state.selectedFiles;
                 if (selected && selected.length > 0) {
                     e.preventDefault();
@@ -194,7 +202,7 @@ export function useKeyboard({
             }
 
             // Ctrl+D 取消复制/剪切状态
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+            if (isPlainCtrlLetter(e, 'd')) {
                 e.preventDefault();
                 if (clipboardStore.hasContent()) {
                     clipboardStore.clear();
@@ -239,7 +247,7 @@ export function useKeyboard({
             }
 
             // Ctrl+A 全选
-            if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
+            if (isPlainCtrlLetter(e, 'a')) {
                 e.preventDefault();
                 handlers.setSelectedFiles(state.files.map(f => f.id));
                 return;
@@ -285,7 +293,7 @@ export function useKeyboard({
             }
 
             // Ctrl+R 刷新
-            if ((e.ctrlKey || e.metaKey) && e.key === 'r') {
+            if (isPlainCtrlLetter(e, 'r')) {
                 e.preventDefault();
                 handlers.setSelectedFiles([]);
                 if (state.searchResults.length > 0 || state.isSearching) {
@@ -298,7 +306,7 @@ export function useKeyboard({
             }
 
             // Ctrl+V 粘贴
-            if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
+            if (isPlainCtrlLetter(e, 'v')) {
                 if (state.clipboard.files && state.clipboard.files.length > 0) {
                     e.preventDefault();
                     console.log('📥 Ctrl+V 粘贴:', state.clipboard.action, state.clipboard.files.length, '项');

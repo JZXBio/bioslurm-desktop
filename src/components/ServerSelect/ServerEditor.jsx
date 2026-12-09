@@ -26,6 +26,8 @@ function ServerEditor({
         privateKeyPath: '',
         passphrase: '',
     });
+    const [credentialError, setCredentialError] = useState('');
+    const [passwordFocused, setPasswordFocused] = useState(false);
 
     const statsRef = useRef(null);
     const isVisibleRef = useRef(isVisible);
@@ -82,20 +84,46 @@ function ServerEditor({
                 host: server.host || '',
                 port: server.port || 22,
                 username: server.username || '',
-                password: server.password || '',
+                // Secrets are never returned by the main process. The inputs
+                // intentionally start blank; a blank value keeps the saved one.
+                password: '',
                 authType: server.authType || 'password',
                 privateKeyPath: server.privateKeyPath || '',
-                passphrase: server.passphrase || '',
+                passphrase: '',
             });
+            setCredentialError('');
+            setPasswordFocused(false);
         }
-    }, [server]);
+        // Only reset when switching servers, not on every auto-save update.
+    }, [server?.id]);
 
     const handleChange = (field, value) => {
         setForm((prev) => ({ ...prev, [field]: value }));
-        if (server) {
-            updateServer(server.id, { [field]: value });
+        if (!server) return;
+
+        if (field === 'password' || field === 'passphrase') {
+            // Empty means "keep the existing saved secret". Only explicit
+            // clear buttons remove it. Persist non-empty drafts immediately
+            // because the form auto-saves other fields as well.
+            if (value) {
+                setCredentialError('');
+                updateServer(server.id, { [field]: value }).then((ok) => {
+                    if (!ok) setCredentialError(t('serverCredentials.passwordSaveFailed'));
+                });
+            }
+            return;
         }
+
+        updateServer(server.id, { [field]: value });
     };
+
+    const handleClearPassword = async () => {
+        if (!server) return;
+        setForm((prev) => ({ ...prev, password: '' }));
+        const ok = await updateServer(server.id, { clearPassword: true });
+        setCredentialError(ok ? '' : t('serverCredentials.passwordSaveFailed'));
+    };
+
 
     const handleBrowsePrivateKey = async () => {
         try {
@@ -132,7 +160,7 @@ function ServerEditor({
     const connectDisabled =
         !form.host ||
         !form.username ||
-        (requiresPassword() && !form.password) ||
+        (requiresPassword() && !form.password && !server.hasPassword) ||
         (requiresPrivateKey() && !form.privateKeyPath) ||
         isConnected ||
         isConnecting;
@@ -243,7 +271,7 @@ function ServerEditor({
                         </div>
 
                         {requiresPassword() && (
-                            <div>
+                            <div className="group">
                                 <label className="block text-sm text-gray-400 mb-1">
                                     {form.authType === 'key+password' ? t('serverEditor.passwordField') : t('serverEditor.password')}
                                 </label>
@@ -251,9 +279,27 @@ function ServerEditor({
                                     type="password"
                                     value={form.password}
                                     onChange={(e) => handleChange('password', e.target.value)}
+                                    onFocus={() => setPasswordFocused(true)}
+                                    onBlur={() => setPasswordFocused(false)}
                                     className="w-full px-3 py-2 bg-[#252526] text-gray-300 border border-[#3d3d3d] rounded focus:outline-none focus:border-blue-500"
-                                    placeholder={form.authType === 'key+password' ? t('serverEditor.passwordPlaceholder') : '••••••••'}
+                                    placeholder={server.hasPassword && !passwordFocused ? '••••••••' : ''}
                                 />
+                                {(server.hasPassword || credentialError) && (
+                                    <div className="mt-1.5 flex items-center justify-end gap-2">
+                                        {server.hasPassword && (
+                                            <button
+                                                type="button"
+                                                onClick={handleClearPassword}
+                                                className="text-[11px] text-gray-300 hover:text-red-400 hover:bg-red-500/10 group-focus-within:text-red-300 group-focus-within:bg-red-500/10 rounded px-1.5 py-0.5 -mr-1.5 transition-colors flex-shrink-0"
+                                            >
+                                                {t('serverCredentials.clearPassword')}
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+                                {credentialError && (
+                                    <p className="mt-1 text-[11px] text-red-400">{credentialError}</p>
+                                )}
                             </div>
                         )}
 
@@ -281,7 +327,11 @@ function ServerEditor({
 
                         <div className="flex gap-3 pt-4 border-t border-[#2d2d2d]">
                             <button
-                                onClick={() => onConnect(server)}
+                                onClick={() => onConnect({
+                                    ...server,
+                                    password: form.password || undefined,
+                                    passphrase: form.passphrase || undefined,
+                                })}
                                 disabled={connectDisabled}
                                 className={`px-6 py-2 rounded transition-colors ${
                                     connectDisabled

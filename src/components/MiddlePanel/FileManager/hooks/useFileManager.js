@@ -851,6 +851,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     // ============================================================
     useEffect(() => {
         const handleRefresh = () => {
+            useClipboardStore.getState().clearCut();
             const dir = directoryRef.current;
             const connected = sshConnectedRef.current;
 
@@ -1408,6 +1409,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
         switch (action) {
             case 'refresh':
+                clipboard.clearCut();
                 if (search.searchResults.length > 0 || search.isSearching) {
                     search.setSearchQuery(search.searchQuery + ' ');
                     setTimeout(() => search.setSearchQuery(search.searchQuery.trim()), 10);

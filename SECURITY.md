@@ -23,6 +23,11 @@ not receive fixes.
 
 ## Sensitive data
 
+SSH passwords and private-key passphrases are encrypted at rest with Electron
+`safeStorage` (Windows DPAPI). The renderer only receives a `hasPassword` /
+`hasPassphrase` flag, never the decrypted value. Legacy plaintext rows are
+encrypted on startup when safeStorage is available.
+
 Do not commit or attach:
 
 - SSH passwords or private keys;

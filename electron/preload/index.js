@@ -191,6 +191,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     dbGetServers: () => ipcRenderer.invoke('db:get-servers'),
     dbAddServer: (server) => ipcRenderer.invoke('db:add-server', server),
     dbUpdateServer: (id, updates) => ipcRenderer.invoke('db:update-server', id, updates),
+    dbDuplicateServer: (id, overrides) => ipcRenderer.invoke('db:duplicate-server', id, overrides),
     dbDeleteServer: (id) => ipcRenderer.invoke('db:delete-server', id),
 
     serverUserDetectAndGetOrCreate: (serverConnectId) => ipcRenderer.invoke('server-user:detect-and-get-or-create', serverConnectId),

@@ -42,6 +42,7 @@ import runProgressExtra from './runProgressExtra';
 import serverSelect from './serverSelect';
 import serverSelectExtra from './serverSelectExtra';
 import serverEditor from './serverEditor';
+import serverCredentials from './serverCredentials';
 import serverStats from './serverStats';
 import commonDialogs from './commonDialogs';
 import transferPanel from './transferPanel';
@@ -194,6 +195,7 @@ const namespaces = {
     serverSelect,
     serverSelectExtra,
     serverEditor,
+    serverCredentials,
     serverStats,
     commonDialogs,
     transferPanel,

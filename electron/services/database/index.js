@@ -10,9 +10,12 @@ export {
 
 export {
     getAllServers,
+    getServerWithSecrets,
     addServer,
     updateServer,
+    duplicateServer,
     deleteServer,
+    migrateServerCredentials,
 } from './repositories/ServerConnectRepository.js';
 
 export {

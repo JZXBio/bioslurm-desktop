@@ -1848,6 +1848,7 @@ export function connectSsh(config, options = {}) {
             };
 
             if (config.password) connectConfig.password = config.password;
+            if (config.passphrase) connectConfig.passphrase = config.passphrase;
 
             if (config.privateKeyPath) {
                 try {

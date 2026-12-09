@@ -58,16 +58,27 @@ const useServerStore = create((set, get) => ({
             host: server.host || '',
             port: server.port || 22,
             username: server.username || '',
-            password: server.password || '',
             authType: server.authType || 'password',
             privateKeyPath: server.privateKeyPath || '',
-            passphrase: server.passphrase || '',
+            hasPassword: false,
+            hasPassphrase: false,
         };
 
         try {
-            const result = await window.electronAPI.dbAddServer(newServer);
+            // The main process encrypts credentials before writing them. The
+            // returned server object deliberately never contains plaintext.
+            const result = await window.electronAPI.dbAddServer({
+                ...newServer,
+                password: server.password || '',
+                passphrase: server.passphrase || '',
+            });
             if (result.success) {
-                const savedServer = { ...newServer, id: result.id };
+                const savedServer = {
+                    ...newServer,
+                    id: result.id,
+                    hasPassword: Boolean(server.password),
+                    hasPassphrase: Boolean(server.passphrase),
+                };
                 set((state) => {
                     const newServers = sortServers([...state.servers, savedServer]);
                     return {
@@ -87,14 +98,26 @@ const useServerStore = create((set, get) => ({
         try {
             const result = await window.electronAPI.dbUpdateServer(id, updates);
             if (result.success) {
+                const publicUpdates = { ...updates };
+                if (updates.password) publicUpdates.hasPassword = true;
+                if (updates.clearPassword) publicUpdates.hasPassword = false;
+                if (updates.passphrase) publicUpdates.hasPassphrase = true;
+                if (updates.clearPassphrase) publicUpdates.hasPassphrase = false;
+                delete publicUpdates.password;
+                delete publicUpdates.passphrase;
+                delete publicUpdates.clearPassword;
+                delete publicUpdates.clearPassphrase;
                 set((state) => ({
                     servers: state.servers.map((s) =>
-                        s.id === id ? { ...s, ...updates } : s
+                        s.id === id ? { ...s, ...publicUpdates } : s
                     ),
                 }));
+                return true;
             }
+            return false;
         } catch (error) {
             console.error('更新服务器失败:', error);
+            return false;
         }
     },
 
@@ -102,9 +125,18 @@ const useServerStore = create((set, get) => ({
         try {
             const result = await window.electronAPI.dbUpdateServer(id, updates);
             if (result.success) {
+                const publicUpdates = { ...updates };
+                if (updates.password) publicUpdates.hasPassword = true;
+                if (updates.clearPassword) publicUpdates.hasPassword = false;
+                if (updates.passphrase) publicUpdates.hasPassphrase = true;
+                if (updates.clearPassphrase) publicUpdates.hasPassphrase = false;
+                delete publicUpdates.password;
+                delete publicUpdates.passphrase;
+                delete publicUpdates.clearPassword;
+                delete publicUpdates.clearPassphrase;
                 set((state) => {
                     const updated = state.servers.map((s) =>
-                        s.id === id ? { ...s, ...updates } : s
+                        s.id === id ? { ...s, ...publicUpdates } : s
                     );
                     const sorted = sortServers(updated);
                     return { servers: sorted };
@@ -117,7 +149,7 @@ const useServerStore = create((set, get) => ({
 
     updateServer: async (id, updates) => {
         const store = get();
-        await store.updateServerSilent(id, updates);
+        return store.updateServerSilent(id, updates);
     },
 
     deleteServer: async (id) => {
@@ -140,21 +172,20 @@ const useServerStore = create((set, get) => ({
     duplicateServer: async (id) => {
         const server = get().servers.find((s) => s.id === id);
         if (!server) return;
-        const newServer = {
-            name: server.name + i18n.t('finalUi.copySuffix'),
-            host: server.host || '',
-            port: server.port || 22,
-            username: server.username || '',
-            password: server.password || '',
-            authType: server.authType || 'password',
-            privateKeyPath: server.privateKeyPath || '',
-            passphrase: server.passphrase || '',
-            // 🔥 不复制 createdAt, updatedAt, lastConnectTime
-        };
+        const name = server.name + i18n.t('finalUi.copySuffix');
         try {
-            const result = await window.electronAPI.dbAddServer(newServer);
+            // Credentials are copied by the main process; the renderer never
+            // receives the encrypted or plaintext secret.
+            const result = await window.electronAPI.dbDuplicateServer(id, { name });
             if (result.success) {
-                const savedServer = { ...newServer, id: result.id };
+                const savedServer = {
+                    ...server,
+                    id: result.id,
+                    name,
+                    lastConnectTime: null,
+                    createdAt: undefined,
+                    updatedAt: undefined,
+                };
                 set((state) => {
                     const newServers = sortServers([...state.servers, savedServer]);
                     return {

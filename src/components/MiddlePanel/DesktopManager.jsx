@@ -39,6 +39,7 @@ import {
 
 import useDesktopConfigStore, { PRESET_WALLPAPERS } from '../../store/desktopConfigStore';
 import useServerUserSoftwareStore from '../../store/serverUserSoftwareStore';
+import useClipboardStore from '../../store/clipboardStore';
 import DesktopConfigContent from './DesktopConfig/DesktopConfigContent';
 
 // ============================================================
@@ -1136,6 +1137,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
 
     const handleRefreshAllFileManagers = useCallback(() => {
         setDesktopContextMenu(null);
+        useClipboardStore.getState().clearCut();
         console.log('🔄 [DesktopManager] 刷新所有文件管理器');
         window.dispatchEvent(new CustomEvent('bioslurm-refresh-filemanager'));
     }, []);

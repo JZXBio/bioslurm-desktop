@@ -157,7 +157,12 @@ function ServerManager({
 
         setConnectionStatus('connecting');
         setConnectionError('');
-        setPendingServer(server);
+        const connectionServer = {
+            ...server,
+            password: undefined,
+            passphrase: undefined,
+        };
+        setPendingServer(connectionServer);
 
         // 🔥 通知父组件：开始连接
         onConnectingChange?.(true);
@@ -176,8 +181,6 @@ function ServerManager({
                 host: server.host,
                 port: server.port || 22,
                 username: server.username,
-                password: server.password,
-                privateKeyPath: server.privateKeyPath,
             });
 
             if (controller.signal.aborted) {
@@ -210,7 +213,7 @@ function ServerManager({
             }
 
             pendingConnectResultRef.current = result;
-            pendingConnectServerRef.current = server;
+            pendingConnectServerRef.current = connectionServer;
             setConnectionStatus('success');
             // 🔥 这里不主动 onConnectingChange(false)，
             //    等 handleConnectionDone → handleConnected 里统一清。

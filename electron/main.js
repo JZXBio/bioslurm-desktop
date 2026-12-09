@@ -3,7 +3,7 @@ import { app, BrowserWindow, dialog } from 'electron';
 import os from 'os';
 import path from 'path';
 import fs from 'fs';
-import { initDatabase, closeDb, markRunningAsPaused } from './services/database/index.js';
+import { initDatabase, closeDb, markRunningAsPaused, migrateServerCredentials } from './services/database/index.js';
 import { createWindow, setWindowStatus } from './main/window.js';
 import { registerAllIpc } from './ipc/index.js';
 import { disconnectSsh, onConnectionStateChange } from './services/ssh/SSHConnectionPool.js';
@@ -182,6 +182,9 @@ if (!checkSystemVersion()) {
         // ============ 应用生命周期 ============
         app.whenReady().then(() => {
             initDatabase();
+            migrateServerCredentials().catch((error) => {
+                console.warn('[credentials] 启动迁移失败:', error.message);
+            });
             createWindow();
         });
 

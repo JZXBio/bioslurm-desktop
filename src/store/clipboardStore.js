@@ -46,6 +46,13 @@ const useClipboardStore = create((set, get) => ({
         set({ files: [], action: null, sourcePath: '' });
     },
 
+    // Refresh only cancels a pending cut; copied files remain available for paste.
+    clearCut: () => {
+        if (get().action === CLIPBOARD_ACTION.CUT) {
+            set({ files: [], action: null, sourcePath: '' });
+        }
+    },
+
     hasContent: () => {
         const state = get();
         return state.files.length > 0 && state.action !== null;
