@@ -3,7 +3,7 @@ import { app, BrowserWindow, dialog } from 'electron';
 import os from 'os';
 import path from 'path';
 import fs from 'fs';
-import { initDatabase, closeDb, markRunningAsPaused } from './services/database/index.js';
+import { initDatabase, closeDb, markRunningAsPaused, migrateServerCredentials } from './services/database/index.js';
 import { createWindow, setWindowStatus } from './main/window.js';
 import { registerAllIpc } from './ipc/index.js';
 import { disconnectSsh, onConnectionStateChange } from './services/ssh/SSHConnectionPool.js';
@@ -77,8 +77,8 @@ if (!currentProfile.isDefault && !getDbPathFromConfig()) {
 }
 
 // 连接状态 → 窗口标题（标题里的编号来自窗口池）
-onConnectionStateChange(({ state, serverName }) => {
-    setWindowStatus(state, serverName);
+onConnectionStateChange(({ state, serverName, serverHost }) => {
+    setWindowStatus(state, serverName, serverHost);
     if (state === 'connected') {
         setTimeout(() => {
             import('./modules/run/index.js')
@@ -182,6 +182,9 @@ if (!checkSystemVersion()) {
         // ============ 应用生命周期 ============
         app.whenReady().then(() => {
             initDatabase();
+            migrateServerCredentials().catch((error) => {
+                console.warn('[credentials] 启动迁移失败:', error.message);
+            });
             createWindow();
         });
 

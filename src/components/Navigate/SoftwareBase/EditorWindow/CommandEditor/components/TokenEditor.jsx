@@ -591,12 +591,14 @@ export default function TokenEditor({
     };
 
     const handleKeyDown = (e) => {
-        if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'x')) {
+        const key = String(e.key || '').toLowerCase();
+        const plainCtrl = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
+        if (plainCtrl && (key === 'c' || key === 'x')) {
             const raw = getSelectedRaw();
             if (!raw) return;
             e.preventDefault();
             writeClipboard(raw);
-            if (e.key === 'x') {
+            if (key === 'x') {
                 const sel = window.getSelection();
                 if (sel && sel.rangeCount > 0) {
                     const range = sel.getRangeAt(0);

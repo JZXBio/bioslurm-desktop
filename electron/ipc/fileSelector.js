@@ -54,6 +54,27 @@ export function registerFileSelectorIpc() {
         }
     });
 
+    // 导入内置样例流程
+    ipcMain.handle('dialog:load-flow-sample', async () => {
+        try {
+            const sampleDir = app.isPackaged
+                ? path.join(process.resourcesPath, 'flow-samples')
+                : path.join(app.getAppPath(), 'resources', 'flow-samples');
+            const files = await fs.promises.readdir(sampleDir).catch(() => []);
+            const sampleName = files
+                .filter((name) => name.toLowerCase().endsWith('.bsflow'))
+                .sort()[0];
+            if (!sampleName) {
+                return { success: false, error: '未找到内置样例流程文件' };
+            }
+            const samplePath = path.join(sampleDir, sampleName);
+            const content = await fs.promises.readFile(samplePath, 'utf8');
+            return { success: true, path: samplePath, name: sampleName, content };
+        } catch (error) {
+            return { success: false, error: error.message || '读取样例流程失败' };
+        }
+    });
+
     // 打开流程文件
     ipcMain.handle('dialog:open-flow-file', async () => {
         try {

@@ -42,6 +42,7 @@ import runProgressExtra from './runProgressExtra';
 import serverSelect from './serverSelect';
 import serverSelectExtra from './serverSelectExtra';
 import serverEditor from './serverEditor';
+import serverCredentials from './serverCredentials';
 import serverStats from './serverStats';
 import commonDialogs from './commonDialogs';
 import transferPanel from './transferPanel';
@@ -75,6 +76,7 @@ import flowEditorExtra from './flowEditorExtra';
 import flowRouteSplit from './flowRouteSplit';
 import flowPaletteMeta from './flowPaletteMeta';
 import flowFileWindow from './flowFileWindow';
+import flowSample from './flowSample';
 import flowExtractor from './flowExtractor';
 import flowIOSlots from './flowIOSlots';
 import flowIOSlotsExtra from './flowIOSlotsExtra';
@@ -121,6 +123,7 @@ import softwareRunEditor from './softwareRunEditor';
 import softwareRunEditorExtra from './softwareRunEditorExtra';
 import softwareRunPicker from './softwareRunPicker';
 import softwareRunMisc from './softwareRunMisc';
+import commandFlowFilters from './commandFlowFilters';
 import softwareInterfaceDetect from './softwareInterfaceDetect';
 import softwareInterfaceDetectExtra from './softwareInterfaceDetectExtra';
 import softwareInterfaceEditor from './softwareInterfaceEditor';
@@ -194,6 +197,7 @@ const namespaces = {
     serverSelect,
     serverSelectExtra,
     serverEditor,
+    serverCredentials,
     serverStats,
     commonDialogs,
     transferPanel,
@@ -223,6 +227,7 @@ const namespaces = {
     flowRouteSplit,
     flowPaletteMeta,
     flowFileWindow,
+    flowSample,
     flowExtractor,
     flowIOSlots,
     flowCanvas,
@@ -277,6 +282,7 @@ const namespaces = {
     softwareRunEditorExtra,
     softwareRunPicker,
     softwareRunMisc,
+    commandFlowFilters,
     softwareInterfaceDetectExtra,
     softwareInterfaceEditor,
     softwareInterfaceUi,

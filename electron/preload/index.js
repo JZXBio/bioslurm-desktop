@@ -191,6 +191,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     dbGetServers: () => ipcRenderer.invoke('db:get-servers'),
     dbAddServer: (server) => ipcRenderer.invoke('db:add-server', server),
     dbUpdateServer: (id, updates) => ipcRenderer.invoke('db:update-server', id, updates),
+    dbDuplicateServer: (id, overrides) => ipcRenderer.invoke('db:duplicate-server', id, overrides),
     dbDeleteServer: (id) => ipcRenderer.invoke('db:delete-server', id),
 
     serverUserDetectAndGetOrCreate: (serverConnectId) => ipcRenderer.invoke('server-user:detect-and-get-or-create', serverConnectId),
@@ -253,6 +254,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     selectPrivateKey: () => ipcRenderer.invoke('dialog:select-private-key'),
     dialogSaveFlowFile: (payload) => ipcRenderer.invoke('dialog:save-flow-file', payload),
     dialogOpenFlowFile: () => ipcRenderer.invoke('dialog:open-flow-file'),
+    dialogLoadFlowSample: () => ipcRenderer.invoke('dialog:load-flow-sample'),
 
     // ============================================================
     // 命令历史

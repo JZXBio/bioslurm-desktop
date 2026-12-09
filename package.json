@@ -1,7 +1,7 @@
 {
     "name": "BioSlurm",
     "private": true,
-    "version": "1.1.0",
+    "version": "1.1.4",
     "description": "BioSlurm - 生物信息学远程工作平台",
     "author": "JZXBio",
     "license": "Apache-2.0",
@@ -103,12 +103,17 @@
                 "to": "run-controller"
             },
             {
+                "from": "resources/flow-samples",
+                "to": "flow-samples"
+            },
+            {
                 "from": "node_modules/electron/dist/LICENSES.chromium.html",
                 "to": "third-party/LICENSES.chromium.html"
             }
         ],
         "win": {
             "target": "nsis",
+            "artifactName": "BioSlurm.Setup.${version}.${ext}",
             "icon": "public/favicon.ico",
             "requestedExecutionLevel": "asInvoker"
         },

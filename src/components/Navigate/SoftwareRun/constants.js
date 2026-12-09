@@ -19,11 +19,12 @@ export const ROW_HEIGHT = 37;
 export const VIEW_MODES = ['card', 'list'];
 
 export const FILTER_TABS = [
-    { value: 'all',         get label() { return i18n.t('softwareRunMisc.filterAll'); } },
-    { value: 'unit',        get label() { return i18n.t('softwareRunMisc.filterUnit'); } },
-    { value: 'flow',        get label() { return i18n.t('softwareRunMisc.filterFlow'); } },
-    { value: 'inside-unit', get label() { return i18n.t('softwareRunMisc.filterInsideUnit'); } },
-    { value: 'inside-flow', get label() { return i18n.t('softwareRunMisc.filterInsideFlow'); } },
+    { value: 'all',           get label() { return i18n.t('commandFlowFilters.allWithInternal'); } },
+    { value: 'all-no-inside', get label() { return i18n.t('commandFlowFilters.allNoInternal'); } },
+    { value: 'unit',          get label() { return i18n.t('softwareRunMisc.filterUnit'); } },
+    { value: 'flow',          get label() { return i18n.t('softwareRunMisc.filterFlow'); } },
+    { value: 'inside-unit',   get label() { return i18n.t('softwareRunMisc.filterInsideUnit'); } },
+    { value: 'inside-flow',   get label() { return i18n.t('softwareRunMisc.filterInsideFlow'); } },
 ];
 
 export const DEPTH_MODES = ['shallow', 'deep'];

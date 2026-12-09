@@ -339,8 +339,6 @@ function App() {
                 host: server.host,
                 port: server.port || 22,
                 username: server.username,
-                password: server.password,
-                privateKeyPath: server.privateKeyPath,
             });
             if (token !== quickConnectionTokenRef.current) {
                 if (result?.success) window.electronAPI?.sshDisconnect();

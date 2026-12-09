@@ -6,6 +6,7 @@ export { FILTER_TABS };
 export function filterRowsByTab(rows, filterTab) {
     if (!Array.isArray(rows)) return [];
     if (!filterTab || filterTab === 'all') return rows;
+    if (filterTab === 'all-no-inside') return rows.filter((r) => !r.isInside);
 
     return rows.filter((r) => {
         const isFlow = r.kind === 'flow';

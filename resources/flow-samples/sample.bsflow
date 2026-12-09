@@ -1,0 +1,1929 @@
+{
+  "format": "bioslurm-flow-bundle",
+  "version": 1,
+  "exported_at": "2026-12-09T03:59:19.410Z",
+  "items": [
+    {
+      "name": "转录组流程",
+      "category": "",
+      "command_type": "flow",
+      "source_id": null,
+      "root_source_id": null,
+      "data_source": "new",
+      "content_json": {
+        "kind": "flow",
+        "name": "转录组流程",
+        "category": "",
+        "nodes": [
+          {
+            "id": "node_1794998192111_4qyvo0",
+            "node_type": "command",
+            "pos_x": 61.18181818181818,
+            "pos_y": 236,
+            "source": {
+              "kind": "command",
+              "id": "cmd_1794997631407_d01dlf",
+              "name": "解压SRR",
+              "category": "",
+              "snapshot_at": "2026-11-18T10:36:32.111Z",
+              "source_hash": "79f086ac7474839208153931dea0579b4368f2add5f9850b282cc2c6e0c41d81",
+              "sourceId": "cmd_1794997631407_d01dlf",
+              "rootSourceId": "cmd_1794997631407_d01dlf"
+            },
+            "snapshot": {
+              "kind": "command",
+              "name": "解压SRR",
+              "category": "",
+              "raw_command": "fasterq-dump  --split-files  --threads {{CPU}}  --outdir fastq \"[p_1][a_2]\"\n",
+              "resources": {
+                "cpu": 8,
+                "memoryGb": 0,
+                "gpu": 0
+              },
+              "resourceRanges": [
+                {
+                  "name": "CPU",
+                  "start": 39,
+                  "end": 46
+                }
+              ],
+              "tags": [
+                {
+                  "id": "tag_1794997922519_m49y",
+                  "type": "executor",
+                  "start": -1,
+                  "end": -1,
+                  "text": "fasterq-dump",
+                  "var_name": "",
+                  "note": "",
+                  "versionRequirement": {
+                    "mode": "any",
+                    "value": ""
+                  },
+                  "manual": true
+                }
+              ],
+              "variables": [],
+              "inputList": [
+                {
+                  "type": "literal",
+                  "name": "SRR文件",
+                  "slotId": "in_mwlzb65d_1_z3cc",
+                  "value": {
+                    "text": "[p_1][a_2]",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      },
+                      {
+                        "name": "a_2",
+                        "start": 5,
+                        "end": 10
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "outputList": [
+                {
+                  "type": "literal",
+                  "name": "双端文件1",
+                  "slotId": "out_mwlzbzk7_2_v04v",
+                  "value": {
+                    "text": "[p_1]_1.fastq",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                },
+                {
+                  "type": "literal",
+                  "name": "双端文件2",
+                  "slotId": "out_mwlzc00u_3_rahs",
+                  "value": {
+                    "text": "[p_1]_2.fastq",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "note": "",
+              "scripts": [],
+              "placeholders": [
+                {
+                  "id": "ph_1794997693875_d9f0",
+                  "name": "p_1",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 0,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": [
+                    {
+                      "start": 64,
+                      "end": 69
+                    }
+                  ]
+                },
+                {
+                  "id": "ph_1794997700760_lpky",
+                  "name": "a_2",
+                  "value": "",
+                  "display": "",
+                  "color": {
+                    "h": 30,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "auto_match",
+                  "choices": [
+                    "__EMPTY__",
+                    ".sra"
+                  ],
+                  "ranges": [
+                    {
+                      "start": 69,
+                      "end": 74
+                    }
+                  ]
+                }
+              ]
+            },
+            "snapshot_hash": "79f086ac7474839208153931dea0579b4368f2add5f9850b282cc2c6e0c41d81",
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          },
+          {
+            "id": "node_1794998320706_u16nxz",
+            "node_type": "command",
+            "pos_x": 367,
+            "pos_y": 235,
+            "source": {
+              "kind": "command",
+              "id": null,
+              "name": "空白命令",
+              "category": "",
+              "snapshot_at": "2026-11-18T10:38:40.706Z",
+              "source_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+              "sourceId": null,
+              "rootSourceId": null
+            },
+            "snapshot": {
+              "kind": "command",
+              "raw_command": "fastp -i [p_1]_1.fastq -I  [p_1]_2.fastq  -o [p_1]_1.clean.fastq -O [p_1]_2.clean.fastq --thread {{CPU}} --json [p_1].json --html [p_1].html",
+              "tags": [
+                {
+                  "id": "tag_1795141279430_ued3",
+                  "type": "executor",
+                  "start": -1,
+                  "end": -1,
+                  "text": "fastp",
+                  "var_name": "",
+                  "note": "",
+                  "versionRequirement": {
+                    "mode": "any",
+                    "value": ""
+                  },
+                  "manual": true
+                }
+              ],
+              "placeholders": [
+                {
+                  "id": "ph_1794998853721_k3t9",
+                  "name": "p_1",
+                  "value": "",
+                  "display": "____",
+                  "color": {
+                    "h": 0,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": [
+                    {
+                      "start": 9,
+                      "end": 14
+                    },
+                    {
+                      "start": 27,
+                      "end": 32
+                    },
+                    {
+                      "start": 45,
+                      "end": 50
+                    },
+                    {
+                      "start": 68,
+                      "end": 73
+                    },
+                    {
+                      "start": 112,
+                      "end": 117
+                    },
+                    {
+                      "start": 130,
+                      "end": 135
+                    }
+                  ]
+                }
+              ],
+              "inputList": [
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "in_mwlzzl3c_6_zmq4",
+                  "value": {
+                    "text": "[p_1]_1.fastq",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                },
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "in_mwlzzlej_7_p7df",
+                  "value": {
+                    "text": "[p_1]_2.fastq",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "outputList": [
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "out_mwlzzmd4_8_qoms",
+                  "value": {
+                    "text": "[p_1]_1.clean.fastq",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                },
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "out_mwlzzmht_9_2x3a",
+                  "value": {
+                    "text": "[p_1]_2.clean.fastq",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "scripts": [],
+              "name": "Fastp过滤",
+              "category": "",
+              "resources": {
+                "cpu": 8,
+                "memoryGb": 0,
+                "gpu": 0
+              },
+              "resourceRanges": [
+                {
+                  "name": "CPU",
+                  "start": 97,
+                  "end": 104
+                }
+              ],
+              "variables": [],
+              "note": ""
+            },
+            "snapshot_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          },
+          {
+            "id": "node_1795005653562_0a91tu",
+            "node_type": "command",
+            "pos_x": 729,
+            "pos_y": 235,
+            "source": {
+              "kind": "command",
+              "id": null,
+              "name": "空白命令",
+              "category": "",
+              "snapshot_at": "2026-11-18T12:40:53.562Z",
+              "source_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+              "sourceId": null,
+              "rootSourceId": null
+            },
+            "snapshot": {
+              "kind": "command",
+              "raw_command": "hisat2 -q  --dta  -p {{CPU}} -x [p_2] -S [p_1].sam 2>[p_1].log \\-1 [p_1]_1.clean.fastq  -2 [p_1]_2.clean.fastq",
+              "tags": [
+                {
+                  "id": "tag_1795141316381_ammu",
+                  "type": "executor",
+                  "start": -1,
+                  "end": -1,
+                  "text": "hisat2",
+                  "var_name": "",
+                  "note": "",
+                  "versionRequirement": {
+                    "mode": "any",
+                    "value": ""
+                  },
+                  "manual": true
+                }
+              ],
+              "placeholders": [
+                {
+                  "id": "ph_1795005770331_2zn1",
+                  "name": "p_1",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 0,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": [
+                    {
+                      "start": 67,
+                      "end": 72
+                    },
+                    {
+                      "start": 41,
+                      "end": 46
+                    },
+                    {
+                      "start": 91,
+                      "end": 96
+                    },
+                    {
+                      "start": 53,
+                      "end": 58
+                    }
+                  ]
+                },
+                {
+                  "id": "ph_1795011795902_kczn",
+                  "name": "p_2",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 30,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": [
+                    {
+                      "start": 32,
+                      "end": 37
+                    }
+                  ]
+                },
+                {
+                  "id": "ph_1795011821754_426c",
+                  "name": "p_3",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 278,
+                    "s": 95,
+                    "l": 46.26361191144957
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": []
+                }
+              ],
+              "inputList": [
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "in_mwm4k3mx_a_9xpn",
+                  "value": {
+                    "text": "[p_1]_1.clean.fastq",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                },
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "in_mwm4k619_c_l7jr",
+                  "value": {
+                    "text": "[p_1]_2.clean.fastq",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                },
+                {
+                  "type": "literal",
+                  "name": "索引前缀",
+                  "slotId": "in_mwm7oi9u_a_odmb",
+                  "value": {
+                    "text": "[p_2]",
+                    "ranges": [
+                      {
+                        "name": "p_2",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "scalar"
+                },
+                {
+                  "type": "literal",
+                  "name": "索引文件",
+                  "slotId": "in_mwm7osyg_b_z6p6",
+                  "value": {
+                    "text": "[p_3]",
+                    "ranges": [
+                      {
+                        "name": "p_3",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "outputList": [
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "out_mwm4k4vd_b_3q0c",
+                  "value": {
+                    "text": "[p_1].sam",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                },
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "out_mwm4klwf_d_3q75",
+                  "value": {
+                    "text": "[p_1].log",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "scripts": [],
+              "name": "Hisat2比对到参考基因组",
+              "category": "",
+              "resources": {
+                "cpu": 8,
+                "memoryGb": 0,
+                "gpu": 0
+              },
+              "resourceRanges": [
+                {
+                  "name": "CPU",
+                  "start": 21,
+                  "end": 28
+                }
+              ],
+              "variables": [],
+              "note": ""
+            },
+            "snapshot_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          },
+          {
+            "id": "node_1795006769751_ekalqp",
+            "node_type": "command",
+            "pos_x": 361.6363636363636,
+            "pos_y": 371.09090909090907,
+            "source": {
+              "kind": "command",
+              "id": null,
+              "name": "空白命令",
+              "category": "",
+              "snapshot_at": "2026-11-18T12:59:29.751Z",
+              "source_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+              "sourceId": null,
+              "rootSourceId": null
+            },
+            "snapshot": {
+              "kind": "command",
+              "raw_command": "hisat2-build -p {{CPU}} [p_1][a_2] [p_1].index",
+              "tags": [
+                {
+                  "id": "tag_1795141291166_qzst",
+                  "type": "executor",
+                  "start": 0,
+                  "end": 12,
+                  "text": "hisat2-build",
+                  "var_name": "",
+                  "note": "",
+                  "versionRequirement": {
+                    "mode": "any",
+                    "value": ""
+                  }
+                }
+              ],
+              "placeholders": [
+                {
+                  "id": "ph_1795006794451_unub",
+                  "name": "p_1",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 0,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": [
+                    {
+                      "start": 24,
+                      "end": 29
+                    },
+                    {
+                      "start": 35,
+                      "end": 40
+                    }
+                  ]
+                },
+                {
+                  "id": "ph_1795006811257_bsst",
+                  "name": "a_2",
+                  "value": "",
+                  "display": "",
+                  "color": {
+                    "h": 30,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "auto_match",
+                  "choices": [
+                    "__EMPTY__",
+                    ".fasta",
+                    ".fa",
+                    ".fna"
+                  ],
+                  "ranges": [
+                    {
+                      "start": 29,
+                      "end": 34
+                    }
+                  ]
+                },
+                {
+                  "id": "ph_1795011959651_vj23",
+                  "name": "p_3",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 276,
+                    "s": 95,
+                    "l": 37.30156660300011
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": []
+                }
+              ],
+              "inputList": [
+                {
+                  "type": "literal",
+                  "name": "基因组FASTA文件",
+                  "slotId": "in_mwm4y4i5_2_t8i1",
+                  "value": {
+                    "text": "[p_1][a_2]",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      },
+                      {
+                        "name": "a_2",
+                        "start": 5,
+                        "end": 10
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "outputList": [
+                {
+                  "type": "literal",
+                  "name": "索引前缀",
+                  "slotId": "out_mwm4y2xt_1_of5l",
+                  "value": {
+                    "text": "[p_1].index",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "scalar"
+                },
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "out_mwm51nqd_3_hljh",
+                  "value": {
+                    "text": "[p_3].ht2",
+                    "ranges": [
+                      {
+                        "name": "p_3",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "scripts": [],
+              "name": "Hisat2建立索引",
+              "category": "",
+              "resources": {
+                "cpu": 1,
+                "memoryGb": 0,
+                "gpu": 0
+              },
+              "resourceRanges": [
+                {
+                  "name": "CPU",
+                  "start": 16,
+                  "end": 23
+                }
+              ],
+              "variables": [],
+              "note": ""
+            },
+            "snapshot_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": "",
+            "is_reference": true
+          },
+          {
+            "id": "node_1795013107348_vne7yb",
+            "node_type": "command",
+            "pos_x": 711.75,
+            "pos_y": 380,
+            "source": {
+              "kind": "command",
+              "id": null,
+              "name": "空白命令",
+              "category": "",
+              "snapshot_at": "2026-11-18T14:45:07.348Z",
+              "source_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+              "sourceId": null,
+              "rootSourceId": null
+            },
+            "snapshot": {
+              "kind": "command",
+              "raw_command": "samtools view -bS [p_1].sam > [p_1].bam -@ {{CPU}}\nsamtools sort [p_1].bam -@ {{CPU}} -o  [p_1].sort.bam\n",
+              "tags": [
+                {
+                  "id": "tag_1795141324133_7874",
+                  "type": "executor",
+                  "start": 0,
+                  "end": 8,
+                  "text": "samtools",
+                  "var_name": "",
+                  "note": "",
+                  "versionRequirement": {
+                    "mode": "any",
+                    "value": ""
+                  }
+                }
+              ],
+              "placeholders": [
+                {
+                  "id": "ph_1795013454318_n8yr",
+                  "name": "p_1",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 0,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": [
+                    {
+                      "start": 18,
+                      "end": 23
+                    },
+                    {
+                      "start": 30,
+                      "end": 35
+                    },
+                    {
+                      "start": 90,
+                      "end": 95
+                    },
+                    {
+                      "start": 65,
+                      "end": 70
+                    }
+                  ]
+                }
+              ],
+              "inputList": [
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "in_mwm9pkuv_c_mfft",
+                  "value": {
+                    "text": "[p_1].sam",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "outputList": [
+                {
+                  "type": "literal",
+                  "name": "",
+                  "slotId": "out_mwm9ppnc_d_4sq9",
+                  "value": {
+                    "text": "[p_1].sort.bam",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "scripts": [],
+              "name": "格式转换",
+              "category": "",
+              "resources": {
+                "cpu": 8,
+                "memoryGb": 0,
+                "gpu": 0
+              },
+              "resourceRanges": [
+                {
+                  "name": "CPU",
+                  "start": 43,
+                  "end": 50
+                },
+                {
+                  "name": "CPU",
+                  "start": 78,
+                  "end": 85
+                }
+              ],
+              "variables": [],
+              "note": ""
+            },
+            "snapshot_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          },
+          {
+            "id": "node_1795015752356_3ex2qy",
+            "node_type": "input",
+            "pos_x": 257.75,
+            "pos_y": 30.25,
+            "snapshot": {
+              "kind": "input",
+              "name": "输入"
+            },
+            "source": null,
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          },
+          {
+            "id": "node_1795015784481_sviohd",
+            "node_type": "input",
+            "pos_x": -45.90909090909093,
+            "pos_y": 373.9318181818182,
+            "snapshot": {
+              "kind": "input",
+              "name": "输入"
+            },
+            "source": null,
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          },
+          {
+            "id": "node_1795080591118_dfsugx",
+            "node_type": "output",
+            "pos_x": 1289.25,
+            "pos_y": 380.75,
+            "snapshot": {
+              "kind": "output",
+              "name": "输出"
+            },
+            "source": null,
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          },
+          {
+            "id": "node_1796109553551_58rz1g",
+            "node_type": "command",
+            "pos_x": 1016.5,
+            "pos_y": 234.5,
+            "source": {
+              "kind": "command",
+              "id": null,
+              "name": "空白命令",
+              "category": "",
+              "snapshot_at": "2026-12-01T07:19:13.551Z",
+              "source_hash": "b7905614d531259065114af914732915065006d42a59ca23a64f29c134fc0a23",
+              "sourceId": "node_1796094165942_8ft23c",
+              "rootSourceId": null
+            },
+            "snapshot": {
+              "kind": "command",
+              "raw_command": "featureCounts -T {{CPU}} -p  -C -B  -F GTF --countReadPairs -t exon -g gene_id -a [p_1][a_2]  -o [p_3]_gene_counts.txt   [p_3].bam\n",
+              "tags": [
+                {
+                  "id": "tag_1796098347307_twqb",
+                  "type": "executor",
+                  "start": -1,
+                  "end": -1,
+                  "text": "featureCounts",
+                  "var_name": "",
+                  "note": "",
+                  "versionRequirement": {
+                    "mode": "specific",
+                    "value": ">2.0.2"
+                  },
+                  "manual": true
+                },
+                {
+                  "id": "tag_1796110879795_c0n4",
+                  "type": "arg_group",
+                  "start": 25,
+                  "end": 27,
+                  "text": "-p",
+                  "note": "双端",
+                  "noteMode": "always"
+                }
+              ],
+              "placeholders": [
+                {
+                  "id": "ph_1796110942047_qodj",
+                  "name": "p_1",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 0,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": [
+                    {
+                      "start": 82,
+                      "end": 87
+                    }
+                  ]
+                },
+                {
+                  "id": "ph_1796110944960_uk9e",
+                  "name": "a_2",
+                  "value": "",
+                  "display": "",
+                  "color": {
+                    "h": 30,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "auto_match",
+                  "choices": [
+                    ".gtf"
+                  ],
+                  "ranges": [
+                    {
+                      "start": 87,
+                      "end": 92
+                    }
+                  ]
+                },
+                {
+                  "id": "ph_1796110976457_x1l1",
+                  "name": "p_3",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 120,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": [
+                    {
+                      "start": 121,
+                      "end": 126
+                    },
+                    {
+                      "start": 97,
+                      "end": 102
+                    }
+                  ]
+                }
+              ],
+              "inputList": [
+                {
+                  "type": "literal",
+                  "name": "输入文件.bam",
+                  "slotId": "in_mx4e41rw_1_zucg",
+                  "value": {
+                    "text": "[p_3].bam",
+                    "ranges": [
+                      {
+                        "name": "p_3",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                },
+                {
+                  "type": "literal",
+                  "name": "注释文件GTF",
+                  "slotId": "in_mx4e46dk_2_n7ca",
+                  "value": {
+                    "text": "[p_1][a_2]",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      },
+                      {
+                        "name": "a_2",
+                        "start": 5,
+                        "end": 10
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "outputList": [
+                {
+                  "type": "literal",
+                  "name": "reads计数",
+                  "slotId": "out_mx4coay0_1_h47d",
+                  "value": {
+                    "text": "[p_3]_gene_counts.txt",
+                    "ranges": [
+                      {
+                        "name": "p_3",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "scripts": [],
+              "name": "reads计数(GTF文件)",
+              "category": "",
+              "resources": {
+                "cpu": 8,
+                "memoryGb": 0,
+                "gpu": 0
+              },
+              "resourceRanges": [
+                {
+                  "name": "CPU",
+                  "start": 17,
+                  "end": 24
+                }
+              ],
+              "variables": [],
+              "note": ""
+            },
+            "snapshot_hash": "b7905614d531259065114af914732915065006d42a59ca23a64f29c134fc0a23",
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          },
+          {
+            "id": "node_1796111670172_8ndqsh",
+            "node_type": "command",
+            "pos_x": 557.25,
+            "pos_y": -28.5,
+            "source": {
+              "kind": "command",
+              "id": null,
+              "name": "空白命令",
+              "category": "",
+              "snapshot_at": "2026-12-01T07:54:30.172Z",
+              "source_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+              "sourceId": null,
+              "rootSourceId": null
+            },
+            "snapshot": {
+              "kind": "command",
+              "raw_command": "gffread [p_1][a_2] -T -o [p_1].gtf",
+              "tags": [
+                {
+                  "id": "tag_1796111678217_hsp7",
+                  "type": "executor",
+                  "start": -1,
+                  "end": -1,
+                  "text": "gffread",
+                  "var_name": "",
+                  "note": "",
+                  "versionRequirement": {
+                    "mode": "any",
+                    "value": ""
+                  },
+                  "manual": true
+                }
+              ],
+              "placeholders": [
+                {
+                  "id": "ph_1796111689722_86rw",
+                  "name": "p_1",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 0,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": [
+                    {
+                      "start": 8,
+                      "end": 13
+                    },
+                    {
+                      "start": 25,
+                      "end": 30
+                    }
+                  ]
+                },
+                {
+                  "id": "ph_1796111690446_14nr",
+                  "name": "a_2",
+                  "value": "",
+                  "display": "",
+                  "color": {
+                    "h": 30,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "auto_match",
+                  "choices": [
+                    ".gff",
+                    ".gff3"
+                  ],
+                  "ranges": [
+                    {
+                      "start": 13,
+                      "end": 18
+                    }
+                  ]
+                }
+              ],
+              "inputList": [
+                {
+                  "shape": "path",
+                  "type": "literal",
+                  "value": {
+                    "text": "[p_1][a_2] ",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      },
+                      {
+                        "name": "a_2",
+                        "start": 5,
+                        "end": 10
+                      }
+                    ]
+                  },
+                  "slotId": "in_mx4ek1ma_4_34qb",
+                  "name": "GFF文件"
+                }
+              ],
+              "outputList": [
+                {
+                  "shape": "path",
+                  "type": "literal",
+                  "value": {
+                    "text": " [p_1].gtf",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 1,
+                        "end": 6
+                      }
+                    ]
+                  },
+                  "slotId": "out_mx4ejslk_3_p5ld",
+                  "name": "GTF文件"
+                }
+              ],
+              "scripts": [],
+              "name": "GFF转GTF",
+              "category": "",
+              "resources": {
+                "cpu": 1,
+                "memoryGb": 0,
+                "gpu": 0
+              },
+              "resourceRanges": [],
+              "variables": [],
+              "note": ""
+            },
+            "snapshot_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": "",
+            "is_reference": true
+          },
+          {
+            "id": "node_1796119630468_98nse2",
+            "node_type": "branch",
+            "pos_x": 383.25,
+            "pos_y": 38.75,
+            "source": {
+              "kind": "branch",
+              "id": null,
+              "name": "路线分歧",
+              "category": "",
+              "snapshot_at": "2026-12-01T10:07:10.468Z",
+              "source_hash": "5388e16b53566e32c93e3457b642931938478dcc7c6ccfca1e5831a8e39c4032",
+              "sourceId": null,
+              "rootSourceId": null
+            },
+            "snapshot": {
+              "kind": "branch",
+              "name": "路线分歧",
+              "branchKind": "route_split",
+              "branchMode": "generator",
+              "rules": [],
+              "extractor": {
+                "sourceKey": "in:in_mx4eo1yi_5_2g66",
+                "fileMode": "content",
+                "branches": [
+                  {
+                    "id": "src_mx4j9dft_1",
+                    "sourceKey": "in:in_mx4eo1yi_5_2g66",
+                    "fileMode": "content",
+                    "extractions": [
+                      {
+                        "id": "ex_mx4j9dfu_2",
+                        "method": "all",
+                        "separator": "space",
+                        "row": "1",
+                        "col": "1",
+                        "pattern": "",
+                        "pick": "first",
+                        "judgments": [
+                          {
+                            "id": "jd_mx4j9dfu_3",
+                            "mode": "contains",
+                            "expr": "",
+                            "note": "GTF文件",
+                            "value": ".gtf",
+                            "caseSensitive": true
+                          },
+                          {
+                            "id": "jd_mx4japam_4",
+                            "mode": "exists",
+                            "expr": "",
+                            "note": "GFF文件",
+                            "caseSensitive": false
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "snapshot_hash": "5388e16b53566e32c93e3457b642931938478dcc7c6ccfca1e5831a8e39c4032",
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          },
+          {
+            "id": "node_1796120809392_p856jd",
+            "node_type": "branch",
+            "pos_x": 862.5,
+            "pos_y": 39.25,
+            "source": {
+              "kind": "branch",
+              "id": null,
+              "name": "分歧汇合",
+              "category": "",
+              "snapshot_at": "2026-12-01T10:26:49.392Z",
+              "source_hash": "a6b21d8f548377f70056f4cec2018051c65e3e13a48f3a4f17f46888537a6664",
+              "sourceId": null,
+              "rootSourceId": null
+            },
+            "snapshot": {
+              "kind": "branch",
+              "name": "分歧汇合",
+              "branchKind": "route_merge",
+              "branchMode": "merger",
+              "rules": []
+            },
+            "snapshot_hash": "a6b21d8f548377f70056f4cec2018051c65e3e13a48f3a4f17f46888537a6664",
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          },
+          {
+            "id": "node_1796125696947_55bvui",
+            "node_type": "command",
+            "pos_x": 1008.25,
+            "pos_y": 381.25,
+            "source": {
+              "kind": "command",
+              "id": null,
+              "name": "空白命令",
+              "category": "",
+              "snapshot_at": "2026-12-01T11:48:16.947Z",
+              "source_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+              "sourceId": null,
+              "rootSourceId": null
+            },
+            "snapshot": {
+              "kind": "command",
+              "raw_command": "python featurecounts2tpm.py [p_1]  gene_tpm.tsv",
+              "tags": [
+                {
+                  "id": "tag_1796176193544_ob2z",
+                  "type": "executor",
+                  "start": -1,
+                  "end": -1,
+                  "text": "python",
+                  "var_name": "",
+                  "note": "",
+                  "versionRequirement": {
+                    "mode": "any",
+                    "value": ""
+                  },
+                  "manual": true
+                }
+              ],
+              "placeholders": [
+                {
+                  "id": "ph_1796177688445_97zb",
+                  "name": "p_1",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 0,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": [
+                    {
+                      "start": 28,
+                      "end": 33
+                    }
+                  ]
+                },
+                {
+                  "id": "ph_1796177690909_iwyq",
+                  "name": "p_2",
+                  "value": "",
+                  "display": "_____",
+                  "color": {
+                    "h": 30,
+                    "s": 95,
+                    "l": 50
+                  },
+                  "mode": "free",
+                  "choices": [],
+                  "ranges": []
+                }
+              ],
+              "inputList": [
+                {
+                  "type": "literal",
+                  "name": "featureCount结果",
+                  "slotId": "in_mx5htlnh_1_h9hx",
+                  "value": {
+                    "text": "[p_1]",
+                    "ranges": [
+                      {
+                        "name": "p_1",
+                        "start": 0,
+                        "end": 5
+                      }
+                    ]
+                  },
+                  "shape": "path"
+                }
+              ],
+              "outputList": [
+                {
+                  "type": "literal",
+                  "name": "TPM结果 ",
+                  "slotId": "out_mx5htolc_2_oqei",
+                  "value": {
+                    "text": "gene_tpm.tsv",
+                    "ranges": []
+                  },
+                  "shape": "path"
+                }
+              ],
+              "scripts": [
+                {
+                  "id": "s_1796174259054_qsk2",
+                  "name": "featurecounts2tpm.py",
+                  "content": "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n\nimport argparse\nimport sys\n\n\ndef read_featurecounts(counts_path, sample=None, column=None):\n    \"\"\"\n    读取 featureCounts 输出。\n\n    默认使用最后一列作为 count；\n    多 BAM 文件时，可以用 --sample 指定样本名，\n    或用 --column 指定第几列（从 1 开始，包含 Geneid 列）。\n    \"\"\"\n    rows = []\n    header = None\n    gene_idx = 0\n    length_idx = None\n    count_idx = None\n\n    with open(counts_path, 'r') as fh:\n        for raw in fh:\n            line = raw.rstrip('\\n\\r')\n            if not line:\n                continue\n\n            # featureCounts 的统计信息注释\n            if line.startswith('#'):\n                continue\n\n            parts = line.split('\\t')\n\n            # 表头\n            if header is None:\n                if parts[0].strip() == 'Geneid':\n                    header = parts\n\n                    if 'Length' not in header:\n                        raise ValueError('featureCounts 输出中找不到 Length 列')\n\n                    length_idx = header.index('Length')\n                    gene_idx = header.index('Geneid') if 'Geneid' in header else 0\n\n                    if sample:\n                        if sample not in header:\n                            raise ValueError(f'找不到样本列：{sample}')\n                        count_idx = header.index(sample)\n                    elif column is not None:\n                        if column < 1 or column > len(header):\n                            raise ValueError(f'列号超出范围：{column}')\n                        count_idx = column - 1\n                    else:\n                        count_idx = len(header) - 1\n                    continue\n                else:\n                    # 没有表头时，按默认格式处理\n                    header = ['Geneid', 'count']\n                    gene_idx = 0\n                    count_idx = 1\n                    length_idx = None\n\n            if len(parts) <= max(gene_idx, count_idx):\n                continue\n\n            gene_id = parts[gene_idx].strip()\n            if not gene_id:\n                continue\n\n            try:\n                count = float(parts[count_idx])\n            except ValueError:\n                continue\n\n            length = 0\n            if length_idx is not None and len(parts) > length_idx:\n                try:\n                    length = int(float(parts[length_idx]))\n                except ValueError:\n                    length = 0\n\n            rows.append((gene_id, count, length))\n\n    return rows\n\n\ndef calculate_tpm_rpkm(rows, output_path):\n    total_reads = sum(count for _, count, _ in rows)\n\n    rpk_values = []\n    for gene_id, count, length in rows:\n        if length > 0:\n            rpk = count / length\n        else:\n            rpk = 0.0\n        rpk_values.append(rpk)\n\n    sum_rpk = sum(rpk_values)\n\n    with open(output_path, 'w', newline='') as out:\n        out.write('gene_id\\tcount\\tlength\\tRPKM\\tTPM\\n')\n\n        for (gene_id, count, length), rpk in zip(rows, rpk_values):\n            if total_reads > 0 and length > 0:\n                rpkm = (count * 1e9) / (total_reads * length)\n            else:\n                rpkm = 0.0\n\n            if sum_rpk > 0:\n                tpm = (rpk * 1e6) / sum_rpk\n            else:\n                tpm = 0.0\n\n            out.write(\n                f'{gene_id}\\t{count:.0f}\\t{length}\\t'\n                f'{rpkm:.2f}\\t{tpm:.2f}\\n'\n            )\n\n\ndef main():\n    parser = argparse.ArgumentParser(\n        description='从 featureCounts 结果计算 RPKM 和 TPM'\n    )\n    parser.add_argument('counts', help='featureCounts 输出文件')\n    parser.add_argument('output', help='输出 TSV 文件')\n    parser.add_argument(\n        '--sample',\n        default=None,\n        help='多 BAM 文件时指定样本列名，例如 sample1.bam'\n    )\n    parser.add_argument(\n        '--column',\n        type=int,\n        default=None,\n        help='指定 count 所在列，从 1 开始编号；默认最后一列'\n    )\n    args = parser.parse_args()\n\n    rows = read_featurecounts(\n        args.counts,\n        sample=args.sample,\n        column=args.column\n    )\n\n    if not rows:\n        print('没有读到有效的 featureCounts 数据', file=sys.stderr)\n        sys.exit(1)\n\n    calculate_tpm_rpkm(rows, args.output)\n    print(f'完成：{args.output}')\n\n\nif __name__ == '__main__':\n    main()"
+                }
+              ],
+              "name": "featureCounts结果转TPM",
+              "category": "",
+              "resources": {
+                "cpu": 1,
+                "memoryGb": 0,
+                "gpu": 0
+              },
+              "resourceRanges": [],
+              "variables": [],
+              "note": ""
+            },
+            "snapshot_hash": "c92bf58915651461cee261c3b321a6b9f0ce7938991339f8fbceefe91ea7292a",
+            "overrides": {
+              "placeholders": {},
+              "inputList": [],
+              "outputList": []
+            },
+            "note": ""
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge_1794998324120_3lpkrj",
+            "from_node_id": "node_1794998192111_4qyvo0",
+            "to_node_id": "node_1794998320706_u16nxz"
+          },
+          {
+            "id": "edge_1795011676888_ds5219",
+            "from_node_id": "node_1795006769751_ekalqp",
+            "to_node_id": "node_1795005653562_0a91tu"
+          },
+          {
+            "id": "edge_1795012247648_lolm4c",
+            "from_node_id": "node_1794998320706_u16nxz",
+            "to_node_id": "node_1795005653562_0a91tu"
+          },
+          {
+            "id": "edge_1795015236076_pm4ccj",
+            "from_node_id": "node_1795005653562_0a91tu",
+            "to_node_id": "node_1795013107348_vne7yb"
+          },
+          {
+            "id": "edge_1795015817035_g0nv9s",
+            "from_node_id": "node_1795015784481_sviohd",
+            "to_node_id": "node_1794998192111_4qyvo0"
+          },
+          {
+            "id": "edge_1795080469881_td0brb",
+            "from_node_id": "node_1795015784481_sviohd",
+            "to_node_id": "node_1795006769751_ekalqp"
+          },
+          {
+            "id": "edge_1796119633888_v9bpwr",
+            "from_node_id": "node_1795015752356_3ex2qy",
+            "to_node_id": "node_1796119630468_98nse2"
+          },
+          {
+            "id": "edge_1796120743732_2q2jn7",
+            "from_node_id": "node_1795013107348_vne7yb",
+            "to_node_id": "node_1796109553551_58rz1g"
+          },
+          {
+            "id": "edge_1796120786359_30d875",
+            "from_node_id": "node_1796119630468_98nse2",
+            "to_node_id": "node_1796111670172_8ndqsh"
+          },
+          {
+            "id": "edge_1796120819844_71xa31",
+            "from_node_id": "node_1796111670172_8ndqsh",
+            "to_node_id": "node_1796120809392_p856jd"
+          },
+          {
+            "id": "edge_1796120847555_jengg4",
+            "from_node_id": "node_1796120809392_p856jd",
+            "to_node_id": "node_1796109553551_58rz1g"
+          },
+          {
+            "id": "edge_1796122788891_86unxm",
+            "from_node_id": "node_1796119630468_98nse2",
+            "to_node_id": "node_1796120809392_p856jd"
+          },
+          {
+            "id": "edge_1796177735627_548gof",
+            "from_node_id": "node_1796109553551_58rz1g",
+            "to_node_id": "node_1796125696947_55bvui"
+          },
+          {
+            "id": "edge_1796177736876_mwj6tw",
+            "from_node_id": "node_1796125696947_55bvui",
+            "to_node_id": "node_1795080591118_dfsugx"
+          }
+        ],
+        "edge_meta": {
+          "node_1794998192111_4qyvo0|node_1794998320706_u16nxz": {
+            "mapping": [
+              {
+                "from": 0,
+                "to": 0,
+                "fromSlotId": "out_mwlzbzk7_2_v04v",
+                "toSlotId": "in_mwlzzl3c_6_zmq4"
+              },
+              {
+                "from": 1,
+                "to": 1,
+                "fromSlotId": "out_mwlzc00u_3_rahs",
+                "toSlotId": "in_mwlzzlej_7_p7df"
+              }
+            ],
+            "orderA": [
+              0,
+              1
+            ],
+            "orderB": [
+              0,
+              1
+            ]
+          },
+          "node_1795006769751_ekalqp|node_1795005653562_0a91tu": {
+            "mapping": [
+              {
+                "from": 0,
+                "to": 2,
+                "fromSlotId": "out_mwm4y2xt_1_of5l",
+                "toSlotId": "in_mwm7oi9u_a_odmb"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "fromSlotId": "out_mwm51nqd_3_hljh",
+                "toSlotId": "in_mwm7osyg_b_z6p6"
+              }
+            ],
+            "orderA": [
+              0,
+              1
+            ],
+            "orderB": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "node_1794998320706_u16nxz|node_1795005653562_0a91tu": {
+            "mapping": [
+              {
+                "from": 0,
+                "to": 0,
+                "fromSlotId": "out_mwlzzmd4_8_qoms",
+                "toSlotId": "in_mwm4k3mx_a_9xpn"
+              },
+              {
+                "from": 1,
+                "to": 1,
+                "fromSlotId": "out_mwlzzmht_9_2x3a",
+                "toSlotId": "in_mwm4k619_c_l7jr"
+              }
+            ],
+            "orderA": [
+              0,
+              1
+            ],
+            "orderB": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "node_1795005653562_0a91tu|node_1795013107348_vne7yb": {
+            "mapping": [
+              {
+                "from": 0,
+                "to": 0,
+                "fromSlotId": "out_mwm4k4vd_b_3q0c",
+                "toSlotId": "in_mwm9pkuv_c_mfft"
+              }
+            ],
+            "orderA": [
+              0,
+              1
+            ]
+          },
+          "node_1795015784481_sviohd|node_1794998192111_4qyvo0": {
+            "mapping": [
+              {
+                "from": 0,
+                "to": 0,
+                "fromSlotId": "in_mwma1z4r_j_zmpc",
+                "toSlotId": "in_mwlzb65d_1_z3cc"
+              }
+            ],
+            "orderB": [
+              0
+            ],
+            "orderA": [
+              0,
+              1,
+              2
+            ]
+          },
+          "node_1795015784481_sviohd|node_1795006769751_ekalqp": {
+            "mapping": [
+              {
+                "from": 1,
+                "to": 0,
+                "fromSlotId": "in_mwnckgh0_2_rh7p",
+                "toSlotId": "in_mwm4y4i5_2_t8i1"
+              }
+            ],
+            "orderB": [
+              0
+            ],
+            "orderA": [
+              0,
+              1,
+              2
+            ]
+          },
+          "node_1795013107348_vne7yb|node_1796109553551_58rz1g": {
+            "mapping": [
+              {
+                "from": 0,
+                "to": 0,
+                "fromSlotId": "out_mwm9ppnc_d_4sq9",
+                "toSlotId": "in_mx4e41rw_1_zucg"
+              }
+            ],
+            "orderB": [
+              0,
+              1
+            ],
+            "orderA": [
+              0
+            ]
+          },
+          "node_1796119630468_98nse2|node_1796111670172_8ndqsh": {
+            "branchNo": 2,
+            "mapping": [
+              {
+                "from": 2,
+                "to": 0,
+                "fromSlotId": "in_mx4eo1yi_5_2g66",
+                "toSlotId": "in_mx4ek1ma_4_34qb"
+              }
+            ],
+            "orderA": [
+              0,
+              1,
+              2
+            ],
+            "orderB": [
+              0
+            ]
+          },
+          "node_1796111670172_8ndqsh|node_1796120809392_p856jd": {
+            "branchKey": "node_1796119630468_98nse2:2",
+            "mapping": [
+              {
+                "from": 0,
+                "to": 1,
+                "fromSlotId": "out_mx4ejslk_3_p5ld",
+                "toSlotId": "in_mx4e46dk_2_n7ca"
+              }
+            ],
+            "orderA": [
+              0
+            ],
+            "orderB": [
+              0,
+              1
+            ]
+          },
+          "node_1796119630468_98nse2|node_1796120809392_p856jd": {
+            "passthrough": true,
+            "mapping": [
+              {
+                "from": 2,
+                "to": 1,
+                "fromSlotId": "in_mx4eo1yi_5_2g66",
+                "toSlotId": "in_mx4e46dk_2_n7ca"
+              }
+            ],
+            "orderA": [
+              0,
+              1,
+              2
+            ],
+            "orderB": [
+              0,
+              1
+            ],
+            "branchNo": 1,
+            "branchKey": "node_1796119630468_98nse2:1"
+          },
+          "node_1796109553551_58rz1g|node_1796125696947_55bvui": {
+            "mapping": [
+              {
+                "from": 0,
+                "to": 0,
+                "fromSlotId": "out_mx4coay0_1_h47d",
+                "toSlotId": "in_mx5htlnh_1_h9hx"
+              }
+            ],
+            "orderA": [
+              0
+            ],
+            "orderB": [
+              0
+            ]
+          },
+          "node_1796125696947_55bvui|node_1795080591118_dfsugx": {
+            "mapping": [
+              {
+                "from": 0,
+                "to": 0,
+                "fromSlotId": "out_mx5htolc_2_oqei",
+                "toSlotId": "out_mwncmwp9_3_j603"
+              }
+            ],
+            "orderA": [
+              0
+            ],
+            "orderB": [
+              0
+            ]
+          }
+        },
+        "script_header": "set -euo pipefail",
+        "placeholders": [
+          {
+            "id": "ph_1795015764504_gkoy",
+            "name": "p_1",
+            "value": "",
+            "display": "_____",
+            "color": {
+              "h": 64,
+              "s": 95,
+              "l": 42.96528179026363
+            },
+            "mode": "free",
+            "choices": []
+          },
+          {
+            "id": "ph_1795015794391_6uvc",
+            "name": "p_2",
+            "value": "",
+            "display": "_____",
+            "color": {
+              "h": 94,
+              "s": 95,
+              "l": 45
+            },
+            "mode": "free",
+            "choices": []
+          },
+          {
+            "id": "ph_1795080491567_1lpd",
+            "name": "p_3",
+            "value": "",
+            "display": "_____",
+            "color": {
+              "h": 10,
+              "s": 95,
+              "l": 41.580534214575366
+            },
+            "mode": "free",
+            "choices": []
+          },
+          {
+            "id": "ph_1795080600864_dlei",
+            "name": "p_4",
+            "value": "",
+            "display": "_____",
+            "color": {
+              "h": 188,
+              "s": 95,
+              "l": 45
+            },
+            "mode": "free",
+            "choices": []
+          }
+        ],
+        "inputList": [
+          {
+            "type": "literal",
+            "value": {
+              "text": "[p_2]",
+              "ranges": [
+                {
+                  "name": "p_2",
+                  "start": 0,
+                  "end": 5
+                }
+              ]
+            },
+            "shape": "path",
+            "slotId": "in_mwma1z4r_j_zmpc",
+            "name": "SRR文件"
+          },
+          {
+            "type": "literal",
+            "value": {
+              "text": "[p_3]",
+              "ranges": [
+                {
+                  "name": "p_3",
+                  "start": 0,
+                  "end": 5
+                }
+              ]
+            },
+            "shape": "path",
+            "slotId": "in_mwnckgh0_2_rh7p",
+            "name": "参考基因组FASTA"
+          },
+          {
+            "type": "literal",
+            "value": {
+              "text": "[p_1]",
+              "ranges": [
+                {
+                  "name": "p_1",
+                  "start": 0,
+                  "end": 5
+                }
+              ]
+            },
+            "shape": "path",
+            "slotId": "in_mx4eo1yi_5_2g66",
+            "name": "GFF/GTF"
+          }
+        ],
+        "outputList": [
+          {
+            "type": "literal",
+            "value": {
+              "text": "[p_4]",
+              "ranges": [
+                {
+                  "name": "p_4",
+                  "start": 0,
+                  "end": 5
+                }
+              ]
+            },
+            "shape": "path",
+            "slotId": "out_mwncmwp9_3_j603"
+          }
+        ]
+      }
+    }
+  ]
+}

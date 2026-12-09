@@ -25,24 +25,32 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 // ============================================================
-// 窗口标题：BioSlurm #N · 未连接 / 连接中… / 服务器名
+// 窗口标题：站点名称 · IP（断开连接时用 BioSlurm #N 兜底）
 // 任务栏缩略图、Alt+Tab、不合并时的按钮文字都取这个标题
 // ============================================================
-function buildTitle(status) {
-    const n = getSlotNo();
-    return n ? `BioSlurm #${n} · ${status}` : `BioSlurm · ${status}`;
+const MAX_TITLE_LENGTH = 48;
+
+function truncateTitle(value, max = MAX_TITLE_LENGTH) {
+    const text = String(value || '');
+    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-export function setWindowStatus(state, serverName) {
-    const text = state === 'connected'
-        ? (serverName || '已连接')
-        : state === 'connecting'
-            ? '连接中…'
-            : '未连接';
+function buildTitle(serverName = '', serverHost = '') {
+    const name = String(serverName || '').trim();
+    const host = String(serverHost || '').trim();
+    const label = name && host && name !== host ? `${name} · ${host}` : (name || host);
+    if (label) return truncateTitle(label);
 
+    const n = getSlotNo();
+    return n ? `BioSlurm #${n}` : 'BioSlurm';
+}
+
+export function setWindowStatus(_state, serverName, serverHost) {
+    // Connection state is intentionally not part of the title. The window is
+    // identified by site name + IP; while disconnected it falls back to #N.
     for (const win of BrowserWindow.getAllWindows()) {
         if (!win || win.isDestroyed()) continue;
-        try { win.setTitle(buildTitle(text)); } catch {}
+        try { win.setTitle(buildTitle(serverName, serverHost)); } catch {}
     }
 }
 
@@ -75,7 +83,7 @@ export function createWindow() {
         minHeight: 600,
         frame: false,
         titleBarStyle: 'hidden',
-        title: buildTitle('未连接'),
+        title: buildTitle(),
         backgroundColor: '#1e1e1e',
         icon: path.join(__dirname, '../../public', 'favicon.ico'),
         webPreferences: {

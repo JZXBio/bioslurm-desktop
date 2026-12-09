@@ -393,6 +393,53 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
         }
     };
 
+    const applyImportContent = (content, fileName, nameSuffix = '') => {
+        let parsed;
+        try {
+            parsed = JSON.parse(content || '{}');
+        } catch (_) {
+            setNotice({ type: 'error', text: t('flowFileWindow.invalidFile') });
+            return false;
+        }
+        let items = normalizeBundleItems(parsed);
+        if (items.length === 0) {
+            setNotice({ type: 'error', text: t('flowFileWindow.noFlowsInFile') });
+            return false;
+        }
+        if (nameSuffix) {
+            items = items.map((item) => ({ ...item, name: `${item.name}${nameSuffix}` }));
+        }
+        setImportFileName(fileName || t('flowFileWindow.flowFile'));
+        setImportItems(items);
+        setSelectedImportKeys(items.map((item) => item.key));
+        setImportSearch('');
+        setNotice({ type: 'success', text: t('flowFileWindow.readCount', { count: items.length }) });
+        return true;
+    };
+
+    const handleLoadSample = async () => {
+        const loadSample = window.electronAPI?.dialogLoadFlowSample;
+        if (typeof loadSample !== 'function') {
+            setNotice({ type: 'error', text: t('flowSample.sampleLoadFailed') });
+            return;
+        }
+        setBusy(true);
+        setNotice(null);
+        try {
+            const result = await loadSample();
+            if (!result?.success) {
+                setNotice({
+                    type: 'error',
+                    text: result?.error || t('flowSample.sampleNotFound'),
+                });
+                return;
+            }
+            applyImportContent(result.content, result.name || result.path?.split(/[\\/]/).pop(), '(sample)');
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const handleChooseImportFile = async () => {
         const openDialog = window.electronAPI?.dialogOpenFlowFile;
         if (typeof openDialog !== 'function') {
@@ -407,23 +454,7 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
                 if (result?.error) setNotice({ type: 'error', text: result.error });
                 return;
             }
-            let parsed;
-            try {
-                parsed = JSON.parse(result.content || '{}');
-            } catch (_) {
-                setNotice({ type: 'error', text: t('flowFileWindow.invalidFile') });
-                return;
-            }
-            const items = normalizeBundleItems(parsed);
-            if (items.length === 0) {
-                setNotice({ type: 'error', text: t('flowFileWindow.noFlowsInFile') });
-                return;
-            }
-            setImportFileName(result.path?.split(/[\\/]/).pop() || t('flowFileWindow.flowFile'));
-            setImportItems(items);
-            setSelectedImportKeys(items.map((item) => item.key));
-            setImportSearch('');
-            setNotice({ type: 'success', text: t('flowFileWindow.readCount', { count: items.length }) });
+            applyImportContent(result.content, result.path?.split(/[\\/]/).pop() || t('flowFileWindow.flowFile'));
         } finally {
             setBusy(false);
         }
@@ -703,6 +734,12 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
 
                                     <div className="mt-3 flex items-center justify-between gap-3 flex-shrink-0">
                                         <div className="flex items-center gap-2 min-w-0">
+                                            <button
+                                                type="button"
+                                                onClick={handleLoadSample}
+                                                disabled={busy}
+                                                className="flex-shrink-0 px-2.5 py-1 rounded border border-[#c8d4dc] bg-white text-[#4a90d9] text-[11px] hover:bg-[#eef7ff] disabled:opacity-50 disabled:cursor-not-allowed"
+                                            >{t('flowSample.loadSample')}</button>
                                             {notice && (
                                                 <span className={`truncate text-[11px] ${notice.type === 'error' ? 'text-[#b03030]' : 'text-[#2f7d4a]'}`}>{notice.text}</span>
                                             )}
