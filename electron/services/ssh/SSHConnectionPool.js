@@ -44,6 +44,7 @@ let agentSwitchCancelled = false;
 // 用 generation 防止旧连接的 close 回调覆盖新连接的状态
 // ============================================================
 let currentServerName = null;
+let currentServerHost = null;
 let connectionGeneration = 0;
 const connectionStateListeners = new Set();
 let lastConnectionConfig = null;
@@ -95,11 +96,11 @@ export function getCurrentServerName() {
     return currentServerName;
 }
 
-function emitConnectionState(state, serverName, gen) {
+function emitConnectionState(state, serverName, gen, serverHost) {
     if (gen !== undefined && gen !== connectionGeneration) return;
     for (const fn of connectionStateListeners) {
         try {
-            fn({ state, serverName });
+            fn({ state, serverName, serverHost });
         } catch (e) {
             console.warn('⚠️ 连接状态监听器执行失败:', e.message);
         }
@@ -1562,6 +1563,7 @@ export function disconnectSsh() {
     connectionGeneration++;
     resetAgentSwitchState();
     currentServerName = null;
+    currentServerHost = null;
     emitConnectionState('disconnected', null);
 
     if (agentHeartbeatTimer) {
@@ -1633,7 +1635,8 @@ export function connectSsh(config, options = {}) {
     clearSshReconnectTimer();
     resetAgentSwitchState();
     currentServerName = config.name || config.host || '';
-    emitConnectionState('connecting', currentServerName, myGen);
+    currentServerHost = config.host || '';
+    emitConnectionState('connecting', currentServerName, myGen, currentServerHost);
 
     return new Promise((resolve, reject) => {
         if (agentHeartbeatTimer) { clearInterval(agentHeartbeatTimer); agentHeartbeatTimer = null; }
@@ -1726,7 +1729,7 @@ export function connectSsh(config, options = {}) {
                     sshClient._sock?.setNoDelay?.(true);
                     sshClient._sock?.setKeepAlive?.(true, 10000);
                 } catch (_) {}
-                emitConnectionState('connected', currentServerName, myGen);
+                emitConnectionState('connected', currentServerName, myGen, currentServerHost);
                 sshReconnectAttempt = 0;
                 sendConnectStep('auth', config.host);
                 if (options.auto) notifyReconnected();

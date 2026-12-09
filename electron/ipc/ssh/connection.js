@@ -37,6 +37,7 @@ export function registerSshConnectionIpc() {
                 if (saved) {
                     config = {
                         ...config,
+                        name: saved.name || config.name,
                         host: saved.host || config.host,
                         port: saved.port || config.port || 22,
                         username: saved.username || config.username,
