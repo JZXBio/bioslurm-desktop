@@ -1,8 +1,8 @@
 // electron/services/database/repositories/ServerConnectRepository.js
 import { getDb } from '../connection.js';
 import {
+    decryptSecret,
     encryptSecret,
-    isEncryptedSecret,
     isEncryptionAvailable,
 } from '../../security/credentialStore.js';
 
@@ -209,14 +209,23 @@ export async function migrateServerCredentials() {
     for (const row of rows || []) {
         const fields = [];
         const values = [];
-        if (row.password && !isEncryptedSecret(row.password)) {
-            fields.push('password = ?');
-            values.push(encryptSecret(row.password));
+
+        for (const [column, label] of [['password', 'SSH 密码'], ['passphrase', '私钥密码']]) {
+            const stored = row[column];
+            if (!stored || String(stored).startsWith('enc:v2:')) continue;
+            if (process.platform !== 'win32' && String(stored).startsWith('enc:v1:')) continue;
+            try {
+                // Converts both legacy plaintext and profile-bound enc:v1 rows
+                // to the shared DPAPI+AES format. A v1 row written by another
+                // profile cannot be read here; leave it for re-entry.
+                const plain = decryptSecret(stored, label);
+                fields.push(`${column} = ?`);
+                values.push(encryptSecret(plain));
+            } catch (error) {
+                console.warn(`[credentials] 无法迁移 ${row.id}.${column}: ${error.message}`);
+            }
         }
-        if (row.passphrase && !isEncryptedSecret(row.passphrase)) {
-            fields.push('passphrase = ?');
-            values.push(encryptSecret(row.passphrase));
-        }
+
         if (!fields.length) continue;
         values.push(row.id);
         try {

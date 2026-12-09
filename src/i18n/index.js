@@ -76,6 +76,7 @@ import flowEditorExtra from './flowEditorExtra';
 import flowRouteSplit from './flowRouteSplit';
 import flowPaletteMeta from './flowPaletteMeta';
 import flowFileWindow from './flowFileWindow';
+import flowSample from './flowSample';
 import flowExtractor from './flowExtractor';
 import flowIOSlots from './flowIOSlots';
 import flowIOSlotsExtra from './flowIOSlotsExtra';
@@ -122,6 +123,7 @@ import softwareRunEditor from './softwareRunEditor';
 import softwareRunEditorExtra from './softwareRunEditorExtra';
 import softwareRunPicker from './softwareRunPicker';
 import softwareRunMisc from './softwareRunMisc';
+import commandFlowFilters from './commandFlowFilters';
 import softwareInterfaceDetect from './softwareInterfaceDetect';
 import softwareInterfaceDetectExtra from './softwareInterfaceDetectExtra';
 import softwareInterfaceEditor from './softwareInterfaceEditor';
@@ -225,6 +227,7 @@ const namespaces = {
     flowRouteSplit,
     flowPaletteMeta,
     flowFileWindow,
+    flowSample,
     flowExtractor,
     flowIOSlots,
     flowCanvas,
@@ -279,6 +282,7 @@ const namespaces = {
     softwareRunEditorExtra,
     softwareRunPicker,
     softwareRunMisc,
+    commandFlowFilters,
     softwareInterfaceDetectExtra,
     softwareInterfaceEditor,
     softwareInterfaceUi,

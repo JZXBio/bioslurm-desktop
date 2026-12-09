@@ -25,7 +25,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 // ============================================================
-// 窗口标题：站点名称 · IP（未连接时用 #N 兜底）
+// 窗口标题：站点名称 · IP（断开连接时用 BioSlurm #N 兜底）
 // 任务栏缩略图、Alt+Tab、不合并时的按钮文字都取这个标题
 // ============================================================
 const MAX_TITLE_LENGTH = 48;
@@ -42,7 +42,7 @@ function buildTitle(serverName = '', serverHost = '') {
     if (label) return truncateTitle(label);
 
     const n = getSlotNo();
-    return n ? `#${n}` : '';
+    return n ? `BioSlurm #${n}` : 'BioSlurm';
 }
 
 export function setWindowStatus(_state, serverName, serverHost) {

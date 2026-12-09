@@ -1,7 +1,7 @@
 {
     "name": "BioSlurm",
     "private": true,
-    "version": "1.1.2",
+    "version": "1.1.3",
     "description": "BioSlurm - 生物信息学远程工作平台",
     "author": "JZXBio",
     "license": "Apache-2.0",
@@ -101,6 +101,10 @@
             {
                 "from": "resources/run-controller",
                 "to": "run-controller"
+            },
+            {
+                "from": "resources/flow-samples",
+                "to": "flow-samples"
             },
             {
                 "from": "node_modules/electron/dist/LICENSES.chromium.html",

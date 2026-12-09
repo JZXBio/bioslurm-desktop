@@ -254,6 +254,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     selectPrivateKey: () => ipcRenderer.invoke('dialog:select-private-key'),
     dialogSaveFlowFile: (payload) => ipcRenderer.invoke('dialog:save-flow-file', payload),
     dialogOpenFlowFile: () => ipcRenderer.invoke('dialog:open-flow-file'),
+    dialogLoadFlowSample: () => ipcRenderer.invoke('dialog:load-flow-sample'),
 
     // ============================================================
     // 命令历史
