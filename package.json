@@ -109,6 +109,7 @@
         ],
         "win": {
             "target": "nsis",
+            "artifactName": "BioSlurm.Setup.${version}.${ext}",
             "icon": "public/favicon.ico",
             "requestedExecutionLevel": "asInvoker"
         },
