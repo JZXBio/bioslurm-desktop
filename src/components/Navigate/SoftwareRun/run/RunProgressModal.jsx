@@ -263,6 +263,11 @@ function buildVirtualTasks(session, sampleId, allTasks) {
         const flowTask = flowTaskByNodeId.get(flowId) || (isRoot ? rootFlowTask : null);
         const flowTaskKey = flowTask?.task_key || '';
         const flowStatus = String(flowTask?.status || 'pending');
+        const childKeys = new Set(flowTask?.childTaskKeys || []);
+        const descendantTasks = sampleTasks.filter((task) => (childKeys.has(task.task_key) || task.parentTaskKey === flowTaskKey)
+            && !['flow', 'cleanup'].includes(task.kind));
+        const flowSkipped = flowStatus === 'completed' && descendantTasks.length > 0 && descendantTasks.every((task) => task.status === 'skipped');
+        const virtualInputStatus = isRoot ? 'completed' : (flowSkipped ? 'skipped' : (flowStatus === 'pending' ? 'pending' : 'completed'));
         const nodes = Array.isArray(flow?.nodes) ? flow.nodes : [];
         const hasInput = nodes.some((node) => node?.node_type === 'input');
         if (hasInput) {
@@ -273,7 +278,7 @@ function buildVirtualTasks(session, sampleId, allTasks) {
                 sample_id: sampleId,
                 node_id: virtualId,
                 logical_path: `${flowPath} / ${i18n.t('runProgressFiles.virtualInputLabel', { defaultValue: 'input' })}`,
-                status: 'completed',
+                status: virtualInputStatus,
                 kind: 'virtual-input',
                 virtual: true,
                 parentTaskKey: flowTaskKey,
@@ -290,7 +295,7 @@ function buildVirtualTasks(session, sampleId, allTasks) {
                 sample_id: sampleId,
                 node_id: virtualId,
                 logical_path: `${flowPath} / ${i18n.t('runProgressFiles.virtualOutputLabel', { defaultValue: 'output' })}`,
-                status: flowStatus === 'completed' ? 'completed' : (['running', 'starting'].includes(flowStatus) ? 'pending' : flowStatus),
+                status: flowSkipped ? 'skipped' : (flowStatus === 'completed' ? 'completed' : (['running', 'starting'].includes(flowStatus) ? 'pending' : flowStatus)),
                 kind: 'virtual-output',
                 virtual: true,
                 parentTaskKey: flowTaskKey,

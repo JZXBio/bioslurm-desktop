@@ -25,7 +25,31 @@ export function validatePlan(plan) {
         for (const task of sample.tasks) {
             if (!['branch', 'merge', 'extractor', 'reference', 'flow', 'output', 'cleanup'].includes(task.kind) && !task.command) return [`任务 ${task.logicalPath || task.nodeId} 命令为空`];
             if (!['branch', 'merge', 'extractor', 'reference', 'flow', 'output', 'cleanup'].includes(task.kind)) {
-                const unresolved = (task.unresolved || []).filter((name) => !task.dynamicValues?.[name] && !task.dynamicTokens?.includes(name));
+                const dynamicNames = new Set(Object.keys(task.dynamicValues || {}));
+                for (const ref of Object.values(task.dynamicValues || {})) {
+                    for (const value of [ref?.token, ...(ref?.tokens || []), ref?.extractorTaskKey, ref?.commandTaskKey]) {
+                        const text = String(value || '');
+                        if (text) {
+                            dynamicNames.add(text);
+                            dynamicNames.add(text.replace(/^\[|\]$/g, ''));
+                            dynamicNames.add(`[${text.replace(/^\[|\]$/g, '')}]`);
+                        }
+                    }
+                }
+                for (const token of task.dynamicTokens || []) {
+                    const text = String(token || '');
+                    if (!text) continue;
+                    dynamicNames.add(text);
+                    dynamicNames.add(text.replace(/^\[|\]$/g, ''));
+                }
+                const unresolved = (task.unresolved || []).filter((name) => {
+                    const text = String(name || '');
+                    if (Object.keys(task.dynamicValues || {}).length > 0
+                        && /^__EXTRACTOR_|^__MERGE_/.test(text)) return false;
+                    return !task.dynamicValues?.[name] && !dynamicNames.has(text)
+                        && !dynamicNames.has(text.replace(/^\[|\]$/g, ''))
+                        && !dynamicNames.has(`[${text.replace(/^\[|\]$/g, '')}]`);
+                });
                 if (unresolved.length > 0) {
                     return [`任务 ${task.logicalPath || task.nodeId} 存在未解析占位符：${unresolved.join(', ')}`];
                 }

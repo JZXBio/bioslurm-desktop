@@ -1012,7 +1012,7 @@ export default function ServerConfigPanel({ server }) {
                         {displayJobs.length === 0 ? <div className="text-[11px] text-[#999]">{jobs.length > 0 && queueOnlyMine ? t('serverConfig.queue.noMine') : t('serverConfig.queue.noJobs')}</div> : (
                             <div className="overflow-x-auto thin-scrollbar">
                                 <div className="min-w-0">
-                                    <div className="grid grid-cols-[54px_minmax(55px,1.3fr)_50px_60px_40px_34px_34px_minmax(70px,1fr)_46px_44px_56px_42px_38px_minmax(70px,1.1fr)_84px] gap-1 px-1 py-1 bg-[#fafafa] text-[11px] text-[#888]">
+                                    <div className="grid grid-cols-[54px_minmax(55px,1.3fr)_50px_88px_40px_34px_34px_minmax(70px,1fr)_46px_44px_56px_42px_38px_minmax(70px,1.1fr)_84px] gap-1 px-1 py-1 bg-[#fafafa] text-[11px] text-[#888]">
                                         <span>{t('serverQueue.columns.jobId')}</span><span>{t('serverQueue.columns.name')}</span><span>{t('serverQueue.columns.user')}</span><span>{t('serverQueue.columns.state')}</span><span>{t('serverQueue.columns.partition')}</span><span>{t('serverQueue.columns.cpu')}</span><span>{t('serverQueue.columns.nodes')}</span><span>{t('serverQueue.columns.nodeName')}</span><span>{t('serverQueue.columns.memory')}</span><span>{t('serverQueue.columns.used')}</span><span>{t('serverQueue.columns.limit')}</span><span>{t('serverQueue.columns.priority')}</span><span>{t('serverQueue.columns.qos')}</span><span>{t('serverQueue.columns.reason')}</span><span>{t('serverQueue.columns.actions')}</span>
                                     </div>
                                     <div
@@ -1045,7 +1045,7 @@ export default function ServerConfigPanel({ server }) {
                                                         key={`${job.id}-${virtualItem.index}`}
                                                         data-queue-row="true"
                                                         onClick={() => setSelectedQueueJobId(String(job.id))}
-                                                        className={`group absolute left-0 right-0 grid grid-cols-[54px_minmax(55px,1.3fr)_50px_60px_40px_34px_34px_minmax(70px,1fr)_46px_44px_56px_42px_38px_minmax(70px,1.1fr)_84px] gap-1 px-1 text-[11px] border-b border-[#f3f3f3] items-center cursor-pointer ${selected ? 'bg-[#cfe3fb]' : 'hover:bg-[#f5f8fc]'}`}
+                                                        className={`group absolute left-0 right-0 grid grid-cols-[54px_minmax(55px,1.3fr)_50px_88px_40px_34px_34px_minmax(70px,1fr)_46px_44px_56px_42px_38px_minmax(70px,1.1fr)_84px] gap-1 px-1 text-[11px] border-b border-[#f3f3f3] items-center cursor-pointer ${selected ? 'bg-[#cfe3fb]' : 'hover:bg-[#f5f8fc]'}`}
                                                         style={{
                                                             height: `${virtualItem.size}px`,
                                                             transform: `translateY(${virtualItem.start}px)`,
@@ -1060,7 +1060,7 @@ export default function ServerConfigPanel({ server }) {
                                                         </span>
                                                         <span className="truncate text-[#888]" title={job.user || ''}>{job.user || '-'}</span>
                                                         <span>
-                                                            <span className={`inline-flex px-1.5 py-[1px] rounded-full border text-[11px] leading-4 ${stateClass}`}>{state || '-'}</span>
+                                                            <span title={state} className={`inline-flex max-w-full px-1.5 py-[1px] rounded-full border text-[11px] leading-4 truncate ${stateClass}`}>{state || '-'}</span>
                                                         </span>
                                                         <span className="truncate text-[#888]" title={job.partition}>{job.partition || '-'}</span>
                                                         <span className="text-[#888]">{job.cpus || '-'}</span>

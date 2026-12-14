@@ -122,6 +122,17 @@ export default function CommandEditor({
 
     const [formData, setFormData] = useState(initialFormData);
     const [formError, setFormError] = useState('');
+    const [noteOpen, setNoteOpen] = useState(false);
+    const noteRef = useRef(null);
+    useEffect(() => {
+        if (!noteOpen) return undefined;
+        const onDown = (e) => {
+            if (noteRef.current && noteRef.current.contains(e.target)) return;
+            setNoteOpen(false);
+        };
+        document.addEventListener('mousedown', onDown, true);
+        return () => document.removeEventListener('mousedown', onDown, true);
+    }, [noteOpen]);
     const [caretHint, setCaretHint] = useState(null);
     const [listPhPopover, setListPhPopover] = useState(null);
 
@@ -980,6 +991,33 @@ export default function CommandEditor({
                                 onChange={(e) => setFormDataSafe(prev => ({ ...prev, category: e.target.value }))}
                                 className="w-full bg-transparent hover:bg-white/50 focus:bg-white border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] rounded px-2 py-0.5 text-xs text-[#666] focus:outline-none transition-colors"
                             />
+                        </div>
+                        <div ref={noteRef} className="relative flex-shrink-0 ml-2">
+                            <button
+                                type="button"
+                                onClick={() => setNoteOpen((prev) => !prev)}
+                                title={formData.note || t('commandEditor.addNote', { defaultValue: '备注信息...' })}
+                                className={`w-[200px] truncate text-left bg-transparent hover:bg-white/50 border border-transparent hover:border-[#c8c8c8] rounded px-2 py-0.5 text-xs focus:outline-none ${formData.note ? 'text-[#666]' : 'text-[#aaa]'}`}
+                            >
+                                {formData.note || t('commandEditor.addNote', { defaultValue: '备注信息...' })}
+                            </button>
+                            {noteOpen && (
+                                <div className="absolute left-0 top-full mt-1 z-[70] w-[200px] bg-white border border-[#c8c8c8] rounded shadow-xl p-2">
+                                    <textarea
+                                        autoFocus
+                                        rows={4}
+                                        maxLength={1000}
+                                        value={formData.note}
+                                        onChange={(e) => setFormDataSafe(prev => ({ ...prev, note: e.target.value.slice(0, 1000) }))}
+                                        placeholder={t('commandEditor.notePlaceholder', { defaultValue: '输入备注，最多 1000 字' })}
+                                        className="w-full resize-none rounded border border-[#d0d0d0] px-1.5 py-1 text-[11px] text-[#333] focus:outline-none focus:border-[#4a90d9]"
+                                    />
+                                    <div className="mt-1 flex items-center justify-between text-[10px] text-[#999]">
+                                        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setFormDataSafe(prev => ({ ...prev, note: '' }))} className="hover:text-[#4a90d9]">清空</button>
+                                        <span>{String(formData.note || '').length}/1000</span>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     </div>
 

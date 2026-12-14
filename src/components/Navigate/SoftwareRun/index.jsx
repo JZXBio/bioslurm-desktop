@@ -414,17 +414,28 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         const ctrl = event?.ctrlKey || event?.metaKey;
         const shift = event?.shiftKey;
         let next;
-        if (ctrl) {
+        if (shift) {
+            const ordered = displayRuns || [];
+            const anchor = ordered.some((item) => item.id === lastRunId)
+                ? lastRunId
+                : (selectedRunIds[selectedRunIds.length - 1] || run.id);
+            const from = ordered.findIndex((item) => item.id === anchor);
+            const to = ordered.findIndex((item) => item.id === run.id);
+            const range = from >= 0 && to >= 0
+                ? ordered.slice(Math.min(from, to), Math.max(from, to) + 1).map((item) => item.id)
+                : [run.id];
+            next = ctrl
+                ? [...new Set([...selectedRunIds, ...range])]
+                : range;
+        } else if (ctrl) {
             next = selectedRunIds.includes(run.id)
                 ? selectedRunIds.filter((id) => id !== run.id)
                 : [...selectedRunIds, run.id];
-        } else if (shift) {
-            next = selectedRunIds.includes(run.id) ? selectedRunIds : [...selectedRunIds, run.id];
         } else {
             next = [run.id];
         }
         setSelectedRunIds(next);
-        setSelectedId(next[next.length - 1] || null);
+        setSelectedId(next.includes(run.id) ? run.id : (next[next.length - 1] || null));
         setLastRunId(run.id);
     };
 
@@ -432,6 +443,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         event.preventDefault();
         event.stopPropagation();
         setBlankRunMenu(null);
+        if (!run?.id) return;
         const inSelection = selectedRunIds.includes(run.id);
         const ids = inSelection ? [...selectedRunIds] : [run.id];
         if (!inSelection) {

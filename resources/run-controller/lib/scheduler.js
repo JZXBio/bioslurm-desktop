@@ -672,6 +672,15 @@ function prepareTaskFiles(ctx, sample, task, taskByNodeId) {
         // hisat2 索引这类“前缀”输出会生成多个 .ht2 文件
         const targetDir = path.dirname(target);
         const prefix = path.basename(target);
+        const tokenMatch = prefix.match(/^\[__EXTRACTOR_[^\]]+\](.*)$/);
+        if (tokenMatch && fs.existsSync(targetDir)) {
+            const suffix = tokenMatch[1] || '';
+            const found = suffix ? findLatestFileBySuffix(targetDir, suffix) : '';
+            if (found) {
+                ensureSymlink(path.join(paths.dir, path.basename(found)), found);
+                continue;
+            }
+        }
         if (fs.existsSync(targetDir)) {
             const matches = fs.readdirSync(targetDir)
                 .filter((name) => name === prefix || name.startsWith(`${prefix}.`));
@@ -1042,6 +1051,17 @@ function applyDynamicInputs(ctx, sample, task, taskByNodeId) {
     };
     let command = String(task.command || '');
     const splitCache = new Map();
+    const commandSplitCache = new Map();
+    const tokenRefCount = new Map();
+    for (const dynamicRef of Object.values(task.dynamicValues || {})) {
+        const tokenTexts = Array.isArray(dynamicRef?.tokens) && dynamicRef.tokens.length > 0
+            ? dynamicRef.tokens
+            : [dynamicRef?.token];
+        for (const tokenText of tokenTexts) {
+            if (!tokenText) continue;
+            tokenRefCount.set(String(tokenText), (tokenRefCount.get(String(tokenText)) || 0) + 1);
+        }
+    }
     for (const [name, ref] of Object.entries(task.dynamicValues || {})) {
         let value = '';
         if (ref.commandTaskKey) {
@@ -1051,33 +1071,73 @@ function applyDynamicInputs(ctx, sample, task, taskByNodeId) {
             const group = Object.fromEntries(Object.entries(task.dynamicValues || {})
                 .filter(([, item]) => item.commandTaskKey === ref.commandTaskKey
                     && item.inputTemplate === template));
-            let chosen = '';
-            let resolved = '';
-            if (sourceDir && fs.existsSync(sourceDir)) {
-                const candidates = fs.readdirSync(sourceDir, { withFileTypes: true })
-                    .filter((entry) => entry.isFile())
-                    .map((entry) => entry.name)
-                    .sort();
-                for (const fileName of candidates) {
-                    const split = splitDynamicValue(template, fileName, group);
-                    if (split && split[name] !== undefined && split[name] !== '') {
-                        chosen = path.join(sourceDir, fileName);
-                        resolved = split[name];
-                        break;
+            const cacheKey = `${ref.commandTaskKey}|${template}`;
+            let resolution = commandSplitCache.get(cacheKey);
+            if (!resolution) {
+                let best = null;
+                if (sourceDir && fs.existsSync(sourceDir)) {
+                    const candidates = fs.readdirSync(sourceDir, { withFileTypes: true })
+                        .filter((entry) => entry.isFile() || entry.isSymbolicLink())
+                        .map((entry) => entry.name)
+                        .sort();
+                    for (const fileName of candidates) {
+                        const split = splitDynamicValue(template, fileName, group);
+                        if (!split) continue;
+                        const groupNames = Object.keys(group);
+                        if (groupNames.some((groupName) => split[groupName] === undefined)) continue;
+                        const score = groupNames.filter((groupName) => String(split[groupName] ?? '') !== '').length;
+                        if (!best || score > best.score) best = { chosen: fileName, split, score };
                     }
                 }
+                if (best?.chosen) {
+                    const taskDir = taskPaths(ctx.runRoot, sample, task).dir;
+                    fs.mkdirSync(taskDir, { recursive: true });
+                    try { ensureSymlink(path.join(taskDir, best.chosen), path.join(sourceDir, best.chosen)); } catch { /* ignore */ }
+                    const tokenTexts = Array.isArray(ref.tokens) && ref.tokens.length > 0 ? ref.tokens : [ref.token];
+                    for (const refToken of tokenTexts) {
+                        const tokenText = String(refToken || '');
+                        if (!tokenText) continue;
+                        const escaped = tokenText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                        const suffixPattern = new RegExp(`${escaped}([^\\s]*)`, 'g');
+                        const suffixes = new Set();
+                        for (const match of command.matchAll(suffixPattern)) suffixes.add(match[1]);
+                        const sourceNames = fs.readdirSync(sourceDir);
+                        for (const suffix of suffixes) {
+                            if (!suffix) continue;
+                            for (const fileName of sourceNames.filter((item) => item.endsWith(suffix))) {
+                                try { ensureSymlink(path.join(taskDir, fileName), path.join(sourceDir, fileName)); } catch { /* ignore */ }
+                            }
+                        }
+                    }
+                }
+                resolution = best || { chosen: '', split: null };
+                commandSplitCache.set(cacheKey, resolution);
             }
-            if (chosen) {
-                const taskDir = taskPaths(ctx.runRoot, sample, task).dir;
-                fs.mkdirSync(taskDir, { recursive: true });
-                try { ensureSymlink(path.join(taskDir, path.basename(chosen)), chosen); } catch { /* ignore */ }
-                value = resolved;
-            } else {
-                value = '';
+            const split = resolution.split;
+            const value = split && split[name] !== undefined ? split[name] : '';
+            const tokenTexts = Array.isArray(ref.tokens) && ref.tokens.length > 0 ? ref.tokens : [ref.token];
+            for (const refToken of tokenTexts) {
+                const tokenText = String(refToken || '');
+                if (!tokenText) continue;
+                const groupRefs = Object.entries(task.dynamicValues || {}).filter(([, item]) => item.inCommand !== false
+                    && ((item.tokens || [item.token]).map(String).includes(tokenText)));
+                const hasAutoLiteral = groupRefs.some(([, item]) => item.placeholderMode === 'auto_match'
+                    && (item.placeholderChoices || []).some((choice) => choice && choice !== '__EMPTY__' && command.includes(tokenText + String(choice))));
+                if (hasAutoLiteral && ref.placeholderMode === 'auto_match') {
+                    // The auto suffix is already present literally in the command.
+                } else if (hasAutoLiteral) {
+                    command = command.split(tokenText).join(String(value));
+                } else {
+                    const shared = (tokenRefCount.get(tokenText) || 1) > 1;
+                    command = shared
+                        ? command.replace(tokenText, String(value))
+                        : command.split(tokenText).join(String(value));
+                }
             }
-            if (ref.token) command = command.split(String(ref.token)).join(String(value));
             command = command.split(`[${name}]`).join(String(value));
-            if (value) task.placeholders = { ...(task.placeholders || {}), [name]: String(value) };
+            if (value !== '' && value !== undefined && value !== null) {
+                task.placeholders = { ...(task.placeholders || {}), [name]: String(value) };
+            }
             continue;
         }
         const outputs = outputsOf(ref.extractorTaskKey);
@@ -1109,7 +1169,11 @@ function applyDynamicInputs(ctx, sample, task, taskByNodeId) {
             }
         }
         if (path.isAbsolute(String(value))) value = path.basename(String(value));
-        if (ref.token) command = command.split(String(ref.token)).join(String(value));
+        const tokenList = Array.isArray(ref.tokens) && ref.tokens.length > 0 ? ref.tokens : [ref.token];
+        for (const tokenText of tokenList) {
+            if (!tokenText) continue;
+            command = command.split(String(tokenText)).join(String(value));
+        }
         command = command.split(`[${name}]`).join(String(value));
         if (value !== '' && value !== undefined && value !== null) {
             task.placeholders = { ...(task.placeholders || {}), [name]: String(value) };
@@ -1599,8 +1663,13 @@ async function executeMergeTask(ctx, sample, task, taskState) {
             } else if (value && !path.isAbsolute(value) && detail.sourceTaskKey) {
                 const sourceDirTask = sourceTask || (sample.tasks || []).find((item) => item.taskKey === detail.sourceTaskKey);
                 if (sourceDirTask) {
-                    const candidate = path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceDirTask.dirName, value);
+                    const sourceDataDir = taskPaths(ctx.runRoot, sample, sourceDirTask).dir;
+                    const candidate = path.join(sourceDataDir, String(value).replace(/^\.\//, ''));
                     if (fs.existsSync(candidate)) value = candidate;
+                    else {
+                        const found = findLatestFileBySuffix(sourceDataDir, path.basename(String(value)));
+                        if (found) value = found;
+                    }
                 }
             }
             if (detail.outputKey) outputs[detail.outputKey] = value;
@@ -1779,7 +1848,6 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
         fs.mkdirSync(taskDir, { recursive: true });
     }
     applyDynamicInputs(ctx, sample, task, taskByNodeId);
-    linkUpstreamTaskFiles(ctx, sample, task);
     const paths = prepareTaskFiles(ctx, sample, task, taskByNodeId);
     writeTaskScript(paths.taskDir, task.command);
     appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);

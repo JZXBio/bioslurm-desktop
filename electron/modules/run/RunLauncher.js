@@ -7,7 +7,7 @@ import { app } from 'electron';
 import { ensureRemoteDir, readRemoteJson, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
 import { getServerConnectId, getSshClient } from '../../services/ssh/SSHConnectionPool.js';
 
-export const CONTROLLER_VERSION = '1.72.0';
+export const CONTROLLER_VERSION = '1.84.0';
 
 let remoteHomeCache = { key: '', home: '' };
 let remoteNodeCache = { key: '', nodeBin: '' };

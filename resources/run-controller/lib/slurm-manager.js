@@ -8,7 +8,7 @@ const { readJson, writeJsonAtomic, appendLine } = require('./fsx');
 const { runMetaFile, runMetaDir } = require('./layout');
 
 const execFileAsync = promisify(execFile);
-const VERSION = '1.72.0';
+const VERSION = '1.84.0';
 const TERMINAL_STATE = /COMPLETED|FAILED|CANCELLED|TIMEOUT|NODE_FAIL|BOOT_FAIL|OUT_OF_MEMORY|PREEMPTED/i;
 
 function sleep(ms) {

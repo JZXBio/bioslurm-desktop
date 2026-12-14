@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatSize } from '../../MiddlePanel/FileManager/utils/fileHelpers';
 import { useRunSampleNames } from './sampleNames';
@@ -66,6 +66,8 @@ export default function RunFileOrganizer({ runId, storage, onChanged, refreshTok
     const [pickerConfirm, setPickerConfirm] = useState(null);
     const [pickerBusy, setPickerBusy] = useState(false);
     const [pickerHistory, setPickerHistory] = useState([]);
+    const pickerScrollRef = useRef(null);
+    const pickerScrollByPath = useRef(new Map());
     const [showHiddenDirs, setShowHiddenDirs] = useState(false);
     const [showPickerFiles, setShowPickerFiles] = useState(false);
     const [targetCheck, setTargetCheck] = useState(null);
@@ -437,6 +439,15 @@ export default function RunFileOrganizer({ runId, storage, onChanged, refreshTok
     const selectedSampleLabel = sidebarOptions.find((sample) => sample.key === selectedSample)?.label || '';
     const rowGrid = templateMode ? 'grid-cols-[24px_1fr_64px_90px]' : 'grid-cols-[24px_1fr_90px]';
     const isFirstSample = !!activeSampleKey && activeSampleKey === sampleOptions[0]?.key;
+    useLayoutEffect(() => {
+        if (!pickerOpen) return;
+        const el = pickerScrollRef.current;
+        if (!el) return;
+        const top = pickerScrollByPath.current.get(pickerPath) || 0;
+        const frame = requestAnimationFrame(() => { el.scrollTop = top; });
+        return () => cancelAnimationFrame(frame);
+    }, [pickerOpen, pickerPath, pickerDirs]);
+
     const visiblePickerEntries = pickerDirs.filter((entry) => entry.isDirectory || showPickerFiles);
 
     const loadPickerDir = async (dir, options = {}) => {
@@ -497,9 +508,10 @@ export default function RunFileOrganizer({ runId, storage, onChanged, refreshTok
         setPickerError('');
         try {
             const res = await window.electronAPI?.sshExec(command);
-            if (res?.success === false || Number(res?.exitCode) !== 0) throw new Error(res?.error || t('softwareRunMain.organizePickOperationFailed'));
+            if (res?.success === false || Number(res?.code ?? res?.exitCode ?? 0) !== 0) throw new Error(res?.error || t('softwareRunMain.organizePickOperationFailed'));
             setPickerPrompt(null);
-            await loadPickerDir(pickerPath, { history: false });
+            if (pickerPrompt.mode === 'create') await loadPickerDir(target, { history: false });
+            else await loadPickerDir(pickerPath, { history: false });
         } catch (e) {
             setPickerError(e.message || t('softwareRunMain.organizePickOperationFailed'));
         } finally {
@@ -516,7 +528,7 @@ export default function RunFileOrganizer({ runId, storage, onChanged, refreshTok
         setPickerError('');
         try {
             const res = await window.electronAPI?.sshExec(command);
-            if (res?.success === false || Number(res?.exitCode) !== 0) throw new Error(res?.error || t('softwareRunMain.organizePickOperationFailed'));
+            if (res?.success === false || Number(res?.code ?? res?.exitCode ?? 0) !== 0) throw new Error(res?.error || t('softwareRunMain.organizePickOperationFailed'));
             setPickerConfirm(null);
             await loadPickerDir(pickerPath);
         } catch (e) {
@@ -881,6 +893,9 @@ export default function RunFileOrganizer({ runId, storage, onChanged, refreshTok
                         <div className="h-9 shrink-0 px-3 flex items-center justify-between bg-[#f4f4f4] border-b border-[#d8d8d8]">
                             <span className="text-[12px] font-semibold text-[#444]">{t('softwareRunMain.organizePickTitle')}</span>
                             <div className="flex items-center gap-1">
+                                <button type="button" onClick={() => openPickerPrompt('create')} className="w-6 h-6 flex items-center justify-center rounded text-[#4a90d9] hover:bg-[#e0e0e0]" title={t('softwareRunMain.organizePickNewFolder')} aria-label={t('softwareRunMain.organizePickNewFolder')}>
+                                    <svg viewBox="0 0 20 20" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 5.5h5l1.5 2H17v9H3z" /><path d="M10 10v4M8 12h4" /></svg>
+                                </button>
                                 <button type="button" onClick={() => { void goHome(); }} className="w-6 h-6 flex items-center justify-center rounded text-[#4a90d9] hover:bg-[#e0e0e0]" title={t('softwareRunMain.organizePickHome')} aria-label={t('softwareRunMain.organizePickHome')}>
                                     <svg viewBox="0 0 20 20" className="w-3.5 h-3.5" fill="currentColor" aria-hidden="true"><path d="M10 2.2 2 8.6V18h6v-5h4v5h6V8.6L10 2.2z" /></svg>
                                 </button>
@@ -924,6 +939,8 @@ export default function RunFileOrganizer({ runId, storage, onChanged, refreshTok
                             </div>
                         </div>
                         <div
+                            ref={pickerScrollRef}
+                            onScroll={(event) => { pickerScrollByPath.current.set(pickerPath, event.currentTarget.scrollTop); }}
                             className="flex-1 min-h-0 overflow-y-auto thin-scrollbar"
                             onContextMenu={(event) => { event.preventDefault(); setPickerMenu({ x: event.clientX, y: event.clientY, entry: null }); }}
                         >

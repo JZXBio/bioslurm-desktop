@@ -102,6 +102,7 @@ export function collectTreeRows(commands, opts = {}) {
                     isInside: depth > 0,
                     updated_at: rootUpdatedAt,
                     contentSize: depth === 0 ? rootContentSize : undefined,
+                    note: depth === 0 ? (cmd.content_json?.note || node.note || '') : (node.note || ''),
                     sourceId: node.sourceId || null,
                     rootSourceId: node.rootSourceId || null,
                     childrenCount: kind === 'flow' ? children.length : undefined,

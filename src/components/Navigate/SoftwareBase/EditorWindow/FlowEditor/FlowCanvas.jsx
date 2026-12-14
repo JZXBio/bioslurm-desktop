@@ -295,6 +295,8 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
 
     const [panning, setPanning] = useState(null);
     const [menu, setMenu] = useState(null);
+    const [noteEditor, setNoteEditor] = useState(null);
+    const noteRef = useRef(null);
     const menuRef = useRef(null);
 
     // 输入/输出浮窗
@@ -961,6 +963,22 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
         if (!(edges || []).some((e) => e.id === activeEdgeId)) setActiveEdgeId(null);
     }, [edges, activeEdgeId]);
 
+    useEffect(() => {
+        if (!noteEditor) return undefined;
+        const saveAndClose = () => {
+            const id = noteEditor.nodeId;
+            const value = String(noteEditor.value || '').slice(0, 1000);
+            setNoteEditor(null);
+            mapNodes((node) => node.id === id ? { ...node, snapshot: { ...(node.snapshot || {}), note: value } } : node);
+        };
+        const onDown = (e) => {
+            if (noteRef.current && noteRef.current.contains(e.target)) return;
+            saveAndClose();
+        };
+        document.addEventListener('mousedown', onDown, true);
+        return () => document.removeEventListener('mousedown', onDown, true);
+    }, [noteEditor, mapNodes]);
+
     const handleViewportMouseDown = (e) => {
         // 点在线条（SVG 内容）上时不当作空白
         if (e.target && e.target.closest && e.target.closest('svg')) return;
@@ -1245,15 +1263,10 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                     .map((item) => mappingSlotIndex(item, 'to', targetSlots))
                     .filter((index) => index >= 0))].sort((a, b) => a - b);
             });
-            const targetSignature = targetIndices.map((indices) => indices.join(','));
-            const sameTargets = targetSignature.every((signature) => signature === targetSignature[0]);
-            const allSpecified = keys.every((key) => key && options.some((option) => option.value === key));
-            const allDistinct = new Set(keys).size === keys.length;
-            const hasBranchKeys = keys.some(Boolean);
-            const keysValid = !hasBranchKeys || (allSpecified && allDistinct);
-            const countsValid = counts.every((count) => count > 0)
-                && new Set(counts).size === 1;
-            const invalid = !(keysValid && countsValid && sameTargets);
+            const requiredSlots = (mergeNode.snapshot?.inputList || []).map((slot) => slot?.slotId).filter(Boolean);
+            const mappedSlots = new Set(incoming.flatMap((edge) => (edgeMeta?.[makeEdgeKey(edge.from_node_id, edge.to_node_id)]?.mapping || [])
+                .map((item) => item?.toSlotId).filter(Boolean)));
+            const invalid = requiredSlots.length > 0 && requiredSlots.some((slotId) => !mappedSlots.has(slotId));
             const targetCounts = new Map();
             if (!invalid) {
                 targetIndices[0].forEach((index) => targetCounts.set(index, incoming.length));
@@ -2366,7 +2379,7 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
 
                                     {/* 第二行：输入 / 输出 圆点 */}
                                     <div
-                                        className="flex items-center justify-between px-[6px] flex-shrink-0 border-t border-[#e5e5e5] cursor-pointer"
+                                        className="relative flex items-center justify-between px-[6px] flex-shrink-0 border-t border-[#e5e5e5] cursor-pointer"
                                         style={{ height: ROW2_H }}
                                         onDoubleClick={(e) => handleRow2Click(e, node)}
                                     >
@@ -2847,6 +2860,18 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                                 {t('flowCanvas.info')}
                             </button>
                             <button
+                                onClick={() => {
+                                    const node = nodes.find(n => n.id === menu.nodeId);
+                                    const x = menu.x, y = menu.y;
+                                    setMenu(null);
+                                    if (node) setNoteEditor({ nodeId: node.id, x, y, value: String(node.snapshot?.note || '') });
+                                }}
+                                className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
+                            >
+                                <span className="flow-menu-icon w-4 h-4 flex items-center justify-center"><PencilIcon className="w-3.5 h-3.5" /></span>
+                                {t('flowCanvas.note', { defaultValue: '备注' })}
+                            </button>
+                            <button
                                 onClick={() => { const id = menu.nodeId; setMenu(null); duplicateNode(id); }}
                                 className="flow-menu-item w-full text-left px-3 py-1 text-[13px] leading-5 flex items-center gap-2 hover:bg-[#4a90d9] hover:text-white"
                             >
@@ -2894,6 +2919,30 @@ export default function FlowCanvas({ rootFlowId, flowGraph, flowInputList = [], 
                 </div>,
                 document.body
             )}
+
+            {noteEditor && createPortal((
+                <div className="fixed inset-0 z-[90]" onMouseDown={() => setNoteEditor(null)}>
+                    <div
+                        ref={noteRef}
+                        className="absolute w-[200px] bg-white border border-[#c8c8c8] rounded shadow-xl p-2"
+                        style={{ left: Math.min(noteEditor.x || 0, window.innerWidth - 216), top: Math.min(noteEditor.y || 0, window.innerHeight - 150) }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                    >
+                        <div className="text-[11px] text-[#666] mb-1">{t('flowCanvas.note', { defaultValue: '备注' })}</div>
+                        <textarea
+                            autoFocus
+                            maxLength={1000}
+                            rows={4}
+                            value={noteEditor.value}
+                            onChange={(e) => setNoteEditor((prev) => prev ? { ...prev, value: e.target.value } : prev)}
+                            className="w-full resize-none rounded border border-[#d0d0d0] bg-white px-1.5 py-1 text-[11px] text-[#333] focus:outline-none focus:border-[#4a90d9]"
+                            placeholder={t('flowCanvas.notePlaceholder', { defaultValue: '输入备注，最多 1000 字' })}
+                        />
+                        <div className="mt-1 text-right text-[10px] text-[#999]">{String(noteEditor.value || '').length}/1000</div>
+                    </div>
+                </div>,
+                document.body
+            ))}
 
             {pendingDelete && (
                 <ConfirmDialog

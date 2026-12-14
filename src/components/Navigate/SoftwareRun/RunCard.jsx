@@ -31,22 +31,17 @@ export default function RunCard({ run, selected, lastSelected, onSelect, onOpen,
             </div>
             <div className="text-[11px] text-[#999] mt-1 truncate">{t('softwareRunMisc.flowLabel')}{run.command_flow_name || t('softwareRunMisc.noLinkedFlow')}</div>
 
-            <div className="mt-1.5">
-                <div className="flex items-center justify-between text-[10px] text-[#888]">
-                    <span>{t('softwareRunMisc.sampleProgress')}</span>
-                    <span className="font-mono">{completedSamples}/{totalSamples}</span>
-                </div>
-                <div className="mt-1 h-[5px] rounded-full bg-[#eee] overflow-hidden">
+            <div className="mt-1.5 flex items-center gap-2 text-[10px] text-[#888]">
+                <span className="shrink-0">{t('softwareRunMisc.sampleProgress')}</span>
+                <div className="h-[5px] min-w-0 flex-1 rounded-full bg-[#eee] overflow-hidden">
                     <div className="h-full bg-[#4a90d9] transition-all" style={{ width: `${samplePct}%` }} />
                 </div>
+                <span className="shrink-0 font-mono">{completedSamples}/{totalSamples}</span>
             </div>
 
             <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-[#888]">
                 <span>{t('softwareRunMisc.task')}</span>
                 <span className="font-mono">{completedTasks}/{totalTasks}</span>
-            </div>
-            <div className="text-[10px] text-[#888] mt-1 truncate" title={progress?.currentTask || ''}>
-                {t('softwareRunMisc.currentStep')}{progress?.currentTask || t('softwareRunMisc.waitingTask')}
             </div>
             <div className="text-[10px] text-[#999] mt-1 truncate">{t('softwareRunMisc.startTime')}{formatTime(run.started_at || run.session?.started_at)}</div>
             <div className="flex items-center justify-end gap-2 mt-auto pt-1.5 text-[10px] text-[#aaa]">

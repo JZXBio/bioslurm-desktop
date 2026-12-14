@@ -8,7 +8,7 @@ const { loadState, saveState } = require('./lib/state');
 const { runMetaFile } = require('./lib/layout');
 const { runScheduler } = require('./lib/scheduler');
 
-const VERSION = '1.72.0';
+const VERSION = '1.84.0';
 
 function arg(name) {
     const index = process.argv.indexOf(`--${name}`);

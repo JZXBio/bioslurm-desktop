@@ -20,7 +20,7 @@ const { runScheduler } = require('./lib/scheduler');
 const { SlurmManager } = require('./lib/slurm-manager');
 const { runMetaDir, runMetaFile } = require('./lib/layout');
 
-const VERSION = '1.72.0';
+const VERSION = '1.84.0';
 const MAX_SCHEDULER_LOG_BYTES = 5 * 1024 * 1024;
 const DEFAULT_SCHEDULER_CONFIG = { idleExitSeconds: 60, logMaxBytes: MAX_SCHEDULER_LOG_BYTES };
 let schedulerLogMaxBytes = MAX_SCHEDULER_LOG_BYTES;

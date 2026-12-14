@@ -158,6 +158,7 @@ export default function FlowEditor({
         id: initialData?.id || '',
         name: initialData?.name || '',
         category: parseCategoryLabel(initialData?.category),
+        note: String(initialData?.note || ''),
     });
     const layoutRef = useRef(null);
     const [panelWidths, setPanelWidths] = useState({ left: 240, right: 260 });
@@ -199,6 +200,19 @@ export default function FlowEditor({
     const [canvasIssues, setCanvasIssues] = useState([]);
     const [pendingDelete, setPendingDelete] = useState(null); // { name, isInside } | null
     const [formError, setFormError] = useState('');
+    const [noteOpen, setNoteOpen] = useState(false);
+    const noteRef = useRef(null);
+
+    useEffect(() => {
+        if (!noteOpen) return undefined;
+        const onDown = (e) => {
+            if (noteRef.current && noteRef.current.contains(e.target)) return;
+            setNoteOpen(false);
+        };
+        document.addEventListener('mousedown', onDown, true);
+        return () => document.removeEventListener('mousedown', onDown, true);
+    }, [noteOpen]);
+
 
     // ---- 本层是否有未保存修改 ----
     //   只算本层：名称、分类、节点集合（增删/移动）、连线集合。
@@ -206,13 +220,14 @@ export default function FlowEditor({
     const dirtySignature = useMemo(() => JSON.stringify({
         name: formData.name || '',
         category: formData.category || '',
+        note: formData.note || '',
         nodes: (nodes || []).map(n => [n.id, Math.round(n.pos_x || 0), Math.round(n.pos_y || 0), (n.node_type === 'extractor' || n.snapshot?.kind === 'branch') ? JSON.stringify(n.snapshot?.extractor || null) : null]),
         edges: (edges || []).map(e => [e.from_node_id, e.to_node_id]),
         edge_meta: edgeMeta || {},
         placeholders: JSON.stringify(placeholders || []),
         inputList: JSON.stringify(flowInputList || []),
         outputList: JSON.stringify(flowOutputList || []),
-    }), [formData.name, formData.category, nodes, edges, edgeMeta, placeholders, flowInputList, flowOutputList]);
+    }), [formData.name, formData.category, formData.note, nodes, edges, edgeMeta, placeholders, flowInputList, flowOutputList]);
 
     const latestSignatureRef = useRef(dirtySignature);
     latestSignatureRef.current = dirtySignature;
@@ -498,6 +513,7 @@ export default function FlowEditor({
             draftCbRef.current?.({
                 name: formData.name,
                 category: formData.category,
+                note: formData.note || '',
                 nodes,
                 edges,
                 edge_meta: edgeMeta || {},
@@ -585,11 +601,12 @@ export default function FlowEditor({
             const initMeta = initialData?.edge_meta || initialData?.content_json?.edge_meta || {};
             resetBaselineSoon();
             initGraph(initNodes, initEdges, initMeta);
-            setFormData({
+            setFormData(prev => ({
                 id: initialData?.id || '',
                 name: initialData?.name || '',
                 category: parseCategoryLabel(initialData?.category),
-            });
+                note: prev.note !== undefined ? prev.note : String(initialData?.note || ''),
+            }));
             return;
         }
 
@@ -637,11 +654,12 @@ export default function FlowEditor({
         const initMeta = initialData?.edge_meta || initialData?.content_json?.edge_meta || {};
         initGraph(initNodes, initEdges, initMeta);
 
-        setFormData({
+        setFormData(prev => ({
             id: initialData?.id || '',
             name: initialData?.name || '',
             category: parseCategoryLabel(initialData?.category),
-        });
+            note: prev.note !== undefined ? prev.note : String(initialData?.note || ''),
+        }));
     }, [initialData, initGraph, mapNodes]);
 
     // 别处改名 → 画布上的节点名同步（tooltip/历史由 useWorkspaceTabs 统一处理）
@@ -819,10 +837,15 @@ export default function FlowEditor({
                     const hasKeys = (snapshot.inputList || []).length > 0;
                     for (const edge of incoming) {
                         const meta = edgeMetaFor(edge.from_node_id, edge.to_node_id);
-                        if (!hasKeys) {
-                            const branchKey = String(meta?.branchKey || '');
-                            if (!branchKey || !mergeOptionValues.has(branchKey)) issues.push(t('flowEditor.checkMergeEdgeInvalid', { name }));
-                        } else {
+                        const branchKey = String(meta?.branchKey || '');
+                        if (branchKey) {
+                            const [splitNodeId, branchNo] = branchKey.split(':');
+                            const splitNode = nodeList.find((item) => item.id === splitNodeId);
+                            const splitValid = isBranchNode(splitNode) && branchKindOf(splitNode) === 'route_split'
+                                && Number(branchNo) > 0;
+                            if (!splitValid) issues.push(t('flowEditor.checkMergeEdgeInvalid', { name }));
+                        }
+                        if (hasKeys) {
                             const mapped = new Set((meta?.mapping || []).map((item) => item?.toSlotId).filter(Boolean));
                             if ((snapshot.inputList || []).some((slot) => slot?.slotId && !mapped.has(slot.slotId))) {
                                 issues.push(t('flowEditor.checkMergeIncomplete', { name }));
@@ -860,6 +883,7 @@ export default function FlowEditor({
                 kind: 'flow',
                 name: formData.name,
                 category: formData.category,
+                note: formData.note || '',
                 nodes: (clean.nodes || []).map((node) => pruneNodeOverrides(node, flowInputList, flowOutputList)),
                 edges,
                 edge_meta: clean.edgeMeta,
@@ -1136,6 +1160,38 @@ export default function FlowEditor({
                                     onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value }))}
                                     className="w-full bg-transparent hover:bg-white/50 focus:bg-white border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] rounded px-2 py-0.5 text-xs text-[#666] focus:outline-none transition-colors"
                                 />
+                            </div>
+                            <div ref={noteRef} className="relative flex-shrink-0 ml-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setNoteOpen((prev) => !prev)}
+                                    title={formData.note || t('flowEditor.addNote', { defaultValue: '备注信息...' })}
+                                    className={`w-[200px] truncate text-left bg-transparent hover:bg-white/50 border border-transparent hover:border-[#c8c8c8] rounded px-2 py-0.5 text-xs focus:outline-none ${formData.note ? 'text-[#666]' : 'text-[#aaa]'}`}
+                                >
+                                    {formData.note || t('flowEditor.addNote', { defaultValue: '备注信息' })}
+                                </button>
+                                {noteOpen && (
+                                    <div className="absolute left-0 top-full mt-1 z-[70] w-[200px] bg-white border border-[#c8c8c8] rounded shadow-xl p-2">
+                                        <textarea
+                                            autoFocus
+                                            rows={4}
+                                            maxLength={1000}
+                                            value={formData.note}
+                                            onChange={(e) => setFormData(prev => ({ ...prev, note: e.target.value.slice(0, 1000) }))}
+                                            placeholder={t('flowEditor.notePlaceholder', { defaultValue: '输入备注，最多 1000 字' })}
+                                            className="w-full resize-none rounded border border-[#d0d0d0] px-1.5 py-1 text-[11px] text-[#333] focus:outline-none focus:border-[#4a90d9]"
+                                        />
+                                        <div className="mt-1 flex items-center justify-between text-[10px] text-[#999]">
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => setFormData(prev => ({ ...prev, note: '' }))}
+                                                className="hover:text-[#4a90d9]"
+                                            >清空</button>
+                                            <span>{String(formData.note || '').length}/1000</span>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0">

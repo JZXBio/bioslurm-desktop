@@ -95,6 +95,11 @@ const CardItem = memo(function CardItem({ row, isActive, isNew, isRecent, isQuic
             <div className="flex items-start min-w-0">
                 <CardPathTitle hierarchy={row.hierarchy} fullTitle={fullTitle} isActive={isActive} />
             </div>
+            {row.note && (
+                <div className="mt-0.5 truncate text-[9px] leading-none text-[#999]" title={row.note}>
+                    {row.note}
+                </div>
+            )}
             <div className="flex items-center justify-between mt-auto pt-1 gap-1">
                 <span
                     className="text-[10px] text-gray-400 truncate flex-1 min-w-0 font-mono"

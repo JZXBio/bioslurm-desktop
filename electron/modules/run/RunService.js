@@ -982,7 +982,7 @@ async function launchSlurmRun({ id, record, config, plan }) {
             mode: 'slurm',
             remote_root: root,
             controller_instance: 'orchestrator',
-            controller_version: '1.72.0',
+            controller_version: '1.84.0',
             last_heartbeat_at: Date.now(),
         });
         reportRunStage(record?.id || '', id, '启动 Orchestrator', 'Slurm 模式');
@@ -1001,7 +1001,7 @@ async function launchSlurmRun({ id, record, config, plan }) {
             mode: 'slurm',
             remote_root: root,
             controller_instance: 'orchestrator',
-            controller_version: '1.72.0',
+            controller_version: '1.84.0',
             started_at: Date.now(),
             last_heartbeat_at: Date.now(),
         });
@@ -1806,7 +1806,7 @@ export async function startRun(recordOrId) {
         const root = await ensureRemoteDir(config.intermediate_dir);
         await updateRunSession(id, {
             controller_instance: 'orchestrator',
-            controller_version: '1.72.0',
+            controller_version: '1.84.0',
             remote_root: root,
         });
         reportRunStage(sourceRunId, id, '启动 Orchestrator');
@@ -1825,7 +1825,7 @@ export async function startRun(recordOrId) {
             remote_root: root,
             controller_pid: null,
             controller_instance: 'orchestrator',
-            controller_version: '1.72.0',
+            controller_version: '1.84.0',
             started_at: now,
             last_heartbeat_at: now,
         });
@@ -2060,7 +2060,7 @@ export async function restartRunController(id, options = {}) {
             remote_root: root,
             controller_pid: null,
             controller_instance: 'orchestrator',
-            controller_version: '1.72.0',
+            controller_version: '1.84.0',
             config_json: config,
             last_heartbeat_at: Date.now(),
             error: '',
