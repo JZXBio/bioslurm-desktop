@@ -1,6 +1,6 @@
 // src/components/MiddlePanel/DesktopWindow.jsx
 
-import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle, useCallback } from 'react';
+import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
 const MIN_WIDTH = 580;
@@ -242,7 +242,7 @@ const DesktopWindow = forwardRef(({
         },
     }));
 
-    const toggleMaximize = () => {
+    const toggleMaximize = useCallback(() => {
         const currentMaximized = isMaximizedRef.current;
 
         if (currentMaximized) {
@@ -266,7 +266,7 @@ const DesktopWindow = forwardRef(({
 
             setIsMaximized(true);
         }
-    };
+    }, []);
 
     const performSnap = useCallback((target) => {
         const parent = containerRef.current?.parentElement;
@@ -502,7 +502,7 @@ const DesktopWindow = forwardRef(({
         setDragStart(start);
         dragStartRef.current = start;
 
-        if (onFocus) onFocus();
+        if (!isActive && onFocus) onFocus();
     };
 
     const isInteractiveElement = (target) => {
@@ -674,14 +674,14 @@ const DesktopWindow = forwardRef(({
         cleaningRef.current = false;
     }, []);
 
-    const handleMouseDown = (e) => {
+    const handleMouseDown = useCallback((e) => {
         if (e.button !== 0) return;
 
         if (isInteractiveElement(e.target)) {
             return;
         }
 
-        if (onFocus) onFocus();
+        if (!isActive && onFocus) onFocus();
 
         if (isMaximizedRef.current) {
             mouseDownXRef.current = e.clientX;
@@ -712,9 +712,9 @@ const DesktopWindow = forwardRef(({
             snapTargetRef.current = SNAP_TARGET.NONE;
             setSnapPreview(null);
         }
-    };
+    }, [onFocus, isActive]);
 
-    const handleDoubleClick = (e) => {
+    const handleDoubleClick = useCallback((e) => {
         if (isContentArea(e.target)) {
             return;
         }
@@ -722,7 +722,11 @@ const DesktopWindow = forwardRef(({
             return;
         }
         toggleMaximize();
-    };
+    }, [toggleMaximize]);
+
+    const handleWindowClick = useCallback(() => {
+        if (!isActive && onFocus) onFocus();
+    }, [isActive, onFocus]);
 
     useEffect(() => {
         const handleGlobalMouseUp = (e) => {
@@ -837,7 +841,10 @@ const DesktopWindow = forwardRef(({
                 }
 
                 if (!isMaximizedRef.current && !isSnappingRef.current) {
-                    const target = detectSnapTarget(e.clientX, e.clientY, parentRect);
+                    const nearEdge = (e.clientX - parentRect.left) < 36
+                        || (parentRect.right - e.clientX) < 36
+                        || (e.clientY - parentRect.top) < 36;
+                    const target = nearEdge ? detectSnapTarget(e.clientX, e.clientY, parentRect) : SNAP_TARGET.NONE;
 
                     if (target !== snapTargetRef.current) {
                         setSnapTarget(target);
@@ -992,7 +999,7 @@ const DesktopWindow = forwardRef(({
         ));
     };
 
-    const childrenWithProps = React.Children.map(children, (child) => {
+    const childrenWithProps = useMemo(() => React.Children.map(children, (child) => {
         if (React.isValidElement(child)) {
             return React.cloneElement(child, {
                 onWindowDragStart: handleMouseDown,
@@ -1000,19 +1007,15 @@ const DesktopWindow = forwardRef(({
                 onWindowClose: onClose,
                 onWindowMaximize: toggleMaximize,
                 isWindowActive: isActive,
-                isWindowMaximized: isMaximizedRef.current,
+                isWindowMaximized: isMaximized,
                 onWindowDoubleClick: handleDoubleClick,
-                onWindowClick: () => {
-                    if (!isActive && onFocus) {
-                        onFocus();
-                    }
-                },
+                onWindowClick: handleWindowClick,
                 windowId: id,
                 className: 'window-content',
             });
         }
         return child;
-    });
+    }), [children, isActive, isMaximized, handleMouseDown, toggleMaximize, handleDoubleClick, handleWindowClick, onMinimize, onClose, id]);
 
     // ============================================================
     // 🔥 最大化样式
@@ -1084,6 +1087,7 @@ const DesktopWindow = forwardRef(({
             ref={containerRef}
             data-desktop-window="true"
             data-maximized={isMaximized ? 'true' : 'false'}
+            data-dragging={isDragging ? 'true' : 'false'}
             style={{
                 ...windowStyle,
                 display: isMinimized ? 'none' : windowStyle.display,

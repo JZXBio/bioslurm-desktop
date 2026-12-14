@@ -39,11 +39,28 @@ export async function listSoftwareRuns(userUuid = '') {
         'SELECT * FROM software_run WHERE user_uuid = ? ORDER BY created_at DESC',
         [userUuid]
     );
-    return rows.map(rowToRecord);
+    return rows
+        .map(rowToRecord)
+        .filter((record) => record?.config?.hidden !== true);
 }
 
 export async function getSoftwareRun(id) {
     return rowToRecord(await get('SELECT * FROM software_run WHERE id = ?', [id]));
+}
+
+export async function listHiddenSoftwareRuns(userUuid = '') {
+    const rows = await all(
+        'SELECT * FROM software_run WHERE user_uuid = ? ORDER BY created_at DESC',
+        [userUuid]
+    );
+    return rows
+        .map(rowToRecord)
+        .filter((record) => record?.config?.hidden === true);
+}
+
+export async function listAllSoftwareRuns() {
+    const rows = await all('SELECT * FROM software_run ORDER BY created_at DESC');
+    return rows.map(rowToRecord);
 }
 
 export async function saveSoftwareRun(data = {}) {

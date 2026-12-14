@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { appendLine, readJson, writeJsonAtomic } = require('./fsx');
 const { runCommand, writeTaskScript } = require('./exec');
+const { runMetaFile, taskDataDir, taskMetaFile } = require('./layout');
 const { saveState } = require('./state');
 
 function readControl(file) {
@@ -64,7 +65,7 @@ function cancelSampleTasks(ctx, sampleKey) {
     sampleState.status = 'canceled';
     sampleState.finishedAt = Date.now();
     saveState(ctx.stateFile, ctx.state);
-    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `cancel sample ${sampleKey}`);
+    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `cancel sample ${sampleKey}`);
     if (ctx.slurmManager) void ctx.slurmManager.cancelSample(sampleKey).catch(() => {});
 }
 
@@ -109,8 +110,8 @@ function writeTaskStepFiles(ctx, sample, task, taskState) {
             error: taskState.error || null,
             updatedAt: now,
         };
-        writeJsonAtomic(path.join(paths.dir, 'step.json'), step);
-        writeJsonAtomic(path.join(paths.dir, 'inputs.json'), {
+        writeJsonAtomic(paths.meta('step.json'), step);
+        writeJsonAtomic(paths.meta('inputs.json'), {
             version: 1,
             sampleKey: sample.sampleKey,
             taskKey: task.taskKey,
@@ -119,7 +120,7 @@ function writeTaskStepFiles(ctx, sample, task, taskState) {
             links: task.links || [],
         });
         if (taskState.decision) {
-            writeJsonAtomic(path.join(paths.dir, 'decision.json'), taskState.decision);
+            writeJsonAtomic(paths.meta('decision.json'), taskState.decision);
         }
     } catch { /* metadata is best-effort */ }
 }
@@ -289,7 +290,7 @@ async function invalidateChangedSteps(ctx) {
             const taskDir = path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', task.dirName);
             try { fs.rmSync(taskDir, { recursive: true, force: true }); } catch { /* ignore */ }
             sampleChanged = true;
-            appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `step invalidated: ${sample.sampleKey}/${task.taskKey}`);
+            appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `step invalidated: ${sample.sampleKey}/${task.taskKey}`);
         }
         if (sampleChanged) {
             sampleState.status = 'pending';
@@ -351,21 +352,21 @@ function writeFlowStepFiles(ctx, sample, task, taskState, sampleState) {
             error: taskState.error || null,
             updatedAt: Date.now(),
         };
-        writeJsonAtomic(path.join(paths.dir, 'step.json'), step);
-        writeJsonAtomic(path.join(paths.dir, 'inputs.json'), {
+        writeJsonAtomic(paths.meta('step.json'), step);
+        writeJsonAtomic(paths.meta('inputs.json'), {
             version: 1,
             sampleKey: sample.sampleKey,
             taskKey: task.taskKey,
             sampleInputs: sample.inputs || {},
         });
-        writeJsonAtomic(path.join(paths.dir, 'outputs.json'), taskState.outputs || {});
-        writeJsonAtomic(path.join(paths.dir, 'status.json'), taskState);
-        writeJsonAtomic(path.join(paths.dir, 'children.json'), {
+        writeJsonAtomic(paths.meta('outputs.json'), taskState.outputs || {});
+        writeJsonAtomic(paths.meta('status.json'), taskState);
+        writeJsonAtomic(paths.meta('children.json'), {
             taskKey: task.taskKey,
             status: taskState.status || 'pending',
             children,
         });
-        writeJsonAtomic(path.join(paths.dir, 'flow.json'), {
+        writeJsonAtomic(paths.meta('flow.json'), {
             nodeId: task.nodeId || '',
             flowName: task.flowName || '',
             logicalPath: task.logicalPath || '',
@@ -415,8 +416,8 @@ function updateFlowTasks(ctx, sample, sampleState) {
         for (const child of children) {
             if (child.outputs && typeof child.outputs === 'object') Object.assign(taskState.outputs, child.outputs);
         }
-        const flowStepPath = taskPaths(ctx.runRoot, sample, task).dir;
-        if (previous !== current || !fs.existsSync(path.join(flowStepPath, 'step.json'))) {
+        const flowStepPath = taskPaths(ctx.runRoot, sample, task).taskDir;
+        if (previous !== current || !fs.existsSync(taskMetaFile(flowStepPath, 'step.json'))) {
             writeFlowStepFiles(ctx, sample, task, taskState, sampleState);
         }
         return taskState;
@@ -439,7 +440,7 @@ function reconcileTaskDirectories(ctx) {
             if (['completed', 'skipped'].includes(taskState.status)) {
                 const dir = taskPaths(ctx.runRoot, sample, task).dir;
                 if (!fs.existsSync(dir)) {
-                    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `reconcile: missing step dir kept completed ${sample.sampleKey}/${task.taskKey}`);
+                    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `reconcile: missing step dir kept completed ${sample.sampleKey}/${task.taskKey}`);
                 }
             } else if (['running', 'starting'].includes(taskState.status)) {
                 taskState.status = 'pending';
@@ -486,20 +487,99 @@ function cleanupOrphanTaskProcesses(ctx) {
                 killed += 1;
             } catch { /* process may disappear */ }
         }
-        if (killed > 0) appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `reconcile: terminated ${killed} orphan task process(es)`);
+        if (killed > 0) appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `reconcile: terminated ${killed} orphan task process(es)`);
     }
 }
 
 
+async function executeCleanupTask(ctx, sample, task, taskState) {
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    const rootPrefix = `${ctx.runRoot}${path.sep}`;
+    const removed = [];
+    const targets = [];
+    const placeholderCache = new Map();
+    try {
+        fs.mkdirSync(paths.taskDir, { recursive: true });
+        let sourceTask = null;
+        for (const item of task.cleanupOutputs || []) {
+            let raw = String(item?.path || '');
+            if (!raw) continue;
+            sourceTask = (sample.tasks || []).find((entry) => entry.taskKey === item.taskKey) || sourceTask;
+            let placeholders = {};
+            if (sourceTask) {
+                if (!placeholderCache.has(sourceTask.taskKey)) {
+                    try {
+                        placeholderCache.set(sourceTask.taskKey, JSON.parse(fs.readFileSync(taskPaths(ctx.runRoot, sample, sourceTask).placeholders, 'utf8')));
+                    } catch { placeholderCache.set(sourceTask.taskKey, {}); }
+                }
+                placeholders = placeholderCache.get(sourceTask.taskKey);
+            }
+            for (const [name, value] of Object.entries(sourceTask?.placeholders || {})) {
+                const actual = placeholders?.[name];
+                if (actual === undefined) continue;
+                const actualText = String(actual ?? '');
+                const replacement = actualText.replace(/\\/g, '/').split('/').filter(Boolean).pop() || actualText;
+                raw = raw.split(`[${name}]`).join(replacement);
+                if (value) raw = raw.split(String(value)).join(replacement);
+            }
+            const target = path.isAbsolute(raw) ? raw : path.join(ctx.runRoot, raw);
+            const sourceDataDir = sourceTask ? taskPaths(ctx.runRoot, sample, sourceTask).dir : '';
+            const exactExists = target.startsWith(rootPrefix) && !target.includes(`${path.sep}.run${path.sep}`) && fs.existsSync(target);
+            if (exactExists) {
+                targets.push(target);
+                try { fs.rmSync(target, { force: true }); removed.push(target); } catch { /* cleanup is best-effort */ }
+                continue;
+            }
+            // Placeholder values can be absolute paths while the output file name only
+            // uses the basename. Fall back to matching the unresolved output pattern
+            // (for example *.sam) inside the source task data directory.
+            const patternName = raw.replace(/\\/g, '/').split('/').filter(Boolean).pop() || '';
+            const wildcard = patternName.replace(/\[[^\]]+\]/g, '*');
+            if (sourceDataDir && fs.existsSync(sourceDataDir) && wildcard.includes('*')) {
+                const matcher = wildcardRegExp(wildcard);
+                const matches = fs.readdirSync(sourceDataDir).filter((name) => matcher.test(name));
+                for (const name of matches) {
+                    const matched = path.join(sourceDataDir, name);
+                    targets.push(matched);
+                    try { fs.rmSync(matched, { force: true }); removed.push(matched); } catch { /* ignore */ }
+                }
+            }
+        }
+        taskState.status = 'completed';
+        taskState.startedAt = Date.now();
+        taskState.finishedAt = taskState.startedAt;
+        taskState.exitCode = 0;
+        taskState.error = null;
+        taskState.outputs = { files: targets };
+        writeJsonAtomic(paths.meta('cleanup.json'), { files: targets, removed });
+        writeJsonAtomic(paths.status, taskState);
+        writeTaskStepFiles(ctx, sample, task, taskState);
+        saveState(ctx.stateFile, ctx.state);
+        appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `flow cleanup ${sample.sampleKey}/${task.taskKey}: removed ${removed.length} output file(s)`);
+        return 'completed';
+    } catch (error) {
+        taskState.status = 'failed';
+        taskState.finishedAt = Date.now();
+        taskState.error = error.message || 'cleanup failed';
+        writeJsonAtomic(paths.status, taskState);
+        writeTaskStepFiles(ctx, sample, task, taskState);
+        saveState(ctx.stateFile, ctx.state);
+        return 'failed';
+    }
+}
+
 function taskPaths(runRoot, sample, task) {
-    const dir = path.join(runRoot, 'samples', sample.dirName, 'tasks', task.dirName);
+    const taskDir = path.join(runRoot, 'samples', sample.dirName, 'tasks', task.dirName);
+    const dir = taskDataDir(taskDir);
     return {
+        taskDir,
         dir,
-        cmd: path.join(dir, 'cmd.sh'),
-        stdout: path.join(dir, 'stdout.log'),
-        stderr: path.join(dir, 'stderr.log'),
-        status: path.join(dir, 'status.json'),
-        placeholders: path.join(dir, 'placeholders.json'),
+        meta: (name) => taskMetaFile(taskDir, name),
+        cmd: taskMetaFile(taskDir, 'cmd.sh'),
+        stdout: taskMetaFile(taskDir, 'stdout.log'),
+        stderr: taskMetaFile(taskDir, 'stderr.log'),
+        status: taskMetaFile(taskDir, 'status.json'),
+        placeholders: taskMetaFile(taskDir, 'placeholders.json'),
     };
 }
 
@@ -542,8 +622,32 @@ function linkSourcePath(ctx, sample, task, taskByNodeId, link) {
         sample.dirName,
         'tasks',
         sourceTask.dirName,
+        'data',
         link.sourceName || link.name
     );
+}
+
+function linkUpstreamTaskFiles(ctx, sample, task) {
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    const skip = new Set([
+        'cmd.sh', 'stdout.log', 'stderr.log', 'status.json', 'step.json',
+        'inputs.json', 'outputs.json', 'placeholders.json', 'decision.json',
+        'logs.json', 'children.json', 'flow.json', 'inputs.lock.json',
+    ]);
+    for (const depKey of task.dependsOn || []) {
+        const dep = (sample.tasks || []).find((item) => item.taskKey === depKey);
+        if (!dep) continue;
+        const depDir = taskPaths(ctx.runRoot, sample, dep).dir;
+        if (!fs.existsSync(depDir)) continue;
+        let entries = [];
+        try { entries = fs.readdirSync(depDir, { withFileTypes: true }); } catch { continue; }
+        for (const entry of entries) {
+            if (!entry.isFile() || skip.has(entry.name)) continue;
+            const target = path.join(depDir, entry.name);
+            try { ensureSymlink(path.join(paths.dir, entry.name), target); } catch { /* ignore */ }
+        }
+    }
 }
 
 function prepareTaskFiles(ctx, sample, task, taskByNodeId) {
@@ -582,17 +686,20 @@ function prepareTaskFiles(ctx, sample, task, taskByNodeId) {
     return paths;
 }
 
-function readBranchValue(ctx, sample, task) {
+function readBranchValue(ctx, sample, task, branchOverride = null) {
     const source = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
     const config = task.branchConfig || {};
-    const branch = Array.isArray(config.branches) ? config.branches[0] : null;
+    const branch = branchOverride || (Array.isArray(config.branches) ? config.branches[0] : null);
     const extraction = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
     const sourceKey = String(branch?.sourceKey || config.sourceKey || 'stdout');
-    const sourceDir = source ? path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', source.dirName) : '';
+    const sourceTaskDir = source
+        ? path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', source.dirName)
+        : '';
+    const sourceDir = source ? taskPaths(ctx.runRoot, sample, source).dir : '';
     let text = '';
     if (sourceKey === 'stdout' || sourceKey === 'stderr') {
         const fileName = sourceKey === 'stderr' ? 'stderr.log' : 'stdout.log';
-        const file = sourceDir ? path.join(sourceDir, fileName) : '';
+        const file = sourceTaskDir ? path.join(sourceTaskDir, fileName) : '';
         text = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
     } else if (sourceKey === 'directory' && sourceDir && fs.existsSync(sourceDir)) {
         text = fs.readdirSync(sourceDir).join('\n');
@@ -625,11 +732,67 @@ function readBranchValue(ctx, sample, task) {
     return String(text).trim();
 }
 
-function branchJudgment(value, judgment, directoryCount) {
+function listDirectoryNames(dir) {
+    try {
+        return fs.readdirSync(dir).sort();
+    } catch {
+        return [];
+    }
+}
+
+function wildcardRegExp(pattern) {
+    const source = String(pattern || '*').replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+    return new RegExp(`^${source}$`, 'i');
+}
+
+function directorySelection(sourceDir, extraction) {
+    const method = String(extraction?.method || '');
+    const base = String(sourceDir || '');
+    if (!base) return { dir: '', names: [], value: '', count: 0, patternResults: [] };
+    if (method === 'root_dir') {
+        const names = listDirectoryNames(base);
+        return { dir: base, names, value: base, count: names.length, patternResults: [] };
+    }
+    if (method === 'sub_dir') {
+        const subPath = String(extraction?.subPath || '').trim();
+        const dir = subPath ? path.join(base, subPath) : base;
+        const names = listDirectoryNames(dir);
+        return { dir, names, value: dir, count: names.length, patternResults: [] };
+    }
+    if (method === 'specific_file') {
+        const patterns = Array.isArray(extraction?.filePatterns) && extraction.filePatterns.length > 0
+            ? extraction.filePatterns.map((item) => String(item || '').trim()).filter(Boolean)
+            : [String(extraction?.filePattern || '*').trim() || '*'];
+        const allNames = listDirectoryNames(base);
+        const patternResults = patterns.map((pattern) => ({
+            pattern,
+            matches: allNames.filter((name) => wildcardRegExp(pattern).test(name)),
+        }));
+        const names = [...new Set(patternResults.flatMap((result) => result.matches))];
+        return { dir: base, names, value: names.join('\n'), count: names.length, patternResults };
+    }
+    const names = listDirectoryNames(base);
+    return { dir: base, names, value: names.join('\n'), count: names.length, patternResults: [] };
+}
+
+function branchJudgment(value, judgment, directoryCount, isDirectory = false, directoryInfo = null) {
     const mode = String(judgment?.mode || '');
     if (mode === 'exists') return value !== '';
     if (mode === 'empty') return value === '';
     if (mode === 'mismatch') return value === '';
+    if (mode === 'other') return true;
+    if (mode === 'empty_dir') return isDirectory && directoryCount === 0;
+    if (mode === 'not_empty_dir') return isDirectory && directoryCount > 0;
+    if (mode === 'all_exist') {
+        const results = Array.isArray(directoryInfo?.patternResults) ? directoryInfo.patternResults : [];
+        return isDirectory && results.length > 0 && results.every((result) => result.matches.length > 0);
+    }
+    if (mode === 'not_all_exist') {
+        const results = Array.isArray(directoryInfo?.patternResults) ? directoryInfo.patternResults : [];
+        return isDirectory && results.length > 0 && results.some((result) => result.matches.length === 0);
+    }
+    if (mode === 'count0') return directoryCount === 0;
+    if (mode === 'count1') return directoryCount === 1;
     if (mode === 'contains' || mode === 'notContains') {
         const needle = String(judgment?.value || judgment?.expr || '');
         const caseSensitive = judgment?.caseSensitive !== false;
@@ -637,12 +800,10 @@ function branchJudgment(value, judgment, directoryCount) {
         const target = caseSensitive ? needle : needle.toLowerCase();
         return mode === 'contains' ? source.includes(target) : !source.includes(target);
     }
-    if (mode === 'count0') return directoryCount === 0;
-    if (mode === 'count1') return directoryCount === 1;
     if (mode === 'formula') {
         const match = String(judgment?.expr || '').match(/^\s*<value>\s*(>=|<=|==|!=|>|<)\s*(.+?)\s*$/);
         if (!match) return false;
-        const leftNumber = Number(value);
+        const leftNumber = isDirectory ? directoryCount : Number(value);
         const rightNumber = Number(match[2]);
         if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) {
             if (match[1] === '>') return leftNumber > rightNumber;
@@ -659,13 +820,14 @@ function branchJudgment(value, judgment, directoryCount) {
     return false;
 }
 
-function extractorSourceText(ctx, sample, task, taskByNodeId) {
+function extractorSourceText(ctx, sample, task, taskByNodeId, branchOverride = null) {
     const config = task.extractorConfig || {};
     const sourceTask = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
     const sourceDir = sourceTask
         ? path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName)
         : '';
-    const sourceKey = String(config.sourceKey || 'stdout');
+    const branch = branchOverride || (Array.isArray(config.branches) ? config.branches[0] : null);
+    const sourceKey = String(branch?.sourceKey || config.sourceKey || 'stdout');
     const fileName = sourceKey === 'stderr' ? 'stderr.log' : 'stdout.log';
 
     if (sourceKey === 'stdout' || sourceKey === 'stderr') {
@@ -681,7 +843,6 @@ function extractorSourceText(ctx, sample, task, taskByNodeId) {
     if (!path.isAbsolute(target) && sourceDir) target = path.join(sourceDir, target);
     if (!fs.existsSync(target)) return '';
     let mode = String(task.fileMode || 'content');
-    const branch = Array.isArray(config.branches) ? config.branches[0] : null;
     if (branch?.fileMode) mode = String(branch.fileMode);
     if (mode === 'read') {
         try {
@@ -714,20 +875,29 @@ function extractorValue(text, extraction, nameMode = false) {
     return content.trim();
 }
 
-function extractorOutputs(task, text) {
+function extractorOutputs(task, text, sourceDir = '', textForBranch = null) {
     const config = task.extractorConfig || {};
     const branches = Array.isArray(config.branches) ? config.branches : [];
     const outputList = Array.isArray(task.outputList) ? task.outputList : [];
     const outputs = {};
     for (const branch of branches) {
-        const branchText = text;
+        const sourceKey = String(branch?.sourceKey || config.sourceKey || 'stdout');
+        const isDirectorySource = sourceKey === 'directory';
+        const branchText = typeof textForBranch === 'function' ? textForBranch(branch) : text;
         const extractions = Array.isArray(branch.extractions) ? branch.extractions : [];
         for (const extraction of extractions) {
             const nameMode = String(branch.fileMode || '') === 'content';
-            const parsed = extractorValue(branchText, extraction, nameMode);
+            const directoryInfo = isDirectorySource ? directorySelection(sourceDir, extraction) : null;
+            const parsed = isDirectorySource ? '' : extractorValue(branchText, extraction, nameMode);
             const judgments = Array.isArray(extraction.judgments) ? extraction.judgments : [];
             const matchingJudgments = judgments.filter((judgment) => String(judgment.mode || ''));
-            if (matchingJudgments.length > 0 && !matchingJudgments.some((judgment) => branchJudgment(parsed, judgment, 0))) {
+            if (matchingJudgments.length > 0 && !matchingJudgments.some((judgment) => branchJudgment(
+                directoryInfo ? directoryInfo.value : parsed,
+                judgment,
+                directoryInfo ? directoryInfo.count : 0,
+                !!directoryInfo,
+                directoryInfo
+            ))) {
                 continue;
             }
             for (const judgment of judgments) {
@@ -738,7 +908,7 @@ function extractorOutputs(task, text) {
                 const mode = String(judgment.content || 'parsed');
                 if (mode === 'empty') outputs[key] = '';
                 else if (mode === 'manual') outputs[key] = String(judgment.manualValue || '');
-                else outputs[key] = parsed;
+                else outputs[key] = isDirectorySource ? '' : parsed;
             }
         }
     }
@@ -753,7 +923,7 @@ function extractorOutputs(task, text) {
 
 function extractorOutputsFile(ctx, sample, task) {
     const paths = taskPaths(ctx.runRoot, sample, task);
-    return path.join(paths.dir, 'outputs.json');
+    return paths.meta('outputs.json');
 }
 
 function readExtractorOutputs(ctx, sample, taskKey) {
@@ -829,6 +999,19 @@ function splitDynamicValue(template, rawValue, refs) {
             ...choices.filter((choice) => choice === ''),
         ];
         let matched = null;
+        if (choices.length === 0) {
+            const token = tokens.find((item) => item[1] === name);
+            const literalSuffix = token ? text.slice(token.index + token[0].length).split(/\[/)[0] : '';
+            let base = value;
+            if (literalSuffix && base.endsWith(literalSuffix)) base = base.slice(0, -literalSuffix.length);
+            const dot = base.lastIndexOf('.');
+            const derived = dot >= 0 ? base.slice(dot) : '';
+            if (derived) {
+                const trial = new Map(locked);
+                trial.set(name, derived);
+                if (new RegExp(buildPattern(trial).pattern).test(value)) matched = derived;
+            }
+        }
         for (const choice of ordered) {
             const trial = new Map(locked);
             trial.set(name, choice);
@@ -860,8 +1043,45 @@ function applyDynamicInputs(ctx, sample, task, taskByNodeId) {
     let command = String(task.command || '');
     const splitCache = new Map();
     for (const [name, ref] of Object.entries(task.dynamicValues || {})) {
+        let value = '';
+        if (ref.commandTaskKey) {
+            const sourceTask = (sample.tasks || []).find((item) => item.taskKey === ref.commandTaskKey);
+            const sourceDir = sourceTask ? taskPaths(ctx.runRoot, sample, sourceTask).dir : '';
+            const template = String(ref.inputTemplate || '');
+            const group = Object.fromEntries(Object.entries(task.dynamicValues || {})
+                .filter(([, item]) => item.commandTaskKey === ref.commandTaskKey
+                    && item.inputTemplate === template));
+            let chosen = '';
+            let resolved = '';
+            if (sourceDir && fs.existsSync(sourceDir)) {
+                const candidates = fs.readdirSync(sourceDir, { withFileTypes: true })
+                    .filter((entry) => entry.isFile())
+                    .map((entry) => entry.name)
+                    .sort();
+                for (const fileName of candidates) {
+                    const split = splitDynamicValue(template, fileName, group);
+                    if (split && split[name] !== undefined && split[name] !== '') {
+                        chosen = path.join(sourceDir, fileName);
+                        resolved = split[name];
+                        break;
+                    }
+                }
+            }
+            if (chosen) {
+                const taskDir = taskPaths(ctx.runRoot, sample, task).dir;
+                fs.mkdirSync(taskDir, { recursive: true });
+                try { ensureSymlink(path.join(taskDir, path.basename(chosen)), chosen); } catch { /* ignore */ }
+                value = resolved;
+            } else {
+                value = '';
+            }
+            if (ref.token) command = command.split(String(ref.token)).join(String(value));
+            command = command.split(`[${name}]`).join(String(value));
+            if (value) task.placeholders = { ...(task.placeholders || {}), [name]: String(value) };
+            continue;
+        }
         const outputs = outputsOf(ref.extractorTaskKey);
-        let value = outputs[ref.outputKey] !== undefined ? outputs[ref.outputKey] : (outputs[name] ?? '');
+        value = outputs[ref.outputKey] !== undefined ? outputs[ref.outputKey] : (outputs[name] ?? '');
         if (ref.inputTemplate) {
             const cacheKey = `${ref.extractorTaskKey}|${ref.outputKey}|${ref.inputTemplate}`;
             if (!splitCache.has(cacheKey)) {
@@ -875,7 +1095,20 @@ function applyDynamicInputs(ctx, sample, task, taskByNodeId) {
             if (split && Object.prototype.hasOwnProperty.call(split, name)) {
                 value = split[name];
             }
+            // The source value may be a complete path while the target template
+            // appends a literal suffix again (for example .sam -> [p_1].sam).
+            // Strip the template suffix so the placeholder is a prefix, not a
+            // second copy of the extension.
+            const templateText = String(ref.inputTemplate);
+            const tokenIndex = templateText.indexOf(`[${name}]`);
+            if (tokenIndex >= 0) {
+                const suffix = templateText.slice(tokenIndex + name.length + 2);
+                if (suffix && !suffix.includes('[') && String(value).endsWith(suffix)) {
+                    value = String(value).slice(0, -suffix.length);
+                }
+            }
         }
+        if (path.isAbsolute(String(value))) value = path.basename(String(value));
         if (ref.token) command = command.split(String(ref.token)).join(String(value));
         command = command.split(`[${name}]`).join(String(value));
         if (value !== '' && value !== undefined && value !== null) {
@@ -900,18 +1133,267 @@ function applyDynamicInputs(ctx, sample, task, taskByNodeId) {
             const sourceTask = (sample.tasks || []).find((item) => item.taskKey === ref.extractorTaskKey);
             if (sourceTask) target = path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName, target);
         }
+        if (!fs.existsSync(target)) {
+            const sourceTask = (sample.tasks || []).find((item) => item.taskKey === ref.extractorTaskKey);
+            const sourceDir = sourceTask ? taskPaths(ctx.runRoot, sample, sourceTask).dir : '';
+            const found = findLatestFileBySuffix(sourceDir, path.basename(target))
+                || findFileInTaskChain(ctx, sample, sourceTask, path.basename(target));
+            if (found) target = found;
+        }
         if (!fs.existsSync(target)) continue;
         try { ensureSymlink(path.join(paths.dir, path.basename(target)), target); } catch { /* ignore */ }
     }
 }
 
-async function executeExtractorTask(ctx, sample, task, taskState, taskByNodeId) {
-    const text = extractorSourceText(ctx, sample, task, taskByNodeId);
-    const outputs = extractorOutputs(task, text);
+function extractorPathMatcher(pattern) {
+    const source = String(pattern || '*').trim() || '*';
+    return new RegExp(`^${escapeRegExp(source).replace(/\\\*/g, '.*').replace(/\\\?/g, '.')}$`, 'i');
+}
+
+function findMatchingPaths(dir, matcher, wantDirectory = false, depth = 0) {    if (!dir || !fs.existsSync(dir) || depth > 2) return [];
+    let result = [];
+    try {
+        const entries = fs.readdirSync(dir, { withFileTypes: true });
+        for (const entry of entries) {
+            if (String(entry.name || '').startsWith('.')) continue;
+            const full = path.join(dir, entry.name);
+            if (wantDirectory ? entry.isDirectory() : entry.isFile()) {
+                if (matcher.test(entry.name)) result.push(full);
+                continue;
+            }
+            if (entry.isDirectory() && depth < 2) {
+                result = result.concat(findMatchingPaths(full, matcher, wantDirectory, depth + 1));
+            }
+        }
+    } catch {
+        return [];
+    }
+    return result.sort((a, b) => a.localeCompare(b));
+}
+
+function findLatestFileBySuffix(dir, suffix, depth = 0) {    if (!dir || !suffix || !fs.existsSync(dir) || depth > 4) return '';
+    let best = null;
+    try {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (String(entry.name || '').startsWith('.')) continue;
+            const full = path.join(dir, entry.name);
+            if (entry.isFile() && entry.name.endsWith(suffix)) {
+                const stat = fs.statSync(full);
+                if (!best || stat.mtimeMs > best.mtimeMs) best = { path: full, mtimeMs: stat.mtimeMs };
+            } else if (entry.isDirectory() && depth < 4) {
+                const found = findLatestFileBySuffix(full, suffix, depth + 1);
+                if (found) {
+                    const stat = fs.statSync(found);
+                    if (!best || stat.mtimeMs > best.mtimeMs) best = { path: found, mtimeMs: stat.mtimeMs };
+                }
+            }
+        }
+    } catch {
+        return '';
+    }
+    return best?.path || '';
+}
+
+function findFileInTaskChain(ctx, sample, task, fileName, seen = new Set()) {
+    if (!ctx || !sample || !task || !fileName || seen.has(task.taskKey)) return '';
+    seen.add(task.taskKey);
+    const dir = taskPaths(ctx.runRoot, sample, task).dir;
+    const direct = path.join(dir, fileName);
+    if (fs.existsSync(direct)) return direct;
+    for (const depKey of task.dependsOn || []) {
+        const dep = (sample.tasks || []).find((item) => item.taskKey === depKey);
+        const found = findFileInTaskChain(ctx, sample, dep, fileName, seen);
+        if (found) return found;
+    }
+    return '';
+}
+
+function applyTypedExtractorOutputs(task, outputs, sourceDir) {
+    const outputList = Array.isArray(task.outputList) ? task.outputList : [];
+    const patternByOutput = new Map();
+    const orderedPatterns = [];
+    for (const branch of task.extractorConfig?.branches || []) {
+        for (const extraction of branch.extractions || []) {
+            const patterns = Array.isArray(extraction.filePatterns)
+                ? extraction.filePatterns
+                : (extraction.filePattern ? [extraction.filePattern] : []);
+            const firstPattern = patterns[0] || '';
+            if (firstPattern) orderedPatterns.push(firstPattern);
+            for (const judgment of extraction.judgments || []) {
+                const key = String(judgment.outputParamId || '');
+                if (key && firstPattern && !patternByOutput.has(key)) {
+                    patternByOutput.set(key, firstPattern);
+                }
+            }
+        }
+    }
+    let filePatternIndex = 0;
+    for (const output of outputList) {
+        const shape = String(output.shape || '');
+        if (shape !== 'file' && shape !== 'dir') continue;
+        const key = String(output.slotId || output.name || '');
+        if (!key || !sourceDir || !fs.existsSync(sourceDir)) continue;
+        const pattern = output.extract?.pattern || patternByOutput.get(key) || orderedPatterns[filePatternIndex] || '*';
+        if (shape === 'file') filePatternIndex += 1;
+        const matcher = extractorPathMatcher(pattern);
+        const entries = findMatchingPaths(sourceDir, matcher, shape === 'dir');
+        outputs[key] = entries[0] || '';
+    }
+}
+
+async function executeFileExtractorTask(ctx, sample, task, taskState) {
+    const config = task.extractorConfig || {};
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    fs.mkdirSync(paths.dir, { recursive: true });
     const sourceTask = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
     const sourceDir = sourceTask
         ? path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName)
         : '';
+    let baseDir = sourceDir;
+    const sourceValue = String(task.sourceValue || '');
+    if (sourceValue && fs.existsSync(sourceValue) && fs.statSync(sourceValue).isDirectory()) {
+        baseDir = sourceValue;
+    }
+    const pattern = String(config.pattern || '*').trim() || '*';
+    const matcher = extractorPathMatcher(pattern);
+    const files = findMatchingPaths(baseDir, matcher, false);
+    const outputList = Array.isArray(task.outputList) ? task.outputList : [];
+    const limit = Math.min(outputList.length, Math.max(1, Number(config.limit) || outputList.length || 1));
+    const outputs = {};
+    outputList.forEach((output, index) => {
+        const key = String(output.slotId || output.name || '');
+        if (!key) return;
+        outputs[key] = index < limit && files[index] ? files[index] : '';
+    });
+    writeJsonAtomic(paths.meta('outputs.json'), outputs);
+    taskState.status = 'completed';
+    taskState.startedAt = Date.now();
+    taskState.finishedAt = Date.now();
+    taskState.error = null;
+    taskState.outputs = outputs;
+    taskState.branchValue = '';
+    taskState.decision = {
+        kind: 'file_extractor',
+        sourceDir: baseDir,
+        pattern,
+        limit,
+        files,
+        outputs: Object.fromEntries(
+            Object.entries(outputs).map(([key, value]) => [key, String(value || '')])
+        ),
+    };
+    writeJsonAtomic(paths.status, taskState);
+    saveState(ctx.stateFile, ctx.state);
+    writeTaskStepFiles(ctx, sample, task, taskState);
+    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `file extractor completed ${sample.sampleKey}/${task.taskKey} files=${files.length}`);
+    return 'completed';
+}
+
+async function executeOutputTask(ctx, sample, task, taskState) {
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    try {
+        const depStatuses = (task.dependsOn || []).map((key) => ctx.state.samples?.[sample.sampleKey]?.tasks?.[key]?.status);
+        const liveLinks = [];
+        let skippedLinks = 0;
+        for (const link of task.links || []) {
+            const rawTarget = String(link.target || '');
+            const target = path.isAbsolute(rawTarget) ? rawTarget : path.join(ctx.runRoot, rawTarget);
+            const targetDir = path.dirname(target);
+            const prefix = path.basename(target);
+            const prefixExists = fs.existsSync(targetDir)
+                && fs.readdirSync(targetDir).some((name) => name === prefix || name.startsWith(`${prefix}.`));
+            if (pathExists(target) || prefixExists) {
+                liveLinks.push(link);
+            } else if (depStatuses.includes('skipped')) {
+                skippedLinks += 1;
+            } else {
+                liveLinks.push(link);
+            }
+        }
+        if (liveLinks.length === 0 && skippedLinks > 0) {
+            fs.rmSync(paths.dir, { recursive: true, force: true });
+            fs.mkdirSync(paths.dir, { recursive: true });
+            taskState.status = 'skipped';
+            taskState.startedAt = Date.now();
+            taskState.finishedAt = taskState.startedAt;
+            taskState.exitCode = 0;
+            taskState.error = null;
+            taskState.outputs = {};
+            writeJsonAtomic(paths.status, taskState);
+            writeTaskStepFiles(ctx, sample, task, taskState);
+            saveState(ctx.stateFile, ctx.state);
+            appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task output skipped ${sample.sampleKey}/${task.taskKey}`);
+            return 'skipped';
+        }
+        fs.rmSync(paths.dir, { recursive: true, force: true });
+        fs.mkdirSync(paths.dir, { recursive: true });
+        prepareTaskFiles(ctx, sample, { ...task, links: liveLinks }, null);
+        const outputs = {};
+        for (const link of liveLinks) {
+            const rawTarget = String(link.target || '');
+            outputs[link.name] = rawTarget
+                ? (path.isAbsolute(rawTarget) ? rawTarget : path.join(ctx.runRoot, rawTarget))
+                : '';
+        }
+        taskState.status = 'completed';
+        taskState.startedAt = Date.now();
+        taskState.finishedAt = taskState.startedAt;
+        taskState.exitCode = 0;
+        taskState.error = null;
+        taskState.outputs = outputs;
+        writeJsonAtomic(paths.meta('outputs.json'), outputs);
+        writeJsonAtomic(paths.status, taskState);
+        writeTaskStepFiles(ctx, sample, task, taskState);
+        saveState(ctx.stateFile, ctx.state);
+        appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task output linked ${sample.sampleKey}/${task.taskKey} files=${Object.keys(outputs).length}`);
+        return 'completed';
+    } catch (error) {
+        taskState.status = 'failed';
+        taskState.startedAt = taskState.startedAt || Date.now();
+        taskState.finishedAt = Date.now();
+        taskState.error = error.message || 'output link failed';
+        writeJsonAtomic(paths.status, taskState);
+        writeTaskStepFiles(ctx, sample, task, taskState);
+        saveState(ctx.stateFile, ctx.state);
+        appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task output failed ${sample.sampleKey}/${task.taskKey}: ${taskState.error}`);
+        return 'failed';
+    }
+}
+
+async function executeExtractorTask(ctx, sample, task, taskState, taskByNodeId) {
+    const config = task.extractorConfig || {};
+    if (String(config.mode || '') === 'file') {
+        return executeFileExtractorTask(ctx, sample, task, taskState);
+    }
+    const text = extractorSourceText(ctx, sample, task, taskByNodeId);
+    const sourceTask = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
+    const sourceDir = sourceTask
+        ? path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName)
+        : '';
+    const outputs = extractorOutputs(task, text, sourceDir, (branch) => extractorSourceText(ctx, sample, task, taskByNodeId, branch));
+    applyTypedExtractorOutputs(task, outputs, sourceDir);
+    const typedOutputs = (task.outputList || []).filter((output) => ['file', 'dir'].includes(String(output.shape || '')));
+    const missingTyped = typedOutputs.filter((output) => !outputs[String(output.slotId || output.name || '')]);
+    if (typedOutputs.length > 0 && missingTyped.length === typedOutputs.length) {
+        const paths = taskPaths(ctx.runRoot, sample, task);
+        fs.mkdirSync(paths.dir, { recursive: true });
+        const patterns = [];
+        for (const branch of task.extractorConfig?.branches || []) {
+            for (const extraction of branch.extractions || []) {
+                patterns.push(...(extraction.filePatterns || [extraction.filePattern || '*']));
+            }
+        }
+        taskState.status = 'failed';
+        taskState.startedAt = Date.now();
+        taskState.finishedAt = Date.now();
+        taskState.error = `文件提取未匹配到文件：${[...new Set(patterns)].join(', ')}`;
+        writeJsonAtomic(paths.meta('outputs.json'), {});
+        writeJsonAtomic(paths.status, taskState);
+        saveState(ctx.stateFile, ctx.state);
+        writeTaskStepFiles(ctx, sample, task, taskState);
+        appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `extractor failed ${sample.sampleKey}/${task.taskKey}: ${taskState.error}`);
+        return 'failed';
+    }
     const paths = taskPaths(ctx.runRoot, sample, task);
     fs.mkdirSync(paths.dir, { recursive: true });
     const branch = Array.isArray(task.extractorConfig?.branches) ? task.extractorConfig.branches[0] : null;
@@ -928,7 +1410,7 @@ async function executeExtractorTask(ctx, sample, task, taskState, taskByNodeId) 
             }
         }
     }
-    writeJsonAtomic(path.join(paths.dir, 'outputs.json'), outputs);
+    writeJsonAtomic(paths.meta('outputs.json'), outputs);
     taskState.status = 'completed';
     taskState.startedAt = Date.now();
     taskState.finishedAt = Date.now();
@@ -947,20 +1429,52 @@ async function executeExtractorTask(ctx, sample, task, taskState, taskByNodeId) 
     writeJsonAtomic(paths.status, taskState);
     saveState(ctx.stateFile, ctx.state);
     writeTaskStepFiles(ctx, sample, task, taskState);
-    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `extractor completed ${sample.sampleKey}/${task.taskKey}`);
+    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `extractor completed ${sample.sampleKey}/${task.taskKey}`);
     return 'completed';
 }
 
 async function executeBranchTask(ctx, sample, task, taskState) {
-    const value = readBranchValue(ctx, sample, task);
     const config = task.branchConfig || {};
-    const branch = Array.isArray(config.branches) ? config.branches[0] : null;
-    const extraction = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
-    const judgments = Array.isArray(extraction?.judgments) ? extraction.judgments : [];
-    const directoryCount = String(branch?.sourceKey || '') === 'directory' ? value.split(/\r?\n/).filter(Boolean).length : 0;
-    let branchNo = 1;
-    const index = judgments.findIndex((judgment) => branchJudgment(value, judgment, directoryCount));
-    if (index >= 0) branchNo = index + 1;
+    const branches = Array.isArray(config.branches) ? config.branches : [];
+    const sourceTask = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
+    const sourceDir = sourceTask ? taskPaths(ctx.runRoot, sample, sourceTask).dir : '';
+    const rules = [];
+    for (const branch of branches) {
+        const extraction = Array.isArray(branch?.extractions) ? branch.extractions[0] : null;
+        const branchSourceKey = String(branch?.sourceKey || config.sourceKey || 'stdout');
+        const directoryInfo = branchSourceKey === 'directory'
+            ? directorySelection(sourceDir, extraction)
+            : null;
+        const branchValue = directoryInfo
+            ? directoryInfo.value
+            : readBranchValue(ctx, sample, task, branch);
+        const directoryCount = directoryInfo
+            ? directoryInfo.count
+            : (branchSourceKey === 'directory' ? String(branchValue).split(/\r?\n/).filter(Boolean).length : 0);
+        const judgments = Array.isArray(extraction?.judgments) ? extraction.judgments : [];
+        for (const judgment of judgments) {
+            rules.push({
+                branch,
+                extraction,
+                judgment,
+                value: branchValue,
+                directoryCount,
+                isDirectory: !!directoryInfo,
+                directoryInfo,
+                sourceKey: branchSourceKey,
+            });
+        }
+    }
+    let matchedRule = null;
+    for (const rule of rules) {
+        if (branchJudgment(rule.value, rule.judgment, rule.directoryCount, rule.isDirectory, rule.directoryInfo)) {
+            matchedRule = rule;
+            break;
+        }
+    }
+    const selectedRule = matchedRule || rules[0] || null;
+    const value = selectedRule ? selectedRule.value : '';
+    const branchNo = matchedRule ? rules.indexOf(matchedRule) + 1 : 1;
     const paths = taskPaths(ctx.runRoot, sample, task);
     fs.mkdirSync(paths.dir, { recursive: true });
     const outputs = {};
@@ -972,28 +1486,26 @@ async function executeBranchTask(ctx, sample, task, taskState) {
         }
         let target = outputValue;
         if (!path.isAbsolute(target) && task.sourceTaskKey) {
-            const sourceTask = (sample.tasks || []).find((item) => item.taskKey === task.sourceTaskKey);
-            if (sourceTask) {
-                const sourceDir = path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName);
+            if (sourceDir) {
                 const candidate = path.join(sourceDir, target);
                 if (fs.existsSync(candidate)) target = candidate;
             }
         }
         outputs[key] = target;
     }
-    writeJsonAtomic(path.join(paths.dir, 'outputs.json'), outputs);
+    writeJsonAtomic(paths.meta('outputs.json'), outputs);
     taskState.status = 'completed';
     taskState.branchNo = branchNo;
     taskState.branchValue = value;
     taskState.outputs = outputs;
-    const matchedJudgment = index >= 0 ? judgments[index] : null;
+    const matchedJudgment = matchedRule?.judgment || null;
     taskState.decision = {
         kind: 'branch',
-        sourceKey: String(branch?.sourceKey || config.sourceKey || ''),
+        sourceKey: String(selectedRule?.sourceKey || config.sourceKey || ''),
         value: String(value || '').slice(0, 2000),
         branchNo,
-        matched: index >= 0,
-        totalJudgments: judgments.length,
+        matched: !!matchedRule,
+        totalJudgments: rules.length,
         judgment: matchedJudgment ? {
             mode: String(matchedJudgment.mode || ''),
             expr: String(matchedJudgment.expr || ''),
@@ -1007,7 +1519,7 @@ async function executeBranchTask(ctx, sample, task, taskState) {
     writeJsonAtomic(paths.status, taskState);
     saveState(ctx.stateFile, ctx.state);
     writeTaskStepFiles(ctx, sample, task, taskState);
-    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `branch selected ${sample.sampleKey}/${task.taskKey} branch=${branchNo}`);
+    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `branch selected ${sample.sampleKey}/${task.taskKey} branch=${branchNo}`);
     return 'completed';
 }
 
@@ -1038,21 +1550,67 @@ async function executeMergeTask(ctx, sample, task, taskState) {
             const [splitNodeId, branchNo] = String(detail.branchKey || '').split(':');
             const branchTask = (sample.tasks || []).find((item) => item.kind === 'branch' && item.nodeId === splitNodeId);
             const branchState = branchTask ? ctx.state.samples?.[sample.sampleKey]?.tasks?.[branchTask.taskKey] : null;
-            if (!branchState || Number(branchState.branchNo) !== Number(branchNo)) continue;
-            selectedBranchNo = Number(branchState.branchNo) || 0;
-            selectedValue = String(branchState.branchValue || detail.sourceValue || '');
+            if (detail.branchKey && (!branchState || Number(branchState.branchNo) !== Number(branchNo))) continue;
+            if (branchState && Number(branchState.branchNo) === Number(branchNo)) {
+                selectedBranchNo = Number(branchState.branchNo) || 0;
+                selectedValue = String(branchState.branchValue || detail.sourceValue || '');
+            }
             let value = String(detail.sourceValue || '');
-            if (value && !path.isAbsolute(value) && detail.sourceTaskKey) {
-                const sourceTask = (sample.tasks || []).find((item) => item.taskKey === detail.sourceTaskKey);
-                if (sourceTask) {
-                    const candidate = path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceTask.dirName, value);
+            const sourceTask = detail.sourceTaskKey
+                ? (sample.tasks || []).find((item) => item.taskKey === detail.sourceTaskKey)
+                : null;
+            if (!detail.branchKey && sourceTask) {
+                const sourceState = ctx.state.samples?.[sample.sampleKey]?.tasks?.[sourceTask.taskKey];
+                if (!sourceState || sourceState.status !== 'completed') continue;
+                const sourceDir = taskPaths(ctx.runRoot, sample, sourceTask).dir;
+                const dynamicEntry = Object.entries(sourceTask.dynamicValues || {})
+                    .find(([, ref]) => ref?.token && value.includes(ref.token));
+                if (dynamicEntry) {
+                    const [name, ref] = dynamicEntry;
+                    const extractorOutputs = readExtractorOutputs(ctx, sample, ref.extractorTaskKey);
+                    const raw = extractorOutputs[ref.outputKey] ?? extractorOutputs[name] ?? '';
+                    if (raw) {
+                        const group = Object.fromEntries(Object.entries(sourceTask.dynamicValues || {})
+                            .filter(([, item]) => item.extractorTaskKey === ref.extractorTaskKey
+                                && item.outputKey === ref.outputKey
+                                && item.inputTemplate === ref.inputTemplate));
+                        const split = ref.inputTemplate ? splitDynamicValue(ref.inputTemplate, raw, group) : null;
+                        const replaced = split?.[name] ?? raw;
+                        value = value.split(String(ref.token)).join(String(replaced));
+                    }
+                }
+                if (/\[__EXTRACTOR_[^\]]+\]/.test(value)) {
+                    const suffix = value.replace(/\[__EXTRACTOR_[^\]]+\]/, '');
+                    const sampleRoot = path.join(ctx.runRoot, 'samples', sample.dirName);
+                    value = findLatestFileBySuffix(sourceDir, suffix)
+                        || findLatestFileBySuffix(sampleRoot, suffix)
+                        || '';
+                }
+                if (value && !path.isAbsolute(value) && sourceDir) {
+                    const candidate = path.join(sourceDir, value);
+                    if (fs.existsSync(candidate)) value = candidate;
+                    if (!path.isAbsolute(String(value))) {
+                        const found = findLatestFileBySuffix(sourceDir, path.basename(String(value)));
+                        if (found) value = found;
+                    }
+                }
+                if (!value) continue;
+                selectedValue = value;
+            } else if (value && !path.isAbsolute(value) && detail.sourceTaskKey) {
+                const sourceDirTask = sourceTask || (sample.tasks || []).find((item) => item.taskKey === detail.sourceTaskKey);
+                if (sourceDirTask) {
+                    const candidate = path.join(ctx.runRoot, 'samples', sample.dirName, 'tasks', sourceDirTask.dirName, value);
                     if (fs.existsSync(candidate)) value = candidate;
                 }
             }
             if (detail.outputKey) outputs[detail.outputKey] = value;
         }
     }
-    writeJsonAtomic(path.join(paths.dir, 'outputs.json'), outputs);
+    for (const value of Object.values(outputs)) {
+        if (!value || !path.isAbsolute(String(value)) || !fs.existsSync(String(value)) || !fs.statSync(String(value)).isFile()) continue;
+        try { ensureSymlink(path.join(paths.dir, path.basename(String(value))), String(value)); } catch { /* ignore */ }
+    }
+    writeJsonAtomic(paths.meta('outputs.json'), outputs);
     taskState.outputs = outputs;
     taskState.decision = {
         kind: 'merge',
@@ -1064,7 +1622,7 @@ async function executeMergeTask(ctx, sample, task, taskState) {
     writeJsonAtomic(paths.status, taskState);
     saveState(ctx.stateFile, ctx.state);
     writeTaskStepFiles(ctx, sample, task, taskState);
-    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `merge ${active ? 'completed' : 'skipped'} ${sample.sampleKey}/${task.taskKey}`);
+    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `merge ${active ? 'completed' : 'skipped'} ${sample.sampleKey}/${task.taskKey}`);
     return taskState.status;
 }
 
@@ -1122,6 +1680,23 @@ function linkReferenceDirectory(ctx, sample, task, referenceSampleKey, reference
     return true;
 }
 
+function linkCommandOutputs(ctx, sample, task) {
+    const paths = taskPaths(ctx.runRoot, sample, task);
+    const placeholders = task.placeholders || {};
+    for (const output of task.outputList || []) {
+        let rendered = String(output?.value?.text || '');
+        for (const [name, value] of Object.entries(placeholders)) {
+            rendered = rendered.split(`[${name}]`).join(String(value ?? ''));
+        }
+        if (!rendered || /\[[A-Za-z0-9_]+\]/.test(rendered)) continue;
+        const target = path.isAbsolute(rendered) ? rendered : path.join(paths.dir, rendered);
+        if (!fs.existsSync(target) || !fs.statSync(target).isFile()) continue;
+        try {
+            ensureSymlink(path.join(paths.dir, path.basename(target)), target);
+        } catch { /* ignore */ }
+    }
+}
+
 async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
     if (task.kind === 'flow') return 'completed';
     taskState.stepHash = String(task.stepHash || '');
@@ -1173,7 +1748,7 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
                 writeJsonAtomic(taskPaths(ctx.runRoot, sample, task).status, taskState);
                 writeTaskStepFiles(ctx, sample, task, taskState);
                 saveState(ctx.stateFile, ctx.state);
-                appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task reference linked ${sample.sampleKey}/${task.taskKey} -> ${referenceSampleKey}/${referenceTaskKey}`);
+                appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task reference linked ${sample.sampleKey}/${task.taskKey} -> ${referenceSampleKey}/${referenceTaskKey}`);
                 return 'completed';
             }
             if (referenceStatus === 'failed' || referenceStatus === 'canceled') {
@@ -1189,6 +1764,8 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
     if (task.kind === 'merge') return executeMergeTask(ctx, sample, task, taskState);
     if (task.kind === 'branch') return executeBranchTask(ctx, sample, task, taskState);
     if (task.kind === 'extractor') return executeExtractorTask(ctx, sample, task, taskState, taskByNodeId);
+    if (task.kind === 'output') return executeOutputTask(ctx, sample, task, taskState);
+    if (task.kind === 'cleanup') return executeCleanupTask(ctx, sample, task, taskState);
     if (ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) return 'canceled';
     const releaseTaskLock = await acquireTaskRunLock(ctx, sample, task);
     if (!releaseTaskLock) return 'canceled';
@@ -1202,9 +1779,10 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
         fs.mkdirSync(taskDir, { recursive: true });
     }
     applyDynamicInputs(ctx, sample, task, taskByNodeId);
+    linkUpstreamTaskFiles(ctx, sample, task);
     const paths = prepareTaskFiles(ctx, sample, task, taskByNodeId);
-    writeTaskScript(paths.dir, task.command);
-    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);
+    writeTaskScript(paths.taskDir, task.command);
+    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task links ready ${sample.sampleKey}/${task.taskKey}`);
     taskState.status = 'running';
     taskState.attempt = Number(taskState.attempt || 0) + 1;
     taskState.pid = null;
@@ -1213,7 +1791,7 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
     taskState.error = null;
     writeJsonAtomic(paths.status, taskState);
     saveState(ctx.stateFile, ctx.state);
-    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task start ${sample.sampleKey}/${task.taskKey}`);
+    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task start ${sample.sampleKey}/${task.taskKey}`);
     let result;
     if (ctx.slurmManager) {
         result = Number(task.gpu) > 0
@@ -1258,10 +1836,11 @@ async function executeTask(ctx, sample, task, taskState, taskByNodeId) {
         if (stderrTail) taskState.error = `${taskState.error}\n${stderrTail}`.slice(0, 4000);
     }
     taskState.status = result.exitCode === 0 ? 'completed' : 'failed';
+    if (taskState.status === 'completed') linkCommandOutputs(ctx, sample, task);
     writeJsonAtomic(paths.status, taskState);
     saveState(ctx.stateFile, ctx.state);
     writeTaskStepFiles(ctx, sample, task, taskState);
-    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task ${taskState.status} ${sample.sampleKey}/${task.taskKey} exit=${result.exitCode}`);
+    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task ${taskState.status} ${sample.sampleKey}/${task.taskKey} exit=${result.exitCode}`);
     return taskState.status;
     } finally {
         await releaseTaskLock();
@@ -1307,7 +1886,7 @@ function invalidateCrossSampleReferences(ctx, sourceSampleKey, sourceTaskKeys) {
         ctx.state.finishedAt = null;
         ctx.state.error = null;
         saveState(ctx.stateFile, ctx.state);
-        appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `cross-sample references invalidated: source=${sourceSampleKey} samples=${[...changedSamples].join(',')}`);
+        appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `cross-sample references invalidated: source=${sourceSampleKey} samples=${[...changedSamples].join(',')}`);
     }
 }
 
@@ -1341,7 +1920,7 @@ function checkReferenceDirectories(ctx) {
                 taskState.referenceBroken = true;
                 taskState.error = errorText;
                 writeJsonAtomic(taskPaths(ctx.runRoot, sample, task).status, taskState);
-                appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `reference link broken ${sample.sampleKey}/${task.taskKey}`);
+                appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `reference link broken ${sample.sampleKey}/${task.taskKey}`);
                 changed = true;
             } else if (!broken && taskState.referenceBroken) {
                 taskState.referenceBroken = false;
@@ -1404,7 +1983,7 @@ function resetStaleReferenceTasks(ctx, sample, sampleState) {
         sampleState.status = 'pending';
         sampleState.finishedAt = null;
         sampleState.error = null;
-        appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `reference invalidated ${sample.sampleKey}/${task.taskKey} because ${referenceSampleKey}/${referenceTaskKey} is not ready`);
+        appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `reference invalidated ${sample.sampleKey}/${task.taskKey} because ${referenceSampleKey}/${referenceTaskKey} is not ready`);
     }
     if (resetKeys.size > 0) saveState(ctx.stateFile, ctx.state);
     return resetKeys;
@@ -1435,7 +2014,7 @@ async function runSample(ctx, sample, taskByNodeId) {
         1,
         Number(ctx.sampleCpus) || Number(process.env.SLURM_CPUS_PER_TASK) || Number(process.env.BIOSLURM_SAMPLE_CPUS) || os.cpus().length || 1
     );
-    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `sample ${sample.sampleKey} cpuLimit=${cpuLimit} tasks=${tasks.length}`);
+    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `sample ${sample.sampleKey} cpuLimit=${cpuLimit} tasks=${tasks.length}`);
 
     const depsOf = (task) => {
         if (legacy) {
@@ -1474,6 +2053,16 @@ async function runSample(ctx, sample, taskByNodeId) {
         const taskScope = ctx.taskScope && ctx.taskScope.sampleKey === sample.sampleKey
             ? new Set(ctx.taskScope.keys)
             : null;
+        // A pending cleanup task is intentional (flow rerun or downstream rerun)
+        // even when the controller was restarted with an explicit task scope.
+        if (taskScope) {
+            for (const task of tasks) {
+                if (task.kind !== 'cleanup') continue;
+                if (sampleState.tasks?.[task.taskKey]?.status !== 'pending') continue;
+                taskScope.add(task.taskKey);
+                ctx.taskScope.keys.add(task.taskKey);
+            }
+        }
         const runnableTasks = taskScope
             ? tasks.filter((task) => task.kind !== 'flow' && taskScope.has(task.taskKey))
             : tasks;
@@ -1498,7 +2087,7 @@ async function runSample(ctx, sample, taskByNodeId) {
                         continue;
                     }
                 }
-                if (task.kind !== 'merge' && deps.some((key) => skipped.has(key))) {
+                if (task.kind !== 'merge' && task.kind !== 'cleanup' && deps.some((key) => skipped.has(key))) {
                     taskState.status = 'skipped';
                     taskState.finishedAt = Date.now();
                     taskState.error = '上游分支未选中';
@@ -1610,13 +2199,16 @@ function flowScopedTaskKeys(sample, flowTaskKey) {
     return keys;
 }
 
-function downstreamTaskKeys(sample, startKey) {
+function downstreamTaskKeys(sample, startKey, includeCleanup = false) {
     const keys = new Set([startKey]);
     let changed = true;
     while (changed) {
         changed = false;
         for (const task of sample.tasks || []) {
             if (keys.has(task.taskKey)) continue;
+            // Cleanup runs only when its own flow is rerun or the cleanup step is
+            // rerun explicitly. Rerunning an upstream step must not trigger it.
+            if (task.kind === 'cleanup' && !includeCleanup && startKey !== task.taskKey) continue;
             if ((task.dependsOn || []).some((key) => keys.has(key))) {
                 keys.add(task.taskKey);
                 changed = true;
@@ -1632,10 +2224,10 @@ async function runScheduler(ctx) {
     if (ctx.state.skipInvalidationOnce) {
         delete ctx.state.skipInvalidationOnce;
         saveState(ctx.stateFile, ctx.state);
-        appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), 'skip step invalidation once for explicit single-step rerun');
+        appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), 'skip step invalidation once for explicit single-step rerun');
     } else {
         await invalidateChangedSteps(ctx).catch((error) => {
-            appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `step invalidation failed: ${error.message}`);
+            appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `step invalidation failed: ${error.message}`);
         });
     }
     ctx.schedulerWake = null;
@@ -1662,7 +2254,7 @@ async function runScheduler(ctx) {
                 ctx.state.status = 'canceled';
                 ctx.state.finishedAt = Date.now();
                 saveState(ctx.stateFile, ctx.state);
-                appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), 'cancel requested while task running');
+                appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), 'cancel requested while task running');
                 return;
             }
             if (control.action === 'cancel-sample' && control.sampleKey) {
@@ -1705,7 +2297,7 @@ async function runScheduler(ctx) {
                         taskState.error = null;
                     }
                     saveState(ctx.stateFile, ctx.state);
-                    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `sample retry requested ${control.sampleKey}`);
+                    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `sample retry requested ${control.sampleKey}`);
                     wakeScheduler(ctx);
                 }
             }
@@ -1734,7 +2326,7 @@ async function runScheduler(ctx) {
                 }
                 saveState(ctx.stateFile, ctx.state);
                 wakeScheduler(ctx);
-                appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `flow cancel requested ${control.sampleKey}/${control.flowTaskKey}`);
+                appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `flow cancel requested ${control.sampleKey}/${control.flowTaskKey}`);
             }
             if (control.action === 'cancel-task' && control.sampleKey && control.taskKey) {
                 const revision = Number(control.revision) || 0;
@@ -1763,7 +2355,7 @@ async function runScheduler(ctx) {
                     sampleState.finishedAt = Date.now();
                     saveState(ctx.stateFile, ctx.state);
                     wakeScheduler(ctx);
-                    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task cancel requested ${control.sampleKey}/${control.taskKey}`);
+                    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task cancel requested ${control.sampleKey}/${control.taskKey}`);
                 }
             }
             if (control.action === 'clear-task' && control.sampleKey && control.taskKey) {
@@ -1775,7 +2367,7 @@ async function runScheduler(ctx) {
                 const planTask = (sample?.tasks || []).find((task) => task.taskKey === control.taskKey);
                 if (sample && sampleState && planTask) {
                     killTaskStatePid(sampleState.tasks?.[control.taskKey]);
-                    try { fs.rmSync(taskPaths(ctx.runRoot, sample, planTask).dir, { recursive: true, force: true }); } catch { /* ignore */ }
+                    try { fs.rmSync(taskPaths(ctx.runRoot, sample, planTask).taskDir, { recursive: true, force: true }); } catch { /* ignore */ }
                     const keys = downstreamTaskKeys(sample, control.taskKey);
                     for (const key of keys) {
                         const child = ctx.children.get(key);
@@ -1793,7 +2385,7 @@ async function runScheduler(ctx) {
                     ctx.state.error = null;
                     saveState(ctx.stateFile, ctx.state);
                     wakeScheduler(ctx);
-                    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task dir clear requested ${control.sampleKey}/${control.taskKey}`);
+                    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task dir clear requested ${control.sampleKey}/${control.taskKey}`);
                 }
             }
             if (control.action === 'rerun-flow' && control.sampleKey && control.flowTaskKey) {
@@ -1824,7 +2416,7 @@ async function runScheduler(ctx) {
                 ctx.state.error = null;
                 saveState(ctx.stateFile, ctx.state);
                 wakeScheduler(ctx);
-                appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `flow rerun requested ${control.sampleKey}/${control.flowTaskKey}`);
+                appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `flow rerun requested ${control.sampleKey}/${control.flowTaskKey}`);
             }
             if (control.action === 'rerun-sample' && control.sampleKey) {
                 const revision = Number(control.revision) || 0;
@@ -1845,7 +2437,7 @@ async function runScheduler(ctx) {
                     ctx.state.finishedAt = null;
                     ctx.state.error = null;
                     saveState(ctx.stateFile, ctx.state);
-                    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `sample rerun requested ${control.sampleKey}`);
+                    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `sample rerun requested ${control.sampleKey}`);
                     wakeScheduler(ctx);
                 }
             }
@@ -1860,7 +2452,7 @@ async function runScheduler(ctx) {
                     const wasRunning = ['running', 'starting'].includes(sampleState.status);
                     const keys = control.includeDownstream === false
                         ? new Set([control.taskKey])
-                        : downstreamTaskKeys(sample, control.taskKey);
+                        : downstreamTaskKeys(sample, control.taskKey, true);
                     for (const key of keys) {
                         const child = ctx.children.get(key);
                         if (child) {
@@ -1887,7 +2479,7 @@ async function runScheduler(ctx) {
                     ctx.state.error = null;
                     if (wasRunning) ctx.restartSamples.add(control.sampleKey);
                     saveState(ctx.stateFile, ctx.state);
-                    appendLine(ctx.logFile || path.join(ctx.runRoot, 'controller.log'), `task rerun requested ${control.sampleKey}/${control.taskKey}`);
+                    appendLine(ctx.logFile || runMetaFile(ctx.runRoot, 'controller.log'), `task rerun requested ${control.sampleKey}/${control.taskKey}`);
                     wakeScheduler(ctx);
                 }
             }

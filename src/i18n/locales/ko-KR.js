@@ -14,7 +14,7 @@ export default {
     },
     settings: {
         title: '설정',
-        menu: { database: '데이터베이스', timezone: '시간대', terminal: '터미널', layout: '레이아웃', update: '업데이트', language: '언어' },
+        menu: { database: '데이터베이스', timezone: '시간대', terminal: '터미널', layout: '레이아웃', update: '업데이트', language: '언어', about: '정보' },
         language: { title: '언어', description: '변경 사항은 즉시 적용되며 이 기기에만 저장됩니다.', label: '표시 언어' },
     },
     serverConfig: {

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { detectSlurmAvailability } from '../../../../services/slurmAvailability';
 
 const MODE_CARDS = [
     {
@@ -19,10 +20,20 @@ const inputClass = 'w-full h-[28px] px-2 text-[12px] border border-[#d0d0d0] rou
 export default function RunModeConfig({ draft, patchDraft, totalSamples = 1, disabled = false }) {
     const { t } = useTranslation();
     const [advancedOpen, setAdvancedOpen] = useState(false);
+    const [slurmAvailable, setSlurmAvailable] = useState(null);
     const isSlurm = draft.runMode === 'slurm';
     const maxParallel = Math.max(1, Math.min(64, Number(totalSamples) || 1));
     const parallel = Math.min(maxParallel, Math.max(1, Number(draft.maxParallelSamples) || 1));
     const cpus = Math.max(1, Number(draft.slurmCpusPerSample) || 1);
+    const defaultAppliedForRef = useRef(null);
+
+    useEffect(() => {
+        if (defaultAppliedForRef.current === totalSamples) return;
+        defaultAppliedForRef.current = totalSamples;
+        if (totalSamples >= 1 && totalSamples <= 3 && Number(draft.maxParallelSamples || 1) === 1) {
+            patchDraft({ maxParallelSamples: totalSamples });
+        }
+    }, [totalSamples, draft.maxParallelSamples, patchDraft]);
 
     useEffect(() => {
         if (Number(draft.maxParallelSamples) > maxParallel) {
@@ -30,23 +41,46 @@ export default function RunModeConfig({ draft, patchDraft, totalSamples = 1, dis
         }
     }, [draft.maxParallelSamples, maxParallel, patchDraft]);
 
+    useEffect(() => {
+        let cancelled = false;
+        detectSlurmAvailability()
+            .then((available) => {
+                if (!cancelled) setSlurmAvailable(available);
+            })
+            .catch(() => {
+                if (!cancelled) setSlurmAvailable(false);
+            });
+        return () => { cancelled = true; };
+    }, []);
+
+    useEffect(() => {
+        if (slurmAvailable === false && draft.runMode === 'slurm') {
+            patchDraft({ runMode: 'direct' });
+        }
+    }, [slurmAvailable, draft.runMode, patchDraft]);
+
     return (
         <div className="flex flex-col gap-3">
             <div className="text-[12px] text-[#666]">{t('runModeConfig.runMode')}</div>
             <div className="grid grid-cols-2 gap-2">
                 {MODE_CARDS.map((mode) => {
                     const active = draft.runMode === mode.value;
+                    const unavailable = mode.value === 'slurm' && slurmAvailable === false;
+                    const cardDisabled = disabled || unavailable;
                     return (
                         <button
                             key={mode.value}
                             type="button"
-                            disabled={disabled}
-                            onClick={() => patchDraft({ runMode: mode.value })}
-                            className={`text-left rounded-lg border p-2.5 transition-colors ${active ? 'border-[#4a90d9] bg-[#f3f8ff]' : 'border-[#e0e0e0] bg-white hover:border-[#b8cfe8]'}`}
+                            disabled={cardDisabled}
+                            title={unavailable ? t('runModeConfig.slurmUnavailable') : undefined}
+                            onClick={() => { if (!cardDisabled) patchDraft({ runMode: mode.value }); }}
+                            className={`text-left rounded-lg border p-2.5 transition-colors ${unavailable
+                                ? 'border-[#e0e0e0] bg-[#f5f5f5] opacity-60 cursor-not-allowed'
+                                : (active ? 'border-[#4a90d9] bg-[#f3f8ff]' : 'border-[#e0e0e0] bg-white hover:border-[#b8cfe8]')}`}
                         >
                             <div className="flex items-center justify-between">
-                                <span className="text-[12px] font-semibold text-[#333]">{t(mode.titleKey)}</span>
-                                {active && <span className="text-[9px] text-[#4a90d9]">{t('runModeConfig.current')}</span>}
+                                <span className={`text-[12px] font-semibold ${unavailable ? 'text-[#aaa]' : 'text-[#333]'}`}>{t(mode.titleKey)}</span>
+                                {active && !unavailable && <span className="text-[9px] text-[#4a90d9]">{t('runModeConfig.current')}</span>}
                             </div>
                             <div className="mt-1 text-[10px] leading-4 text-[#888]">{t(mode.descKey)}</div>
                         </button>

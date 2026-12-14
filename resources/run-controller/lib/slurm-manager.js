@@ -5,9 +5,10 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { readJson, writeJsonAtomic, appendLine } = require('./fsx');
+const { runMetaFile, runMetaDir } = require('./layout');
 
 const execFileAsync = promisify(execFile);
-const VERSION = '1.56.0';
+const VERSION = '1.72.0';
 const TERMINAL_STATE = /COMPLETED|FAILED|CANCELLED|TIMEOUT|NODE_FAIL|BOOT_FAIL|OUT_OF_MEMORY|PREEMPTED/i;
 
 function sleep(ms) {
@@ -42,7 +43,7 @@ class SlurmManager {
         this.config = config || {};
         this.plan = plan || {};
         this.slurm = this.config.slurm || {};
-        this.baseDir = path.join(this.runRoot, 'slurm');
+        this.baseDir = path.join(runMetaDir(this.runRoot), 'slurm');
         this.jobsFile = path.join(this.baseDir, 'jobs.json');
         this.jobs = readJson(this.jobsFile, {}) || {};
         this.gpuJobsFile = path.join(this.baseDir, 'gpu-jobs.json');
@@ -183,7 +184,7 @@ class SlurmManager {
         }
         job.jobId = jobId;
         this.saveJobs();
-        appendLine(path.join(this.runRoot, 'controller.log'), `slurm submit ${key} job=${jobId}`);
+        appendLine(runMetaFile(this.runRoot, 'controller.log'), `slurm submit ${key} job=${jobId}`);
         try {
             await this.waitWorker(job, sample);
             job.ready = true;
@@ -244,10 +245,11 @@ class SlurmManager {
             .join(',');
         const gpuNodes = normalizeNodes(this.slurm.gpuNodes);
         if (!gpuNodes) throw new Error('GPU 步骤需要先在服务器配置中设置 GPU 节点');
-        const gpuPartition = this.slurm.gpuPartition || this.slurm.partition || '';
+        const gpuPartition = task.slurmPartition || this.slurm.gpuPartition || this.slurm.partition || '';
         const gpuCount = Math.max(1, Number(task.gpu) || 1);
-        const cpus = Math.max(1, Number(task.cpu) || 1);
+        const cpus = Math.min(Math.max(1, Number(task.cpu) || 1), this.sampleCpus());
         const memory = Number(task.memoryGb) > 0 ? `${Number(task.memoryGb)}G` : (this.slurm.memory || '');
+        const time = task.slurmTime || this.slurm.time || '';
         const output = path.join(dir, 'slurm-%j.out');
         const lines = [
             '#!/usr/bin/env bash',
@@ -259,11 +261,11 @@ class SlurmManager {
             `#SBATCH --nodelist=${gpuNodes}`,
             `#SBATCH --gres=gpu:${gpuCount}`,
             memory ? `#SBATCH --mem=${memory}` : '',
-            this.slurm.time ? `#SBATCH --time=${this.slurm.time}` : '',
+            time ? `#SBATCH --time=${time}` : '',
             '',
             'set +e',
             `cd ${JSON.stringify(paths.dir)}`,
-            `bash cmd.sh > ${JSON.stringify(paths.stdout)} 2> ${JSON.stringify(paths.stderr)}`,
+            `bash ${JSON.stringify(paths.cmd)} > ${JSON.stringify(paths.stdout)} 2> ${JSON.stringify(paths.stderr)}`,
             'code=$?',
             `printf "%s" "$code" > ${JSON.stringify(path.join(dir, 'exit_code'))}`,
             'exit "$code"',
@@ -291,7 +293,7 @@ class SlurmManager {
         const job = { key, sampleKey: sample.sampleKey, taskKey: task.taskKey, jobId, dir };
         this.gpuJobs[key] = job;
         this.saveGpuJobs();
-        appendLine(path.join(this.runRoot, 'controller.log'), `gpu submit ${sample.sampleKey}/${task.taskKey} job=${jobId}`);
+        appendLine(runMetaFile(this.runRoot, 'controller.log'), `gpu submit ${sample.sampleKey}/${task.taskKey} job=${jobId}`);
 
         let lastStateCheck = 0;
         while (true) {
@@ -363,7 +365,7 @@ class SlurmManager {
             },
         };
         writeJsonAtomic(commandPath, payload);
-        appendLine(path.join(this.runRoot, 'controller.log'), `slurm task dispatch ${sample.sampleKey}/${task.taskKey} job=${job.jobId}`);
+        appendLine(runMetaFile(this.runRoot, 'controller.log'), `slurm task dispatch ${sample.sampleKey}/${task.taskKey} job=${job.jobId}`);
         let lastStateCheck = 0;
         while (true) {
             if (this.stopping || ctx.cancelled || ctx.cancelledSamples?.has(sample.sampleKey)) {

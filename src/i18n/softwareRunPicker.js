@@ -2,7 +2,7 @@ export default {
     'zh-CN': {
         chooseInputFile: '选择输入文件', chooseMatrixFile: '选择矩阵文件', chooseDir: '选择目录',
         homeDir: '家目录', backHomeTitle: '返回家目录', prevPathTitle: '上一次路径', previous: '上一次', up: '上级',
-        go: '跳转', refresh: '刷新', filter: '过滤：', filterPlaceholder: '输入文件名过滤...', folder: '文件夹', file: '文件',
+        go: '跳转', refresh: '刷新', filter: '过滤：', filterPlaceholder: '输入文件名过滤...', folder: '文件夹', directory: '目录', file: '文件',
         loading: '加载中...', noMatch: '没有匹配的文件', emptyDir: '当前目录为空', dragWidth: '拖拽调整宽度',
         selectedFiles: '已选择文件 ({{count}})', clear: '清空', defaultSort: '默认排序', noSelected: '尚未选择文件',
         importAllFoldersTitle: '导入当前文件夹全部文件夹', importAllFolders: '导入全部文件夹 ({{count}})',
@@ -13,7 +13,7 @@ export default {
     'en-US': {
         chooseInputFile: 'Choose input file', chooseMatrixFile: 'Choose matrix file', chooseDir: 'Choose directory',
         homeDir: 'Home', backHomeTitle: 'Back to home directory', prevPathTitle: 'Previous path', previous: 'Previous', up: 'Up',
-        go: 'Go', refresh: 'Refresh', filter: 'Filter: ', filterPlaceholder: 'Filter by file name...', folder: 'Folder', file: 'File',
+        go: 'Go', refresh: 'Refresh', filter: 'Filter: ', filterPlaceholder: 'Filter by file name...', folder: 'Folder', directory: 'Directory', file: 'File',
         loading: 'Loading...', noMatch: 'No matching files', emptyDir: 'Current directory is empty', dragWidth: 'Drag to resize',
         selectedFiles: 'Selected files ({{count}})', clear: 'Clear', defaultSort: 'Default order', noSelected: 'No files selected yet',
         importAllFoldersTitle: 'Import all folders in the current directory', importAllFolders: 'Import all folders ({{count}})',
@@ -24,7 +24,7 @@ export default {
     'zh-TW': {
         chooseInputFile: '選擇輸入檔案', chooseMatrixFile: '選擇矩陣檔案', chooseDir: '選擇目錄',
         homeDir: '家目錄', backHomeTitle: '返回家目錄', prevPathTitle: '上一次路徑', previous: '上一次', up: '上層',
-        go: '跳轉', refresh: '重新整理', filter: '過濾：', filterPlaceholder: '輸入檔案名稱過濾...', folder: '資料夾', file: '檔案',
+        go: '跳轉', refresh: '重新整理', filter: '過濾：', filterPlaceholder: '輸入檔案名稱過濾...', folder: '資料夾', directory: '目錄', file: '檔案',
         loading: '載入中...', noMatch: '沒有符合的檔案', emptyDir: '目前目錄為空', dragWidth: '拖曳調整寬度',
         selectedFiles: '已選擇檔案 ({{count}})', clear: '清空', defaultSort: '預設排序', noSelected: '尚未選擇檔案',
         importAllFoldersTitle: '匯入目前資料夾全部資料夾', importAllFolders: '匯入全部資料夾 ({{count}})',
@@ -35,7 +35,7 @@ export default {
     'ja-JP': {
         chooseInputFile: '入力ファイルを選択', chooseMatrixFile: 'マトリックスファイルを選択', chooseDir: 'ディレクトリを選択',
         homeDir: 'ホーム', backHomeTitle: 'ホームディレクトリに戻る', prevPathTitle: '前回のパス', previous: '前回', up: '上へ',
-        go: '移動', refresh: '更新', filter: 'フィルター：', filterPlaceholder: 'ファイル名で絞り込み...', folder: 'フォルダー', file: 'ファイル',
+        go: '移動', refresh: '更新', filter: 'フィルター：', filterPlaceholder: 'ファイル名で絞り込み...', folder: 'フォルダー', directory: 'ディレクトリ', file: 'ファイル',
         loading: '読み込み中...', noMatch: '一致するファイルがありません', emptyDir: '現在のディレクトリは空です', dragWidth: 'ドラッグして幅を調整',
         selectedFiles: '選択済みファイル ({{count}})', clear: 'クリア', defaultSort: '既定の並び', noSelected: 'ファイル未選択',
         importAllFoldersTitle: '現在のフォルダー内のすべてのフォルダーをインポート', importAllFolders: 'すべてのフォルダーをインポート ({{count}})',
@@ -46,7 +46,7 @@ export default {
     'ko-KR': {
         chooseInputFile: '입력 파일 선택', chooseMatrixFile: '행렬 파일 선택', chooseDir: '디렉터리 선택',
         homeDir: '홈', backHomeTitle: '홈 디렉터리로 돌아가기', prevPathTitle: '이전 경로', previous: '이전', up: '상위',
-        go: '이동', refresh: '새로고침', filter: '필터: ', filterPlaceholder: '파일 이름으로 필터...', folder: '폴더', file: '파일',
+        go: '이동', refresh: '새로고침', filter: '필터: ', filterPlaceholder: '파일 이름으로 필터...', folder: '폴더', directory: '디렉터리', file: '파일',
         loading: '불러오는 중...', noMatch: '일치하는 파일 없음', emptyDir: '현재 디렉터리가 비어 있습니다', dragWidth: '드래그하여 너비 조정',
         selectedFiles: '선택된 파일 ({{count}})', clear: '지우기', defaultSort: '기본 정렬', noSelected: '선택된 파일 없음',
         importAllFoldersTitle: '현재 폴더의 모든 폴더 가져오기', importAllFolders: '모든 폴더 가져오기 ({{count}})',
@@ -57,7 +57,7 @@ export default {
     'de-DE': {
         chooseInputFile: 'Eingabedatei wählen', chooseMatrixFile: 'Matrixdatei wählen', chooseDir: 'Verzeichnis wählen',
         homeDir: 'Home', backHomeTitle: 'Zum Home-Verzeichnis zurück', prevPathTitle: 'Vorheriger Pfad', previous: 'Zurück', up: 'Übergeordnet',
-        go: 'Gehe zu', refresh: 'Aktualisieren', filter: 'Filter: ', filterPlaceholder: 'Nach Dateiname filtern...', folder: 'Ordner', file: 'Datei',
+        go: 'Gehe zu', refresh: 'Aktualisieren', filter: 'Filter: ', filterPlaceholder: 'Nach Dateiname filtern...', folder: 'Ordner', directory: 'Verzeichnis', file: 'Datei',
         loading: 'Laden...', noMatch: 'Keine passenden Dateien', emptyDir: 'Aktuelles Verzeichnis ist leer', dragWidth: 'Ziehen zum Breite ändern',
         selectedFiles: 'Ausgewählte Dateien ({{count}})', clear: 'Leeren', defaultSort: 'Standardreihenfolge', noSelected: 'Noch keine Dateien ausgewählt',
         importAllFoldersTitle: 'Alle Ordner im aktuellen Verzeichnis importieren', importAllFolders: 'Alle Ordner importieren ({{count}})',
@@ -68,7 +68,7 @@ export default {
     'fr-FR': {
         chooseInputFile: 'Choisir un fichier d’entrée', chooseMatrixFile: 'Choisir un fichier de matrice', chooseDir: 'Choisir un dossier',
         homeDir: 'Accueil', backHomeTitle: 'Retour au dossier personnel', prevPathTitle: 'Chemin précédent', previous: 'Précédent', up: 'Parent',
-        go: 'Aller', refresh: 'Actualiser', filter: 'Filtre : ', filterPlaceholder: 'Filtrer par nom de fichier...', folder: 'Dossier', file: 'Fichier',
+        go: 'Aller', refresh: 'Actualiser', filter: 'Filtre : ', filterPlaceholder: 'Filtrer par nom de fichier...', folder: 'Dossier', directory: 'Répertoire', file: 'Fichier',
         loading: 'Chargement...', noMatch: 'Aucun fichier correspondant', emptyDir: 'Le dossier actuel est vide', dragWidth: 'Glisser pour redimensionner',
         selectedFiles: 'Fichiers sélectionnés ({{count}})', clear: 'Effacer', defaultSort: 'Ordre par défaut', noSelected: 'Aucun fichier sélectionné',
         importAllFoldersTitle: 'Importer tous les dossiers du dossier actuel', importAllFolders: 'Importer tous les dossiers ({{count}})',
@@ -79,7 +79,7 @@ export default {
     'es-ES': {
         chooseInputFile: 'Elegir archivo de entrada', chooseMatrixFile: 'Elegir archivo de matriz', chooseDir: 'Elegir directorio',
         homeDir: 'Inicio', backHomeTitle: 'Volver al directorio personal', prevPathTitle: 'Ruta anterior', previous: 'Anterior', up: 'Superior',
-        go: 'Ir', refresh: 'Actualizar', filter: 'Filtro: ', filterPlaceholder: 'Filtrar por nombre de archivo...', folder: 'Carpeta', file: 'Archivo',
+        go: 'Ir', refresh: 'Actualizar', filter: 'Filtro: ', filterPlaceholder: 'Filtrar por nombre de archivo...', folder: 'Carpeta', directory: 'Directorio', file: 'Archivo',
         loading: 'Cargando...', noMatch: 'No hay archivos coincidentes', emptyDir: 'El directorio actual está vacío', dragWidth: 'Arrastra para redimensionar',
         selectedFiles: 'Archivos seleccionados ({{count}})', clear: 'Borrar', defaultSort: 'Orden predeterminado', noSelected: 'Ningún archivo seleccionado',
         importAllFoldersTitle: 'Importar todas las carpetas del directorio actual', importAllFolders: 'Importar todas las carpetas ({{count}})',
@@ -90,7 +90,7 @@ export default {
     'ru-RU': {
         chooseInputFile: 'Выбрать входной файл', chooseMatrixFile: 'Выбрать файл матрицы', chooseDir: 'Выбрать каталог',
         homeDir: 'Домой', backHomeTitle: 'Вернуться в домашний каталог', prevPathTitle: 'Предыдущий путь', previous: 'Назад', up: 'Вверх',
-        go: 'Перейти', refresh: 'Обновить', filter: 'Фильтр: ', filterPlaceholder: 'Фильтр по имени файла...', folder: 'Папка', file: 'Файл',
+        go: 'Перейти', refresh: 'Обновить', filter: 'Фильтр: ', filterPlaceholder: 'Фильтр по имени файла...', folder: 'Папка', directory: 'Каталог', file: 'Файл',
         loading: 'Загрузка...', noMatch: 'Нет подходящих файлов', emptyDir: 'Текущий каталог пуст', dragWidth: 'Перетащите для изменения ширины',
         selectedFiles: 'Выбрано файлов ({{count}})', clear: 'Очистить', defaultSort: 'Порядок по умолчанию', noSelected: 'Файлы ещё не выбраны',
         importAllFoldersTitle: 'Импортировать все папки текущего каталога', importAllFolders: 'Импортировать все папки ({{count}})',
@@ -101,7 +101,7 @@ export default {
     'pt-BR': {
         chooseInputFile: 'Escolher arquivo de entrada', chooseMatrixFile: 'Escolher arquivo de matriz', chooseDir: 'Escolher diretório',
         homeDir: 'Início', backHomeTitle: 'Voltar ao diretório pessoal', prevPathTitle: 'Caminho anterior', previous: 'Anterior', up: 'Superior',
-        go: 'Ir', refresh: 'Atualizar', filter: 'Filtro: ', filterPlaceholder: 'Filtrar por nome de arquivo...', folder: 'Pasta', file: 'Arquivo',
+        go: 'Ir', refresh: 'Atualizar', filter: 'Filtro: ', filterPlaceholder: 'Filtrar por nome de arquivo...', folder: 'Pasta', directory: 'Diretório', file: 'Arquivo',
         loading: 'Carregando...', noMatch: 'Nenhum arquivo correspondente', emptyDir: 'O diretório atual está vazio', dragWidth: 'Arraste para redimensionar',
         selectedFiles: 'Arquivos selecionados ({{count}})', clear: 'Limpar', defaultSort: 'Ordem padrão', noSelected: 'Nenhum arquivo selecionado',
         importAllFoldersTitle: 'Importar todas as pastas do diretório atual', importAllFolders: 'Importar todas as pastas ({{count}})',

@@ -26,6 +26,7 @@ export default {
             layout: '布局',
             update: '更新',
             language: '语言',
+            about: '关于',
         },
         language: {
             title: '语言',

@@ -53,6 +53,9 @@ export default function EditorWindow({
     onTabDraftChange,
     hostRef,
     runMode = false,
+    slurmMode = false,
+    resourceOverrides = {},
+    onResourceOverrideChange,
     onSaveSnapshot,
     onOpenChild,
     initialRect = null,
@@ -320,6 +323,9 @@ export default function EditorWindow({
                     onTabDirtyChange={onTabDirtyChange}
                     onTabDraftChange={onTabDraftChange}
                     runMode={runMode}
+                    slurmMode={slurmMode}
+                    resourceOverrides={resourceOverrides}
+                    onResourceOverrideChange={onResourceOverrideChange}
                     onSaveSnapshot={onSaveSnapshot}
                     onOpenChild={onOpenChild}
                 />

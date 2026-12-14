@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { FlowFileIcon } from '../../../icons/Function';
 import useSoftwareCommandStore from '../../../../store/softwareCommandStore';
-import { reidentifyContent } from '../EditorWindow/FlowEditor/utils/snapshot';
+import { importFlowBundleItems, normalizeBundleItems } from '../flowBundleImport';
 
 const TITLE_HEIGHT = 34;
 const MIN_WIDTH = 560;
@@ -78,46 +78,6 @@ function bundleItemFromRecord(record) {
         data_source: record.data_source || (record.source_id || record.root_source_id ? 'copy' : 'new'),
         content_json: record.content_json || {},
     };
-}
-
-function normalizeBundleItems(parsed) {
-    if (!parsed || typeof parsed !== 'object') return [];
-    const raw = Array.isArray(parsed.items)
-        ? parsed.items
-        : (Array.isArray(parsed.flows) ? parsed.flows : []);
-    return raw
-        .filter((item) => item && typeof item === 'object')
-        .map((item, index) => {
-            const content = item.content_json && typeof item.content_json === 'object' ? item.content_json : {};
-            const flow = item.command_type === 'flow'
-                || content.kind === 'flow'
-                || Array.isArray(content.nodes);
-            return {
-                ...item,
-                key: item.id || `import-${index}-${item.name || ''}`,
-                name: item.name || i18n.t('flowFileWindow.untitledFlow'),
-                category: item.category || '',
-                command_type: flow ? 'flow' : (item.command_type || 'software'),
-                content_json: content,
-            };
-        });
-}
-
-// 导入后的节点没有对应的本地记录，但保留原 source 链用于溯源；
-// 用 imported 标记避免以后把这个外部记录当成可刷新的本地记录。
-function markImportedSource(value) {
-    if (Array.isArray(value)) {
-        value.forEach(markImportedSource);
-        return;
-    }
-    if (!value || typeof value !== 'object') return;
-    if (value.source && typeof value.source === 'object') {
-        value.source = {
-            ...value.source,
-            imported: true,
-        };
-    }
-    Object.values(value).forEach(markImportedSource);
 }
 
 function KindBadge({ flow }) {
@@ -467,32 +427,8 @@ export default function FlowFileWindow({ open, onClose, hostRef }) {
             return;
         }
         setBusy(true);
-        let imported = 0;
-        const errors = [];
         try {
-            for (const item of selected) {
-                // 导入等同一次深拷贝：节点、连线、edge_meta 全部重新生成 ID，
-                // 不能沿用文件里原有的节点 id，否则会和本地已有流程冲突。
-                let nextContent = item.content_json || {};
-                try {
-                    nextContent = reidentifyContent(JSON.parse(JSON.stringify(nextContent)), null);
-                    markImportedSource(nextContent);
-                } catch (_) {
-                    nextContent = item.content_json || {};
-                }
-                const result = await window.electronAPI?.softwareCommandSave?.({
-                    name: item.name,
-                    category: item.category,
-                    command_type: item.command_type,
-                    content_json: nextContent,
-                    data_source: 'import',
-                    source_id: item.source_id || null,
-                    root_source_id: item.root_source_id || null,
-                });
-                if (result?.success) imported += 1;
-                else errors.push(result?.error || item.name);
-            }
-            await fetchCommands?.();
+            const { imported, errors } = await importFlowBundleItems(selected, fetchCommands);
             if (imported > 0) {
                 setNotice({
                     type: 'success',

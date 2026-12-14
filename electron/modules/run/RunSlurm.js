@@ -1,4 +1,5 @@
 // electron/modules/run/RunSlurm.js
+import { runMetaFile } from './runLayout.js';
 import path from 'path';
 import { ensureRemoteDir, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
 import { normalizeSlurmState } from './SlurmState.js';
@@ -9,9 +10,9 @@ function safeName(value) {
 
 export async function submitSampleJob({ session, sample, sampleId, plan, config, runRoot, controllerDir, nodeBin }) {
     const sampleKey = sample.sampleKey;
-    const base = path.posix.join(runRoot, 'slurm', safeName(sampleId));
+    const base = runMetaFile(runRoot, `slurm/${safeName(sampleId)}`);
     await ensureRemoteDir(base);
-    const heartbeatPath = `${runRoot}/heartbeat.${sampleKey}.json`;
+    const heartbeatPath = runMetaFile(runRoot, `heartbeat.${sampleKey}.json`);
     // 重试时旧 Controller 的心跳可能仍是旧的，先清掉，避免新作业刚提交就被判超时。
     await runRemote(`rm -f ${shQuote(heartbeatPath)} 2>/dev/null || true`).catch(() => {});
     const planPath = `${base}/plan.json`;
@@ -48,7 +49,7 @@ export async function submitSampleJob({ session, sample, sampleId, plan, config,
     return {
         slurm_job_id: jobId,
         state_file: statePath,
-        heartbeat_file: `${runRoot}/heartbeat.${sampleKey}.json`,
+        heartbeat_file: runMetaFile(runRoot, `heartbeat.${sampleKey}.json`),
         plan_file: planPath,
         script_file: scriptPath,
         partition: slurm.partition || '',

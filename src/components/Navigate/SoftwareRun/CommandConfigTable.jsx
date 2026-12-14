@@ -6,10 +6,10 @@ export default function CommandConfigTable({ commandItems = [], activeFlow, sele
     const { t } = useTranslation();
     return (
         <div className="rounded-lg border border-[#e0e0e0] bg-white p-2">
-            <div className="grid grid-cols-[minmax(0,1fr)_340px_50px] gap-1 px-1 pb-1.5 mb-1 border-b border-[#eee] text-[11px] text-[#888]">
+            <div className="grid grid-cols-[minmax(0,1fr)_320px_84px] gap-1 px-1 pb-1.5 mb-1 border-b border-[#eee] text-[11px] text-[#888]">
                 <span>{t('softwareRunMisc.mainCommandHierarchy')}</span>
                 <span>{t('softwareRunMisc.interfaceConfig')}</span>
-                <span>{t('softwareRunMisc.currentStatus')}</span>
+                <span className="whitespace-nowrap">{t('softwareRunMisc.currentStatus')}</span>
             </div>
             <div className="flex flex-col gap-1 max-h-[210px] overflow-y-auto thin-scrollbar p-0.5">
                 {commandItems.length === 0 ? (
@@ -17,7 +17,7 @@ export default function CommandConfigTable({ commandItems = [], activeFlow, sele
                 ) : commandItems.map((item) => {
                     const selected = item.options.find((option) => option.id === selections[item.key]);
                     return (
-                        <div key={item.key} className="grid grid-cols-[minmax(0,1fr)_340px_50px] items-center gap-1 px-0.5 text-[11px]">
+                        <div key={item.key} className="grid grid-cols-[minmax(0,1fr)_320px_84px] items-center gap-1 px-0.5 text-[11px]">
                             <div className="min-w-0 flex items-center gap-1">
                                 <div className="inline-block max-w-full px-2 py-0.5 rounded bg-[#1f1f1f] text-white">
                                     <span className="font-medium text-[11px] truncate block" title={item.name}>{item.name}</span>
@@ -54,9 +54,9 @@ export default function CommandConfigTable({ commandItems = [], activeFlow, sele
                             </button>
                             <div className="flex justify-start">
                                 {selections[item.key] ? (
-                                    <span className="px-1.5 py-[1px] rounded border text-[10px] bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]">{t('softwareRunMisc.configured')}</span>
+                                    <span className="whitespace-nowrap px-1.5 py-[1px] rounded border text-[10px] bg-[#e8f7ee] text-[#2f7d4a] border-[#c8e6d3]">{t('softwareRunMisc.configured')}</span>
                                 ) : (
-                                    <span className="px-1.5 py-[1px] rounded border text-[10px] bg-[#fff4d6] text-[#8a6d1d] border-[#f0dca8]">{t('softwareRunMisc.pendingConfig')}</span>
+                                    <span className="whitespace-nowrap px-1.5 py-[1px] rounded border text-[10px] bg-[#fff4d6] text-[#8a6d1d] border-[#f0dca8]">{t('softwareRunMisc.pendingConfig')}</span>
                                 )}
                             </div>
                         </div>

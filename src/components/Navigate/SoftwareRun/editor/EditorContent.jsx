@@ -25,6 +25,9 @@ export default function EditorContent({
     onTabDirtyChange,
     onTabDraftChange,
     runMode = false,
+    slurmMode = false,
+    resourceOverrides = {},
+    onResourceOverrideChange,
     onSaveSnapshot,
     onOpenChild,
 }) {
@@ -61,6 +64,9 @@ export default function EditorContent({
                                 onDirtyChange={handleDirty}
                                 onDraftChange={(patch) => onTabDraftChange?.(tab.id, patch)}
                                 runMode={runMode}
+                                slurmMode={slurmMode}
+                                resourceOverrides={resourceOverrides}
+                                onResourceOverrideChange={onResourceOverrideChange}
                                 onSaveSnapshot={(snapshot) => onSaveSnapshot?.(tab, snapshot)}
                                 onOpenChild={(detail, node) => onOpenChild?.(tab, detail, node)}
                             />

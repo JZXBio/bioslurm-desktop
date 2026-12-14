@@ -71,18 +71,17 @@ function normalizePlaceholder(p) {
 }
 
 function normalizeListItem(item, fallbackShape = 'path') {
-    // 容错：旧数据/编辑过程中可能缺 shape，甚至不是对象。
-    // 这里一律兜底成合法值，绝不抛错（抛错会导致整个编辑器渲染崩溃 = 黑屏）。
     if (!item || typeof item !== 'object') {
         return {
             type: 'literal',
             name: '',
             value: { text: typeof item === 'string' ? item : '', ranges: [] },
             shape: fallbackShape,
+            ...(item?.cleanup ? { cleanup: true } : {}),
         };
     }
 
-    const shape = (item.shape === 'path' || item.shape === 'scalar') ? item.shape : fallbackShape;
+    const shape = (item.shape === 'path' || item.shape === 'dir' || item.shape === 'scalar') ? item.shape : fallbackShape;
 
     if (item.type === 'var') {
         return {
@@ -90,6 +89,7 @@ function normalizeListItem(item, fallbackShape = 'path') {
             name: typeof item.name === 'string' ? item.name : '',
             slotId: item.slotId,
             shape,
+            ...(item.cleanup ? { cleanup: true } : {}),
         };
     }
 
@@ -108,6 +108,7 @@ function normalizeListItem(item, fallbackShape = 'path') {
                     : [],
             },
             shape,
+            ...(item.cleanup ? { cleanup: true } : {}),
         };
     }
 
@@ -117,6 +118,7 @@ function normalizeListItem(item, fallbackShape = 'path') {
         slotId: item.slotId,
         value: { text: typeof v === 'string' ? v : '', ranges: [] },
         shape,
+        ...(item.cleanup ? { cleanup: true } : {}),
     };
 }
 

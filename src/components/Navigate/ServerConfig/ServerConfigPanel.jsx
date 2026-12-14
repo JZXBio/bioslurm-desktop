@@ -270,6 +270,11 @@ export default function ServerConfigPanel({ server }) {
             document.removeEventListener('keydown', handleKeyDown);
         };
     }, [selectedJobLog]);
+
+    useEffect(() => {
+        if (!slurmVersion && (tab === 'queue' || tab === 'slurm-config')) setTab('slurm');
+    }, [slurmVersion, tab]);
+
     const queueTabRef = useRef(null);
     const queueTableRef = useRef(null);
     const [queueTableMaxHeight, setQueueTableMaxHeight] = useState(0);
@@ -803,6 +808,8 @@ export default function ServerConfigPanel({ server }) {
                 {TABS.map((item) => {
                     const active = tab === item.key;
                     const configTab = item.key === 'slurm-config';
+                    const needsSlurm = item.key === 'queue' || item.key === 'slurm-config';
+                    const disabled = needsSlurm && !slurmVersion;
                     const className = active
                         ? (configTab
                             ? 'bg-[#dcecff] text-[#2f6fd0] border border-[#a9cdf5]'
@@ -814,8 +821,10 @@ export default function ServerConfigPanel({ server }) {
                         <button
                             key={item.key}
                             type="button"
-                            onClick={() => setTab(item.key)}
-                            className={`px-2.5 h-[26px] text-[11px] rounded transition-colors ${configTab ? 'ml-2' : ''} ${className}`}
+                            disabled={disabled}
+                            onClick={() => { if (!disabled) setTab(item.key); }}
+                            title={disabled ? t('serverQueue.notDetected') : undefined}
+                            className={`px-2.5 h-[26px] text-[11px] rounded transition-colors ${configTab ? 'ml-2' : ''} ${className} ${disabled ? 'opacity-40 cursor-not-allowed hover:bg-transparent' : ''}`}
                         >
                             {t(item.labelKey)}
                         </button>

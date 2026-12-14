@@ -6,6 +6,7 @@ export default {
         totalSamples: '总样本', submitJobs: '提交作业', slurmHint: '每个样本单独提交一个 sbatch 作业，按样本申请 {{cpus}} 个 CPU；样本内任务由该作业执行。',
         parallelRun: '同时执行样本数', parallelHint: '完成一个样本后自动补入下一个样本', parallelLabel: '并行',
         globalCpuBudget: '全局 CPU 预算', unlimited: '0 = 不限制', collapseDir: '收起目录结构', viewDir: '查看目录结构',
+        slurmUnavailable: '未检测到 Slurm，无法使用该运行方式',
     },
     'en-US': {
         runMode: 'Run mode', directTitle: 'Direct', directDesc: 'Start the Controller on the remote node and queue samples automatically',
@@ -14,6 +15,7 @@ export default {
         totalSamples: 'Total samples', submitJobs: 'Jobs submitted', slurmHint: 'Submit one sbatch job per sample, requesting {{cpus}} CPUs per sample; tasks within the sample run in that job.',
         parallelRun: 'Samples running at once', parallelHint: 'Start the next sample automatically when one finishes', parallelLabel: 'Parallel',
         globalCpuBudget: 'Global CPU budget', unlimited: '0 = unlimited', collapseDir: 'Hide directory layout', viewDir: 'View directory layout',
+        slurmUnavailable: 'Slurm not detected; this run mode is unavailable',
     },
     'zh-TW': {
         runMode: '執行方式', directTitle: '直接執行', directDesc: '在遠端節點啟動 Controller，依樣本自動排隊執行',

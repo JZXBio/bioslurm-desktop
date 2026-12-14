@@ -14,7 +14,7 @@ export default {
     },
     settings: {
         title: '設定',
-        menu: { database: 'データベース', timezone: 'タイムゾーン', terminal: 'ターミナル', layout: 'レイアウト', update: 'アップデート', language: '言語' },
+        menu: { database: 'データベース', timezone: 'タイムゾーン', terminal: 'ターミナル', layout: 'レイアウト', update: 'アップデート', language: '言語', about: 'このアプリについて' },
         language: { title: '言語', description: '変更はすぐに反映され、この端末にのみ保存されます。', label: '表示言語' },
     },
     serverConfig: {

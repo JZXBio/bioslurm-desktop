@@ -14,7 +14,7 @@ export default {
     },
     settings: {
         title: 'Paramètres',
-        menu: { database: 'Base de données', timezone: 'Fuseau horaire', terminal: 'Terminal', layout: 'Disposition', update: 'Mise à jour', language: 'Langue' },
+        menu: { database: 'Base de données', timezone: 'Fuseau horaire', terminal: 'Terminal', layout: 'Disposition', update: 'Mise à jour', language: 'Langue', about: 'À propos' },
         language: { title: 'Langue', description: "Les changements s'appliquent immédiatement et sont enregistrés sur cet appareil.", label: "Langue d'affichage" },
     },
     serverConfig: {

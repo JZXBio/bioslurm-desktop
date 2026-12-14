@@ -13,6 +13,7 @@ import useServerStore from './store/serverStore';
 import useClipboardStore from './store/clipboardStore';
 import useDesktopConfigStore from './store/desktopConfigStore';
 import { setCurrentUser, initUserService, getCurrentUserUuid, onUserChange } from './services/userService';
+import { initUsageTracking } from './services/usageTracker';
 import { useShellIntegration } from './components/MiddlePanel/TerminalManager/hooks';
 import ConnectionIcon from './components/icons/System/ConnectionIcon';
 import ConnectionModal from './components/ConnectionModal';
@@ -53,9 +54,15 @@ function App() {
     useShellIntegration();
 
     useEffect(() => {
+        try {
+            if (!localStorage.getItem('bioslurm_first_use_at')) {
+                localStorage.setItem('bioslurm_first_use_at', new Date().toISOString());
+            }
+        } catch { /* ignore */ }
         loadServers();
         initUserService();
         initDesktopConfig();
+        const stopUsageTracking = initUsageTracking();
 
         const cachedUuid = getCurrentUserUuid();
         if (cachedUuid) setUserUuid(cachedUuid);
@@ -64,7 +71,10 @@ function App() {
             if (data.uuid) setUserUuid(data.uuid);
         });
 
-        return () => unsubscribe();
+        return () => {
+            unsubscribe();
+            stopUsageTracking();
+        };
     }, [initDesktopConfig]);
 
     useEffect(() => {
@@ -200,6 +210,7 @@ function App() {
                     const windowEl = el.closest('[data-desktop-window="true"]');
                     return {
                         path: el.getAttribute('data-filemanager-path') || '',
+                        active: el.getAttribute('data-filemanager-active') === 'true',
                         maximized: windowEl?.getAttribute('data-maximized') === 'true',
                         zIndex: windowEl
                             ? Number(window.getComputedStyle(windowEl).zIndex) || 0
@@ -213,7 +224,22 @@ function App() {
             const activeManager = visibleManagers
                 .slice()
                 .sort((a, b) => b.zIndex - a.zIndex)[0];
-            const remoteDir = maximizedManager?.path
+            const focusedManager = visibleManagers.find((item) => item.active);
+            // Prefer the file manager directly under the drop cursor. The z-index
+            // heuristic can lag behind the window the user just focused, which made
+            // the first drop go to the previously active directory.
+            const pointedManager = (() => {
+                try {
+                    const el = document.elementFromPoint(e.clientX, e.clientY);
+                    const manager = el?.closest?.('[data-filemanager-path]');
+                    return manager?.getAttribute('data-filemanager-path') || '';
+                } catch {
+                    return '';
+                }
+            })();
+            const remoteDir = pointedManager
+                || focusedManager?.path
+                || maximizedManager?.path
                 || activeManager?.path
                 || '';
 

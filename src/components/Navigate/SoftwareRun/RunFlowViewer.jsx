@@ -78,7 +78,7 @@ function buildInitialTabs(content, name, initialPath) {
     return { tabs, activeId: tabs[tabs.length - 1].id };
 }
 
-export default function RunFlowViewer({ content, name, titleBarSlot, initialRect, initialPath, onRectChange, onClose, onSaveSnapshot }) {
+export default function RunFlowViewer({ content, name, titleBarSlot, initialRect, initialPath, onRectChange, onClose, onSaveSnapshot, slurmMode = false, resourceOverrides = {}, onResourceOverrideChange }) {
     const hostRef = useRef(null);
     const initialViewer = useState(() => buildInitialTabs(content, name, initialPath))[0];
     const [rootContent, setRootContent] = useState(content || {});
@@ -191,7 +191,13 @@ export default function RunFlowViewer({ content, name, titleBarSlot, initialRect
             if (tab.id !== tabId) return tab;
             const segments = [...(tab.segments || [])];
             if (segments.length > 0) segments[segments.length - 1] = { ...segments[segments.length - 1], name: nextName };
-            return { ...tab, title: nextName, name: nextName, segments };
+            return {
+                ...tab,
+                title: nextName,
+                name: nextName,
+                segments,
+                editData: { ...(tab.editData || {}), name: nextName },
+            };
         }));
     };
 
@@ -222,6 +228,9 @@ export default function RunFlowViewer({ content, name, titleBarSlot, initialRect
                 onToggleMaximize={() => setMaximized((value) => !value)}
                 onCloseWindow={onClose}
                 runMode
+                slurmMode={slurmMode}
+                resourceOverrides={resourceOverrides}
+                onResourceOverrideChange={onResourceOverrideChange}
                 onSaveSnapshot={saveSnapshot}
                 onOpenChild={openChild}
                 initialRect={initialRect}

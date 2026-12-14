@@ -1,4 +1,5 @@
 // electron/modules/run/RunControl.js
+import { runMetaFile } from './runLayout.js';
 import { getRunSession, updateRunSession, addRunEvent, listRunSlurmJobs, upsertRunSlurmJob, listRunSamples, listRunTasks, updateRunSample, updateRunTask } from '../../services/runDatabase/index.js';
 import { sendControllerAction } from './RunControllerClient.js';
 import { refreshRun } from './RunMonitor.js';
@@ -58,7 +59,7 @@ async function clearSampleTaskDirs(session, sampleKey) {
     const sample = plan.samples.find((item) => item.sampleKey === sampleKey);
     const root = String(session.remote_root || session.config_json?.intermediate_dir || '').replace(/\/+$/, '');
     if (!sample || !root) return;
-    const state = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+    const state = await readRemoteJson(runMetaFile(root, 'state.json'), null).catch(() => null);
     const sampleState = state?.samples?.[sampleKey];
     for (const task of sample.tasks || []) {
         if (task.kind === 'reference') continue;
@@ -69,7 +70,7 @@ async function clearSampleTaskDirs(session, sampleKey) {
     }
 }
 
-async function forceCancelRun(id) {
+export async function forceCancelRun(id) {
     const session = await getRunSession(id);
     if (!session) return false;
     // 只处理仍在取消流程中的运行，用户重新执行后不能再用旧的取消兜底杀进程
@@ -81,11 +82,11 @@ async function forceCancelRun(id) {
     const sourceRunId = session.source_run_id;
     const root = session.remote_root || session.config_json?.intermediate_dir || '';
     if (session.mode === 'slurm' && root) {
-        const jobs = await readRemoteJson(`${root}/slurm/jobs.json`, {}).catch(() => ({}));
+        const jobs = await readRemoteJson(runMetaFile(root, 'slurm/jobs.json'), {}).catch(() => ({}));
         for (const job of Object.values(jobs || {})) {
             if (job?.jobId) await runRemote(`scancel ${shQuote(String(job.jobId))}`).catch(() => {});
         }
-        const gpuJobs = await readRemoteJson(`${root}/slurm/gpu-jobs.json`, {}).catch(() => ({}));
+        const gpuJobs = await readRemoteJson(runMetaFile(root, 'slurm/gpu-jobs.json'), {}).catch(() => ({}));
         for (const job of Object.values(gpuJobs || {})) {
             if (job?.jobId) await runRemote(`scancel ${shQuote(String(job.jobId))}`).catch(() => {});
         }
@@ -94,9 +95,9 @@ async function forceCancelRun(id) {
     if (Number(session.controller_pid) > 0) pids.add(Number(session.controller_pid));
     let state = null;
     if (root) {
-        const lock = await readRemoteJson(`${root}/controller.lock`, null).catch(() => null);
+        const lock = await readRemoteJson(runMetaFile(root, 'controller.lock'), null).catch(() => null);
         if (Number(lock?.pid) > 0) pids.add(Number(lock.pid));
-        state = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+        state = await readRemoteJson(runMetaFile(root, 'state.json'), null).catch(() => null);
         for (const sample of Object.values(state?.samples || {})) {
             for (const task of Object.values(sample?.tasks || {})) {
                 if (Number(task?.pid) > 0) pids.add(Number(task.pid));
@@ -124,7 +125,7 @@ async function forceCancelRun(id) {
 
     const now = Date.now();
     if (root) {
-        const statePath = `${root}/state.json`;
+        const statePath = runMetaFile(root, 'state.json');
         const finalState = state || await readRemoteJson(statePath, null).catch(() => null);
         if (finalState) {
             finalState.status = 'canceled';
@@ -195,10 +196,10 @@ async function forceCancelSample(id, sampleKey) {
     const root = session.remote_root || session.config_json?.intermediate_dir || '';
     if (!root) return;
     if (session.mode === 'slurm') {
-        const jobs = await readRemoteJson(`${root}/slurm/jobs.json`, {}).catch(() => ({}));
+        const jobs = await readRemoteJson(runMetaFile(root, 'slurm/jobs.json'), {}).catch(() => ({}));
         const job = jobs?.[sampleKey] || Object.values(jobs || {}).find((item) => item?.sampleKey === sampleKey);
         if (job?.jobId) await runRemote(`scancel ${shQuote(String(job.jobId))}`).catch(() => {});
-        const gpuJobs = await readRemoteJson(`${root}/slurm/gpu-jobs.json`, {}).catch(() => ({}));
+        const gpuJobs = await readRemoteJson(runMetaFile(root, 'slurm/gpu-jobs.json'), {}).catch(() => ({}));
         for (const gpuJob of Object.values(gpuJobs || {})) {
             if (gpuJob?.sampleKey === sampleKey && gpuJob?.jobId) {
                 await runRemote(`scancel ${shQuote(String(gpuJob.jobId))}`).catch(() => {});
@@ -206,7 +207,7 @@ async function forceCancelSample(id, sampleKey) {
         }
     }
     const now = Date.now();
-    const statePath = `${root}/state.json`;
+    const statePath = runMetaFile(root, 'state.json');
     const state = await readRemoteJson(statePath, null).catch(() => null);
     const sampleState = state?.samples?.[sampleKey];
     const pids = Object.values(sampleState?.tasks || {})
@@ -252,15 +253,20 @@ async function forceCancelSample(id, sampleKey) {
 
 export async function cancelRun(id) {
     const session = await requireRun(id);
-    if (session.mode === 'slurm' && session.controller_instance !== 'orchestrator') {
-        const jobs = await listRunSlurmJobs(session.id);
-        await Promise.all(jobs.map(async (job) => {
-            if (['completed', 'failed', 'canceled'].includes(job.status)) return;
-            await cancelSlurmJob(job.slurm_job_id).catch(() => {});
-            await upsertRunSlurmJob({ ...job, status: 'canceled', finished_at: Date.now() }).catch(() => {});
-        }));
+    if (session.status === 'canceled') return session;
+    const hasOrchestrator = session.controller_instance === 'orchestrator' && !!session.remote_root;
+    if (!hasOrchestrator) {
+        if (session.mode === 'slurm') {
+            const jobs = await listRunSlurmJobs(session.id);
+            await Promise.all(jobs.map(async (job) => {
+                if (['completed', 'failed', 'canceled'].includes(job.status)) return;
+                await cancelSlurmJob(job.slurm_job_id).catch(() => {});
+                await upsertRunSlurmJob({ ...job, status: 'canceled', finished_at: Date.now() }).catch(() => {});
+            }));
+        }
         await updateRunSession(id, { status: 'canceling' });
-        await addRunEvent({ runId: id, type: 'run_cancel_requested' });
+        await addRunEvent({ runId: id, type: 'run_cancel_requested' }).catch(() => {});
+        await forceCancelRun(id).catch(() => false);
         return getRunSession(id);
     }
     reportRunStage(session.source_run_id, id, '发送终止请求', session.remote_root || '', 'cancel');
@@ -320,13 +326,14 @@ function flowScopedTaskKeys(sample, flowTaskKey) {
     return keys;
 }
 
-function rerunTaskKeys(sample, taskKey) {
+function rerunTaskKeys(sample, taskKey, includeCleanup = false) {
     const keys = new Set([taskKey]);
     let changed = true;
     while (changed) {
         changed = false;
         for (const task of sample.tasks || []) {
             if (keys.has(task.taskKey)) continue;
+            if (task.kind === 'cleanup' && !includeCleanup && taskKey !== task.taskKey) continue;
             if ((task.dependsOn || []).some((key) => keys.has(key))) {
                 keys.add(task.taskKey);
                 changed = true;
@@ -357,7 +364,7 @@ async function rerunTarget(id, sampleKey, taskKey = '', options = {}) {
     const plan = session.plan_json;
     const sample = plan?.samples?.find((item) => item.sampleKey === sampleKey);
     if (!sample) throw new Error('计划中找不到该样本');
-    const statePath = `${root}/state.json`;
+    const statePath = runMetaFile(root, 'state.json');
     const state = await readRemoteJson(statePath, null).catch(() => null);
     const sampleState = state?.samples?.[sampleKey];
     if (!state || !sampleState) throw new Error('运行状态文件不存在，请重新开始运行');
@@ -374,7 +381,7 @@ async function rerunTarget(id, sampleKey, taskKey = '', options = {}) {
     const keys = rerunFlow
         ? new Set(flowScopedTaskKeys(sample, taskKey))
         : (taskKey
-            ? (includeDownstream ? rerunTaskKeys(sample, taskKey) : new Set([taskKey]))
+            ? (includeDownstream ? rerunTaskKeys(sample, taskKey, true) : new Set([taskKey]))
             : new Set((sample.tasks || []).map((task) => task.taskKey)));
 
     try {
@@ -488,7 +495,7 @@ export async function cancelTask(id, sampleKey, taskKey) {
     if (!root) throw new Error('该运行缺少远程目录');
     const plan = session.plan_json;
     const sample = plan?.samples?.find((item) => item.sampleKey === sampleKey);
-    const taskState = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+    const taskState = await readRemoteJson(runMetaFile(root, 'state.json'), null).catch(() => null);
     const task = taskState?.samples?.[sampleKey]?.tasks?.[taskKey];
     if (!sample || !task) throw new Error('找不到该步骤');
     if (!['running', 'starting', 'pending'].includes(task.status)) throw new Error('该步骤当前不可取消');
@@ -514,7 +521,7 @@ export async function cancelTask(id, sampleKey, taskKey) {
     }
     taskState.status = 'canceled';
     taskState.finishedAt = now;
-    await writeRemoteJson(`${root}/state.json`, taskState);
+    await writeRemoteJson(runMetaFile(root, 'state.json'), taskState);
     const dbSamples = await listRunSamples(id);
     const dbSample = dbSamples.find((item) => item.sample_key === sampleKey);
     const dbTasks = await listRunTasks(id);
@@ -537,7 +544,7 @@ export async function clearTaskDir(id, sampleKey, taskKey) {
     if (!sample || !task || !task.dirName) throw new Error('找不到该步骤目录');
     const dir = `${root}/samples/${sample.dirName}/tasks/${task.dirName}`;
     if (!dir.startsWith(`${root}/samples/`)) throw new Error('拒绝清空不安全路径');
-    const state = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+    const state = await readRemoteJson(runMetaFile(root, 'state.json'), null).catch(() => null);
     const activeRun = ['running', 'preparing'].includes(state?.status)
         && ['preparing', 'running', 'pausing', 'paused', 'resuming', 'unknown'].includes(session.status);
     if (activeRun) {
@@ -566,7 +573,7 @@ export async function clearTaskDir(id, sampleKey, taskKey) {
         state.status = 'canceled';
         state.finishedAt = null;
         state.error = null;
-        await writeRemoteJson(`${root}/state.json`, state);
+        await writeRemoteJson(runMetaFile(root, 'state.json'), state);
     }
     const dbSamples = await listRunSamples(id);
     const dbSample = dbSamples.find((item) => item.sample_key === sampleKey);
@@ -589,7 +596,7 @@ export async function cancelFlow(id, sampleKey, flowTaskKey) {
     const sample = plan?.samples?.find((item) => item.sampleKey === sampleKey);
     const flowTask = sample?.tasks?.find((task) => task.taskKey === flowTaskKey && task.kind === 'flow');
     if (!sample || !flowTask) throw new Error('计划中找不到该流程');
-    const statePath = `${root}/state.json`;
+    const statePath = runMetaFile(root, 'state.json');
     const state = await readRemoteJson(statePath, null).catch(() => null);
     const sampleState = state?.samples?.[sampleKey];
     const keys = new Set(flowScopedTaskKeys(sample, flowTaskKey));
@@ -652,7 +659,7 @@ export async function retrySample(id, sampleKey) {
             } catch { /* use original plan scripts */ }
         }
         if (active) {
-            const heartbeat = await readRemoteJson(`${root}/heartbeat.json`, null).catch(() => null);
+            const heartbeat = await readRemoteJson(runMetaFile(root, 'heartbeat.json'), null).catch(() => null);
             const heartbeatAlive = Number(heartbeat?.updatedAt) > 0
                 && Date.now() - Number(heartbeat.updatedAt) < 30000;
             if (!heartbeatAlive) {
@@ -684,7 +691,7 @@ export async function retrySample(id, sampleKey) {
         }
 
         await clearSampleTaskDirs(session, sampleKey);
-        const statePath = `${root}/state.json`;
+        const statePath = runMetaFile(root, 'state.json');
         const state = await readRemoteJson(statePath, null).catch(() => null);
         const sampleState = state?.samples?.[sampleKey];
         if (state && sampleState) {

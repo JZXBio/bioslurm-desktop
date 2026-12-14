@@ -1,4 +1,5 @@
 // electron/modules/run/RunLauncher.js
+import { runMetaFile } from './runLayout.js';
 import fs from 'fs';
 import crypto from 'crypto';
 import path from 'path';
@@ -6,7 +7,7 @@ import { app } from 'electron';
 import { ensureRemoteDir, readRemoteJson, runRemote, shQuote, uploadRemoteFile, writeRemoteJson } from './RunSsh.js';
 import { getServerConnectId, getSshClient } from '../../services/ssh/SSHConnectionPool.js';
 
-export const CONTROLLER_VERSION = '1.56.0';
+export const CONTROLLER_VERSION = '1.72.0';
 
 let remoteHomeCache = { key: '', home: '' };
 let remoteNodeCache = { key: '', nodeBin: '' };
@@ -136,7 +137,7 @@ export async function deployController() {
 }
 
 async function clearStaleController(root, controllerDir) {
-    const lockPath = path.posix.join(root, 'controller.lock');
+    const lockPath = runMetaFile(root, 'controller.lock');
     const lock = await readRemoteJson(lockPath, null).catch(() => null);
     const pid = Number(lock?.pid);
     if (!pid) {
@@ -205,19 +206,19 @@ export async function launchRunController({ runRoot, plan, runMeta, controllerDi
     stage('准备运行目录', root);
     await clearStaleController(root, controllerDir);
     stage('写入运行计划', `${(plan.samples || []).length} 个样本`);
-    await writeRemoteJson(`${root}/plan.json`, plan);
-    await writeRemoteJson(`${root}/run.json`, {
+    await writeRemoteJson(runMetaFile(root, 'plan.json'), plan);
+    await writeRemoteJson(runMetaFile(root, 'run.json'), {
         ...runMeta,
         controllerVersion: CONTROLLER_VERSION,
         planVersion: plan.version || 1,
         sampleCpus: Number(sampleCpus) || 0,
     });
-    await writeRemoteJson(`${root}/control.json`, { action: '', revision: 0 });
+    await writeRemoteJson(runMetaFile(root, 'control.json'), { action: '', revision: 0 });
     stage('查找远程 Node');
     const nodeBin = await resolveRemoteNode();
     stage('启动远程 Controller', root);
     const cpuArg = Number(sampleCpus) > 0 ? ` --sample-cpus ${Number(sampleCpus)}` : '';
-    const command = `cd ${shQuote(root)} && setsid nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)}${cpuArg} > ${shQuote(`${root}/controller.boot.log`)} 2>&1 < /dev/null & echo $!`;
+    const command = `cd ${shQuote(root)} && setsid nohup ${shQuote(nodeBin)} ${shQuote(`${controllerDir}/controller.cjs`)} --root ${shQuote(root)}${cpuArg} > ${shQuote(runMetaFile(root, 'controller.boot.log'))} 2>&1 < /dev/null & echo $!`;
     try {
         const output = await launchDetached(command);
         const pid = Number(String(output || '').trim().split(/\s+/).pop()) || null;
@@ -226,7 +227,7 @@ export async function launchRunController({ runRoot, plan, runMeta, controllerDi
     } catch (error) {
         // Agent 可能会等到后台进程的 stdio 关闭才返回。只要目标 run 的状态文件
         // 已经由新 Controller 写出，就说明启动成功，不能把这次超时当成失败。
-        const state = await readRemoteJson(path.posix.join(root, 'state.json'), null).catch(() => null);
+        const state = await readRemoteJson(runMetaFile(root, 'state.json'), null).catch(() => null);
         if (state?.runId === runMeta.runId) return { root, pid: null };
         throw error;
     }

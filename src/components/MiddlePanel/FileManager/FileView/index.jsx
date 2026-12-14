@@ -84,6 +84,7 @@ const FileView = memo(({
   const { t } = useTranslation();
   const [scrollbarWidth, setScrollbarWidth] = useState(0);
   const containerRef = useRef(null);
+  const scrollPositionsRef = useRef(new Map());
   const selectionController = useFileSelectionController({
     files,
     selectedFiles,
@@ -101,6 +102,49 @@ const FileView = memo(({
     document.body.removeChild(outer);
     setScrollbarWidth(width || 0);
   }, []);
+
+  // Remember scroll offset per directory/page/view. The actual scrolling
+  // element differs between grid/list/table, so views mark their root with
+  // data-file-scroll-root.
+  useEffect(() => {
+    const scrollEl = containerRef.current?.querySelector('[data-file-scroll-root]');
+    if (!scrollEl) return undefined;
+    const key = `${currentPath || ''}|${viewMode}|${currentPage || 1}|${isSearchMode ? 'search' : 'files'}`;
+    const save = () => {
+      // During a directory switch the old Grid/List/Table may already be
+      // detached; its scrollTop reads as 0 and must not overwrite the value
+      // captured by the scroll listener.
+      if (!scrollEl.isConnected) return;
+      scrollPositionsRef.current.set(key, {
+        top: scrollEl.scrollTop,
+        left: scrollEl.scrollLeft,
+      });
+    };
+    const restore = () => {
+      if (!scrollEl.isConnected) return;
+      const saved = scrollPositionsRef.current.get(key);
+      if (!saved) return;
+      if (scrollEl.scrollTop !== saved.top) scrollEl.scrollTop = saved.top;
+      if (scrollEl.scrollLeft !== saved.left) scrollEl.scrollLeft = saved.left;
+    };
+    scrollEl.addEventListener('scroll', save, { passive: true });
+    const raf = requestAnimationFrame(restore);
+    let resizeRaf = 0;
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => {
+          cancelAnimationFrame(resizeRaf);
+          resizeRaf = requestAnimationFrame(restore);
+        })
+      : null;
+    resizeObserver?.observe(scrollEl);
+    return () => {
+      save();
+      cancelAnimationFrame(raf);
+      cancelAnimationFrame(resizeRaf);
+      resizeObserver?.disconnect();
+      scrollEl.removeEventListener('scroll', save);
+    };
+  }, [currentPath, viewMode, currentPage, isSearchMode, loading, files.length]);
 
   // Ctrl + 滚轮 控制图标大小
   useEffect(() => {

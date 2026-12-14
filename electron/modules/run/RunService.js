@@ -1,16 +1,20 @@
 // electron/modules/run/RunService.js
+import { runMetaFile, taskMetaFile } from './runLayout.js';
 import crypto from 'crypto';
 import path from 'path';
-import { getSoftwareRun, saveSoftwareRun } from '../../services/database/repositories/SoftwareRunRepository.js';
+import { getSoftwareRun, saveSoftwareRun, deleteSoftwareRun, listAllSoftwareRuns } from '../../services/database/repositories/SoftwareRunRepository.js';
 import { getCommandById } from '../../services/database/repositories/SoftwareCommandRepository.js';
 import { getServerConnectId, getUserUuid } from '../../services/ssh/SSHConnectionPool.js';
+import { execute as executeRunDb } from '../../services/runDatabase/connection.js';
 import {
     createRunSession,
     getRunSession,
     getRunSessionBySource,
     listRunSessionsBySource,
     listRunSessions,
+    getActiveRunSessions,
     deleteRunSession,
+    pruneRunSessionsPerSource,
     resetRunForClean,
     findReusableRunSession,
     updateRunSession,
@@ -26,6 +30,9 @@ import {
     getRunTask,
     listRunSlurmJobs,
     listRunEvents,
+    addRunRevision,
+    getLatestRevision,
+    listRunRevisions,
 } from '../../services/runDatabase/index.js';
 import { buildRunSnapshot } from './RunSnapshot.js';
 import { buildRunPlan } from './RunPlanner.js';
@@ -66,6 +73,52 @@ async function applySlurmPreferences(config = {}, userUuid = '') {
             gpuPerNode: Number(gpuResource?.gpus_per_node) || 0,
         },
     };
+}
+
+function buildRunRevisionSnapshot(session = {}) {
+    const plan = session.plan_json || {};
+    const samples = Array.isArray(plan.samples) ? plan.samples : [];
+    const taskCount = samples.reduce((sum, sample) => sum + (sample.tasks?.length || 0), 0);
+    return {
+        plan,
+        config: session.config_json || {},
+        snapshot: session.snapshot_json || {},
+        signature: session.signature || '',
+        inputFingerprint: session.input_fingerprint || '',
+        sampleCount: samples.length,
+        taskCount,
+    };
+}
+
+async function appendRunRevision(session, note) {
+    if (!session?.id || !session.plan_json) return null;
+    try {
+        const latest = await getLatestRevision(session.id);
+        const revision = (Number(latest?.revision) || 0) + 1;
+        await addRunRevision({
+            runId: session.id,
+            revision,
+            note,
+            snapshot: buildRunRevisionSnapshot(session),
+        });
+        return revision;
+    } catch {
+        return null;
+    }
+}
+
+async function appendRunRevisionIfChanged(session, note) {
+    if (!session?.id || !session.plan_json) return null;
+    try {
+        const latest = await getLatestRevision(session.id);
+        const currentSignature = session.signature || '';
+        if (latest?.snapshot_json?.signature && latest.snapshot_json.signature === currentSignature) {
+            return null;
+        }
+        return appendRunRevision(session, note);
+    } catch {
+        return null;
+    }
 }
 
 function buildRunSignature(plan = {}, inputFingerprint = '') {
@@ -154,8 +207,8 @@ async function resumeRunSession(session) {
     const root = session.remote_root || config.intermediate_dir || '';
     if (!root) throw new Error('运行缺少恢复目录');
     reportRunStage(session.source_run_id, session.id, '恢复运行状态', root);
-    const statePath = path.posix.join(root, 'state.json');
-    const controlPath = path.posix.join(root, 'control.json');
+    const statePath = runMetaFile(root, 'state.json');
+    const controlPath = runMetaFile(root, 'control.json');
     let state = await readRemoteJson(statePath, null).catch(() => null);
     let plan = session.plan_json;
     if (!plan || typeof plan !== 'object' || Array.isArray(plan) || !Array.isArray(plan.samples)) {
@@ -323,7 +376,7 @@ async function stopLegacySession(session, root) {
     if (session.controller_instance === 'orchestrator') {
         await cleanOrchestratorRun(session.id).catch(() => null);
         if (root) {
-            const state = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+            const state = await readRemoteJson(runMetaFile(root, 'state.json'), null).catch(() => null);
             const pids = [];
             for (const sample of Object.values(state?.samples || {})) {
                 for (const task of Object.values(sample?.tasks || {})) {
@@ -342,9 +395,9 @@ async function stopLegacySession(session, root) {
     const pids = new Set();
     if (Number(session.controller_pid) > 0) pids.add(Number(session.controller_pid));
     if (root) {
-        const lock = await readRemoteJson(`${root}/controller.lock`, null).catch(() => null);
+        const lock = await readRemoteJson(runMetaFile(root, 'controller.lock'), null).catch(() => null);
         if (Number(lock?.pid) > 0) pids.add(Number(lock.pid));
-        const state = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+        const state = await readRemoteJson(runMetaFile(root, 'state.json'), null).catch(() => null);
         for (const sample of Object.values(state?.samples || {})) {
             for (const task of Object.values(sample?.tasks || {})) {
                 const pid = Number(task?.pid);
@@ -352,7 +405,7 @@ async function stopLegacySession(session, root) {
             }
         }
         if (session.mode === 'slurm') {
-            const jobs = await readRemoteJson(`${root}/slurm/jobs.json`, {}).catch(() => ({}));
+            const jobs = await readRemoteJson(runMetaFile(root, 'slurm/jobs.json'), {}).catch(() => ({}));
             const jobIds = Object.values(jobs || {}).map((job) => String(job?.jobId || '')).filter(Boolean);
             if (jobIds.length > 0) {
                 await runRemote(jobIds.map((jobId) => `scancel ${shQuote(jobId)} 2>/dev/null || true`).join('\n')).catch(() => {});
@@ -365,6 +418,494 @@ async function stopLegacySession(session, root) {
         await killRemotePids([...pids], 'SIGKILL');
     }
     await new Promise((resolve) => setTimeout(resolve, 300));
+}
+
+function runFolderRoots(sessions, record) {
+    const roots = new Set();
+    for (const session of sessions) {
+        const root = String(session.remote_root || session.config_json?.intermediate_dir || '').replace(/\/+$/, '');
+        if (root) roots.add(root);
+    }
+    const fallback = String(record?.config?.intermediate_dir || '').replace(/\/+$/, '');
+    if (fallback) roots.add(fallback);
+    return [...roots];
+}
+
+export async function getRunFolderInfo(sourceRunId) {
+    if (!sourceRunId) return { success: false, error: 'Job not found' };
+    const record = await getSoftwareRun(sourceRunId);
+    const sessions = await listRunSessionsBySource(sourceRunId).catch(() => []);
+    const roots = runFolderRoots(sessions, record);
+    if (roots.length === 0) return { success: true, roots, bytes: 0 };
+    try {
+        const script = roots
+            .map((root) => `if [ -d ${shQuote(root)} ]; then du -sk -- ${shQuote(root)} 2>/dev/null; fi`)
+            .join('\n');
+        const result = await runRemote(script, { timeout: 30000 });
+        let kb = 0;
+        for (const line of String(result?.stdout || '').split(/\r?\n/)) {
+            const value = Number(String(line).trim().split(/\s+/)[0]);
+            if (Number.isFinite(value) && value > 0) kb += value;
+        }
+        return { success: true, roots, bytes: Math.round(kb * 1024) };
+    } catch (error) {
+        return { success: true, roots, bytes: 0, error: error.message || 'Unable to read folder size' };
+    }
+}
+
+export async function getRunOrphanFolders() {
+    const sessions = await listRunSessions('', 100000).catch(() => []);
+    const knownRoots = new Set();
+    for (const session of sessions) {
+        const root = String(session.remote_root || session.config_json?.intermediate_dir || '').replace(/\/+$/, '');
+        if (root) knownRoots.add(root);
+    }
+    const records = await listAllSoftwareRuns().catch(() => []);
+    const jobByRoot = new Map();
+    for (const record of records) {
+        const root = String(record.config?.intermediate_dir || '').replace(/\/+$/, '');
+        if (root && record.name) jobByRoot.set(root, record.name);
+    }
+    const homeResult = await runRemote('printf %s "$HOME"');
+    const home = String(homeResult?.stdout || '').trim();
+    if (!home) throw new Error('Unable to read remote HOME');
+    const base = `${home.replace(/\/+$/, '')}/.bioslurm/run`;
+    const otherCandidates = [...new Set([...jobByRoot.keys()].filter((root) => (
+        root !== base
+        && !root.startsWith(`${base}/`)
+        && !knownRoots.has(root)
+    )))];
+    const script = [
+        `if [ -d ${shQuote(base)} ]; then`,
+        `  for d in ${shQuote(base)}/*; do`,
+        '    [ -d "$d" ] || continue',
+        '    du -sk -- "$d" 2>/dev/null',
+        '  done',
+        'fi',
+        ...otherCandidates.map((root) => `if [ -d ${shQuote(root)} ]; then du -sk -- ${shQuote(root)} 2>/dev/null; fi`),
+    ].join('\n');
+    const result = await runRemote(script, { timeout: 60000 });
+    const sizes = new Map();
+    for (const line of String(result?.stdout || '').split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const match = trimmed.match(/^(\d+)\s+(.+)$/);
+        if (!match) continue;
+        sizes.set(match[2].replace(/\/+$/, ''), Number(match[1]) * 1024);
+    }
+    const folders = [];
+    for (const [folderPath, bytes] of sizes.entries()) {
+        const underBase = folderPath.startsWith(`${base}/`);
+        if (!underBase && !jobByRoot.has(folderPath)) continue;
+        if (knownRoots.has(folderPath)) continue;
+        const name = folderPath.split('/').pop() || folderPath;
+        folders.push({
+            path: folderPath,
+            name,
+            jobName: jobByRoot.get(folderPath) || '',
+            bytes,
+            category: underBase ? 'default' : 'other',
+            deletable: underBase,
+            orphan: true,
+        });
+    }
+    const orphans = folders;
+    const categories = {
+        default: orphans.filter((item) => item.category === 'default'),
+        other: orphans.filter((item) => item.category === 'other'),
+    };
+    return {
+        base,
+        folders,
+        categories,
+        orphans,
+        orphanCount: orphans.length,
+        orphanBytes: orphans.reduce((sum, item) => sum + item.bytes, 0),
+        jobNames: [...new Set(orphans.map((item) => item.jobName).filter(Boolean))],
+    };
+}
+
+export async function getRunStorageInfo(sourceRunId) {
+    if (!sourceRunId) throw new Error('Job not found');
+    let sessions = await listRunSessionsBySource(sourceRunId).catch(() => []);
+    if (!sessions.some((item) => item.remote_root)) {
+        const direct = await getRunSession(sourceRunId).catch(() => null);
+        if (direct) {
+            const bySource = await listRunSessionsBySource(direct.source_run_id).catch(() => []);
+            sessions = bySource.length > 0 ? bySource : [direct];
+        }
+    }
+    const session = sessions.find((item) => item.remote_root) || sessions[0];
+    if (!session?.remote_root) return { success: true, sessionId: session?.id || '', root: '', totalBytes: 0, samples: [] };
+    const root = String(session.remote_root).replace(/\/+$/, '');
+    const plan = session.plan_json || {};
+    const entries = [];
+    for (const sample of plan.samples || []) {
+        const samplePath = `${root}/samples/${sample.dirName}`;
+        entries.push({ kind: 'sample', sampleKey: sample.sampleKey, path: samplePath, value: sample });
+        for (const task of sample.tasks || []) {
+            if (task.kind === 'reference') continue;
+            entries.push({
+                kind: 'task',
+                sampleKey: sample.sampleKey,
+                path: `${samplePath}/tasks/${task.dirName}`,
+                value: task,
+            });
+        }
+    }
+    const paths = [...new Set(entries.map((item) => item.path))];
+    const sizes = new Map();
+    const placeholderByTask = new Map();
+    if (paths.length > 0) {
+        const taskPaths = entries.filter((item) => item.kind === 'task').map((item) => item.path);
+        const script = [
+            `if [ -d ${shQuote(root)} ]; then du -sk -- ${shQuote(root)} 2>/dev/null; fi`,
+            ...paths.map((p) => `if [ -d ${shQuote(p)} ]; then du -sk -- ${shQuote(p)} 2>/dev/null; fi`),
+            ...taskPaths.map((p) => `if [ -f ${shQuote(`${p}/.placeholders.json`)} ]; then printf '===%s\\t' ${shQuote(p)}; cat ${shQuote(`${p}/.placeholders.json`)}; printf '\\n'; fi`),
+        ].join('\n');
+        const result = await runRemote(script, { timeout: 60000 });
+        for (const line of String(result?.stdout || '').split(/\r?\n/)) {
+            const placeholderMatch = line.match(/^===(.+)\t(\{.*\})$/);
+            if (placeholderMatch) {
+                try {
+                    const parsed = JSON.parse(placeholderMatch[2]);
+                    if (parsed && typeof parsed === 'object') placeholderByTask.set(placeholderMatch[1], parsed);
+                } catch { /* ignore malformed metadata */ }
+                continue;
+            }
+            const match = line.trim().match(/^(\d+)\s+(.+)$/);
+            if (!match) continue;
+            sizes.set(match[2].replace(/\/+$/, ''), Number(match[1]) * 1024);
+        }
+    }
+    const samples = (plan.samples || []).map((sample) => {
+        const samplePath = `${root}/samples/${sample.dirName}`;
+        return {
+            sampleKey: sample.sampleKey,
+            path: samplePath,
+            bytes: sizes.get(samplePath) || 0,
+            inputs: sample.inputs || {},
+            tasks: (sample.tasks || []).map((task) => {
+                    const taskPath = `${samplePath}/tasks/${task.dirName}`;
+                    return {
+                        taskKey: task.taskKey,
+                        nodeId: task.nodeId,
+                        logicalPath: task.logicalPath,
+                        kind: task.kind || 'command',
+                        placeholders: { ...(task.placeholders || {}), ...(placeholderByTask.get(taskPath) || {}) },
+                        path: taskPath,
+                        bytes: sizes.get(taskPath) || 0,
+                    };
+                }),
+        };
+    });
+    return {
+        success: true,
+        sessionId: session.id,
+        jobName: session.name || '',
+        root,
+        totalBytes: sizes.get(root) || 0,
+        samples,
+    };
+}
+
+async function resolveRunStorageRoot(sourceRunId) {
+    let sessions = await listRunSessionsBySource(sourceRunId).catch(() => []);
+    if (!sessions.some((item) => item.remote_root)) {
+        const direct = await getRunSession(sourceRunId).catch(() => null);
+        if (direct) {
+            const bySource = await listRunSessionsBySource(direct.source_run_id).catch(() => []);
+            sessions = bySource.length > 0 ? bySource : [direct];
+        }
+    }
+    const session = sessions.find((item) => item.remote_root) || sessions[0];
+    return {
+        session,
+        root: String(session?.remote_root || '').replace(/\/+$/, ''),
+    };
+}
+
+function assertRunFilePath(root, filePath) {
+    const normalized = path.posix.normalize(String(filePath || ''));
+    if (!root || normalized === root || !normalized.startsWith(`${root}/`)) {
+        throw new Error('File is outside the run directory');
+    }
+    const relative = normalized.slice(root.length + 1);
+    if (relative === '.run' || relative.startsWith('.run/')) {
+        throw new Error('Cannot modify controller metadata');
+    }
+    return { absolute: normalized, relative };
+}
+
+export async function getRunFileList(sourceRunId, scope = '') {
+    const { session, root } = await resolveRunStorageRoot(sourceRunId);
+    if (!root) return { success: true, sessionId: session?.id || '', root: '', scope: '', files: [] };
+    let scopePath = root;
+    let scopeLabel = '';
+    if (String(scope || '').trim()) {
+        const candidate = path.isAbsolute(String(scope))
+            ? path.posix.normalize(String(scope))
+            : path.posix.join(root, String(scope).replace(/^\/+/, ''));
+        if (candidate !== root && !candidate.startsWith(`${root}/`)) {
+            throw new Error('Scope is outside the run directory');
+        }
+        scopePath = candidate;
+        scopeLabel = candidate === root ? '' : candidate.slice(root.length + 1);
+    }
+    const script = [
+        `if [ -d ${shQuote(scopePath)} ]; then`,
+        `  find ${shQuote(scopePath)} -path ${shQuote(`${root}/.run`)} -prune -o -printf '%y\\t%s\\t%p\\n' 2>/dev/null`,
+        'fi',
+    ].join('\n');
+    const result = await runRemote(script, { timeout: 60000 });
+    const files = [];
+    for (const line of String(result?.stdout || '').split(/\r?\n/)) {
+        const match = line.match(/^([a-zA-Z-])\t(\d+)\t(.+)$/);
+        if (!match) continue;
+        if (match[1] !== 'f') continue;
+        const absolute = match[3];
+        if (!absolute.startsWith(`${root}/`)) continue;
+        const relative = absolute.slice(root.length + 1);
+        if (relative === '.run' || relative.startsWith('.run/')) continue;
+        if (!relative.includes('/data/')) continue;
+        files.push({ path: absolute, relative, size: Number(match[2]) || 0 });
+    }
+    files.sort((a, b) => a.relative.localeCompare(b.relative));
+    return {
+        success: true,
+        sessionId: session?.id || '',
+        root,
+        scope: scopeLabel,
+        files,
+    };
+}
+
+export async function deleteRunFiles(sourceRunId, paths) {
+    const { root } = await resolveRunStorageRoot(sourceRunId);
+    if (!root) throw new Error('Run directory does not exist');
+    const targets = [...new Set((paths || []).map((item) => assertRunFilePath(root, item).absolute))];
+    if (targets.length === 0) return { success: true, deleted: 0 };
+    const script = targets.map((item) => `rm -f -- ${shQuote(item)}`).join('\n');
+    await runRemote(script, { timeout: 60000 });
+    return { success: true, deleted: targets.length };
+}
+
+export async function keepRunFiles(sourceRunId, keepPaths, scope = '') {
+    const listing = await getRunFileList(sourceRunId, scope);
+    const keep = new Set((keepPaths || []).map((item) => String(item || '')));
+    const remove = listing.files.filter((file) => !keep.has(file.path)).map((file) => file.path);
+    await deleteRunFiles(sourceRunId, remove);
+    return { success: true, deleted: remove.length, kept: listing.files.length - remove.length };
+}
+
+export async function moveRunFiles(sourceRunId, paths, targetDir, options = {}) {
+    const { root, session: moveSession } = await resolveRunStorageRoot(sourceRunId);
+    if (!root) throw new Error('Run directory does not exist');
+    const planSamples = Array.isArray(moveSession?.plan_json?.samples) ? moveSession.plan_json.samples : [];
+    const sampleByDir = new Map(planSamples.map((sample) => [String(sample.dirName || ''), sample]));
+    const inferSampleName = (dirName) => {
+        const planSample = sampleByDir.get(String(dirName || ''));
+        const direct = String(sampleNames[dirName] || (planSample ? sampleNames[planSample.sampleKey] : '') || '').trim();
+        if (direct) return direct.replace(/[\\/\0]/g, '_');
+        if (!planSample) return '';
+        const allInputs = planSamples.map((sample) => sample.inputs || {});
+        const keys = [...new Set(allInputs.flatMap((inputs) => Object.keys(inputs)))];
+        const varying = keys.filter((key) => new Set(allInputs.map((inputs) => String(inputs[key] ?? ''))).size > 1);
+        const key = varying[0] || keys[0];
+        const raw = key ? planSample.inputs?.[key] : '';
+        const base = String(raw || '').replace(/\\/g, '/').split('/').filter(Boolean).pop() || '';
+        return base.replace(/\.(?:fastq|fq|fastq\.gz|fq\.gz|bam|sam|sra|fa|fasta|fna|gff3?|gtf|txt|csv|tsv)$/i, '').replace(/[\\/\0]/g, '_');
+    };
+    const target = path.isAbsolute(String(targetDir || ''))
+        ? path.posix.normalize(String(targetDir))
+        : path.posix.join(root, String(targetDir || '').replace(/^\/+/, ''));
+    if (!target || target === root || target === '/') {
+        throw new Error('Choose a target directory other than the run root');
+    }
+    if (target.startsWith(`${root}/`)) {
+        const targetRelative = target.slice(root.length + 1);
+        if (targetRelative === '.run' || targetRelative.startsWith('.run/')) {
+            throw new Error('Cannot move files into controller metadata');
+        }
+    }
+    const mergeSamples = options.mergeSamples === true;
+    const mergeSteps = options.mergeSteps === true;
+    const copyOnly = options.copyOnly === true;
+    const useSampleNames = options.useSampleNames === true && !mergeSamples;
+    const sampleNames = options.sampleNames && typeof options.sampleNames === 'object' ? options.sampleNames : {};
+    const onConflict = ['rename', 'skip', 'abort'].includes(options.onConflict) ? options.onConflict : 'rename';
+    const entries = [];
+    for (const item of paths || []) {
+        const source = assertRunFilePath(root, item);
+        if (source.absolute === target || target.startsWith(`${source.absolute}/`)) continue;
+        const match = source.relative.match(/^samples\/([^/]+)\/tasks\/([^/]+)\/data\/(.+)$/);
+        let destination;
+        if (match) {
+            const parts = [];
+            if (!mergeSamples) {
+                const sampleName = useSampleNames ? inferSampleName(match[1]) : '';
+                parts.push(sampleName || match[1]);
+            }
+            if (!mergeSteps) parts.push(`tasks/${match[2]}`, 'data');
+            parts.push(match[3]);
+            destination = path.posix.join(target, ...parts);
+        } else {
+            destination = path.posix.join(target, source.relative);
+        }
+        if (destination === source.absolute) continue;
+        entries.push({ source: source.absolute, destination });
+    }
+    if (entries.length === 0) return { success: true, moved: [], skipped: 0, renamed: 0 };
+
+    const existingResult = await runRemote(
+        `if [ -d ${shQuote(target)} ]; then find ${shQuote(target)} -type f -printf '%p\\n' 2>/dev/null; fi`,
+        { timeout: 60000 }
+    );
+    const used = new Set(String(existingResult?.stdout || '').split(/\r?\n/).filter(Boolean));
+    const planned = [];
+    const conflicts = [];
+    const skippedEntries = [];
+    for (const entry of entries) {
+        let destination = entry.destination;
+        if (used.has(destination)) {
+            if (onConflict === 'abort') {
+                conflicts.push(destination);
+                continue;
+            }
+            if (onConflict === 'skip') {
+                skippedEntries.push(entry);
+                continue;
+            }
+            const ext = path.posix.extname(destination);
+            const base = ext ? destination.slice(0, -ext.length) : destination;
+            let index = 2;
+            while (used.has(`${base}_${index}${ext}`)) index += 1;
+            destination = `${base}_${index}${ext}`;
+        }
+        used.add(destination);
+        planned.push({ ...entry, originalDestination: entry.destination, destination });
+    }
+    if (onConflict === 'abort' && conflicts.length > 0) {
+        return { success: false, error: 'Conflict', conflicts: [...new Set(conflicts)] };
+    }
+    if (planned.length > 0) {
+        const commands = planned
+            .map((entry) => `mkdir -p -- ${shQuote(path.posix.dirname(entry.destination))}\n${copyOnly ? 'cp -a' : 'mv -n'} -- ${shQuote(entry.source)} ${shQuote(entry.destination)}`)
+            .join('\n');
+        await runRemote(commands, { timeout: 60000 });
+    }
+    return {
+        success: true,
+        moved: copyOnly ? [] : planned.map((entry) => ({ from: entry.source, to: entry.destination })),
+        copied: copyOnly ? planned.map((entry) => ({ from: entry.source, to: entry.destination })) : [],
+        copyOnly,
+        skipped: skippedEntries.length,
+        renamed: planned.filter((entry) => entry.destination !== entry.originalDestination).length,
+    };
+}
+
+export async function deleteRunOrphanFolders(paths) {
+    const requested = [...new Set((Array.isArray(paths) ? paths : []).map((item) => String(item || '').replace(/\/+$/, '')).filter(Boolean))];
+    if (requested.length === 0) return { success: true, deleted: [] };
+    const homeResult = await runRemote('printf %s "$HOME"');
+    const home = String(homeResult?.stdout || '').trim().replace(/\/+$/, '');
+    if (!home) throw new Error('Unable to read remote HOME');
+    const base = `${home}/.bioslurm/run`;
+    const sessions = await listRunSessions('', 100000).catch(() => []);
+    const known = new Set(sessions.map((session) => String(session.remote_root || '').replace(/\/+$/, '')).filter(Boolean));
+    const safe = [];
+    for (const item of requested) {
+        if (item === base || !item.startsWith(`${base}/`)) continue;
+        if (known.has(item)) continue;
+        safe.push(item);
+    }
+    if (safe.length === 0) return { success: true, deleted: [] };
+    const script = safe.map((item) => `rm -rf -- ${shQuote(item)}`).join('\n');
+    await runRemote(script, { timeout: 120000 });
+    return { success: true, deleted: safe };
+}
+
+export async function restoreRunRecord(sourceRunId) {
+    const record = await getSoftwareRun(sourceRunId);
+    if (!record) throw new Error('Job not found');
+    const config = { ...(record.config || {}) };
+    delete config.hidden;
+    delete config.hidden_at;
+    await saveSoftwareRun({
+        id: record.id,
+        user_uuid: record.user_uuid,
+        name: record.name,
+        status: record.status,
+        command_flow_id: record.command_flow_id,
+        command_flow_name: record.command_flow_name,
+        result: record.result,
+        error_message: record.error_message,
+        started_at: record.started_at,
+        finished_at: record.finished_at,
+        config,
+    });
+    return { success: true, hidden: false };
+}
+
+export async function hideRunRecord(sourceRunId) {
+    const record = await getSoftwareRun(sourceRunId);
+    if (!record) throw new Error('Job not found');
+    await saveSoftwareRun({
+        id: record.id,
+        user_uuid: record.user_uuid,
+        name: record.name,
+        status: record.status,
+        command_flow_id: record.command_flow_id,
+        command_flow_name: record.command_flow_name,
+        result: record.result,
+        error_message: record.error_message,
+        started_at: record.started_at,
+        finished_at: record.finished_at,
+        config: {
+            ...(record.config || {}),
+            hidden: true,
+            hidden_at: new Date().toISOString(),
+        },
+    });
+    return { success: true, hidden: true, deletedSessions: 0 };
+}
+
+export async function deleteRunRecord(sourceRunId, options = {}) {
+    if (!sourceRunId) throw new Error('Job not found');
+    if (!options.deleteFiles) return hideRunRecord(sourceRunId);
+    const record = await getSoftwareRun(sourceRunId);
+    const sessions = await listRunSessionsBySource(sourceRunId).catch(() => []);
+    const active = sessions.some((session) => ['preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown'].includes(session.status));
+    if (active) throw new Error('Run is still active and cannot be deleted');
+    if (options.deleteFiles) {
+        const roots = runFolderRoots(sessions, record);
+        const safeRoots = [...new Set(roots.map((root) => assertCleanableRunRoot(root)))];
+        if (safeRoots.length > 0) {
+            const script = safeRoots.map((root) => `rm -rf -- ${shQuote(root)}`).join('\n');
+            try {
+                await runRemote(script, { timeout: 60000 });
+            } catch (error) {
+                throw new Error(`Failed to delete run folders: ${error.message}`);
+            }
+        }
+    }
+    const runIds = [...new Set(sessions.map((session) => session.id).filter(Boolean))];
+    if (runIds.length > 0) {
+        const placeholders = runIds.map(() => '?').join(', ');
+        // Remove child rows first so no run task/sample/session data is orphaned.
+        await executeRunDb(
+            `DELETE FROM run_task_dep
+             WHERE task_id IN (SELECT id FROM run_task WHERE run_id IN (${placeholders}))
+                OR depends_on_task_id IN (SELECT id FROM run_task WHERE run_id IN (${placeholders}))`,
+            [...runIds, ...runIds]
+        );
+        for (const table of ['run_event', 'run_job_attempt', 'run_slurm_job', 'run_revision', 'run_task', 'run_sample']) {
+            await executeRunDb(`DELETE FROM ${table} WHERE run_id IN (${placeholders})`, runIds);
+        }
+        await executeRunDb(`DELETE FROM run_session WHERE id IN (${placeholders})`, runIds);
+    }
+    await deleteSoftwareRun(sourceRunId);
+    return { success: true, deletedSessions: runIds.length };
 }
 
 export async function cleanRun(sourceRunId, keepRunId = '') {
@@ -389,8 +930,8 @@ export async function cleanRun(sourceRunId, keepRunId = '') {
     if (record.config?.intermediate_dir) roots.add(record.config.intermediate_dir);
     for (const root of roots) {
         if (!root) continue;
-        const jobs = await readRemoteJson(`${root}/slurm/jobs.json`, {}).catch(() => ({}));
-        const gpuJobs = await readRemoteJson(`${root}/slurm/gpu-jobs.json`, {}).catch(() => ({}));
+        const jobs = await readRemoteJson(runMetaFile(root, 'slurm/jobs.json'), {}).catch(() => ({}));
+        const gpuJobs = await readRemoteJson(runMetaFile(root, 'slurm/gpu-jobs.json'), {}).catch(() => ({}));
         const jobIds = [
             ...Object.values(jobs || {}),
             ...Object.values(gpuJobs || {}),
@@ -414,6 +955,15 @@ export async function cleanRun(sourceRunId, keepRunId = '') {
     let resetSession = null;
     if (keepId) {
         resetSession = await resetRunForClean(keepId);
+        if (resetSession?.plan_json?.samples) {
+            for (const sample of resetSession.plan_json.samples) {
+                for (const task of sample.tasks || []) {
+                    delete task.stepChanged;
+                    delete task.previousStepHash;
+                }
+            }
+            await updateRunSession(keepId, { plan_json: resetSession.plan_json }).catch(() => {});
+        }
         await addRunEvent({
             runId: keepId,
             type: 'run_cleaned',
@@ -426,20 +976,20 @@ export async function cleanRun(sourceRunId, keepRunId = '') {
 }
 
 async function launchSlurmRun({ id, record, config, plan }) {
-    const root = await ensureRemoteDir(config.intermediate_dir);
     try {
+        const root = await ensureRemoteDir(config.intermediate_dir);
         await updateRunSession(id, {
             mode: 'slurm',
             remote_root: root,
             controller_instance: 'orchestrator',
-            controller_version: '1.56.0',
+            controller_version: '1.72.0',
             last_heartbeat_at: Date.now(),
         });
         reportRunStage(record?.id || '', id, '启动 Orchestrator', 'Slurm 模式');
         await startOrchestratorRun({
             runId: id,
             runRoot: root,
-            stateFile: path.posix.join(root, 'state.json'),
+            stateFile: runMetaFile(root, 'state.json'),
             plan,
             config,
             mode: 'slurm',
@@ -451,7 +1001,7 @@ async function launchSlurmRun({ id, record, config, plan }) {
             mode: 'slurm',
             remote_root: root,
             controller_instance: 'orchestrator',
-            controller_version: '1.56.0',
+            controller_version: '1.72.0',
             started_at: Date.now(),
             last_heartbeat_at: Date.now(),
         });
@@ -465,10 +1015,28 @@ async function launchSlurmRun({ id, record, config, plan }) {
         await addRunEvent({ runId: id, type: 'run_started', payload: { engine: 'orchestrator', mode: 'slurm' } });
         return updated;
     } catch (error) {
+        reportRunStage(record?.id || '', id, 'startFailed', error.message || '未知错误');
+        const now = Date.now();
+        for (const sample of await listRunSamples(id)) {
+            if (['completed', 'failed', 'canceled'].includes(sample.status)) continue;
+            await updateRunSample(sample.id, {
+                status: 'failed',
+                finished_at: now,
+                error: error.message,
+            }).catch(() => {});
+        }
+        for (const task of await listRunTasks(id)) {
+            if (['completed', 'failed', 'canceled'].includes(task.status)) continue;
+            await updateRunTask(task.id, {
+                status: 'failed',
+                finished_at: now,
+                error: error.message,
+            }).catch(() => {});
+        }
         await updateRunSession(id, {
             status: 'failed',
             error: error.message,
-            finished_at: Date.now(),
+            finished_at: now,
         });
         if (record.id) {
             await saveSoftwareRun({
@@ -477,6 +1045,14 @@ async function launchSlurmRun({ id, record, config, plan }) {
                 error_message: error.message,
             }).catch(() => {});
         }
+        await addRunEvent({
+            runId: id,
+            type: 'run_failed',
+            payload: {
+                error: error.message,
+                intermediateDir: config.intermediate_dir || '',
+            },
+        }).catch(() => {});
         throw error;
     }
 }
@@ -593,12 +1169,6 @@ async function reconcileRunTasksForPlan(runId, plan) {
     return staleTasks;
 }
 
-const REFERENCE_METADATA_NAMES = new Set([
-    'status.json', 'step.json', 'inputs.json', 'outputs.json', 'decision.json',
-    'cmd.sh', 'stdout.log', 'stderr.log', 'logs.json', 'placeholders.json',
-    'children.json', 'flow.json', 'inputs.lock.json',
-]);
-
 async function refreshReferenceLinksForPlan(root, plan) {
     if (!root || !plan) return;
     for (const sample of plan.samples || []) {
@@ -607,22 +1177,19 @@ async function refreshReferenceLinksForPlan(root, plan) {
             const sourceSample = (plan.samples || []).find((item) => item.sampleKey === task.referenceSampleKey);
             const sourceTask = (sourceSample?.tasks || []).find((item) => item.taskKey === task.referenceTaskKey);
             if (!sourceSample || !sourceTask) continue;
-            const sourceDir = `${root}/samples/${sourceSample.dirName}/tasks/${sourceTask.dirName}`;
-            const targetDir = `${root}/samples/${sample.dirName}/tasks/${task.dirName}`;
-            const skip = [...REFERENCE_METADATA_NAMES].join('|');
+            const sourceDir = `${root}/samples/${sourceSample.dirName}/tasks/${sourceTask.dirName}/data`;
+            const targetDir = `${root}/samples/${sample.dirName}/tasks/${task.dirName}/data`;
             const script = [
                 'set -e',
                 `if [ -d ${shQuote(sourceDir)} ]; then`,
                 `  mkdir -p ${shQuote(targetDir)}`,
                 `  for f in ${shQuote(targetDir)}/*; do`,
                 '    [ -e "$f" ] || continue',
-                '    base=$(basename "$f")',
-                `    case "$base" in ${skip}) ;; *) rm -rf "$f" ;; esac`,
+                '    rm -rf "$f"',
                 '  done',
                 `  for f in ${shQuote(sourceDir)}/*; do`,
                 '    [ -e "$f" ] || continue',
                 '    base=$(basename "$f")',
-                `    case "$base" in ${skip}) continue ;; esac`,
                 `    ln -sfn "$f" ${shQuote(targetDir)}/"$base"`,
                 '  done',
                 'fi',
@@ -668,9 +1235,12 @@ export async function reloadRunPlan(id) {
     const oldPlan = session.plan_json;
     const oldStale = new Map((oldPlan?.staleTasks || []).map((task) => [`${task.sampleKey}:${task.taskKey}`, task]));
     const oldHashes = new Map();
+    const oldTasks = new Map();
     for (const sample of oldPlan?.samples || []) {
         for (const task of sample.tasks || []) {
-            oldHashes.set(task.stepKey || `${sample.sampleIndex}:${task.nodeId}`, task.stepHash || '');
+            const key = task.stepKey || `${sample.sampleIndex}:${task.nodeId}`;
+            oldHashes.set(key, task.stepHash || '');
+            oldTasks.set(key, task);
         }
     }
     const snapshot = buildRunSnapshot({ ...(record || {}), config });
@@ -680,8 +1250,14 @@ export async function reloadRunPlan(id) {
     for (const sample of plan.samples || []) {
         for (const task of sample.tasks || []) {
             restoredNodes.add(`${sample.sampleKey}:${task.nodeId}`);
-            const oldHash = oldHashes.get(task.stepKey || `${sample.sampleIndex}:${task.nodeId}`);
+            const stepKey = task.stepKey || `${sample.sampleIndex}:${task.nodeId}`;
+            const oldHash = oldHashes.get(stepKey);
+            const oldTask = oldTasks.get(stepKey);
             if (oldHash && task.stepHash && oldHash !== task.stepHash) {
+                task.stepChanged = true;
+            } else if (oldTask?.stepChanged) {
+                // A reload must not clear an existing "step changed" warning.
+                // It stays until the step is actually rerun.
                 task.stepChanged = true;
             }
         }
@@ -709,6 +1285,7 @@ export async function reloadRunPlan(id) {
         output_root: config.intermediate_dir || session.output_root || '',
         updated_at: Date.now(),
     });
+    await appendRunRevision(updated, 'run_plan_reloaded');
     await addRunEvent({ runId: session.id, type: 'run_plan_reloaded', payload: { status: session.status } }).catch(() => {});
     return updated;
 }
@@ -758,6 +1335,14 @@ async function createPendingRunForRecord(record) {
         created_at: now,
         updated_at: now,
     });
+    await appendRunRevision({
+        id,
+        plan_json: plan,
+        config_json: config,
+        snapshot_json: snapshot,
+        signature,
+        input_fingerprint: '',
+    }, 'run_prepared');
     await createRunSamples(plan.samples.map((sample) => ({
         id: makeSampleId(id, sample.sampleIndex),
         run_id: id,
@@ -890,6 +1475,8 @@ function buildPlanChanges(oldPlan, newPlan, oldConfig = {}, newConfig = {}) {
             gpu: task.gpu === undefined || task.gpu === null || task.gpu === '' ? null : Number(task.gpu),
             memoryGb: task.memoryGb === undefined || task.memoryGb === null || task.memoryGb === '' ? null : Number(task.memoryGb),
             linkNames: (task.links || []).map((link) => String(link.name || '')).sort(),
+            extractor: JSON.stringify(task.extractorConfig || null),
+            branch: JSON.stringify(task.branchConfig || null),
         };
     }
 
@@ -911,6 +1498,8 @@ function buildPlanChanges(oldPlan, newPlan, oldConfig = {}, newConfig = {}) {
             if (before.placeholders !== after.placeholders) fields.push('placeholders');
             if (JSON.stringify(before.dependsOn) !== JSON.stringify(after.dependsOn)) fields.push('dependencies');
             if (before.kind !== after.kind) fields.push('type');
+            if (before.extractor !== after.extractor) fields.push('extractor');
+            if (before.branch !== after.branch) fields.push('branch');
             if (!inputChangedSamples.has(sampleKey)
                 && JSON.stringify(before.linkNames) !== JSON.stringify(after.linkNames)) fields.push('input_files');
             const resourcesChanged = (before.cpu !== null && after.cpu !== null && before.cpu !== after.cpu)
@@ -1125,6 +1714,7 @@ export async function startRun(recordOrId) {
             finished_at: null,
         });
         reportRunStage(sourceRunId, reusable.id, '恢复已有运行', '按步骤判断是否需要重跑');
+        await appendRunRevisionIfChanged(await getRunSession(reusable.id), 'run_started');
         return resumeRunSession(await getRunSession(reusable.id));
     }
 
@@ -1151,6 +1741,15 @@ export async function startRun(recordOrId) {
         created_at: now,
         updated_at: now,
     });
+    await pruneRunSessionsPerSource(5).catch(() => ({}));
+    await appendRunRevision({
+        id,
+        plan_json: plan,
+        config_json: config,
+        snapshot_json: snapshot,
+        signature,
+        input_fingerprint: inputFingerprint,
+    }, 'run_created');
 
     await createRunSamples(plan.samples.map((sample) => ({
         id: makeSampleId(id, sample.sampleIndex),
@@ -1207,14 +1806,14 @@ export async function startRun(recordOrId) {
         const root = await ensureRemoteDir(config.intermediate_dir);
         await updateRunSession(id, {
             controller_instance: 'orchestrator',
-            controller_version: '1.56.0',
+            controller_version: '1.72.0',
             remote_root: root,
         });
         reportRunStage(sourceRunId, id, '启动 Orchestrator');
         await startOrchestratorRun({
             runId: id,
             runRoot: root,
-            stateFile: path.posix.join(root, 'state.json'),
+            stateFile: runMetaFile(root, 'state.json'),
             plan,
             mode: 'direct',
             sampleCpus: Number(config.direct?.cpusPerSample) || 0,
@@ -1226,7 +1825,7 @@ export async function startRun(recordOrId) {
             remote_root: root,
             controller_pid: null,
             controller_instance: 'orchestrator',
-            controller_version: '1.56.0',
+            controller_version: '1.72.0',
             started_at: now,
             last_heartbeat_at: now,
         });
@@ -1264,21 +1863,130 @@ export async function getRunDetail(id) {
         }
     }
     if (!session) return null;
+    if (session.status === 'canceling' && !session.remote_root && !session.controller_instance) {
+        const { forceCancelRun } = await import('./RunControl.js');
+        await forceCancelRun(session.id).catch(() => false);
+        session = await getRunSession(session.id);
+    }
     await refreshRun(session.id).catch(() => {});
     session = await getRunSession(session.id);
-    const [samples, dbTasks, slurmJobs, events] = await Promise.all([
+    // The source job record is the source of truth for the display name.
+    // run_session.name is a creation-time snapshot, so a rename in the job
+    // editor must be reflected here without rewriting historical sessions.
+    if (session?.source_run_id) {
+        const sourceRecord = await getSoftwareRun(session.source_run_id).catch(() => null);
+        if (sourceRecord?.name) session = { ...session, name: sourceRecord.name };
+    }
+    const [samples, dbTasks, slurmJobs, events, storedRevisions] = await Promise.all([
         listRunSamples(session.id),
         listRunTasks(session.id),
         listRunSlurmJobs(session.id),
         listRunEvents(session.id),
+        listRunRevisions(session.id).catch(() => []),
     ]);
+    let revisions = storedRevisions;
+    if (revisions.length === 0 && session.plan_json) {
+        await appendRunRevision(session, 'run_revision_baseline');
+        revisions = await listRunRevisions(session.id).catch(() => []);
+    }
     const planTaskByKey = new Map();
+    const previousSessions = session.source_run_id
+        ? await listRunSessionsBySource(session.source_run_id).catch(() => [])
+        : [];
+    const previousSession = previousSessions.find((item) => item.id !== session.id) || null;
+    const previousPlanTaskByStep = new Map();
+    for (const sample of previousSession?.plan_json?.samples || []) {
+        for (const task of sample.tasks || []) {
+            const key = task.stepKey || `${sample.sampleIndex}:${task.nodeId}`;
+            previousPlanTaskByStep.set(key, task);
+        }
+    }
+    const dbTaskByKey = new Map(dbTasks.map((task) => [task.task_key, task]));
     for (const sample of session.plan_json?.samples || []) {
         for (const task of sample.tasks || []) {
+            const key = task.stepKey || `${sample.sampleIndex}:${task.nodeId}`;
+            const previous = previousPlanTaskByStep.get(key);
+            const warningCleared = task.stepChanged !== true && dbTaskByKey.get(task.taskKey)?.status === 'completed';
+            if (!warningCleared && previous?.stepChanged) {
+                task.stepChanged = true;
+            } else if (!warningCleared && previous?.stepHash && task.stepHash && previous.stepHash !== task.stepHash) {
+                task.stepChanged = true;
+            }
             if (task.taskKey) planTaskByKey.set(task.taskKey, task);
         }
     }
     const sampleKeyById = new Map(samples.map((sample) => [sample.id, sample.sample_key]));
+    const cleanupFilesByTask = new Map();
+    const cleanupRemovedByTask = new Map();
+    const cleanupFileStatesByTask = new Map();
+    if (session.remote_root) {
+        const root = String(session.remote_root).replace(/\/+$/, '');
+        const dbTaskByKey = new Map(dbTasks.map((task) => [task.task_key, task]));
+        const cleanupTasks = dbTasks.filter((task) => task.workdir && planTaskByKey.get(task.task_key)?.kind === 'cleanup');
+        const annotate = async (task, files, removed = []) => {
+            const unique = [...new Set(files.filter(Boolean))];
+            if (unique.length === 0) return;
+            let exists = unique.map(() => false);
+            try {
+                const script = unique.map((file) => `if [ -e ${shQuote(file)} ]; then echo 1; else echo 0; fi`).join('\n');
+                const result = await runRemote(script, { timeout: 30000 });
+                const lines = String(result?.stdout || '').split(/\r?\n/);
+                exists = unique.map((_, index) => lines[index] === '1');
+            } catch { /* existence is best-effort */ }
+            cleanupFilesByTask.set(task.task_key, unique);
+            cleanupRemovedByTask.set(task.task_key, removed);
+            cleanupFileStatesByTask.set(task.task_key, unique.map((file, index) => ({ path: file, exists: exists[index] === true })));
+        };
+        await Promise.all(cleanupTasks.map(async (task) => {
+            try {
+                const metaPath = taskMetaFile(`${root}/${String(task.workdir).replace(/^\/+/, '')}`, 'cleanup.json');
+                const data = await readRemoteJson(metaPath, null);
+                if (data && Array.isArray(data.files) && data.files.length > 0) {
+                    await annotate(task, data.files, Array.isArray(data.removed) ? data.removed : []);
+                    return;
+                }
+                const planTask = planTaskByKey.get(task.task_key);
+                const files = new Set();
+                const patternCommands = [];
+                for (const item of planTask?.cleanupOutputs || []) {
+                    let raw = String(item?.path || '');
+                    if (!raw || !item.taskKey) continue;
+                    const sourceTask = dbTaskByKey.get(item.taskKey);
+                    const sourcePlan = planTaskByKey.get(item.taskKey);
+                    let placeholders = {};
+                    if (sourceTask?.workdir) {
+                        try {
+                            placeholders = await readRemoteJson(
+                                taskMetaFile(`${root}/${String(sourceTask.workdir).replace(/^\/+/, '')}`, 'placeholders.json'),
+                                {}
+                            );
+                        } catch { placeholders = {}; }
+                    }
+                    for (const [name, value] of Object.entries(sourcePlan?.placeholders || {})) {
+                        const actual = placeholders?.[name];
+                        if (actual === undefined) continue;
+                        const actualText = String(actual ?? '');
+                        const replacement = actualText.replace(/\\/g, '/').split('/').filter(Boolean).pop() || actualText;
+                        raw = raw.split(`[${name}]`).join(replacement);
+                        if (value) raw = raw.split(String(value)).join(replacement);
+                    }
+                    if (!raw.includes('[')) files.add(raw.startsWith('/') ? raw : `${root}/${raw}`);
+                    const patternName = raw.replace(/\\/g, '/').split('/').filter(Boolean).pop() || '';
+                    const wildcard = patternName.replace(/\[[^\]]+\]/g, '*');
+                    if (sourceTask?.workdir && wildcard.includes('*')) {
+                        const dataDir = `${root}/${String(sourceTask.workdir).replace(/^\/+/, '')}/data`;
+                        patternCommands.push(`find ${shQuote(dataDir)} -maxdepth 1 -type f -name ${shQuote(wildcard)} -printf '%p\\n' 2>/dev/null`);
+                    }
+                }
+                if (patternCommands.length > 0) {
+                    const foundResult = await runRemote(patternCommands.join('\n'), { timeout: 30000 }).catch(() => null);
+                    const found = String(foundResult?.stdout || '').split(/\r?\n/).filter((line) => line.startsWith(`${root}/`));
+                    for (const file of found) files.add(file);
+                }
+                await annotate(task, [...files], []);
+            } catch { /* cleanup metadata is optional */ }
+        }));
+    }
     const staleTasks = (session.plan_json?.staleTasks || []).map((task) => ({
         id: `stale:${task.sampleKey}:${task.taskKey}`,
         run_id: session.id,
@@ -1307,9 +2015,13 @@ export async function getRunDetail(id) {
             stepChanged: planTask?.stepChanged === true,
             referenceBroken: planTask?.kind === 'reference' && String(task.error || '').startsWith('参考目录软链接失效'),
             referenceSampleKey: planTask?.referenceSampleKey || '',
+            cleanupOutputs: planTask?.cleanupOutputs || [],
+            cleanupFiles: cleanupFilesByTask.get(task.task_key) || [],
+            cleanupRemoved: cleanupRemovedByTask.get(task.task_key) || [],
+            cleanupFileStates: cleanupFileStatesByTask.get(task.task_key) || [],
         };
     }), ...staleTasks];
-    return { session, samples, tasks, slurmJobs, events };
+    return { session, samples, tasks, slurmJobs, events, revisions };
 }
 
 export async function restartRunController(id, options = {}) {
@@ -1325,7 +2037,7 @@ export async function restartRunController(id, options = {}) {
             await startOrchestratorRun({
                 runId: session.id,
                 runRoot: root,
-                stateFile: path.posix.join(root, 'state.json'),
+                stateFile: runMetaFile(root, 'state.json'),
                 plan: session.plan_json,
                 config,
                 mode,
@@ -1348,7 +2060,7 @@ export async function restartRunController(id, options = {}) {
             remote_root: root,
             controller_pid: null,
             controller_instance: 'orchestrator',
-            controller_version: '1.56.0',
+            controller_version: '1.72.0',
             config_json: config,
             last_heartbeat_at: Date.now(),
             error: '',
@@ -1487,7 +2199,7 @@ export async function listRunDetails(userUuid = '') {
                 failedSamples: samples.failed || 0,
                 runningSamples: (samples.running || 0) + (samples.starting || 0),
                 totalTasks,
-                completedTasks: tasks.completed || 0,
+                completedTasks: (tasks.completed || 0) + (tasks.skipped || 0),
                 failedTasks: tasks.failed || 0,
                 currentTask: currentTasks.get(session.id) || '',
             },
@@ -1507,8 +2219,8 @@ export async function getTaskLogs(runId, taskId) {
     if (!session.remote_root || !task.workdir) return { stdout: '', stderr: '' };
     const base = `${session.remote_root}/${task.workdir}`;
     const [stdout, stderr] = await Promise.all([
-        tailRemoteFile(`${base}/stdout.log`),
-        tailRemoteFile(`${base}/stderr.log`),
+        tailRemoteFile(taskMetaFile(base, 'stdout.log')),
+        tailRemoteFile(taskMetaFile(base, 'stderr.log')),
     ]);
     return { stdout, stderr };
 }

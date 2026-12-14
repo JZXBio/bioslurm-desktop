@@ -14,7 +14,7 @@ export default {
     },
     settings: {
         title: 'Настройки',
-        menu: { database: 'База данных', timezone: 'Часовой пояс', terminal: 'Терминал', layout: 'Макет', update: 'Обновление', language: 'Язык' },
+        menu: { database: 'База данных', timezone: 'Часовой пояс', terminal: 'Терминал', layout: 'Макет', update: 'Обновление', language: 'Язык', about: 'О программе' },
         language: { title: 'Язык', description: 'Изменения применяются сразу и сохраняются только на этом устройстве.', label: 'Язык интерфейса' },
     },
     serverConfig: {

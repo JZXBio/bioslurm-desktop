@@ -51,15 +51,20 @@ function loadState(file, plan) {
     for (const sample of plan.samples || []) {
         const sampleState = state.samples[sample.sampleKey];
         if (!sampleState) continue;
-        const byNode = new Map();
-        for (const [taskKey, taskState] of Object.entries(sampleState.tasks || {})) {
-            const parts = String(taskKey).split(':');
-            const nodeId = parts.length > 1 ? parts[1] : String(taskKey);
-            if (!byNode.has(nodeId)) byNode.set(nodeId, taskState);
-        }
+        const previousTasks = sampleState.tasks || {};
         const tasks = {};
         for (const task of sample.tasks || []) {
-            const previous = byNode.get(task.nodeId);
+            let previous = previousTasks[task.taskKey];
+            if (!previous) {
+                // Old plans used a seq suffix in the task key. Match the node id
+                // only when the exact task key is absent, so compound node ids
+                // such as "<flowId>:cleanup" keep their own state.
+                for (const [taskKey, taskState] of Object.entries(previousTasks)) {
+                    const parts = String(taskKey).split(':');
+                    const nodeId = parts.length > 1 ? parts[1] : String(taskKey);
+                    if (nodeId === task.nodeId) { previous = taskState; break; }
+                }
+            }
             tasks[task.taskKey] = previous || {
                 status: 'pending',
                 exitCode: null,

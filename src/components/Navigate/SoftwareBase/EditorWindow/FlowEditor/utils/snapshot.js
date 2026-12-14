@@ -96,7 +96,18 @@ export function reidentifyContent(content, copySourceId) {
         );
     }
 
-    return { ...content, nodes, edges, edge_meta: edgeMeta };
+    const cleanupOutputs = Array.isArray(content.cleanupOutputs)
+        ? content.cleanupOutputs
+            .map((entry) => (entry?.nodeId && idMap.has(entry.nodeId) ? { ...entry, nodeId: idMap.get(entry.nodeId) } : entry))
+            .filter((entry) => entry?.nodeId && entry?.slotId)
+        : content.cleanupOutputs;
+    return {
+        ...content,
+        nodes,
+        edges,
+        edge_meta: edgeMeta,
+        ...(Array.isArray(cleanupOutputs) ? { cleanupOutputs } : {}),
+    };
 }
 
 export async function createNodeSnapshot(source, pos = { x: 0, y: 0 }) {

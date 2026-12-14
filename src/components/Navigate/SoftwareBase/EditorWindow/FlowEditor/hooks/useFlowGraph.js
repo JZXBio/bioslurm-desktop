@@ -90,10 +90,32 @@ export default function useFlowGraph() {
         };
 
         setNodes((prev) => [...prev, copy]);
+        const connected = (edges || []).filter((edge) => edge.from_node_id === nodeId || edge.to_node_id === nodeId);
+        if (connected.length > 0) {
+            const nextEdges = [];
+            const nextMeta = {};
+            for (const edge of connected) {
+                const fromId = edge.from_node_id === nodeId ? copy.id : edge.from_node_id;
+                const toId = edge.to_node_id === nodeId ? copy.id : edge.to_node_id;
+                const edgeCopy = {
+                    ...edge,
+                    id: generateEdgeId(),
+                    from_node_id: fromId,
+                    to_node_id: toId,
+                };
+                nextEdges.push(edgeCopy);
+                const oldKey = makeEdgeKey(edge.from_node_id, edge.to_node_id);
+                if (edgeMeta?.[oldKey]) {
+                    nextMeta[makeEdgeKey(fromId, toId)] = JSON.parse(JSON.stringify(edgeMeta[oldKey]));
+                }
+            }
+            setEdges((prev) => [...prev, ...nextEdges]);
+            setEdgeMeta((prev) => ({ ...prev, ...nextMeta }));
+        }
         setSelectedNodeId(copy.id);
         setSelectedEdgeId(null);
         return copy;
-    }, [nodes]);
+    }, [nodes, edges, edgeMeta]);
 
     // 🔥 外部改名广播：更新画布上这个节点的显示名
     // 整份替换节点（索引改名用，已保证未变化的分支引用不变）
@@ -210,9 +232,13 @@ export default function useFlowGraph() {
             const targetNode = nodes.find((n) => n.id === toNodeId);
             const sourceNode = nodes.find((n) => n.id === fromNodeId);
             if (targetNode?.node_type === 'extractor') {
-                // 解析器只能有一个输入，且只能接普通命令/Flow/输入元素
+                // 提取器只能有一个输入，且只能接普通命令/Flow/输入元素，或路径分歧的出线
                 if (prev.some((e) => e.to_node_id === toNodeId)) return prev;
-                if (sourceNode?.node_type !== 'command' && sourceNode?.node_type !== 'flow' && sourceNode?.node_type !== 'input') return prev;
+                const allowed = sourceNode?.node_type === 'command'
+                    || sourceNode?.node_type === 'flow'
+                    || sourceNode?.node_type === 'input'
+                    || sourceNode?.node_type === 'branch';
+                if (!allowed) return prev;
             }
             if (sourceNode?.node_type === 'extractor' && targetNode?.node_type === 'extractor') return prev;
             const directRouteEdge = sourceNode?.snapshot?.branchKind === 'route_split'

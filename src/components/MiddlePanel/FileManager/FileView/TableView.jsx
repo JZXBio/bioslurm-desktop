@@ -690,6 +690,7 @@ const TableView = memo(({
   return (
     <div
       ref={containerRef}
+      data-file-scroll-root="true"
       className="w-full h-full overflow-auto bg-[#fafafa] select-none relative"
       style={{ fontSize: `${fontSize}px` }}
       onContextMenu={handleContainerContextMenu}

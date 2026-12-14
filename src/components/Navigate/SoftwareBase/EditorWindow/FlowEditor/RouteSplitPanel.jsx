@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
 import i18n from '../../../../../i18n';
+import PatternTagEditor from './PatternTagEditor';
+import SortableBranchCard from './SortableBranchCard';
 
 let seq = 0;
 const uid = (prefix) => `${prefix}_${Date.now().toString(36)}_${(seq += 1).toString(36)}`;
@@ -15,7 +20,7 @@ function makeExtraction() {
     return {
         id: uid('ex'),
         method: METHOD_NONE,
-        separator: 'space',
+        separator: 'tab',
         row: '1',
         col: '1',
         pattern: '',
@@ -69,9 +74,25 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
     const [sourceKey, setSourceKey] = useState(config.sourceKey || SOURCE_NONE);
     const [fileMode, setFileMode] = useState(config.fileMode || FILE_NONE);
     const [branches, setBranches] = useState(() => (Array.isArray(config.branches) ? config.branches : []));
+    const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+    const branchIds = branches.map((branch, index) => branch.id || `branch_${index}`);
+    const branchRuleOffsets = [];
+    let ruleOffset = 0;
+    for (const branch of branches) {
+        branchRuleOffsets.push(ruleOffset);
+        ruleOffset += (branch.extractions?.[0]?.judgments?.length || 0);
+    }
+    const handleBranchDragEnd = ({ active, over }) => {
+        if (!over || active.id === over.id) return;
+        const from = branchIds.indexOf(String(active.id));
+        const to = branchIds.indexOf(String(over.id));
+        if (from >= 0 && to >= 0) moveBranchTo(from, to);
+    };
     const hasSource = !!sourceNode;
     const selectedSourceItem = sourceItems.find((item) => item.key === sourceKey)?.item;
-    const sourceIsFile = String(selectedSourceItem?.shape || selectedSourceItem?.type || '').toLowerCase() === 'path'
+    const sourceShape = String(selectedSourceItem?.shape || '').toLowerCase();
+    const sourceIsFile = sourceShape === 'path' || sourceShape === 'dir'
+        || String(selectedSourceItem?.type || '').toLowerCase() === 'path'
         || ['file', 'path', 'folder', 'dir'].includes(String(selectedSourceItem?.type || '').toLowerCase());
 
     useEffect(() => {
@@ -90,22 +111,50 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
     };
 
     const addBranch = () => {
-        if (branches.length > 0 || sourceKey === SOURCE_NONE || (sourceIsFile && fileMode === FILE_NONE)) return;
+        if (sourceKey === SOURCE_NONE || (sourceIsFile && fileMode === FILE_NONE)) return;
         commit({
             ...config,
             sourceKey,
             fileMode,
-            branches: [{
-                id: uid('src'),
-                sourceKey,
-                fileMode: sourceIsFile ? fileMode : FILE_NONE,
-                extractions: [makeExtraction()],
-            }],
+            branches: [
+                ...branches,
+                {
+                    id: uid('src'),
+                    sourceKey,
+                    fileMode: sourceIsFile ? fileMode : FILE_NONE,
+                    extractions: [makeExtraction()],
+                },
+            ],
         });
     };
 
     const removeBranch = (id) => {
         commit({ ...config, sourceKey, fileMode, branches: branches.filter((branch) => branch.id !== id) });
+    };
+
+    const moveBranchUp = (index) => {
+        if (index <= 0 || index >= branches.length) return;
+        const next = [...branches];
+        [next[index - 1], next[index]] = [next[index], next[index - 1]];
+        commit({ ...config, sourceKey, fileMode, branches: next });
+    };
+
+    const moveBranchTo = (from, to) => {
+        if (from == null || to == null || from === to) return;
+        if (from < 0 || from >= branches.length || to < 0 || to >= branches.length) return;
+        const next = [...branches];
+        const [moved] = next.splice(from, 1);
+        next.splice(to, 0, moved);
+        commit({ ...config, sourceKey, fileMode, branches: next });
+    };
+
+    const updateBranch = (branchId, patch) => {
+        commit({
+            ...config,
+            sourceKey,
+            fileMode,
+            branches: branches.map((branch) => (branch.id === branchId ? { ...branch, ...patch } : branch)),
+        });
     };
 
     const updateExtraction = (branchId, exId, patch) => {
@@ -194,8 +243,17 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
     return (
         <div className="h-full flex flex-col gap-2">
             <div className="flex items-center gap-2 bg-white border border-[#e1e1e1] rounded-lg p-2">
-                <span className={`w-1.5 h-1.5 rounded-full ${hasSource ? 'bg-[#34c46a]' : 'bg-[#d9534f]'}`} />
-                <span className="text-[11px] text-[#666]">{hasSource ? t('flowRouteSplit.hasSource') : t('flowRouteSplit.noSource')}</span>
+                <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] shrink-0 ${
+                        hasSource
+                            ? 'bg-[#f0f9f2] border-[#b7dfc3] text-[#2f7d4a]'
+                            : 'bg-[#fff5f5] border-[#e6c8c8] text-[#b03030]'
+                    }`}
+                    title={hasSource ? t('flowExtractor.connectedSource') : t('flowExtractor.noSourceHint')}
+                >
+                    <span className={`w-1.5 h-1.5 rounded-full ${hasSource ? 'bg-[#34c46a]' : 'bg-[#d9534f]'}`} />
+                    {hasSource ? t('flowRouteSplit.hasSource') : t('flowRouteSplit.noSource')}
+                </span>
                 <span className="text-[11px] text-[#666] ml-2">{t('flowRouteSplit.sourceLabel')}</span>
                 <select
                     value={sourceKey}
@@ -225,8 +283,8 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                 <button
                     type="button"
                     onClick={addBranch}
-                    disabled={branches.length > 0 || sourceKey === SOURCE_NONE || (sourceIsFile && fileMode === FILE_NONE)}
-                    className={`ml-auto px-2 py-0.5 text-[11px] rounded border ${branches.length > 0 || sourceKey === SOURCE_NONE || (sourceIsFile && fileMode === FILE_NONE)
+                    disabled={sourceKey === SOURCE_NONE || (sourceIsFile && fileMode === FILE_NONE)}
+                    className={`ml-auto px-2 py-0.5 text-[11px] rounded border ${sourceKey === SOURCE_NONE || (sourceIsFile && fileMode === FILE_NONE)
                         ? 'border-[#ddd] text-[#bbb] cursor-not-allowed bg-[#f7f7f7]'
                         : 'border-[#4a90d9] text-white bg-[#4a90d9] hover:bg-[#3a7bc8]'}`}
                 >{t('flowRouteSplit.new')}</button>
@@ -237,19 +295,63 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                     <div className="px-2 py-8 text-center text-[11px] text-[#999] bg-white border border-dashed border-[#d8d8d8] rounded-lg">
                         {t('flowRouteSplit.selectSourceFirst')}
                     </div>
-                ) : branches.slice(0, 1).map((branch) => (
-                    <div key={branch.id} className="border border-[#d8d8d8] rounded-lg bg-white p-2 shadow-sm">
-                        <div className="flex items-center gap-2">
-                            <span className="px-2 py-1 rounded border border-[#c8d8ea] bg-[#eef5ff] text-[#4a90d9] text-[11px] font-medium">
-                                {t('flowRouteSplit.source', { source: branch.sourceKey === 'stdout' ? t('flowRouteSplit.stdout') : branch.sourceKey === 'stderr' ? t('flowRouteSplit.stderr') : branch.sourceKey === 'directory' ? t('flowRouteSplit.directoryList') : sourceItems.find((item) => item.key === branch.sourceKey)?.label || branch.sourceKey })}
-                                {branch.fileMode ? ` · ${fileModeLabel(branch.fileMode)}` : ''}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={() => removeBranch(branch.id)}
-                                className="ml-auto text-[12px] text-[#c0392b] hover:text-[#922b21]"
-                                title={t('flowRouteSplit.deleteSplit')}
-                            >×</button>
+                ) : (
+                    <DndContext sensors={sensors} modifiers={[restrictToVerticalAxis]} collisionDetection={closestCenter} onDragEnd={handleBranchDragEnd}>
+                        <SortableContext items={branchIds} strategy={verticalListSortingStrategy}>
+                            {branches.map((branch, branchIndex) => (
+                                <SortableBranchCard
+                                    key={branchIds[branchIndex]}
+                                    id={branchIds[branchIndex]}
+                                    className="border border-[#d8d8d8] rounded-lg bg-white p-2 shadow-sm"
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <span className="inline-flex items-center gap-1 rounded border border-[#c8d8ea] bg-[#eef5ff] px-2 py-1 text-[11px] font-medium text-[#4a90d9]">
+                                            <span className="shrink-0">{t('flowRouteSplit.sourceLabel')}</span>
+                                            <span className="mx-1 h-3 w-px bg-white/90" />
+                                            {(() => {
+                                                const src = sourceItems.find((x) => x.key === branch.sourceKey);
+                                                const isFileSource = String(branch.sourceKey).startsWith('out:') || String(branch.sourceKey).startsWith('in:');
+                                                const sourceText = branch.sourceKey === 'stdout'
+                                                    ? t('flowRouteSplit.stdout')
+                                                    : branch.sourceKey === 'stderr'
+                                                        ? t('flowRouteSplit.stderr')
+                                                        : branch.sourceKey === 'directory'
+                                                            ? t('flowRouteSplit.directoryList')
+                                                            : t('flowRouteSplit.none');
+                                                return (
+                                                    <>
+                                                        {src ? (
+                                                            <>
+                                                                <span className="text-[#8a8a8a]">#{src.index}</span>
+                                                                {src.name ? <span className="text-[#8b5cf6]">{src.name}</span> : null}
+                                                                {src.content ? <span>{src.content}</span> : null}
+                                                            </>
+                                                        ) : <span>{sourceText}</span>}
+                                                        {isFileSource && branch.fileMode ? (
+                                                            <>
+                                                                <span className="mx-1 h-3 w-px bg-white/90" />
+                                                                <span>{fileModeLabel(branch.fileMode)}</span>
+                                                            </>
+                                                        ) : null}
+                                                    </>
+                                                );
+                                            })()}
+                                        </span>
+                            <div className="ml-auto flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    disabled={branchIndex <= 0}
+                                    onClick={() => moveBranchUp(branchIndex)}
+                                    className="w-5 h-5 flex items-center justify-center rounded text-[11px] text-[#4a90d9] hover:bg-[#eef5ff] disabled:opacity-30 disabled:cursor-not-allowed"
+                                    title={t('flowRouteSplit.moveUp')}
+                                >▲</button>
+                                <button
+                                    type="button"
+                                    onClick={() => removeBranch(branch.id)}
+                                    className="text-[12px] text-[#c0392b] hover:text-[#922b21]"
+                                    title={t('flowRouteSplit.deleteSplit')}
+                                >×</button>
+                            </div>
                         </div>
 
                         {branch.extractions.slice(0, 1).map((ex) => (
@@ -308,11 +410,10 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                     />
                                 )}
                                 {ex.method === 'specific_file' && (
-                                    <input
-                                        value={ex.filePattern || ''}
-                                        onChange={(e) => updateExtraction(branch.id, ex.id, { filePattern: e.target.value })}
+                                    <PatternTagEditor
+                                        patterns={Array.isArray(ex.filePatterns) ? ex.filePatterns : (ex.filePattern ? [ex.filePattern] : [])}
+                                        onChange={(patterns) => updateExtraction(branch.id, ex.id, { filePatterns: patterns, filePattern: patterns[0] || '' })}
                                         placeholder={t('flowRouteSplit.filenameExample')}
-                                        className="ml-10 h-[22px] text-[10px] border rounded px-1 font-mono"
                                     />
                                 )}
                                 </div>
@@ -322,18 +423,29 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                         <div key={jd.id} className="flex items-start gap-2">
                                             <div className="w-[210px] flex flex-col gap-1">
                                                 <div className="flex items-center gap-1">
-                                                    <span className="text-[10px] text-[#777] shrink-0">{sourceKey === 'directory' ? t('flowRouteSplit.fileCount') : t('flowRouteSplit.decision')}</span>
+                                                    <span className="text-[10px] text-[#777] shrink-0">{sourceKey === 'directory'
+                                                        ? (ex.method === 'specific_file' ? t('flowRouteSplit.filenameCheck') : t('flowRouteSplit.directoryState'))
+                                                        : t('flowRouteSplit.decision')}</span>
                                                     <select
                                                         value={jd.mode}
                                                         onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { mode: e.target.value })}
                                                         className="h-[22px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white flex-1 min-w-0"
                                                     >
                                                         {sourceKey === 'directory' ? (
-                                                            <>
-                                                                <option value="count0">0</option>
-                                                                <option value="count1">1</option>
-                                                                <option value="formula">{t('flowRouteSplit.formula')}</option>
-                                                            </>
+                                                            ex.method === 'specific_file' ? (
+                                                                <>
+                                                                    <option value="all_exist">{t('flowRouteSplit.allExist')}</option>
+                                                                    <option value="not_all_exist">{t('flowRouteSplit.notAllExist')}</option>
+                                                                    <option value="other">{t('flowRouteSplit.other')}</option>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <option value="empty_dir">{t('flowRouteSplit.emptyDir')}</option>
+                                                                    <option value="not_empty_dir">{t('flowRouteSplit.nonEmptyDir')}</option>
+                                                                    <option value="formula">{t('flowRouteSplit.formula')}</option>
+                                                                    <option value="other">{t('flowRouteSplit.other')}</option>
+                                                                </>
+                                                            )
                                                         ) : (
                                                             <>
                                                                 <option value={JUDGE_NONE}>{t('flowRouteSplit.none')}</option>
@@ -341,6 +453,7 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                                                 <option value="empty">{t('flowRouteSplit.empty')}</option>`r`n                                                                    <option value="contains">{t('flowRouteSplit.contains')}</option>`r`n                                                                    <option value="notContains">{t('flowRouteSplit.notContains')}</option>
                                                                 {ex.method === 'regex' && <option value="mismatch">{t('flowRouteSplit.mismatch')}</option>}
                                                                 <option value="formula">{t('flowRouteSplit.formula')}</option>
+                                                                    <option value="other">{t('flowRouteSplit.other')}</option>
                                                             </>
                                                         )}
                                                     </select>
@@ -376,7 +489,7 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                             </div>
                                             <div className="flex-1 min-w-0 border-l-2 border-[#d5e3f7] pl-2">
                                                 <div className="flex items-center gap-1">
-                                                    <span className="text-[10px] font-medium text-[#4a90d9] shrink-0">{t('flowRouteSplit.branch', { index: jdIndex + 1 })}</span>
+                                                    <span className="text-[10px] font-medium text-[#4a90d9] shrink-0">{t('flowRouteSplit.branch', { index: (branchRuleOffsets[branchIndex] || 0) + jdIndex + 1 })}</span>
                                                     <input
                                                         value={jd.note || ''}
                                                         onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { note: e.target.value })}
@@ -390,8 +503,11 @@ export default function RouteSplitPanel({ node, sourceNode, onChange }) {
                                 </div>
                             </div>
                         ))}
-                    </div>
-                ))}
+                                </SortableBranchCard>
+                            ))}
+                        </SortableContext>
+                    </DndContext>
+                )}
             </div>
         </div>
     );

@@ -14,7 +14,7 @@ import {
     colorToCss,
     nextPlaceholderNumber,
     makeUniquePlaceholderName,
-    presetColorAt,
+    randomSaturatedColor,
 } from './utils/naming';
 import { useCommandHistory } from './hooks/useCommandHistory';
 import { useSelectionSync } from './hooks/useSelectionSync';
@@ -450,7 +450,7 @@ export default function CommandEditor({
             name,
             value: '',
             display: mode === 'free' ? '_____' : '',
-            color: presetColorAt(n),
+            color: randomSaturatedColor(),
             mode,
             choices: [],
         };
@@ -731,11 +731,11 @@ export default function CommandEditor({
             variables: deriveVariables(formData.tags),
             inputList: (formData.inputList || []).map(item => ({
                 ...item,
-                shape: item.shape === 'scalar' ? 'scalar' : 'path',
+                shape: item.shape === 'dir' ? 'dir' : (item.shape === 'scalar' ? 'scalar' : 'path'),
             })),
             outputList: (formData.outputList || []).map(item => ({
                 ...item,
-                shape: item.shape === 'scalar' ? 'scalar' : 'path',
+                shape: item.shape === 'dir' ? 'dir' : (item.shape === 'scalar' ? 'scalar' : 'path'),
             })),
             note: formData.note || '',
             scripts: (formData.scripts || []).map(s => ({
@@ -967,7 +967,7 @@ export default function CommandEditor({
                                 style={{ width: `${nameInputWidth}px` }}
                                 className={`bg-transparent rounded px-2 py-0.5 text-sm font-semibold text-[#1a1a1a] focus:outline-none transition-colors
                                     ${formData.name.trim() === ''
-                                        ? 'bg-red-50 border border-red-400'
+                                        ? 'bg-red-50 border-2 border-red-500 ring-2 ring-red-200'
                                         : 'border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] focus:bg-white'}`}
                             />
                         </div>

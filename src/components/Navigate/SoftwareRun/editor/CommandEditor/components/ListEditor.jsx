@@ -81,7 +81,7 @@ function ListItemCard({
     // 极浅底纹：文字=蓝色系，文件=暖色系
     const shapeBgClass = item.shape === 'scalar'
         ? 'bg-[#f4f8ff]'
-        : 'bg-[#fffaf3]';
+        : (item.shape === 'dir' ? 'bg-[#fffaf3]' : 'bg-[#eef8f2]');
 
     return (
         <div className={`group flex flex-col gap-1 p-2 border border-[#e0e0e0] rounded text-xs transition-colors ${shapeBgClass}`}>
@@ -113,32 +113,26 @@ function ListItemCard({
 
                 {/* 文件 / 文字 切换：输入、输出列表都可用 */}
                 {showShapeToggle && (
-                    <div className="flex items-center shrink-0 mt-[1px]">
-                        <button
-                            type="button"
-                            onClick={() => onUpdate(listKey, index, { ...item, shape: 'path' })}
-                            className={`relative px-1.5 h-[22px] text-[10px] border rounded-l transition-colors ${
-                                item.shape === 'path'
-                                    ? 'z-10 bg-[#fdf0e0] text-[#c67a2a] border-[#e8b87a]'
-                                    : 'bg-white/70 text-gray-400 border-[#e0e0e0] hover:bg-white hover:text-gray-600'
-                            }`}
-                            title={i18n.t('commandEditorComponents.fileTitle')}
-                        >
-                            {i18n.t('finalUi.file')}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => onUpdate(listKey, index, { ...item, shape: 'scalar' })}
-                            className={`relative -ml-px px-1.5 h-[22px] text-[10px] border rounded-r transition-colors ${
-                                item.shape === 'scalar'
-                                    ? 'z-10 bg-[#e5f0fa] text-[#4a90d9] border-[#4a90d9]'
-                                    : 'bg-white/70 text-gray-400 border-[#e0e0e0] hover:bg-white hover:text-gray-600'
-                            }`}
-                            title={i18n.t('commandEditorComponents.textTitle')}
-                        >
-                            {i18n.t('finalUi.text')}
-                        </button>
-                    </div>
+                    <select
+                        value={item.shape === 'dir' ? 'dir' : (item.shape === 'scalar' ? 'scalar' : 'path')}
+                        onChange={(e) => onUpdate(listKey, index, { ...item, shape: e.target.value })}
+                        className={`shrink-0 mt-[1px] h-[22px] w-[68px] px-1 text-[10px] border rounded outline-none cursor-pointer ${
+                            item.shape === 'scalar'
+                                ? 'bg-[#e5f0fa] text-[#4a90d9] border-[#4a90d9]'
+                                : item.shape === 'dir'
+                                    ? 'bg-[#fdf0e0] text-[#c67a2a] border-[#e8b87a]'
+                                    : 'bg-[#dff1e6] text-[#23633d] border-[#7fb894]'
+                        }`}
+                        title={item.shape === 'scalar'
+                            ? i18n.t('commandEditorComponents.textTitle')
+                            : item.shape === 'dir'
+                                ? i18n.t('softwareRunPicker.directory')
+                                : i18n.t('commandEditorComponents.fileTitle')}
+                    >
+                        <option value="path">{i18n.t('finalUi.file')}</option>
+                        <option value="dir">{i18n.t('softwareRunPicker.directory')}</option>
+                        <option value="scalar">{i18n.t('finalUi.text')}</option>
+                    </select>
                 )}
 
                 <div className="flex-1 min-w-0">

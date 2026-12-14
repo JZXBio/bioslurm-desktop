@@ -213,6 +213,7 @@ function FileManager({
         }}
         className="flex-1 flex flex-col overflow-hidden h-full bg-[#fafafa] relative"
         data-filemanager-path={currentPath || ''}
+        data-filemanager-active={isWindowActive ? 'true' : 'false'}
         onClick={() => {
           if (contextMenu) {
             setContextMenu(null);

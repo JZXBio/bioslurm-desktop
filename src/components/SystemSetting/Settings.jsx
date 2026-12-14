@@ -5,6 +5,7 @@ import DatabaseSetting from './DatabaseSetting';
 import TimezoneSetting from './TimezoneSetting';
 import TerminalShellSelect from './TerminalShellSelect';
 import LanguageSetting from './LanguageSetting';
+import { getUsageSeconds } from '../../services/usageTracker';
 import { LayoutIcon, LanguageIcon, TimezoneIcon, DatabaseIcon, UpdateIcon, TerminalSettingIcon } from '../icons/System';
 
 // 🔥 固定高度（像素）
@@ -12,9 +13,28 @@ const PANEL_HEIGHT = 560;
 const PANEL_WIDTH = 750;
 const DEFAULT_UPDATE_URL = 'https://github.com/JZXBio/bioslurm-desktop/releases/latest/download';
 
+function AboutIcon({ className = 'w-4 h-4' }) {
+    return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5" />
+            <circle cx="12" cy="7.5" r="0.9" fill="currentColor" stroke="none" />
+        </svg>
+    );
+}
+
+function AboutInfoRow({ label, children }) {
+    return (
+        <div className="flex gap-3 text-xs leading-5">
+            <span className="w-20 shrink-0 text-gray-500">{label}</span>
+            <span className="min-w-0 text-gray-300 break-words">{children}</span>
+        </div>
+    );
+}
+
 function Settings({ onClose }) {
     const { t } = useTranslation();
-    const [activeTab, setActiveTab] = useState('layout');
+    const [activeTab, setActiveTab] = useState('language');
     const [layoutReset, setLayoutReset] = useState(false);
     const [railMode, setRailMode] = useState(() => {
         try { return localStorage.getItem('bioslurm_left_rail_mode') === 'labeled' ? 'labeled' : 'compact'; } catch { return 'compact'; }
@@ -93,14 +113,33 @@ function Settings({ onClose }) {
         };
     }, [onClose]);
 
-    const menuItems = [
-        { id: 'database', label: t('settings.menu.database'), icon: DatabaseIcon },
-        { id: 'timezone', label: t('settings.menu.timezone'), icon: TimezoneIcon },
-        { id: 'terminal', label: t('settings.menu.terminal'), icon: TerminalSettingIcon },
-        { id: 'layout', label: t('settings.menu.layout'), icon: LayoutIcon },
-        { id: 'update', label: t('settings.menu.update'), icon: UpdateIcon },
-        { id: 'language', label: t('settings.menu.language'), icon: LanguageIcon },
-    ].sort((a, b) => a.label.localeCompare(b.label));
+    const usageSeconds = getUsageSeconds();
+    const usageDays = Math.floor(usageSeconds / 86400);
+    const usageHours = Math.floor(usageSeconds / 3600);
+    const usageMinutes = Math.floor(usageSeconds / 60);
+    const usageText = usageDays >= 1
+        ? t('settingsPage.about.usageDays', { days: usageDays })
+        : usageHours >= 1
+            ? t('settingsPage.about.usageHours', { hours: usageHours })
+            : usageMinutes >= 1
+                ? t('settingsPage.about.usageMinutes', { minutes: usageMinutes })
+                : t('settingsPage.about.usageLessThanMinute');
+
+    const menuGroups = [
+        [
+            { id: 'language', label: t('settings.menu.language'), icon: LanguageIcon },
+            { id: 'timezone', label: t('settings.menu.timezone'), icon: TimezoneIcon },
+        ],
+        [
+            { id: 'layout', label: t('settings.menu.layout'), icon: LayoutIcon },
+            { id: 'terminal', label: t('settings.menu.terminal'), icon: TerminalSettingIcon },
+            { id: 'database', label: t('settings.menu.database'), icon: DatabaseIcon },
+        ],
+        [
+            { id: 'update', label: t('settings.menu.update'), icon: UpdateIcon },
+            { id: 'about', label: t('settings.menu.about'), icon: AboutIcon },
+        ],
+    ];
 
     return (
         <div
@@ -159,19 +198,23 @@ function Settings({ onClose }) {
                 <div className="flex flex-1 overflow-hidden min-h-0">
                     {/* 左侧菜单（固定宽度，可滚动） */}
                     <div className="settings-scroll w-44 bg-[#252526] border-r border-[#3d3d3d] flex-shrink-0 p-2 overflow-y-auto">
-                        {menuItems.map(item => (
-                            <button
-                                key={item.id}
-                                onClick={() => setActiveTab(item.id)}
-                                className={`w-full text-left px-3 py-2.5 rounded text-sm transition-colors flex items-center gap-2 ${
-                                    activeTab === item.id
-                                        ? 'bg-[#4a90d9] text-white'
-                                        : 'text-gray-400 hover:text-gray-200 hover:bg-[#333333]'
-                                }`}
-                            >
-                                {item.icon && <item.icon className="w-4 h-4 flex-shrink-0" active={activeTab === item.id} />}
-                                <span>{item.label}</span>
-                            </button>
+                        {menuGroups.map((group, groupIndex) => (
+                            <div key={`group-${groupIndex}`} className={groupIndex > 0 ? 'mt-2 pt-2 border-t border-[#3d3d3d]' : ''}>
+                                {group.map((item) => (
+                                    <button
+                                        key={item.id}
+                                        onClick={() => setActiveTab(item.id)}
+                                        className={`w-full text-left px-3 py-2.5 rounded text-sm transition-colors flex items-center gap-2 ${
+                                            activeTab === item.id
+                                                ? 'bg-[#4a90d9] text-white'
+                                                : 'text-gray-400 hover:text-gray-200 hover:bg-[#333333]'
+                                        }`}
+                                    >
+                                        {item.icon && <item.icon className="w-4 h-4 flex-shrink-0" active={activeTab === item.id} />}
+                                        <span>{item.label}</span>
+                                    </button>
+                                ))}
+                            </div>
                         ))}
                     </div>
 
@@ -332,6 +375,42 @@ function Settings({ onClose }) {
                                             className="px-3 py-2 rounded text-xs bg-[#2f7d4a] text-white hover:bg-[#276b3f]"
                                         >{t('settingsPage.update.restartInstall')}</button>
                                     )}
+                                </div>
+                            </div>
+                        )}
+
+                        {activeTab === 'about' && (
+                            <div>
+                                <div className="flex items-center gap-3">
+                                    <img src="./favicon.png" alt="BioSlurm" className="w-14 h-14 rounded-xl shadow" />
+                                    <div className="min-w-0">
+                                        <div className="text-lg font-semibold text-[#d4d4d4]">BioSlurm</div>
+                                        <div className="text-[11px] text-gray-500">
+                                            {t('settingsPage.about.version', { version: updaterState.version || t('settingsPage.about.unknown') })}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="mt-4 rounded border border-[#3d3d3d] bg-[#252526] px-3 py-2.5 text-xs text-gray-300">
+                                    {t('settingsPage.about.usage', { duration: usageText })}
+                                </div>
+
+                                <div className="mt-5 flex flex-col gap-2.5">
+                                    <AboutInfoRow label={t('settingsPage.about.fundingLabel')}>
+                                        2024 年“崖州湾”菁英人才项目，SKJC-JYRC-2024-80，中国三亚
+                                    </AboutInfoRow>
+                                    <AboutInfoRow label={t('settingsPage.about.institutionLabel')}>
+                                        中国热带农业科学院三亚研究院，热带作物生物育种全国重点实验室
+                                    </AboutInfoRow>
+                                    <AboutInfoRow label={t('settingsPage.about.contactLabel')}>
+                                        <a href="mailto:429362103@qq.com" className="text-[#6ab0ff] hover:underline">429362103@qq.com</a>
+                                    </AboutInfoRow>
+                                    <AboutInfoRow label={t('settingsPage.about.githubLabel')}>
+                                        <a href="https://github.com/JZXBio" target="_blank" rel="noreferrer" className="text-[#6ab0ff] hover:underline">https://github.com/JZXBio</a>
+                                    </AboutInfoRow>
+                                    <AboutInfoRow label={t('settingsPage.about.citationLabel')}>
+                                        {t('settingsPage.about.none')}
+                                    </AboutInfoRow>
                                 </div>
                             </div>
                         )}

@@ -8,6 +8,8 @@ import LeftSidebar from './LeftSidebar/index';
 import MainPanel from './MainPanel/index';
 import EditorWindow from './EditorWindow/index';
 import FlowFileWindow from './FlowFileWindow';
+import FlowOnboardingDialog from './FlowOnboardingDialog';
+import { importFlowBundleItems, loadBuiltInSampleItems } from './flowBundleImport';
 import Toast from './shared/Toast';
 import ConfirmDialog from './shared/ConfirmDialog';
 import ContextMenu from './shared/ContextMenu';
@@ -28,7 +30,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
         depthMode, setDepthMode,
     } = useFilterState();
 
-    const { rows, loading, refetch } = useSoftwareList({ filterTab, keyword, depthMode });
+    const { allRows, rows, loading, refetch } = useSoftwareList({ filterTab, keyword, depthMode });
 
     const {
         historyGroups,
@@ -43,6 +45,13 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
     // ---- Toast ----
     const [toast, setToast] = useState(null);
     const [flowFileOpen, setFlowFileOpen] = useState(false);
+    const [onboardingOpen, setOnboardingOpen] = useState(false);
+    const [onboardingBusy, setOnboardingBusy] = useState(false);
+    const [onboardingError, setOnboardingError] = useState('');
+    const [onboardingHidden, setOnboardingHidden] = useState(() => {
+        try { return localStorage.getItem('bioslurm_flow_empty_prompt_hidden') === '1'; } catch { return false; }
+    });
+    const hasContentRows = (allRows || []).length > 0;
     const toastTimerRef = useRef(null);
     const showToast = useCallback((message, type = 'error') => {
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -51,6 +60,40 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
     }, []);
     useEffect(() => () => {
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    }, []);
+
+    useEffect(() => {
+        if (!pageVisible || !pageActive) {
+            setOnboardingOpen(false);
+            return;
+        }
+        if (loading || onboardingHidden || hasContentRows) {
+            setOnboardingOpen(false);
+            return;
+        }
+        setOnboardingOpen(true);
+    }, [pageVisible, pageActive, loading, onboardingHidden, hasContentRows]);
+
+    const handleLoadSampleFlow = useCallback(async () => {
+        setOnboardingBusy(true);
+        setOnboardingError('');
+        try {
+            const items = await loadBuiltInSampleItems();
+            const { imported, errors } = await importFlowBundleItems(items, refetch);
+            if (imported === 0) throw new Error(errors[0] || t('flowSample.emptyLoadFailed'));
+            setOnboardingOpen(false);
+            showToast(t('flowSample.emptyImported', { count: imported }), 'success');
+        } catch (error) {
+            setOnboardingError(error?.message || t('flowSample.emptyLoadFailed'));
+        } finally {
+            setOnboardingBusy(false);
+        }
+    }, [refetch, showToast, t]);
+
+    const dismissOnboardingForever = useCallback(() => {
+        try { localStorage.setItem('bioslurm_flow_empty_prompt_hidden', '1'); } catch { /* ignore */ }
+        setOnboardingHidden(true);
+        setOnboardingOpen(false);
     }, []);
 
     const {
@@ -162,6 +205,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
     const [selectedRowIds, setSelectedRowIds] = useState([]);
     const [lastSelectedRowId, setLastSelectedRowId] = useState(null);
     const [blankContextMenu, setBlankContextMenu] = useState(null);
+    const [deleteConfirm, setDeleteConfirm] = useState(null);
     const multiSelectEnabled = filterTab === 'unit' || filterTab === 'flow';
 
     const handleSelect = useCallback((row) => {
@@ -399,7 +443,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
         return () => window.removeEventListener('bioslurm-record-extracted', onExtracted);
     }, [pushHistory]);
 
-    const handleDelete = useCallback(async (row, ids = []) => {
+    const requestDelete = useCallback((row, ids = []) => {
         if (!row && (!ids || ids.length === 0)) return;
         const targets = (ids && ids.length > 0 ? rows.filter((item) => ids.includes(item.rowKey || item.id)) : [row])
             .filter(Boolean);
@@ -408,6 +452,13 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
             showToast(t('softwareBaseUi.deleteInternal'));
             return;
         }
+        setDeleteConfirm({ targets: deletable });
+    }, [rows, showToast, t]);
+
+    const performDelete = useCallback(async () => {
+        const deletable = deleteConfirm?.targets || [];
+        setDeleteConfirm(null);
+        if (deletable.length === 0) return;
         let deleted = 0;
         for (const target of deletable) {
             const ok = await deleteCommand(target.id);
@@ -431,7 +482,7 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
         } else {
             showToast(t('softwareBaseUi.deleteFailed'));
         }
-    }, [deleteCommand, showToast, activeRowId, rows, removeHistoryRecord, lastSelectedRowId]);
+    }, [deleteConfirm, deleteCommand, showToast, activeRowId, removeHistoryRecord, lastSelectedRowId, t]);
 
     // 素材库 · 快速使用：点击条目打开对应记录/节点
     const openQuickUse = useCallback((item) => {
@@ -525,6 +576,15 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                 onClose={() => setFlowFileOpen(false)}
             />
 
+            <FlowOnboardingDialog
+                open={onboardingOpen && pageVisible && pageActive}
+                busy={onboardingBusy}
+                error={onboardingError}
+                onLoadSample={handleLoadSampleFlow}
+                onClose={() => setOnboardingOpen(false)}
+                onNeverShow={dismissOnboardingForever}
+            />
+
             {minimizedPill && (
                 titleBarSlot
                     ? createPortal(minimizedPill, titleBarSlot)
@@ -598,8 +658,24 @@ export default function SoftwareBase({ pageVisible = true, pageActive = true }) 
                 onClose={closeContextMenu}
                 onEdit={handleOpen}
                 onDuplicate={handleDuplicate}
-                onDelete={handleDelete}
+                onDelete={requestDelete}
             />
+
+            {deleteConfirm && (
+                <ConfirmDialog
+                    title={t('sharedUi.deleteLabel', { defaultValue: '删除' })}
+                    message={t('softwareBaseUi.deleteConfirmMessage', {
+                        count: deleteConfirm.targets.length,
+                        defaultValue: deleteConfirm.targets.length > 1
+                            ? `确定删除这 ${deleteConfirm.targets.length} 个条目吗？删除后无法恢复。`
+                            : `确定删除“${deleteConfirm.targets[0]?.name || ''}”吗？删除后无法恢复。`,
+                    })}
+                    danger
+                    confirmText={t('sharedUi.deleteLabel', { defaultValue: '删除' })}
+                    onConfirm={performDelete}
+                    onCancel={() => setDeleteConfirm(null)}
+                />
+            )}
 
             <Toast toast={toast} />
         </div>

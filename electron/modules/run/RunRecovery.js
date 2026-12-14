@@ -1,5 +1,5 @@
 // electron/modules/run/RunRecovery.js
-import { getActiveRunSessions, updateRunSession } from '../../services/runDatabase/index.js';
+import { getActiveRunSessions, updateRunSession, pruneRunSessionsPerSource } from '../../services/runDatabase/index.js';
 import { refreshRun } from './RunMonitor.js';
 import { restartRunController } from './RunService.js';
 import { checkRunConsistency } from './RunConsistency.js';
@@ -52,6 +52,7 @@ export async function recoverRunsOnStartup() {
             }
         }
         await repairActiveRunConsistency();
+        await pruneRunSessionsPerSource(5).catch(() => ({}));
         startConsistencyWatchdog();
         return { success: true, refreshed, restarted };
     } catch (error) {

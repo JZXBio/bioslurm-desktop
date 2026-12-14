@@ -26,6 +26,14 @@ export default {
             iconDisplayTitle: '左侧栏图标显示', iconDisplayDesc: '选择左侧栏只显示已打开的窗口，或始终显示所有功能图标；关闭状态的图标也可直接点击打开。',
             onlyOpen: '仅显示当前打开', allIcons: '显示所有图标',
         },
+        about: {
+            version: '版本 {{version}}', unknown: '未知',
+            usage: '你已经使用 BioSlurm {{duration}}。',
+            usageDays: '{{days}} 天', usageHours: '{{hours}} 小时', usageMinutes: '{{minutes}} 分钟',
+            usageLessThanMinute: '不到 1 分钟',
+            fundingLabel: '资助', institutionLabel: '单位', contactLabel: '联系',
+            githubLabel: 'GitHub', citationLabel: '引用', none: '无',
+        },
     },
     'en-US': {
         readUpdateFailed: 'Failed to read update status',
@@ -53,6 +61,14 @@ export default {
             compact: 'Compact (icons only)', large: 'Large icons + labels',
             iconDisplayTitle: 'Sidebar icon display', iconDisplayDesc: 'Show only open windows, or always show all feature icons; closed icons can still be clicked to open.',
             onlyOpen: 'Open windows only', allIcons: 'Show all icons',
+        },
+        about: {
+            version: 'Version {{version}}', unknown: 'Unknown',
+            usage: 'You have been using BioSlurm for {{duration}}.',
+            usageDays: '{{days}} day(s)', usageHours: '{{hours}} hour(s)', usageMinutes: '{{minutes}} minute(s)',
+            usageLessThanMinute: 'less than a minute',
+            fundingLabel: 'Funding', institutionLabel: 'Institution', contactLabel: 'Contact',
+            githubLabel: 'GitHub', citationLabel: 'Citation', none: 'None',
         },
     },
     'zh-TW': {

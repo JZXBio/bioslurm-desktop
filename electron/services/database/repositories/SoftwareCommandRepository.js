@@ -133,7 +133,42 @@ function reidentifyContent(content, copySourceId) {
         }))
         : content.edges;
 
-    return { ...content, nodes, edges };
+    // edge_meta keys are "fromId|toId"; after re-numbering the keys must follow
+    // the new ids or the copied flow loses all link mappings/attributes.
+    let edgeMeta = content.edge_meta;
+    if (edgeMeta && typeof edgeMeta === 'object') {
+        edgeMeta = Object.fromEntries(Object.entries(edgeMeta).map(([key, meta]) => {
+            const parts = String(key).split('|');
+            let fromId = parts[0] || '';
+            let toId = parts[1] || '';
+            try { fromId = decodeURIComponent(fromId); } catch (_) { /* ignore */ }
+            try { toId = decodeURIComponent(toId); } catch (_) { /* ignore */ }
+            const nextKey = `${encodeURIComponent(idMap.get(fromId) || fromId)}|${encodeURIComponent(idMap.get(toId) || toId)}`;
+            let nextMeta = meta;
+            if (meta && typeof meta === 'object' && typeof meta.branchKey === 'string') {
+                const splitAt = meta.branchKey.indexOf(':');
+                const oldNodeId = splitAt >= 0 ? meta.branchKey.slice(0, splitAt) : meta.branchKey;
+                const suffix = splitAt >= 0 ? meta.branchKey.slice(splitAt) : '';
+                if (idMap.has(oldNodeId)) {
+                    nextMeta = { ...meta, branchKey: `${idMap.get(oldNodeId)}${suffix}` };
+                }
+            }
+            return [nextKey, nextMeta];
+        }));
+    }
+
+    const cleanupOutputs = Array.isArray(content.cleanupOutputs)
+        ? content.cleanupOutputs
+            .map((entry) => (entry?.nodeId && idMap.has(entry.nodeId) ? { ...entry, nodeId: idMap.get(entry.nodeId) } : entry))
+            .filter((entry) => entry?.nodeId && entry?.slotId)
+        : content.cleanupOutputs;
+    return {
+        ...content,
+        nodes,
+        edges,
+        edge_meta: edgeMeta,
+        ...(Array.isArray(cleanupOutputs) ? { cleanupOutputs } : {}),
+    };
 }
 
 // ============================================================

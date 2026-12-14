@@ -1,4 +1,5 @@
 import i18n from '../../../i18n';
+import { getCurrentConnectId, onUserChange } from '../../../services/userService';
 
 export const STATUS_META = {
     pending: { get label() { return i18n.t('softwareRunStatus.pending'); }, cls: 'bg-[#f2f2f2] text-[#777] border-[#e0e0e0]' },
@@ -21,6 +22,7 @@ export const RUN_TABS = [
     { value: 'pending', get label() { return i18n.t('softwareRunStatus.tabPending'); } },
     { value: 'running', get label() { return i18n.t('softwareRunStatus.tabRunning'); } },
     { value: 'completed', get label() { return i18n.t('softwareRunStatus.tabCompleted'); } },
+    { value: 'hidden', get label() { return i18n.t('softwareRunStatus.tabHidden'); } },
 ];
 
 export const RUN_STEPS = [
@@ -33,24 +35,53 @@ export const RUN_STEPS = [
 
 let runDirReady = '';
 let runDirInitPromise = null;
+let runDirKey = '';
 
-export async function ensureRunDirOnce() {
-    if (runDirReady) return runDirReady;
-    if (!runDirInitPromise) {
+function currentRunDirKey() {
+    return String(getCurrentConnectId() || '');
+}
+
+onUserChange(() => {
+    runDirReady = '';
+    runDirInitPromise = null;
+    runDirKey = '';
+});
+
+export async function ensureRunDirOnce() {    const key = currentRunDirKey();
+    if (runDirReady && runDirKey === key) return runDirReady;
+    if (runDirInitPromise && runDirKey === key) {
+        return runDirInitPromise;
+    }
+    runDirKey = key;
+    runDirReady = '';
+    if (!runDirInitPromise || runDirKey !== key) {
         runDirInitPromise = (async () => {
             try {
                 const res = await window.electronAPI.sshExec('mkdir -p "$HOME/.bioslurm/run" && printf %s "$HOME"');
                 const home = String(res?.stdout || '').trim();
-                if (home) runDirReady = home;
+                if (home && runDirKey === key) runDirReady = home;
                 return home;
             } catch {
                 return '';
             } finally {
-                if (!runDirReady) runDirInitPromise = null;
+                if (!runDirReady && runDirKey === key) runDirInitPromise = null;
             }
         })();
     }
     return runDirInitPromise;
+}
+
+export function rebaseRunHomePath(value, home) {
+    const text = String(value || '');
+    const base = String(home || '').replace(/\/+$/, '');
+    if (!text || !base) return text;
+    const marker = '/.bioslurm/run';
+    const markerIndex = text.indexOf(marker);
+    if (markerIndex <= 0) return text;
+    if (text.startsWith(`${base}${marker}`)) return text;
+    const rest = text.slice(markerIndex + marker.length);
+    if (rest !== '' && !rest.startsWith('/')) return text;
+    return `${base}${marker}${rest}`;
 }
 
 export function makeDefaultDraft() {
@@ -74,6 +105,7 @@ export function makeDefaultDraft() {
         slurmTime: '',
         slurmExtra: '',
         note: '',
+        nodeResourceOverrides: {},
     };
 }
 
@@ -229,7 +261,7 @@ export function collectFlowInputFields(content) {
             key: `input:${item?.slotId || index}:${index}`,
             name,
             hint: item?.type === 'var' ? '' : String(item?.value?.text || ''),
-            shape: item?.shape === 'scalar' ? 'scalar' : 'path',
+            shape: item?.shape === 'dir' ? 'dir' : (item?.shape === 'scalar' ? 'scalar' : 'path'),
             parentHierarchy: '',
             kind: 'input',
         });
@@ -286,13 +318,15 @@ export function isFlowRecord(record) {
         || Array.isArray(record?.content_json?.nodes);
 }
 
-export function collectFlowCommandEntries(content, out = [], parents = []) {
+export function collectFlowCommandEntries(content, out = [], parents = [], nodeId = '') {
     if (!content || typeof content !== 'object') return out;
+    const currentNodeId = String(nodeId || content.id || '');
     if (Array.isArray(content.tags)) {
         content.tags.forEach((tag) => {
             const name = String(tag?.text || '').trim();
             if (tag?.type === 'executor' && name) {
                 out.push({
+                    nodeId: currentNodeId,
                     name,
                     hierarchy: [...parents, name].join(' / '),
                     parentHierarchy: parents.join(' / '),
@@ -303,14 +337,14 @@ export function collectFlowCommandEntries(content, out = [], parents = []) {
     if (Array.isArray(content.nodes)) {
         content.nodes.forEach((node) => {
             const nodeName = String(node?.snapshot?.name || node?.source?.name || node?.name || '').trim();
-            collectFlowCommandEntries(node?.snapshot, out, nodeName ? [...parents, nodeName] : parents);
+            collectFlowCommandEntries(node?.snapshot, out, nodeName ? [...parents, nodeName] : parents, node?.id || node?.snapshot?.id || '');
         });
     }
     if (Array.isArray(content.children)) {
         content.children.forEach((child) => {
             const snapshot = child?.snapshot || child;
             const nodeName = String(snapshot?.name || child?.name || '').trim();
-            collectFlowCommandEntries(snapshot, out, nodeName ? [...parents, nodeName] : parents);
+            collectFlowCommandEntries(snapshot, out, nodeName ? [...parents, nodeName] : parents, child?.id || snapshot?.id || '');
         });
     }
     return out;

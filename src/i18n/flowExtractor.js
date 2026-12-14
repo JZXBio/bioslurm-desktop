@@ -6,6 +6,9 @@ export default {
         deleteSourceBranch: '删除这个数据来源分支', addExtractionBranch: '增加数据提取分支', deleteBranch: '删除此分支',
         addJudgment: '增加判断条件', deleteJudgment: '删除判断条件', outputParams: '输出参数',
         parsedValue: '<解析值>', emptyValue: '<空值>', manualInput: '<手动输入>', manualInputPlaceholder: '手动输入',
+        typeFile: '文件', typeDir: '目录', typeText: '文字', outputType: '输出类型',
+        parsedFile: '<文件>', parsedDir: '<目录>',
+        nameInvalid: '仅允许英文字母、数字和下划线，且不能以数字开头',
     },
     'en-US': {
         selectOutputParam: 'Select an existing output parameter', noOutputParams: 'No output parameters', deleteOutputParam: 'Delete output parameter',
@@ -14,6 +17,9 @@ export default {
         deleteSourceBranch: 'Delete this data source branch', addExtractionBranch: 'Add data extraction branch', deleteBranch: 'Delete this branch',
         addJudgment: 'Add condition', deleteJudgment: 'Delete condition', outputParams: 'Output parameters',
         parsedValue: '<parsed value>', emptyValue: '<empty>', manualInput: '<manual input>', manualInputPlaceholder: 'Manual input',
+        typeFile: 'File', typeDir: 'Folder', typeText: 'Text', outputType: 'Output type',
+        parsedFile: '<file>', parsedDir: '<folder>',
+        nameInvalid: 'Only English letters, digits and underscores are allowed; the first character cannot be a digit',
     },
     'zh-TW': {
         selectOutputParam: '選擇已有輸出參數', noOutputParams: '尚無輸出參數', deleteOutputParam: '刪除輸出參數',

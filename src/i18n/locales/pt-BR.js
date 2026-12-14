@@ -14,7 +14,7 @@ export default {
     },
     settings: {
         title: 'Configurações',
-        menu: { database: 'Banco de dados', timezone: 'Fuso horário', terminal: 'Terminal', layout: 'Layout', update: 'Atualização', language: 'Idioma' },
+        menu: { database: 'Banco de dados', timezone: 'Fuso horário', terminal: 'Terminal', layout: 'Layout', update: 'Atualização', language: 'Idioma', about: 'Sobre' },
         language: { title: 'Idioma', description: 'As alterações entram em vigor imediatamente e são salvas apenas neste dispositivo.', label: 'Idioma da interface' },
     },
     serverConfig: {

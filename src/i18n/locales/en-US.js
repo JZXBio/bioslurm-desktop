@@ -26,6 +26,7 @@ export default {
             layout: 'Layout',
             update: 'Update',
             language: 'Language',
+            about: 'About',
         },
         language: {
             title: 'Language',

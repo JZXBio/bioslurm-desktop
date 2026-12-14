@@ -5,9 +5,10 @@ const fs = require('fs');
 const path = require('path');
 const { readJson, writeJsonAtomic, appendLine } = require('./lib/fsx');
 const { loadState, saveState } = require('./lib/state');
+const { runMetaFile } = require('./lib/layout');
 const { runScheduler } = require('./lib/scheduler');
 
-const VERSION = '1.56.0';
+const VERSION = '1.72.0';
 
 function arg(name) {
     const index = process.argv.indexOf(`--${name}`);
@@ -73,12 +74,12 @@ if (!runRoot) fail('missing --root');
 const sampleFilter = String(arg('sample') || '').trim();
 const sampleCpus = Math.max(0, Number(arg('sample-cpus')) || 0);
 const suffix = sampleFilter ? `.${sampleFilter.replace(/[^a-zA-Z0-9._-]+/g, '_')}` : '';
-const planFile = path.resolve(String(arg('plan') || path.join(runRoot, 'plan.json')));
-const stateFile = path.resolve(String(arg('state') || path.join(runRoot, `state${suffix}.json`)));
-const controlFile = path.join(runRoot, `control${suffix}.json`);
-const lockFile = path.join(runRoot, `controller${suffix}.lock`);
-const heartbeatFile = path.join(runRoot, `heartbeat${suffix}.json`);
-const logFile = path.join(runRoot, `controller${suffix}.log`);
+const planFile = path.resolve(String(arg('plan') || runMetaFile(runRoot, 'plan.json')));
+const stateFile = path.resolve(String(arg('state') || runMetaFile(runRoot, `state${suffix}.json`)));
+const controlFile = runMetaFile(runRoot, `control${suffix}.json`);
+const lockFile = runMetaFile(runRoot, `controller${suffix}.lock`);
+const heartbeatFile = runMetaFile(runRoot, `heartbeat${suffix}.json`);
+const logFile = runMetaFile(runRoot, `controller${suffix}.log`);
 
 const plan = readJson(planFile, null);
 if (!plan || !Array.isArray(plan.samples)) fail('invalid plan.json');

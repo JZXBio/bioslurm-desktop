@@ -1,6 +1,20 @@
 export default {
-    'zh-CN': { loadSample: '导入样例', sampleLoadFailed: '样例流程加载失败', sampleNotFound: '未找到内置样例流程文件' },
-    'en-US': { loadSample: 'Load sample', sampleLoadFailed: 'Failed to load sample flow', sampleNotFound: 'Built-in sample flow not found' },
+    'zh-CN': {
+        loadSample: '导入样例', sampleLoadFailed: '样例流程加载失败', sampleNotFound: '未找到内置样例流程文件',
+        emptyTitle: '还没有命令流程',
+        emptyDesc: '可以先载入内置样例，了解命令流程的结构和配置方式。',
+        emptyLater: '暂不', emptyLoad: '载入样例', emptyLoading: '正在载入…',
+        emptyHint: '也可以点击此图标载入内置样例。', emptyDontShow: '不再显示该页面',
+        emptyLoadFailed: '样例载入失败', emptyImported: '已导入 {{count}} 个样例流程',
+    },
+    'en-US': {
+        loadSample: 'Load sample', sampleLoadFailed: 'Failed to load sample flow', sampleNotFound: 'Built-in sample flow not found',
+        emptyTitle: 'No command flows yet',
+        emptyDesc: 'Load the built-in sample to see how command flows are organized and configured.',
+        emptyLater: 'Not now', emptyLoad: 'Load sample', emptyLoading: 'Loading…',
+        emptyHint: 'You can also click this icon to load the built-in sample.', emptyDontShow: "Don't show this page again",
+        emptyLoadFailed: 'Failed to load the sample', emptyImported: 'Imported {{count}} sample flow(s)',
+    },
     'zh-TW': { loadSample: '匯入範例', sampleLoadFailed: '範例流程載入失敗', sampleNotFound: '找不到內建範例流程檔案' },
     'ja-JP': { loadSample: 'サンプルを読み込む', sampleLoadFailed: 'サンプルフローの読み込みに失敗しました', sampleNotFound: '組み込みサンプルフローが見つかりません' },
     'ko-KR': { loadSample: '샘플 불러오기', sampleLoadFailed: '샘플 워크플로를 불러오지 못했습니다', sampleNotFound: '내장 샘플 워크플로를 찾을 수 없습니다' },

@@ -283,6 +283,7 @@ function FilePane({
     }, [filteredFiles, fakeNewItem, sortConfig]);
 
     const listContainerRef = useRef(null);
+    const scrollMemoryRef = useRef(new Map());
 
     const virtualizer = useVirtualizer({
         count: displayFiles.length,
@@ -293,12 +294,48 @@ function FilePane({
     });
 
     useEffect(() => {
-        if (listContainerRef.current) {
-            listContainerRef.current.scrollTop = 0;
-        }
-        virtualizer.scrollToOffset(0);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentPath, sortConfig.key, sortConfig.direction, searchQuery, showHiddenFiles]);
+        if (loading) return undefined;
+        const el = listContainerRef.current;
+        if (!el) return undefined;
+
+        const key = [
+            currentPath || '',
+            sortConfig.key || 'default',
+            sortConfig.direction || 'none',
+            searchQuery || '',
+            showHiddenFiles ? 'hidden' : 'visible',
+        ].join('|');
+
+        const save = () => {
+            if (!el.isConnected) return;
+            scrollMemoryRef.current.set(key, el.scrollTop);
+        };
+        const restore = () => {
+            if (!el.isConnected) return;
+            const saved = scrollMemoryRef.current.get(key);
+            const target = typeof saved === 'number' ? saved : 0;
+            if (Math.abs(el.scrollTop - target) > 1) {
+                el.scrollTop = target;
+            }
+        };
+        el.addEventListener('scroll', save, { passive: true });
+        const raf = requestAnimationFrame(restore);
+        let resizeRaf = 0;
+        const resizeObserver = typeof ResizeObserver !== 'undefined'
+            ? new ResizeObserver(() => {
+                cancelAnimationFrame(resizeRaf);
+                resizeRaf = requestAnimationFrame(restore);
+            })
+            : null;
+        resizeObserver?.observe(el);
+        return () => {
+            save();
+            cancelAnimationFrame(raf);
+            cancelAnimationFrame(resizeRaf);
+            resizeObserver?.disconnect();
+            el.removeEventListener('scroll', save);
+        };
+    }, [currentPath, sortConfig.key, sortConfig.direction, searchQuery, showHiddenFiles, loading, displayFiles.length]);
 
     const firstSelectedId = selectedFiles[0];
     useEffect(() => {

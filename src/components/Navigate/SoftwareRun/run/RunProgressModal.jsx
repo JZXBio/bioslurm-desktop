@@ -1,11 +1,96 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../../../i18n';
+import { localizeNodeName } from '../editor/FlowEditor/utils/nodeName';
 import ConfirmDialog from '../../SoftwareBase/shared/ConfirmDialog';
+import RunStorageModal from '../RunStorageModal';
+import { useRunSampleNames } from '../sampleNames';
 import { FolderIcon } from '../../../icons/FileTypes';
 import { NewFileIcon } from '../../../icons/ContextMenu';
 import { SoftwareCommandIcon, SoftwareFlowIcon, ExtractorIcon, RouteSplitIcon, RouteMergeIcon } from '../../../icons/Navigate';
 import { WarningIcon } from '../../../icons/System';
+
+const AUDIT_EVENT_LABELS = {
+    zh: {
+        run_created: '创建运行',
+        run_prepared: '准备运行',
+        run_started: '开始运行',
+        run_completed: '运行完成',
+        run_failed: '运行失败',
+        run_cancel_requested: '请求取消运行',
+        run_canceled_forced: '强制取消运行',
+        run_plan_reloaded: '重载运行计划',
+        sample_retry_requested: '重试样本',
+        sample_cancel_requested: '请求取消样本',
+        sample_canceled_forced: '强制取消样本',
+        task_cancel_requested: '请求取消任务',
+        task_canceled: '取消任务',
+        task_dir_clear_requested: '请求清理任务目录',
+        task_dir_cleared: '清理任务目录',
+        flow_cancel_requested: '请求取消流程',
+        flow_canceled: '取消流程',
+        stale_task_dir_deleted: '删除残留任务目录',
+    },
+    en: {
+        run_created: 'Run created',
+        run_prepared: 'Run prepared',
+        run_started: 'Run started',
+        run_completed: 'Run completed',
+        run_failed: 'Run failed',
+        run_cancel_requested: 'Run cancel requested',
+        run_canceled_forced: 'Run force-canceled',
+        run_plan_reloaded: 'Plan reloaded',
+        sample_retry_requested: 'Sample retry requested',
+        sample_cancel_requested: 'Sample cancel requested',
+        sample_canceled_forced: 'Sample force-canceled',
+        task_cancel_requested: 'Task cancel requested',
+        task_canceled: 'Task canceled',
+        task_dir_clear_requested: 'Task directory clear requested',
+        task_dir_cleared: 'Task directory cleared',
+        flow_cancel_requested: 'Flow cancel requested',
+        flow_canceled: 'Flow canceled',
+        stale_task_dir_deleted: 'Stale task directory deleted',
+    },
+};
+
+const REVISION_NOTE_LABELS = {
+    zh: {
+        run_prepared: '创建运行',
+        run_created: '创建运行',
+        run_plan_reloaded: '重载计划',
+        run_started: '开始执行',
+        run_revision_baseline: '历史基线',
+    },
+    en: {
+        run_prepared: 'Run prepared',
+        run_created: 'Run created',
+        run_plan_reloaded: 'Plan reloaded',
+        run_started: 'Run started',
+        run_revision_baseline: 'Baseline',
+    },
+};
+
+function revisionNoteLabel(note, language) {
+    const table = String(language || '').toLowerCase().startsWith('zh') ? REVISION_NOTE_LABELS.zh : REVISION_NOTE_LABELS.en;
+    return table[note] || note || '';
+}
+
+
+function auditEventLabel(type, language) {
+    const table = String(language || '').toLowerCase().startsWith('zh') ? AUDIT_EVENT_LABELS.zh : AUDIT_EVENT_LABELS.en;
+    return table[type] || type || '';
+}
+
+function auditEventTone(type) {
+    const value = String(type || '');
+    if (/failed|error/.test(value)) return 'border-[#f0c8c8] bg-[#fdecec] text-[#b03030]';
+    if (/cancel/.test(value)) return 'border-[#e0e0e0] bg-[#f2f2f2] text-[#777]';
+    if (/reload|retry|stale|clear/.test(value)) return 'border-[#f1d7ab] bg-[#fff7e8] text-[#a66a12]';
+    if (/started|running/.test(value)) return 'border-[#cfe3fb] bg-[#e8f3ff] text-[#2f6fd0]';
+    if (/completed/.test(value)) return 'border-[#c8e6d3] bg-[#e8f7ee] text-[#2f7d4a]';
+    return 'border-[#e5e5e5] bg-[#f5f5f5] text-[#777]';
+}
+
 
 function localizeLogicalPath(value, translate) {
     const text = String(value || '');
@@ -41,8 +126,6 @@ const STATUS_CLASS = {
     skipped: 'bg-[#f7f7f7] text-[#999] border-[#e8e8e8]',
 };
 
-const HIDDEN_STEP_FILES = ['step.json', 'inputs.json', 'children.json', 'flow.json'];
-
 const TASK_AUX_FILES = [
     { name: 'cmd.sh', labelKey: 'runProgressFiles.aux.cmdLabel', descKey: 'runProgressFiles.aux.cmdDesc', group: 'shell' },
     { name: 'stdout.log', label: 'stdout', descKey: 'runProgressFiles.aux.stdoutDesc', group: 'shell' },
@@ -54,12 +137,12 @@ const TASK_AUX_FILES = [
 ];
 
 
-function buildParentTaskTree(tasks, translate) {
+function buildParentTaskTree(tasks, translate, nameOf) {
     const nodes = new Map();
     for (const task of tasks) {
         const label = task.kind === 'flow'
             ? (task.flowName || String(task.logical_path || '').split(' / ').filter(Boolean).pop() || task.node_id || task.id)
-            : String(task.logical_path || task.node_id || '').split(' / ').filter(Boolean).pop() || task.node_id || task.id;
+            : (nameOf?.(task) || String(task.logical_path || task.node_id || '').split(' / ').filter(Boolean).pop() || task.node_id || task.id);
         nodes.set(task.task_key, {
             key: task.task_key,
             label,
@@ -98,9 +181,9 @@ function buildParentTaskTree(tasks, translate) {
     return roots;
 }
 
-function buildLogicalTaskTree(tasks, translate) {
+function buildLogicalTaskTree(tasks, translate, nameOf) {
     if ((tasks || []).some((task) => task.kind === 'flow')) {
-        return buildParentTaskTree(tasks, translate);
+        return buildParentTaskTree(tasks, translate, nameOf);
     }
     const roots = [];
     for (const task of tasks) {
@@ -146,8 +229,183 @@ function buildLogicalTaskTree(tasks, translate) {
     return roots;
 }
 
-function flattenLogicalTaskTree(nodes, collapsedPaths) {
-    const rows = [];
+function collectFlowNodes(flow, out = []) {
+    if (!flow || typeof flow !== 'object') return out;
+    for (const node of flow.nodes || []) {
+        out.push(node);
+        if (node?.snapshot) collectFlowNodes(node.snapshot, out);
+    }
+    return out;
+}
+
+function buildVirtualTasks(session, sampleId, allTasks) {
+    let config = session?.config_json;
+    if (typeof config === 'string') {
+        try { config = JSON.parse(config); } catch { config = null; }
+    }
+    const rootFlow = config?.flow_snapshot;
+    if (!rootFlow || !sampleId) return [];
+    const sampleTasks = (allTasks || [])
+        .filter((task) => String(task.sample_id || '') === String(sampleId || ''));
+    const sampleFlowTasks = sampleTasks.filter((task) => task.kind === 'flow');
+    const realOutputNodeIds = new Set(
+        sampleTasks.filter((task) => task.kind === 'output').map((task) => String(task.node_id || ''))
+    );
+    const flowTaskByNodeId = new Map(sampleFlowTasks
+        .map((task) => [String(task.node_id || ''), task]));
+    const rootFlowTask = sampleFlowTasks.find((task) => !task.parentTaskKey) || sampleFlowTasks[0] || null;
+    const result = [];
+    const walk = (flow, fallbackId, isRoot = false) => {
+        const flowId = isRoot ? '__root_flow__' : String(fallbackId || flow?.id || '__root_flow__');
+        const flowPath = String(flow?.name || flowId);
+        // The root flow task may be keyed by the root command record id instead
+        // of __root_flow__, so prefer the top-level flow task for the root level.
+        const flowTask = flowTaskByNodeId.get(flowId) || (isRoot ? rootFlowTask : null);
+        const flowTaskKey = flowTask?.task_key || '';
+        const flowStatus = String(flowTask?.status || 'pending');
+        const nodes = Array.isArray(flow?.nodes) ? flow.nodes : [];
+        const hasInput = nodes.some((node) => node?.node_type === 'input');
+        if (hasInput) {
+            const virtualId = `${sampleId}:${flowId}:virtual-input`;
+            result.push({
+                id: virtualId,
+                task_key: virtualId,
+                sample_id: sampleId,
+                node_id: virtualId,
+                logical_path: `${flowPath} / ${i18n.t('runProgressFiles.virtualInputLabel', { defaultValue: 'input' })}`,
+                status: 'completed',
+                kind: 'virtual-input',
+                virtual: true,
+                parentTaskKey: flowTaskKey,
+            });
+        }
+        const hasVirtualOutput = nodes.some((node) => (
+            node?.node_type === 'output' && !realOutputNodeIds.has(String(node.id || ''))
+        ));
+        if (hasVirtualOutput) {
+            const virtualId = `${sampleId}:${flowId}:virtual-output`;
+            result.push({
+                id: virtualId,
+                task_key: virtualId,
+                sample_id: sampleId,
+                node_id: virtualId,
+                logical_path: `${flowPath} / ${i18n.t('runProgressFiles.virtualOutputLabel', { defaultValue: 'output' })}`,
+                status: flowStatus === 'completed' ? 'completed' : (['running', 'starting'].includes(flowStatus) ? 'pending' : flowStatus),
+                kind: 'virtual-output',
+                virtual: true,
+                parentTaskKey: flowTaskKey,
+            });
+        }
+        for (const node of nodes) {
+            if (node?.snapshot && Array.isArray(node.snapshot.nodes)) {
+                walk(node.snapshot, node.id, false);
+            }
+        }
+    };
+    walk(rootFlow, '__root_flow__', true);
+    return result;
+}
+
+function buildVirtualInfo(session, sample, kind, context = {}) {
+    const parse = (value) => {
+        if (!value) return null;
+        if (typeof value === 'string') {
+            try { return JSON.parse(value); } catch { return null; }
+        }
+        return value;
+    };
+    const config = parse(session?.config_json) || {};
+    const plan = parse(session?.plan_json) || {};
+    const flow = config.flow_snapshot || {};
+    const planSample = (plan.samples || []).find((item) => item.sampleKey === sample?.sample_key) || (plan.samples || [])[0] || {};
+    const values = planSample.values || {};
+    const findValue = (slotId) => {
+        const key = Object.keys(values).find((name) => String(name).startsWith(`input:${slotId}:`));
+        if (key) return values[key];
+        const fallback = Object.keys(config.inputs || {}).find((name) => String(name).startsWith(`input:${slotId}:`));
+        return fallback ? config.inputs[fallback] : '';
+    };
+    const inputList = Array.isArray(flow.inputList) ? flow.inputList : [];
+    const outputList = Array.isArray(flow.outputList) ? flow.outputList : [];
+    const placeholders = Array.isArray(flow.placeholders) ? flow.placeholders : [];
+    const inputs = inputList.map((item) => ({
+        name: item?.name || '',
+        shape: item?.shape || 'scalar',
+        value: findValue(item?.slotId) || '',
+    }));
+    const placeholderValues = new Map();
+    for (const item of inputList) {
+        const template = String(item?.value?.text || '');
+        const value = findValue(item?.slotId);
+        if (!value) continue;
+        for (const match of template.matchAll(/\[([A-Za-z0-9_]+)\]/g)) {
+            if (template.trim() === match[0]) {
+                placeholderValues.set(match[1], String(value));
+            } else {
+                const prefix = template.slice(0, match.index);
+                const suffix = template.slice(match.index + match[0].length);
+                let next = String(value);
+                if (prefix && next.startsWith(prefix)) next = next.slice(prefix.length);
+                if (suffix && next.endsWith(suffix)) next = next.slice(0, -suffix.length);
+                placeholderValues.set(match[1], next);
+            }
+        }
+    }
+    const outputItems = outputList.map((item, index) => {
+        const fallback = { name: item?.name || '', shape: item?.shape || 'scalar', value: '' };
+        if (kind !== 'virtual-output') return fallback;
+        const nodes = Array.isArray(flow.nodes) ? flow.nodes : [];
+        const edges = Array.isArray(flow.edges) ? flow.edges : [];
+        const edgeMeta = flow.edge_meta && typeof flow.edge_meta === 'object' ? flow.edge_meta : {};
+        const outputNodeIds = new Set(nodes.filter((node) => node?.node_type === 'output').map((node) => node.id));
+        const edge = edges.find((entry) => {
+            if (!outputNodeIds.has(entry?.to_node_id)) return false;
+            const meta = edgeMeta[`${entry.from_node_id}|${entry.to_node_id}`] || {};
+            return (meta.mapping || []).some((mapping) => (
+                mapping?.toSlotId === item?.slotId
+                || (mapping?.toSlotId == null && Number(mapping?.to) === index)
+            ));
+        });
+        if (!edge) return fallback;
+        const meta = edgeMeta[`${edge.from_node_id}|${edge.to_node_id}`] || {};
+        const mapping = (meta.mapping || []).find((entry) => (
+            entry?.toSlotId === item?.slotId
+            || (entry?.toSlotId == null && Number(entry?.to) === index)
+        ));
+        const upstream = nodes.find((node) => node.id === edge.from_node_id);
+        const upstreamOutputs = Array.isArray(upstream?.snapshot?.outputList) ? upstream.snapshot.outputList : [];
+        const upstreamOutput = upstreamOutputs.find((output) => output?.slotId === mapping?.fromSlotId)
+            || upstreamOutputs[Number(mapping?.from) || 0];
+        const raw = typeof upstreamOutput?.value === 'string'
+            ? upstreamOutput.value
+            : (upstreamOutput?.value?.text || '');
+        const upstreamTask = (context.tasks || []).find((task) => (
+            task?.node_id === upstream?.id
+            && (!sample?.id || task?.sample_id === sample.id)
+        ));
+        let value = String(raw || '').trim();
+        if (value && !value.startsWith('/') && upstreamTask?.workdir && context.remoteRoot) {
+            value = `${context.remoteRoot}/${upstreamTask.workdir}/data/${value.replace(/^\.\//, '')}`;
+        }
+        return {
+            name: upstreamOutput?.name || item?.name || `#${index + 1}`,
+            shape: item?.shape || 'scalar',
+            value,
+        };
+    });
+    return {
+        kind,
+        inputs,
+        outputs: outputItems,
+        placeholders: placeholders.map((item) => ({
+            name: item?.name || '',
+            mode: item?.mode || '',
+            value: placeholderValues.get(item?.name) || '',
+        })),
+    };
+}
+
+function flattenLogicalTaskTree(nodes, collapsedPaths) {    const rows = [];
     const walk = (items, depth) => {
         for (const node of items) {
             if (node.children.length > 0) {
@@ -164,10 +422,23 @@ function flattenLogicalTaskTree(nodes, collapsedPaths) {
     return rows;
 }
 
+const BINARY_EXTENSIONS = new Set([
+    '.bam', '.bai', '.cram', '.crai', '.sam.gz', '.gz', '.bgz', '.bz2', '.xz', '.zip', '.tar', '.tgz', '.7z',
+    '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico',
+    '.sra', '.sralite', '.fast5', '.h5', '.hdf5', '.bcf', '.bigwig', '.bw',
+    '.arrow', '.parquet', '.xlsx', '.xls', '.docx', '.pptx',
+]);
+
+function isBinaryFileName(name) {
+    const lower = String(name || '').toLowerCase();
+    if (BINARY_EXTENSIONS.has(lower)) return true;
+    return [...BINARY_EXTENSIONS].some((ext) => lower.endsWith(ext));
+}
+
 function Badge({ status }) {
     const { t } = useTranslation();
     return (
-        <span className={`inline-flex px-1.5 py-[1px] rounded border text-[11px] whitespace-nowrap ${STATUS_CLASS[status] || STATUS_CLASS.pending}`}>
+        <span className={`inline-flex items-center h-[20px] px-1.5 leading-none rounded border text-[11px] whitespace-nowrap ${STATUS_CLASS[status] || STATUS_CLASS.pending}`}>
             {STATUS_KEY[status] ? t(`runProgress.statuses.${STATUS_KEY[status]}`) : status}
         </span>
     );
@@ -267,18 +538,24 @@ function buildTaskFallbackSummary(task, splitTask) {
 }
 
 function summarizeCommand(command, auxFiles) {
-    const lines = String(auxFiles?.['cmd.sh'] || '').split(/\r?\n/).map((line) => line.trim());
-    const actual = lines.find((line) => line
-        && !line.startsWith('#')
-        && !/^set\s+[-+]/.test(line)
-        && !/^shopt\b/.test(line)
-        && !/^export\b/.test(line)
-        && !/^source\b/.test(line)
-        && !/^\.\s/.test(line)
-        && !/^ulimit\b/.test(line)
-        && !/^cd\b/.test(line)
-        && !/^SBATCH/i.test(line));
-    return actual ? truncateSummary(actual, 140) : '';
+    // Prefer the executed cmd.sh: it contains resolved placeholder values.
+    // The plan command can still contain extractor/merge tokens.
+    const script = String(auxFiles?.['cmd.sh'] || '').trim();
+    if (script) {
+        const lines = script.split(/\r?\n/).map((line) => line.trim());
+        const actual = lines.filter((line) => line
+            && !line.startsWith('#')
+            && !/^set\s+[-+]/.test(line)
+            && !/^shopt\b/.test(line)
+            && !/^export\b/.test(line)
+            && !/^source\b/.test(line)
+            && !/^\.\s/.test(line)
+            && !/^ulimit\b/.test(line)
+            && !/^cd\b/.test(line)
+            && !/^SBATCH/i.test(line));
+        if (actual.length > 0) return actual.join('\n');
+    }
+    return String(command || '').trim();
 }
 
 function buildDecisionRows(decision, translate) {
@@ -321,7 +598,69 @@ function buildDecisionRows(decision, translate) {
     return [];
 }
 
-function StatusSummaryTable({ summary, loading, auxFiles, auxLoading, command }) {
+const PLACEHOLDER_FALLBACK_COLORS = ['#7cc35f', '#e04b4b', '#e0c341', '#3bb8c9', '#9b6bd6', '#e08a3b'];
+
+function parseJsonObject(value) {
+    if (!value) return {};
+    if (typeof value === 'object') return value;
+    try {
+        const parsed = JSON.parse(value);
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function placeholderColorCss(color, index = 0) {
+    if (typeof color === 'string' && color.trim()) return color;
+    if (color && typeof color === 'object') {
+        const h = Number(color.h);
+        const s = Number(color.s);
+        const l = Number(color.l);
+        if (Number.isFinite(h) && Number.isFinite(s) && Number.isFinite(l)) return `hsl(${h} ${s}% ${l}%)`;
+    }
+    return PLACEHOLDER_FALLBACK_COLORS[index % PLACEHOLDER_FALLBACK_COLORS.length];
+}
+
+function renderPlaceholderText(text, values, colors) {
+    const source = String(text ?? '');
+    if (!source) return '-';
+    return source.split(/(\[[A-Za-z0-9_]+\])/g).map((part, index) => {
+        const match = part.match(/^\[([A-Za-z0-9_]+)\]$/);
+        if (!match) return <span key={index}>{part}</span>;
+        const name = match[1];
+        return (
+            <span
+                key={index}
+                className="inline-block rounded-[2px] px-1 text-[10px] font-semibold leading-[15px] text-white"
+                style={{ background: colors[name] || '#9ca3af' }}
+                title={`${part} = ${values[name] ?? ''}`}
+            >
+                {values[name] || name}
+            </span>
+        );
+    });
+}
+
+function slotShapeLabel(shape, t) {
+    if (shape === 'file' || shape === 'path') return t('runProgressFiles.slotFile', { defaultValue: '文件' });
+    if (shape === 'dir') return t('runProgressFiles.slotDir', { defaultValue: '目录' });
+    return t('runProgressFiles.slotText', { defaultValue: '文字' });
+}
+
+function findFlowNodeSnapshot(flow, nodeId) {
+    if (!flow || !nodeId) return null;
+    for (const node of flow.nodes || []) {
+        if (node?.id === nodeId) return node.snapshot || null;
+        if (node?.snapshot && Array.isArray(node.snapshot.nodes)) {
+            const found = findFlowNodeSnapshot(node.snapshot, nodeId);
+            if (found) return found;
+        }
+    }
+    return null;
+}
+
+function StatusSummaryTable({ summary, loading, auxFiles, auxLoading, command, nodeSnapshot }) {
     const { t } = useTranslation();
     if (loading && !summary) {
         return <div className="p-2 text-[11px] text-[#999]">{t('runProgressFiles.loading')}</div>;
@@ -329,6 +668,36 @@ function StatusSummaryTable({ summary, loading, auxFiles, auxLoading, command })
     if (!summary) {
         return <div className="p-2 text-[11px] text-[#aaa]">{t('runProgressFiles.statusSummaryEmpty')}</div>;
     }
+    const placeholderValues = parseJsonObject(auxFiles?.['placeholders.json']);
+    const runtimeOutputs = parseJsonObject(auxFiles?.['outputs.json']);
+    const placeholderDefs = Array.isArray(nodeSnapshot?.placeholders) ? nodeSnapshot.placeholders : [];
+    const placeholderNames = [...new Set([
+        ...placeholderDefs.map((item) => item?.name).filter(Boolean),
+        ...Object.keys(placeholderValues),
+    ])];
+    const placeholderColors = Object.fromEntries(placeholderNames.map((name, index) => {
+        const def = placeholderDefs.find((item) => item?.name === name);
+        return [name, placeholderColorCss(def?.color, index)];
+    }));
+    const actualPlaceholderValue = (name) => {
+        const value = placeholderValues[name];
+        return value === undefined || value === null ? '' : String(value);
+    };
+    const inputList = Array.isArray(nodeSnapshot?.inputList) ? nodeSnapshot.inputList : [];
+    const outputList = Array.isArray(nodeSnapshot?.outputList) ? nodeSnapshot.outputList : [];
+    const placeholderModeLabel = (mode) => {
+        if (mode === 'auto_match') return t('runProgressFiles.placeholderAuto', { defaultValue: '自动匹配' });
+        if (mode === 'free') return t('runProgressFiles.placeholderFree', { defaultValue: '自由字符串' });
+        return mode || '-';
+    };
+    const slotText = (slot) => (typeof slot?.value === 'string' ? slot.value : (slot?.value?.text || ''));
+    const renderSlotValue = (slot) => {
+        const runtime = runtimeOutputs[slot?.slotId || ''] ?? runtimeOutputs[slot?.name || ''];
+        const text = runtime !== undefined && runtime !== '' ? String(runtime) : slotText(slot);
+        return renderPlaceholderText(text, placeholderValues, placeholderColors);
+    };
+    const hasExtraTables = placeholderNames.length > 0 || inputList.length > 0 || outputList.length > 0;
+    const showExtraTables = hasExtraTables && summary?.status !== 'skipped';
     return (
         <div className="p-2">
             <div className="mb-1 text-[11px] font-medium text-[#666]">{t('runProgressFiles.summaryTab')}</div>
@@ -361,7 +730,10 @@ function StatusSummaryTable({ summary, loading, auxFiles, auxLoading, command })
                         {buildDecisionRows(summary.decision, t).filter(([, value]) => value && value !== '-').map(([label, value]) => (
                             <div key={label} className="flex items-start gap-2">
                                 <span className="w-[52px] shrink-0 text-[#888]">{label}</span>
-                                <span className="min-w-0 flex-1 truncate text-[#555]" title={value}>{value}</span>
+                                <span
+                                    className={`min-w-0 flex-1 text-[#555] ${label === t('runProgressFiles.aux.cmdLabel') ? 'whitespace-pre-wrap break-all font-mono' : 'truncate'}`}
+                                    title={value}
+                                >{value}</span>
                             </div>
                         ))}
                     </div>
@@ -376,15 +748,95 @@ function StatusSummaryTable({ summary, loading, auxFiles, auxLoading, command })
                             [t('runProgressFiles.aux.cmdLabel'), summarizeCommand(command, auxFiles)],
                             ['stdout', truncateSummary(lastNonEmptyLine(auxFiles?.['stdout.log'] || ''))],
                             ['stderr', truncateSummary(lastNonEmptyLine(auxFiles?.['stderr.log'] || ''))],
-                            [t('runProgressFiles.aux.placeholdersLabel'), summarizePlaceholders(auxFiles?.['placeholders.json'] || '')],
                             [t('runProgressFiles.table.status'), summary.status ? t(`runProgress.statuses.${STATUS_KEY[summary.status] || 'unknown'}`) : ''],
                             [t('runProgressFiles.aux.outputsLabel'), summarizeOutputs(auxFiles?.['outputs.json'] || '')],
                         ].filter(([, value]) => value && value !== '-').map(([label, value]) => (
                             <div key={label} className="flex items-start gap-2">
                                 <span className="w-[52px] shrink-0 text-[#888]">{label}</span>
-                                <span className="min-w-0 flex-1 truncate text-[#555]" title={value}>{value}</span>
+                                <span
+                                    className={`min-w-0 flex-1 text-[#555] ${label === t('runProgressFiles.aux.cmdLabel') ? 'whitespace-pre-wrap break-all font-mono' : 'truncate'}`}
+                                    title={value}
+                                >{value}</span>
                             </div>
                         ))
+                    )}
+                </div>
+            )}
+            {showExtraTables && (
+                <div className="mt-2 border-t border-[#eee] pt-2 space-y-2 text-[11px]">
+                    {placeholderNames.length > 0 && (
+                        <div>
+                            <div className="mb-1 font-medium text-[#666]">{t('runProgressFiles.placeholdersTitle', { defaultValue: '占位符' })}</div>
+                            <table className="w-auto max-w-[420px] min-w-[240px] border-collapse leading-5 table-auto">
+                                <thead>
+                                    <tr className="text-[#888]">
+                                        <th className="border border-[#eee] bg-[#fafafa] px-1.5 py-0.5 text-left font-normal w-[70px]">{t('runProgressFiles.tableName')}</th>
+                                        <th className="border border-[#eee] bg-[#fafafa] px-1.5 py-0.5 text-left font-normal w-[90px]">{t('runProgressFiles.tableCategory')}</th>
+                                        <th className="border border-[#eee] bg-[#fafafa] px-1.5 py-0.5 text-left font-normal">实际{t('runProgressFiles.tableValue')}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {placeholderNames.map((name) => {
+                                        const def = placeholderDefs.find((item) => item?.name === name);
+                                        return (
+                                            <tr key={name}>
+                                                <td className="border border-[#eee] px-1.5 py-0.5">
+                                                    <span className="inline-block rounded-[2px] px-1 text-[10px] font-semibold text-white" style={{ background: placeholderColors[name] }}>{name}</span>
+                                                </td>
+                                                <td className="border border-[#eee] px-1.5 py-0.5 text-[#666]">{placeholderModeLabel(def?.mode)}</td>
+                                                <td className="border border-[#eee] px-1.5 py-0.5 text-[#333] break-all">{actualPlaceholderValue(name) || '-'}</td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                    {inputList.length > 0 && (
+                        <div>
+                            <div className="mb-1 font-medium text-[#666]">{t('runProgressFiles.inputsTitle', { defaultValue: '输入' })}</div>
+                            <table className="w-auto max-w-[420px] min-w-[240px] border-collapse leading-5 table-auto">
+                                <thead>
+                                    <tr className="text-[#888]">
+                                        <th className="border border-[#eee] bg-[#fafafa] px-1.5 py-0.5 text-left font-normal w-[36px]">#</th>
+                                        <th className="border border-[#eee] bg-[#fafafa] px-1.5 py-0.5 text-left font-normal w-[62px]">{t('runProgressFiles.tableCategory')}</th>
+                                        <th className="border border-[#eee] bg-[#fafafa] px-1.5 py-0.5 text-left font-normal">{t('runProgressFiles.tableValue')}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {inputList.map((slot, index) => (
+                                        <tr key={slot.slotId || slot.name || index}>
+                                            <td className="border border-[#eee] px-1.5 py-0.5 text-[#888]">{index + 1}</td>
+                                            <td className="border border-[#eee] px-1.5 py-0.5 text-[#666]">{slotShapeLabel(slot.shape, t)}</td>
+                                            <td className="border border-[#eee] px-1.5 py-0.5 text-[#333] break-all">{renderSlotValue(slot)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                    {outputList.length > 0 && (
+                        <div>
+                            <div className="mb-1 font-medium text-[#666]">{t('runProgressFiles.outputsTitle', { defaultValue: '输出' })}</div>
+                            <table className="w-auto max-w-[420px] min-w-[240px] border-collapse leading-5 table-auto">
+                                <thead>
+                                    <tr className="text-[#888]">
+                                        <th className="border border-[#eee] bg-[#fafafa] px-1.5 py-0.5 text-left font-normal w-[36px]">#</th>
+                                        <th className="border border-[#eee] bg-[#fafafa] px-1.5 py-0.5 text-left font-normal w-[62px]">{t('runProgressFiles.tableCategory')}</th>
+                                        <th className="border border-[#eee] bg-[#fafafa] px-1.5 py-0.5 text-left font-normal">{t('runProgressFiles.tableValue')}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {outputList.map((slot, index) => (
+                                        <tr key={slot.slotId || slot.name || index}>
+                                            <td className="border border-[#eee] px-1.5 py-0.5 text-[#888]">{index + 1}</td>
+                                            <td className="border border-[#eee] px-1.5 py-0.5 text-[#666]">{slotShapeLabel(slot.shape, t)}</td>
+                                            <td className="border border-[#eee] px-1.5 py-0.5 text-[#333] break-all">{renderSlotValue(slot)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
                     )}
                 </div>
             )}
@@ -480,7 +932,7 @@ function shellQuoteValue(value) {
     return `'${String(value ?? '').replace(/'/g, `'\\''`)}'`;
 }
 
-export default function RunProgressModal({ runId, containerRef, onEditRun, onStartRun, onClean, onClose }) {
+export default function RunProgressModal({ runId, containerRef, onEditRun, onStartRun, onClean, onOpenRun, onClose, storageRequest = 0 }) {
     const { t } = useTranslation();
     const [detail, setDetail] = useState(null);
     const [error, setError] = useState('');
@@ -502,9 +954,21 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     const [logTab, setLogTab] = useState('stdout');
     const [logLoading, setLogLoading] = useState(false);
     const [eventsOpen, setEventsOpen] = useState(false);
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const [storageOpen, setStorageOpen] = useState(false);
+    const [historyTab, setHistoryTab] = useState('history');
+    const [historyRows, setHistoryRows] = useState([]);
+    const [historyLoading, setHistoryLoading] = useState(false);
+    const [historyError, setHistoryError] = useState('');
+    const [expandedAuditEvent, setExpandedAuditEvent] = useState('');
+    const [expandedRevision, setExpandedRevision] = useState('');
     const [sampleMenu, setSampleMenu] = useState(null);
+    const [sampleNameEditor, setSampleNameEditor] = useState(null);
     const sampleMenuRef = useRef(null);
     const [taskMenu, setTaskMenu] = useState(null);
+    useEffect(() => {
+        if (storageRequest > 0) setStorageOpen(true);
+    }, [storageRequest]);
     const taskMenuRef = useRef(null);
     const [flowMenu, setFlowMenu] = useState(null);
     const flowMenuRef = useRef(null);
@@ -728,6 +1192,23 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     const session = detail?.session;
     const samples = useMemo(() => detail?.samples || [], [detail]);
     const tasks = useMemo(() => detail?.tasks || [], [detail]);
+    const referenceNodeIds = useMemo(
+        () => new Set(tasks.filter((task) => task.kind === 'reference').map((task) => String(task.node_id || ''))),
+        [tasks]
+    );
+    const firstSampleId = samples[0]?.id || '';
+    const sampleNameSamples = useMemo(() => {
+        const plan = detail?.session?.plan_json && typeof detail.session.plan_json === 'object'
+            ? detail.session.plan_json
+            : {};
+        const planByKey = new Map((plan.samples || []).map((sample) => [sample.sampleKey, sample]));
+        return samples.map((sample) => ({
+            sampleKey: sample.sample_key,
+            inputs: planByKey.get(sample.sample_key)?.inputs || {},
+        }));
+    }, [samples, detail?.session]);
+    const sampleNameRunId = detail?.session?.source_run_id || runId;
+    const { getSampleName, getCandidates, setSampleName } = useRunSampleNames(sampleNameRunId, sampleNameSamples);
     const slurmJobs = useMemo(() => detail?.slurmJobs || [], [detail]);
     const events = useMemo(() => detail?.events || [], [detail]);
     const slurmCounts = slurmJobs.reduce((acc, job) => {
@@ -878,6 +1359,40 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         } catch { /* best-effort */ }
     }, [runId]);
 
+    const openHistory = useCallback(async () => {
+        setHistoryOpen(true);
+        setHistoryTab('history');
+        setExpandedAuditEvent('');
+        setHistoryLoading(true);
+        setHistoryError('');
+        try {
+            const userUuid = detail?.session?.user_uuid || '';
+            const res = await window.electronAPI.runList?.(userUuid);
+            if (!res?.success) throw new Error(res?.error || t('runHistory.loadFailed'));
+            const sourceRunId = detail?.session?.source_run_id || '';
+            const all = res.runs || [];
+            const rows = sourceRunId
+                ? all.filter((row) => row.source_run_id === sourceRunId)
+                : all.filter((row) => row.id === (detail?.session?.id || runId));
+            rows.sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0));
+            setHistoryRows(rows);
+        } catch (e) {
+            setHistoryError(e.message || t('runHistory.loadFailed'));
+            setHistoryRows([]);
+        } finally {
+            setHistoryLoading(false);
+        }
+    }, [detail?.session?.user_uuid, detail?.session?.source_run_id, detail?.session?.id, runId, t]);
+
+    const openHistoricalRun = useCallback((sessionId) => {
+        if (!sessionId || sessionId === detail?.session?.id) {
+            setHistoryOpen(false);
+            return;
+        }
+        setHistoryOpen(false);
+        onOpenRun?.(sessionId);
+    }, [detail?.session?.id, onOpenRun]);
+
     useEffect(() => {
         void refreshPlanStatus();
         const timer = setInterval(() => { void refreshPlanStatus(); }, 5000);
@@ -937,6 +1452,10 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         try {
             const res = await window.electronAPI.runReloadPlan(targetId);
             if (!res?.success) throw new Error(res?.error || t('runProgressFiles.rerunStepFailed'));
+            // A manual reload already refreshed the plan; do not let the
+            // automatic "initial reload" effect immediately run it again and
+            // replace the freshly calculated stepChanged markers.
+            autoReloadedRef.current = targetId;
             await load();
             await refreshPlanStatus();
         } catch (e) {
@@ -1093,10 +1612,64 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         () => (selectedSampleId ? tasks.filter((task) => task.sample_id === selectedSampleId) : []),
         [tasks, selectedSampleId]
     );
-    const selectedTask = tasks.find((task) => task.id === selectedTaskId) || null;
+    const virtualTasks = useMemo(
+        () => buildVirtualTasks(detail?.session, selectedSampleId, tasks),
+        [detail?.session, selectedSampleId, tasks]
+    );
+    const displaySampleTasks = useMemo(
+        () => [
+            ...virtualTasks.filter((task) => task.kind === 'virtual-input'),
+            ...selectedSampleTasks,
+            ...virtualTasks.filter((task) => task.kind === 'virtual-output'),
+        ],
+        [virtualTasks, selectedSampleTasks]
+    );
+    const virtualNodeCount = virtualTasks.length;
+    const selectedTask = displaySampleTasks.find((task) => task.id === selectedTaskId)
+        || tasks.find((task) => task.id === selectedTaskId)
+        || null;
+    const isVirtualTask = !!selectedTask?.virtual;
+    const selectedNodeSnapshot = useMemo(() => {
+        if (!selectedTask?.node_id) return null;
+        const config = parseJsonObject(detail?.session?.config_json);
+        return findFlowNodeSnapshot(config.flow_snapshot || {}, selectedTask.node_id);
+    }, [detail?.session, selectedTask?.node_id]);
+    const summaryNodeSnapshot = useMemo(() => {
+        if (selectedTask?.kind !== 'output' || !(selectedTask.links || []).length) return selectedNodeSnapshot;
+        return {
+            ...(selectedNodeSnapshot || {}),
+            outputList: selectedTask.links.map((link, index) => ({
+                name: link.name || `#${index + 1}`,
+                shape: 'file',
+                slotId: `output-link-${index}`,
+                value: { text: link.target || '' },
+            })),
+        };
+    }, [selectedNodeSnapshot, selectedTask?.kind, selectedTask?.links]);
+    const virtualInfo = useMemo(
+        () => (isVirtualTask
+            ? buildVirtualInfo(detail?.session, selectedSample, selectedTask.kind, {
+                tasks: detail?.tasks || [],
+                remoteRoot: String(detail?.session?.remote_root || '').replace(/\/+$/, ''),
+            })
+            : null),
+        [isVirtualTask, detail?.session, detail?.tasks, selectedSample, selectedTask?.kind]
+    );
     const selectedSplitTask = selectedSampleTasks.find((task) => Number(task.branch_no) > 0) || null;
     const displayStatusSummary = taskStatusSummary || buildTaskFallbackSummary(selectedTask, selectedSplitTask);
-    const logicalTaskTree = useMemo(() => buildLogicalTaskTree(selectedSampleTasks, t), [selectedSampleTasks, t]);
+    const treeFlowSnapshot = useMemo(() => {
+        const config = parseJsonObject(detail?.session?.config_json);
+        return config.flow_snapshot || {};
+    }, [detail?.session]);
+    const taskTreeName = useCallback((task) => {
+        if (!task?.node_id) return '';
+        const snapshot = findFlowNodeSnapshot(treeFlowSnapshot, task.node_id);
+        return localizeNodeName(snapshot, t) || '';
+    }, [treeFlowSnapshot, t]);
+    const logicalTaskTree = useMemo(
+        () => buildLogicalTaskTree(displaySampleTasks, t, taskTreeName),
+        [displaySampleTasks, t, taskTreeName]
+    );
     const logicalTaskRows = useMemo(() => flattenLogicalTaskTree(logicalTaskTree, collapsedLogicalPaths), [logicalTaskTree, collapsedLogicalPaths]);
 
     const pathUnderRoot = (relative) => {
@@ -1121,6 +1694,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     const stepDirBase = selectedFileTask
         ? (taskDirReady ? pathUnderRoot(selectedFileTask.workdir) : '')
         : (sampleStarted && selectedSample?.workdir ? pathUnderRoot(selectedSample.workdir) : '');
+    const stepDataBase = stepDirBase ? `${stepDirBase}/data` : '';
     const stepDirNotice = selectedTask && !stepDirBase
         ? (selectedTask.status === 'skipped'
             ? t('runProgressFiles.skippedStep')
@@ -1136,7 +1710,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
             setStatusSummaryLoading(false);
             return () => { cancelled = true; };
         }
-        const statusPath = `${stepDirBase}/status.json`;
+        const statusPath = `${stepDirBase}/.status.json`;
         setStatusSummaryLoading(true);
         (async () => {
             try {
@@ -1169,8 +1743,9 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         }
         const dir = String(stepDirBase).replace(/\/+$/, '');
         const script = [
-            `for f in cmd.sh stdout.log stderr.log placeholders.json outputs.json; do`,
-            `  printf '\\n@@BIOSLURM_FILE:%s\\n' "$f"`,
+            `for f in .cmd.sh .stdout.log .stderr.log .placeholders.json .status.json .outputs.json .decision.json; do`,
+            `  [ -f ${shellQuoteValue(dir)}/"$f" ] || continue`,
+            `  printf '\\n@@BIOSLURM_FILE:%s\\n' "\${f#.}"`,
             `  head -c 1048576 -- ${shellQuoteValue(dir)}/"$f" 2>/dev/null`,
             `done`,
         ].join('\n');
@@ -1202,32 +1777,63 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     }, [selectedTask?.id, selectedTask?.status, t]);
 
     const openStepDir = () => {
-        if (stepDirBase) void loadDirectory(stepDirBase);
+        if (stepDataBase) void loadDirectory(stepDataBase);
     };
 
     const openInFileManager = () => {
-        const cwd = dirBrowse?.path || stepDirBase;
+        const cwd = dirBrowse?.path || stepDataBase;
         if (!cwd) return;
         window.dispatchEvent(new CustomEvent('bioslurm-run-open-remote-filemanager', {
             detail: { cwd },
         }));
     };
 
-    const isStepRoot = !!stepDirBase && dirBrowse?.path === stepDirBase;
-    const isInSubdir = !!stepDirBase && !!dirBrowse?.path
-        && dirBrowse.path !== stepDirBase
-        && dirBrowse.path.startsWith(`${stepDirBase}/`);
-    const visibleDirFiles = (dirBrowse?.files || []).filter((file) => {
-        if (!isStepRoot) return true;
-        return !TASK_AUX_FILES.some((aux) => aux.name === file.name) && !HIDDEN_STEP_FILES.includes(file.name);
-    });
+    const isStepRoot = !!stepDataBase && dirBrowse?.path === stepDataBase;
+    const isInSubdir = !!stepDataBase && !!dirBrowse?.path
+        && dirBrowse.path !== stepDataBase
+        && dirBrowse.path.startsWith(`${stepDataBase}/`);
+    const visibleDirFiles = dirBrowse?.files || [];
+    const isCleanupTask = selectedTask?.kind === 'cleanup';
+    const cleanupFileList = isCleanupTask
+        ? (selectedTask?.cleanupFileStates?.length
+            ? selectedTask.cleanupFileStates.map((state, index) => {
+                const raw = String(state?.path || '');
+                return {
+                    name: raw.replace(/\\/g, '/').split('/').filter(Boolean).pop() || `#${index + 1}`,
+                    path: raw,
+                    size: 0,
+                    exists: state?.exists === true,
+                };
+            })
+            : (selectedTask?.cleanupFiles?.length ? selectedTask.cleanupFiles : (selectedTask?.cleanupOutputs || []))
+                .map((item, index) => {
+                    const raw = String(typeof item === 'string' ? item : (item?.path || ''));
+                    const absolute = raw.startsWith('/') ? raw : pathUnderRoot(raw);
+                    const removed = new Set((selectedTask?.cleanupRemoved || []).map((value) => String(value)));
+                    return {
+                        name: raw.replace(/\\/g, '/').split('/').filter(Boolean).pop() || `#${index + 1}`,
+                        path: absolute,
+                        size: 0,
+                        exists: null,
+                        cleaned: removed.has(absolute) || removed.has(raw),
+                    };
+                }))
+            .filter((item) => item.path)
+        : [];
+    const cleanupStarted = ['completed', 'failed', 'canceled', 'skipped', 'running', 'starting'].includes(selectedTask?.status);
+    const cleanupFileStatus = (file) => {
+        if (file.exists === true) return { key: 'notCleaned', className: 'text-[#a66a12]' };
+        if (file.exists === false) return cleanupStarted
+            ? { key: 'cleaned', className: 'text-[#2f7d4a]' }
+            : { key: 'notGenerated', className: 'text-[#888]' };
+        return file.cleaned ? { key: 'cleaned', className: 'text-[#2f7d4a]' } : { key: 'notCleaned', className: 'text-[#a66a12]' };
+    };
 
     const renderAuxFileButton = (aux) => {
-        const auxPath = `${stepDirBase}/${aux.name}`;
-        const auxFile = (dirBrowse?.files || []).find((file) => file.name === aux.name);
-        const exists = isStepRoot ? !!auxFile : true;
-        if (!exists) return null;
-        const isEmpty = isStepRoot && !!auxFile && !auxFile.isDirectory && Number(auxFile.size) === 0;
+        const auxPath = `${stepDirBase}/.${aux.name}`;
+        const loaded = !!auxFileSummaries && Object.prototype.hasOwnProperty.call(auxFileSummaries, aux.name);
+        if (!loaded) return null;
+        const isEmpty = !String(auxFileSummaries[aux.name] || '').trim();
         const disabled = isEmpty;
         return (
             <button
@@ -1262,7 +1868,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
             setDirBrowse({ path: '', files: [], loading: false, error: '', notice });
             return;
         }
-        void loadDirectory(pathUnderRoot(target.workdir));
+        void loadDirectory(`${pathUnderRoot(target.workdir)}/data`);
     };
 
     const selectTask = (task, options = {}) => {
@@ -1272,6 +1878,10 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
         setContentMode('file');
         setFilePreview(null);
         setSelectedFilePath('');
+        if (task.virtual) {
+            setAuxTab('summary');
+            return;
+        }
         if (options.files !== false) openTaskFiles(task);
     };
 
@@ -1287,9 +1897,22 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
     const openFilePreview = async (file, filePath) => {
         setContentMode('file');
         setSelectedFilePath(filePath);
+        const fileName = file?.name || filePath.split('/').pop() || '';
+        if (isBinaryFileName(fileName)) {
+            setFilePreview({
+                path: filePath,
+                name: fileName,
+                content: '',
+                binary: true,
+                size: Number(file?.size) || 0,
+                loading: false,
+                error: '',
+            });
+            return;
+        }
         setFilePreview({
             path: filePath,
-            name: file?.name || filePath.split('/').pop() || '',
+            name: fileName,
             content: '',
             loading: true,
             error: '',
@@ -1330,17 +1953,17 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
             return;
         }
         setSelectedTaskId((previous) => {
-            if (previous && selectedSampleTasks.some((task) => task.id === previous)) return previous;
-            return (selectedSampleTasks.find((task) => task.status === 'running')
-                || selectedSampleTasks[0])?.id || '';
+            if (previous && displaySampleTasks.some((task) => task.id === previous)) return previous;
+            return (displaySampleTasks.find((task) => task.status === 'running')
+                || displaySampleTasks[0])?.id || '';
         });
-    }, [selectedSampleId, selectedSampleTasks]);
+    }, [selectedSampleId, displaySampleTasks]);
 
     useEffect(() => {
-        if (!stepDirBase) return;
-        void loadDirectory(stepDirBase);
+        if (!stepDataBase) return;
+        void loadDirectory(stepDataBase);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [stepDirBase]);
+    }, [stepDataBase]);
 
     const slurmJobLabel = (job) => {
         if (!job) return '';
@@ -1395,7 +2018,11 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                             </span>
                         )}
                     </div>
-                    <div className="flex items-center gap-1" onMouseDown={(event) => event.stopPropagation()}>
+                    <div
+                        className="flex items-center gap-1"
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                    >
                         <button
                             type="button"
                             disabled={!session?.source_run_id || !onEditRun}
@@ -1403,6 +2030,35 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                             className="h-6 px-2 text-[11px] rounded border border-[#c8c8c8] bg-white text-[#555] hover:bg-[#e5e5e5] disabled:opacity-40 disabled:cursor-not-allowed"
                             title={t('runProgress.editRunTitle')}
                         >{t('runProgress.editRun')}</button>
+                        <button
+                            type="button"
+                            disabled={!detail?.session}
+                            onClick={() => {
+                                setStorageOpen(false);
+                                if (historyOpen) setHistoryOpen(false);
+                                else void openHistory();
+                            }}
+                            className={`h-6 px-2 text-[11px] rounded border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                                historyOpen
+                                    ? 'border-[#9ec7ee] bg-[#e8f3ff] text-[#2f6fd0]'
+                                    : 'border-[#c8c8c8] bg-white text-[#555] hover:bg-[#e5e5e5]'
+                            }`}
+                            title={t('runHistory.open')}
+                        >{t('runHistory.open')}</button>
+                        <button
+                            type="button"
+                            disabled={!detail?.session}
+                            onClick={() => {
+                                setHistoryOpen(false);
+                                setStorageOpen((value) => !value);
+                            }}
+                            className={`h-6 px-2 text-[11px] rounded border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                                storageOpen
+                                    ? 'border-[#9ec7ee] bg-[#e8f3ff] text-[#2f6fd0]'
+                                    : 'border-[#c8c8c8] bg-white text-[#555] hover:bg-[#e5e5e5]'
+                            }`}
+                            title={t('softwareRunMain.storageOverviewBtn')}
+                        >{t('softwareRunMain.storageOverviewBtn')}</button>
                         <button
                             type="button"
                             disabled={!session?.source_run_id || !onClean || canTerminate}
@@ -1498,13 +2154,20 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                         >
                                             <div className="flex items-center justify-between gap-1">
                                                 <span className="font-mono text-[12px] text-[#333] truncate">{sample.sample_key}</span>
-                                                {cancelling ? (
-                                                    <span className="inline-flex px-1.5 py-[1px] rounded border text-[11px] whitespace-nowrap bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]">{t('runProgress.terminating')}</span>
-                                                ) : <Badge status={sample.status} />}
+                                                <span
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        setSampleNameEditor({ sampleKey: sample.sample_key, value: getSampleName(sample) });
+                                                    }}
+                                                    className="inline-block max-w-[110px] truncate rounded bg-[#eef5ff] px-1 text-[10px] text-[#2f6fd0] hover:bg-[#dcecff]"
+                                                    title={t('softwareRunMain.organizeSampleNameHint')}
+                                                >{getSampleName(sample)}</span>
                                             </div>
                                             <div className="mt-0.5 flex items-center justify-between text-[10px] text-[#999]">
                                                 <span>{done}/{sampleTasks.length}</span>
-                                                <span className="truncate">{cancelling ? t('runProgress.terminating') : (sample.status === 'completed' ? t('runProgress.statuses.completed') : sample.status === 'running' ? t('runProgress.statuses.running') : '')}</span>
+                                                {cancelling ? (
+                                                    <span className="inline-flex px-1.5 py-[1px] rounded border text-[11px] whitespace-nowrap bg-[#fff4e5] text-[#a66a12] border-[#f1d7ab]">{t('runProgress.terminating')}</span>
+                                                ) : <Badge status={sample.status} />}
                                             </div>
                                         </button>
                                     );
@@ -1517,7 +2180,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                         <aside className="w-[285px] shrink-0 border-r border-[#e5e5e5] flex flex-col min-h-0 bg-white">
                             <div className="h-8 px-2 flex items-center justify-between border-b border-[#eee] flex-shrink-0 text-[11px] text-[#888] select-none">
                                 <span className="truncate">{t('runProgress.nodeProgress')}</span>
-                                <span className="font-mono">{selectedSampleTasks.filter((task) => task.kind !== 'flow').length}</span>
+                                <span className="font-mono">{selectedSampleTasks.filter((task) => task.kind !== 'flow').length + virtualNodeCount}</span>
                             </div>
                             <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar">
                                 {logicalTaskRows.map((row) => {
@@ -1581,6 +2244,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                     const task = row.task;
                                     const active = task.id === selectedTaskId;
                                     const isReference = task.kind === 'reference';
+                                    const showRefBadge = selectedSampleId === firstSampleId && referenceNodeIds.has(String(task.node_id || ''));
                                     const branchNo = Number(task.branch_no) || 0;
                                     const branchValue = String(task.branch_value || '')
                                         .replace(/\\/g, '/')
@@ -1605,6 +2269,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                             onContextMenu={(event) => {
                                                 event.preventDefault();
                                                 event.stopPropagation();
+                                                if (task.virtual) return;
                                                 setTaskMenu({ x: event.clientX, y: event.clientY, task, sample: selectedSample });
                                             }}
                                             className={`w-full pr-2 py-1.5 text-left border-b border-[#f4f4f4] transition-colors ${active ? 'bg-[#eef5ff]' : 'hover:bg-[#f8fbff]'}`}
@@ -1612,8 +2277,8 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                             title={localizeLogicalPath(task.logical_path || task.node_id, t)}
                                         >
                                             <div className="flex items-start gap-1.5">
-                                                <span className="shrink-0 text-[#78909c]">{task.kind === 'merge' ? <RouteMergeIcon className="w-3.5 h-3.5" /> : task.kind === 'branch' ? <RouteSplitIcon className="w-3.5 h-3.5" /> : task.kind === 'extractor' ? <ExtractorIcon className="w-3.5 h-3.5" /> : <SoftwareCommandIcon className="w-3.5 h-3.5" />}</span>
-                                                <span className="min-w-0 flex-1 text-[12px] text-[#333] leading-5 break-words">{row.label}</span>
+                                                <span className="shrink-0 text-[#78909c]">{task.kind === 'virtual-input' ? <FolderIcon className="w-3.5 h-3.5" /> : (task.kind === 'output' || task.kind === 'virtual-output') ? <NewFileIcon className="w-3.5 h-3.5" /> : task.kind === 'merge' ? <RouteMergeIcon className="w-3.5 h-3.5" /> : task.kind === 'branch' ? <RouteSplitIcon className="w-3.5 h-3.5" /> : task.kind === 'extractor' ? <ExtractorIcon className="w-3.5 h-3.5" /> : task.kind === 'cleanup' ? (<svg viewBox="0 0 1024 1024" className="w-3.5 h-3.5" fill="currentColor" aria-hidden="true"><path d="M861.184 192.512q30.72 0 50.688 10.24t31.744 25.6 16.384 33.28 4.608 33.28q0 7.168-0.512 11.264t-0.512 7.168l0 6.144-67.584 0 0 537.6q0 20.48-8.192 39.424t-23.552 33.28-37.376 23.04-50.688 8.704l-456.704 0q-26.624 0-50.176-8.192t-40.448-23.04-26.624-35.84-9.728-47.616l0-527.36-63.488 0q-1.024-1.024-1.024-5.12-1.024-5.12-1.024-31.744 0-13.312 6.144-29.696t18.432-30.208 31.744-23.04 46.08-9.216l91.136 0 0-62.464q0-26.624 18.432-45.568t45.056-18.944l320.512 0q35.84 0 49.664 18.944t13.824 45.568l0 63.488q21.504 1.024 46.08 1.024l47.104 0zM384 192.512l320.512 0 0-64.512-320.512 0 0 64.512zM352.256 840.704q32.768 0 32.768-41.984l0-475.136-63.488 0 0 475.136q0 21.504 6.656 31.744t24.064 10.24zM545.792 839.68q17.408 0 23.552-9.728t6.144-31.232l0-475.136-63.488 0 0 475.136q0 40.96 33.792 40.96zM738.304 837.632q18.432 0 24.576-9.728t6.144-31.232l0-473.088-64.512 0 0 473.088q0 40.96 33.792 40.96z" /></svg>) : <SoftwareCommandIcon className="w-3.5 h-3.5" />}</span>
+                                                <span className="min-w-0 flex-1 text-[12px] text-[#333] leading-5 break-words">{task.kind === 'cleanup' ? t('flowCleanup.step') : row.label}</span>
                                                 {task.referenceBroken && (
                                                     <span className="shrink-0 text-[#b03030]" title={t('runProgressFiles.referenceLinkBroken')}>
                                                         <WarningIcon className="w-3.5 h-3.5" />
@@ -1624,11 +2289,16 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                                         <WarningIcon className="w-3.5 h-3.5" />
                                                     </span>
                                                 )}
-                                                {isReference ? (
-                                                    <span className="inline-flex px-1.5 py-[1px] rounded border text-[11px] whitespace-nowrap bg-[#f4f8ff] text-[#4a90d9] border-[#cfe3fb]">
-                                                        {t('runProgress.reference', { key: task.referenceSampleKey || 'sample_1' })}
-                                                    </span>
-                                                ) : <Badge status={task.autoRetry && ['running', 'starting'].includes(task.status) ? 'retrying' : task.status} />}
+                                                <span className="inline-flex shrink-0 items-center gap-[2px] h-[20px]">
+                                                    {showRefBadge && (
+                                                        <span className="inline-flex shrink-0 items-center h-[20px] px-1.5 leading-none rounded border border-[#cfe3fb] bg-[#eef5ff] text-[11px] font-medium uppercase whitespace-nowrap text-[#2f6fd0]">REF</span>
+                                                    )}
+                                                    {isReference ? (
+                                                        <span className="inline-flex items-center h-[20px] px-1.5 leading-none rounded border text-[11px] whitespace-nowrap bg-[#f4f8ff] text-[#4a90d9] border-[#cfe3fb]">
+                                                            {t('runProgress.reference', { key: task.referenceSampleKey || 'sample_1' })}
+                                                        </span>
+                                                    ) : <Badge status={task.autoRetry && ['running', 'starting'].includes(task.status) ? 'retrying' : task.status} />}
+                                                </span>
                                             </div>
 
 
@@ -1636,13 +2306,18 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                         </button>
                                     );
                                 })}
+                                <div aria-hidden="true" className="pointer-events-none select-none">
+                                    {Array.from({ length: 4 }).map((_, index) => (
+                                        <div key={`task-spacer-${index}`} className="h-6" />
+                                    ))}
+                                </div>
                                 {!selectedSample && <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">{t('runProgressExtra.selectSample')}</div>}
-                                {selectedSample && selectedSampleTasks.length === 0 && <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">{t('runProgressExtra.noNodes')}</div>}
+                                {selectedSample && selectedSampleTasks.length === 0 && !virtualNodeCount && <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">{t('runProgressExtra.noNodes')}</div>}
                             </div>
                         </aside>
 
                         {/* 文件目录 */}
-                        <aside className="w-[235px] shrink-0 border-r border-[#e5e5e5] flex flex-col min-h-0 bg-[#fcfcfc]">
+                        <aside className={`w-[235px] shrink-0 border-r border-[#e5e5e5] flex-col min-h-0 bg-[#fcfcfc] ${isVirtualTask ? 'hidden' : 'flex'}`}>
                             <div className="h-7 px-1.5 flex items-center gap-1 flex-shrink-0">
                                 <button
                                     type="button"
@@ -1704,18 +2379,40 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                         </button>
                                     )}
                                 </div>
-                                {dirBrowse?.loading && <div className="px-2 py-2 text-[11px] text-[#999]">{t('runProgressFiles.loading')}</div>}
+                                {isCleanupTask && (
+                                    <div>
+                                        {cleanupFileList.length === 0 ? (
+                                            <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">{t('flowCleanup.step')}: {t('runProgressFiles.emptyDir')}</div>
+                                        ) : cleanupFileList.map((file) => (
+                                            <button
+                                                key={file.path}
+                                                type="button"
+                                                onClick={() => { void openFilePreview(file, file.path); }}
+                                                className={`w-full px-2 py-1 text-left text-[12px] flex items-center gap-1.5 ${selectedFilePath === file.path ? 'bg-[#e8f0fb]' : 'hover:bg-[#eef5ff]'}`}
+                                                title={file.path}
+                                            >
+                                                <span className="w-4 flex items-center justify-center flex-shrink-0"><NewFileIcon className="w-3.5 h-3.5" /></span>
+                                                <span className={`min-w-0 flex-1 truncate ${selectedFilePath === file.path ? 'text-[#2f6fd0] font-medium' : 'text-[#555]'}`}>{file.name}</span>
+                                                {(() => {
+                                                    const statusInfo = cleanupFileStatus(file);
+                                                    return <span className={`text-[10px] shrink-0 ${statusInfo.className}`}>{t(`flowCleanup.${statusInfo.key}`)}</span>;
+                                                })()}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                                {!isCleanupTask && dirBrowse?.loading && <div className="px-2 py-2 text-[11px] text-[#999]">{t('runProgressFiles.loading')}</div>}
                                 {!dirBrowse?.loading && dirBrowse?.error && <div className="px-2 py-2 text-[11px] text-[#b03030]">{dirBrowse.error}</div>}
                                 {!dirBrowse?.loading && !dirBrowse?.error && dirBrowse?.notice && (
                                     <div className="px-2 py-4 text-center text-[11px] leading-5 text-[#999]">{dirBrowse.notice}</div>
                                 )}
-                                {!dirBrowse?.loading && !dirBrowse?.error && !dirBrowse?.notice && stepDirNotice && (
+                                {!isCleanupTask && !dirBrowse?.loading && !dirBrowse?.error && !dirBrowse?.notice && stepDirNotice && (
                                     <div className="px-2 py-4 text-center text-[11px] leading-5 text-[#999]">{stepDirNotice}</div>
                                 )}
-                                {!dirBrowse?.loading && !dirBrowse?.error && !dirBrowse?.notice && !stepDirNotice && visibleDirFiles.length === 0 && (
+                                {!isCleanupTask && !dirBrowse?.loading && !dirBrowse?.error && !dirBrowse?.notice && !stepDirNotice && visibleDirFiles.length === 0 && (
                                     <div className="px-2 py-4 text-center text-[11px] text-[#aaa]">{t('runProgressFiles.emptyDir')}</div>
                                 )}
-                                {!dirBrowse?.loading && !dirBrowse?.error && !dirBrowse?.notice && visibleDirFiles.map((file) => {
+                                {!isCleanupTask && !dirBrowse?.loading && !dirBrowse?.error && !dirBrowse?.notice && visibleDirFiles.map((file) => {
                                     const filePath = file.path || `${String(dirBrowse.path || '').replace(/\/+$/, '')}/${file.name}`;
                                     return (
                                         <button
@@ -1743,9 +2440,71 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
 
                         {/* 内容区域 */}
                         <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-white select-text">
-                            {auxTab === 'summary' && !filePreview ? (
+                            {isVirtualTask ? (
+                                <div className="flex-1 min-h-0 flex flex-col">
+                                    <div className="h-8 px-2 flex items-center gap-1 border-b border-[#eee] flex-shrink-0">
+                                        <button
+                                            type="button"
+                                            onClick={() => setAuxTab('summary')}
+                                            className={`h-5 px-2 rounded text-[11px] ${auxTab === 'summary' ? 'bg-[#4a90d9] text-white' : 'text-[#888] hover:text-[#555]'}`}
+                                        >{t('runProgressFiles.summaryTab')}</button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setAuxTab('detail')}
+                                            className={`h-5 px-2 rounded text-[11px] ${auxTab === 'detail' ? 'bg-[#4a90d9] text-white' : 'text-[#888] hover:text-[#555]'}`}
+                                        >{t('runProgressFiles.detailTab')}</button>
+                                    </div>
+                                    <div className="flex-1 min-h-0 overflow-auto thin-scrollbar p-3 text-[12px]">
+                                        {auxTab === 'summary' ? (
+                                            <div className="flex flex-col gap-2">
+                                                <div className="text-[11px] font-medium text-[#666]">
+                                                    {virtualInfo?.kind === 'virtual-output' ? t('runProgress.virtualOutput', { defaultValue: '输出' }) : t('runProgress.virtualInput', { defaultValue: '输入' })}
+                                                </div>
+                                                {(virtualInfo?.kind === 'virtual-output' ? virtualInfo?.outputs : virtualInfo?.inputs)?.map((item, index) => (
+                                                    <div key={`${item.name}-${index}`} className="flex items-start gap-2 border-b border-[#f2f2f2] pb-1">
+                                                        <span className="w-28 shrink-0 text-[#888]">{item.name || `#${index + 1}`}</span>
+                                                        <span className="min-w-0 flex-1 break-all text-[#333]">{item.value || item.shape || ''}</span>
+                                                    </div>
+                                                ))}
+                                                {!((virtualInfo?.kind === 'virtual-output' ? virtualInfo?.outputs : virtualInfo?.inputs) || []).length && (
+                                                    <div className="text-[#aaa]">{t('runProgressFiles.emptyFile')}</div>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <div className="flex flex-col gap-2">
+                                                <div className="text-[11px] font-medium text-[#666]">placeholders</div>
+                                                <table className="w-full border-collapse text-[11px]">
+                                                    <thead>
+                                                        <tr className="text-[#888] text-left">
+                                                            <th className="py-1 pr-2 font-normal">key</th>
+                                                            <th className="py-1 pr-2 font-normal">mode</th>
+                                                            <th className="py-1 font-normal">value</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {(virtualInfo?.placeholders || []).map((item) => (
+                                                            <tr key={item.name} className="border-t border-[#f2f2f2]">
+                                                                <td className="py-1 pr-2 text-[#4a90d9] font-mono">{item.name}</td>
+                                                                <td className="py-1 pr-2 text-[#888]">{item.mode || '-'}</td>
+                                                                <td className="py-1 text-[#333] break-all">{item.value || '-'}</td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                                <div className="text-[11px] font-medium text-[#666] mt-1">{t('runProgress.virtualInput', { defaultValue: '输入' })}</div>
+                                                {(virtualInfo?.inputs || []).map((item) => (
+                                                    <div key={item.name} className="flex items-start gap-2">
+                                                        <span className="w-28 shrink-0 text-[#888]">{item.name}</span>
+                                                        <span className="min-w-0 flex-1 break-all text-[#333]">{item.value || '-'}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            ) : auxTab === 'summary' && !filePreview ? (
                                 <div className="flex-1 min-h-0 overflow-auto thin-scrollbar bg-white select-text">
-                                    <StatusSummaryTable summary={displayStatusSummary} loading={statusSummaryLoading} auxFiles={auxFileSummaries} auxLoading={auxSummariesLoading} command={selectedTask?.command || ''} />
+                                    <StatusSummaryTable summary={displayStatusSummary} loading={statusSummaryLoading} auxFiles={auxFileSummaries} auxLoading={auxSummariesLoading} command={selectedTask?.command || ''} nodeSnapshot={summaryNodeSnapshot} />
                                 </div>
                             ) : (auxTab === 'detail' || filePreview) ? (
                                 <>
@@ -1788,9 +2547,11 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                             ? t('runProgressFiles.readingFile')
                                             : (filePreview.error
                                                 ? <span className="text-[#b03030]">{filePreview.error}</span>
-                                                : (filePreview.content
-                                                    ? filePreview.content
-                                                    : <span className="text-[#aaaaaa]">{t('runProgressFiles.emptyFile')}</span>))}
+                                                : (filePreview.binary
+                                                    ? <span className="text-[#888]">{t('runProgressFiles.binaryFile', { defaultValue: '二进制文件，不支持预览' })}{filePreview.size ? ` (${formatFileSize(filePreview.size)})` : ''}</span>
+                                                    : (filePreview.content
+                                                        ? filePreview.content
+                                                        : <span className="text-[#aaaaaa]">{t('runProgressFiles.emptyFile')}</span>)))}
                                     </pre>
                                 </div>
                             ) : (
@@ -1828,6 +2589,43 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                             onClick={() => { void copyPreview(true); setContentMenu(null); }}
                             className="w-full text-left px-3 py-1 text-[12px] text-[#333] hover:bg-[#eef5ff]"
                         >{t('runProgressFiles.copyAll')}</button>
+                    </div>
+                )}
+
+                {sampleNameEditor && (
+                    <div className="absolute inset-0 z-[120] bg-black/25 flex items-center justify-center p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setSampleNameEditor(null); }}>
+                        <div className="w-[min(380px,92%)] bg-white rounded-lg shadow-2xl border border-[#c8c8c8] flex flex-col overflow-hidden" onMouseDown={(event) => event.stopPropagation()}>
+                            <div className="h-9 shrink-0 px-3 flex items-center bg-[#f4f4f4] border-b border-[#d8d8d8] text-[12px] font-semibold text-[#444]">{t('softwareRunMain.organizeSampleNameTitle')}</div>
+                            <div className="p-3 flex flex-col gap-2">
+                                <input
+                                    value={sampleNameEditor.value}
+                                    onChange={(event) => setSampleNameEditor((prev) => ({ ...prev, value: event.target.value }))}
+                                    className="w-full h-7 px-2 text-[11px] font-mono border border-[#d0d0d0] rounded outline-none focus:border-[#4a90d9]"
+                                />
+                                <div className="text-[10px] text-[#888]">{t('softwareRunMain.organizeSampleNameCandidates')}</div>
+                                <div className="flex flex-wrap gap-1">
+                                    {getCandidates(sampleNameEditor.sampleKey).map((candidate) => (
+                                        <button
+                                            key={candidate}
+                                            type="button"
+                                            onClick={() => setSampleNameEditor((prev) => ({ ...prev, value: candidate }))}
+                                            className="px-1.5 py-0.5 text-[10px] rounded border border-[#cfe0f3] bg-[#f5f9ff] text-[#2f6fd0] hover:bg-[#e8f3ff]"
+                                        >{candidate}</button>
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="h-10 shrink-0 px-3 flex items-center justify-end gap-2 border-t border-[#e5e5e5] bg-[#fafafa]">
+                                <button type="button" onClick={() => setSampleNameEditor(null)} className="h-7 px-3 text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:bg-[#f2f2f2]">{t('common.cancel')}</button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setSampleName(sampleNameEditor.sampleKey, sampleNameEditor.value);
+                                        setSampleNameEditor(null);
+                                    }}
+                                    className="h-7 px-3 text-[11px] rounded bg-[#4a90d9] text-white hover:bg-[#3a7bc8]"
+                                >{t('sharedUi.ok')}</button>
+                            </div>
+                        </div>
                     </div>
                 )}
 
@@ -1927,7 +2725,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                                 className="w-full text-left px-3 py-1.5 text-[12px] text-[#c0392b] hover:bg-[#fdf0ee] disabled:opacity-40 disabled:cursor-not-allowed"
                             >{t('runProgressFiles.cancelTask')}</button>
                         )}
-                        {!taskMenu.task?.stale && taskMenu.task?.kind !== 'flow' && (
+                        {!taskMenu.task?.stale && taskMenu.task?.kind !== 'flow' && taskMenu.task?.kind !== 'cleanup' && (
                             <button
                                 type="button"
                                 disabled={!!busy}
@@ -2097,7 +2895,7 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                         message={t('runProgressFiles.replayStepMessageOnly', { step: localizeLogicalPath(confirmRerunTask.task?.logical_path || confirmRerunTask.task?.node_id || '', t) })}
                         confirmText={t('runProgressFiles.replayConfirm')}
                         danger
-                        content={(
+                        content={confirmRerunTask.task?.kind === 'cleanup' ? null : (
                             <label className="mt-3 flex items-start gap-2 text-[12px] text-[#555] cursor-pointer select-none">
                                 <input
                                     type="checkbox"
@@ -2145,6 +2943,226 @@ export default function RunProgressModal({ runId, containerRef, onEditRun, onSta
                             control('runCancel');
                         }}
                     />
+                )}
+
+                {storageOpen && (
+                    <RunStorageModal
+                        open
+                        embedded
+                        mode="run"
+                        runId={detail?.session?.source_run_id || runId}
+                        onClose={() => setStorageOpen(false)}
+                    />
+                )}
+
+                {historyOpen && (
+                    <div className="absolute top-8 left-0 right-0 bottom-0 z-[30] bg-white flex flex-col">
+                        <div className="h-11 px-4 flex items-center justify-between gap-3 border-b border-[#e0e0e0] bg-[#f7f7f7] flex-shrink-0">
+                            <div className="min-w-0 flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setHistoryOpen(false)}
+                                    className="h-6 w-6 flex items-center justify-center rounded text-[#666] hover:bg-[#e0e0e0]"
+                                    title={t('runHistory.close')}
+                                >
+                                    <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M10 3L5 8l5 5" /></svg>
+                                </button>
+                                <div className="min-w-0">
+                                    <div className="text-[13px] font-semibold text-[#333]">{t('runHistory.title')}</div>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    onClick={() => { if (historyTab === 'audit') { void load(); } else { void openHistory(); } }}
+                                    disabled={historyLoading}
+                                    className="h-6 px-2 text-[11px] rounded border border-[#c8c8c8] bg-white text-[#555] hover:bg-[#e5e5e5] disabled:opacity-40"
+                                >{t('runHistory.refresh')}</button>
+                                <button
+                                    type="button"
+                                    onClick={() => setHistoryOpen(false)}
+                                    className="w-6 h-6 flex items-center justify-center rounded text-[#666] hover:bg-[#e0e0e0]"
+                                    title={t('runHistory.close')}
+                                >
+                                    <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="h-8 px-3 flex items-center gap-1 border-b border-[#e0e0e0] bg-white flex-shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setHistoryTab('history')}
+                                className={`h-6 px-3 text-[11px] rounded ${historyTab === 'history' ? 'bg-[#e8f3ff] text-[#2f6fd0] font-medium' : 'text-[#777] hover:bg-[#f2f2f2]'}`}
+                            >{t('runAudit.tabHistory')}</button>
+                            <button
+                                type="button"
+                                onClick={() => setHistoryTab('audit')}
+                                className={`h-6 px-3 text-[11px] rounded ${historyTab === 'audit' ? 'bg-[#e8f3ff] text-[#2f6fd0] font-medium' : 'text-[#777] hover:bg-[#f2f2f2]'}`}
+                            >{t('runAudit.tabAudit')}</button>
+                            <button
+                                type="button"
+                                onClick={() => setHistoryTab('revisions')}
+                                className={`h-6 px-3 text-[11px] rounded ${historyTab === 'revisions' ? 'bg-[#e8f3ff] text-[#2f6fd0] font-medium' : 'text-[#777] hover:bg-[#f2f2f2]'}`}
+                            >{t('runAudit.tabRevisions')}</button>
+                        </div>
+
+                        <div className="flex-1 min-h-0 overflow-auto">
+                                {historyTab === 'history' && (historyLoading ? (
+                                    <div className="p-8 text-center text-[12px] text-[#999]">{t('runHistory.loading')}</div>
+                                ) : historyError ? (
+                                    <div className="p-8 text-center text-[12px] text-[#b03030]">{historyError}</div>
+                                ) : historyRows.length === 0 ? (
+                                    <div className="p-8 text-center text-[12px] text-[#999]">{t('runHistory.empty')}</div>
+                                ) : (
+                                    <table className="w-full text-[11px] border-collapse">
+                                        <thead className="sticky top-0 bg-[#f7f7f7] z-10">
+                                            <tr className="text-[#777]">
+                                                <th className="text-left font-normal px-3 py-2 border-b border-[#e0e0e0]">{t('runHistory.time')}</th>
+                                                <th className="text-left font-normal px-3 py-2 border-b border-[#e0e0e0]">{t('runHistory.status')}</th>
+                                                <th className="text-left font-normal px-3 py-2 border-b border-[#e0e0e0]">{t('runHistory.mode')}</th>
+                                                <th className="text-right font-normal px-3 py-2 border-b border-[#e0e0e0]">{t('runHistory.duration')}</th>
+                                                <th className="text-right font-normal px-3 py-2 border-b border-[#e0e0e0]">{t('runHistory.samples')}</th>
+                                                <th className="text-right font-normal px-3 py-2 border-b border-[#e0e0e0]">{t('runHistory.failed')}</th>
+                                                <th className="text-center font-normal px-3 py-2 border-b border-[#e0e0e0]">{t('runHistory.actions')}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {historyRows.map((row) => {
+                                                const status = row.status || 'pending';
+                                                const progress = row.progress || {};
+                                                const start = Number(row.started_at) || Number(row.created_at) || 0;
+                                                const end = Number(row.finished_at) || 0;
+                                                const duration = end && start ? Math.max(0, end - start) : 0;
+                                                const current = row.id === detail?.session?.id;
+                                                return (
+                                                    <tr
+                                                        key={row.id}
+                                                        onClick={() => openHistoricalRun(row.id)}
+                                                        className={`border-b border-[#eee] cursor-pointer hover:bg-[#f3f8ff] ${current ? 'bg-[#f3f8ff]' : ''}`}
+                                                    >
+                                                        <td className="px-3 py-2 text-[#555] whitespace-nowrap">
+                                                            {new Date(Number(row.created_at) || 0).toLocaleString(i18n.language)}
+                                                        </td>
+                                                        <td className="px-3 py-2">
+                                                            <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] whitespace-nowrap ${STATUS_CLASS[status] || STATUS_CLASS.pending}`}>
+                                                                {t(`runProgress.statuses.${STATUS_KEY[status] || 'pending'}`)}
+                                                            </span>
+                                                            {current && <span className="ml-1 text-[9px] text-[#2f6fd0]">{t('runHistory.current')}</span>}
+                                                        </td>
+                                                        <td className="px-3 py-2 text-[#555]">{row.mode === 'slurm' ? 'Slurm' : 'Direct'}</td>
+                                                        <td className="px-3 py-2 text-right text-[#555] font-mono">{duration ? `${Math.max(1, Math.round(duration / 1000))}s` : '-'}</td>
+                                                        <td className="px-3 py-2 text-right text-[#555] font-mono">{progress.completedSamples || 0}/{progress.totalSamples || 0}</td>
+                                                        <td className={`px-3 py-2 text-right font-mono ${progress.failedSamples ? 'text-[#b03030]' : 'text-[#555]'}`}>{progress.failedSamples || 0}</td>
+                                                        <td className="px-3 py-2 text-center">
+                                                            <button
+                                                                type="button"
+                                                                onClick={(event) => { event.stopPropagation(); openHistoricalRun(row.id); }}
+                                                                className="px-2 py-0.5 text-[10px] rounded border border-[#c8c8c8] bg-white text-[#4a90d9] hover:bg-[#eef5ff]"
+                                                            >{t('runHistory.view')}</button>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                ))}
+                                {historyTab === 'audit' && (
+                                    <div className="p-4">
+                                        {(detail?.events || []).length === 0 ? (
+                                            <div className="p-8 text-center text-[12px] text-[#999]">{t('runAudit.empty')}</div>
+                                        ) : (
+                                            <div className="flex flex-col gap-2">
+                                                {detail.events.map((event) => {
+                                                    const payload = event.payload_json && typeof event.payload_json === 'object' ? event.payload_json : {};
+                                                    const subject = payload.sampleKey || payload.taskKey || payload.flowTaskKey || '';
+                                                    const expanded = expandedAuditEvent === event.id;
+                                                    const eventTime = Number(event.created_at) || 0;
+                                                    return (
+                                                        <div key={event.id} className="border border-[#e5e5e5] rounded bg-white">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setExpandedAuditEvent(expanded ? '' : event.id)}
+                                                                className="w-full text-left px-3 py-2 flex items-start gap-2 hover:bg-[#f8fafc]"
+                                                            >
+                                                                <span className={`mt-0.5 shrink-0 px-1.5 py-0.5 rounded border text-[10px] ${auditEventTone(event.type)}`}>
+                                                                    {auditEventLabel(event.type, i18n.language)}
+                                                                </span>
+                                                                <span className="min-w-0 flex-1">
+                                                                    <span className="block text-[10px] text-[#999]">{new Date(eventTime).toLocaleString(i18n.language)}</span>
+                                                                    {subject && <span className="block mt-0.5 text-[11px] text-[#555] truncate">{subject}</span>}
+                                                                </span>
+                                                                <span className="shrink-0 text-[10px] text-[#999]">{expanded ? t('runAudit.collapse') : t('runAudit.expand')}</span>
+                                                            </button>
+                                                            {expanded && Object.keys(payload).length > 0 && (
+                                                                <pre className="mx-3 mb-2 p-2 rounded bg-[#f7f7f7] text-[10px] text-[#555] overflow-auto max-h-40 whitespace-pre-wrap break-all">{JSON.stringify(payload, null, 2)}</pre>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                                {historyTab === 'revisions' && (
+                                    <div className="p-4">
+                                        {(detail?.revisions || []).length === 0 ? (
+                                            <div className="p-8 text-center text-[12px] text-[#999]">{t('runAudit.emptyRevisions')}</div>
+                                        ) : (
+                                            <div className="flex flex-col gap-2">
+                                                {detail.revisions.map((revision) => {
+                                                    const snapshot = revision.snapshot_json && typeof revision.snapshot_json === 'object' ? revision.snapshot_json : {};
+                                                    const plan = snapshot.plan || {};
+                                                    const samples = Array.isArray(plan.samples) ? plan.samples : [];
+                                                    const taskCount = snapshot.taskCount
+                                                        ?? samples.reduce((sum, sample) => sum + (sample.tasks?.length || 0), 0);
+                                                    const expanded = expandedRevision === revision.id;
+                                                    const summary = {
+                                                        signature: snapshot.signature || '',
+                                                        mode: snapshot.config?.run_mode || 'direct',
+                                                        sampleCount: snapshot.sampleCount ?? samples.length,
+                                                        taskCount,
+                                                        samples: samples.map((sample) => ({
+                                                            sampleKey: sample.sampleKey,
+                                                            tasks: (sample.tasks || []).map((task) => ({
+                                                                path: task.logicalPath || task.nodeId,
+                                                                stepHash: task.stepHash || '',
+                                                                stepChanged: task.stepChanged === true,
+                                                            })),
+                                                        })),
+                                                    };
+                                                    return (
+                                                        <div key={revision.id} className="border border-[#e5e5e5] rounded bg-white">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setExpandedRevision(expanded ? '' : revision.id)}
+                                                                className="w-full text-left px-3 py-2 flex items-start gap-2 hover:bg-[#f8fafc]"
+                                                            >
+                                                                <span className="mt-0.5 shrink-0 px-1.5 py-0.5 rounded border border-[#cfe3fb] bg-[#e8f3ff] text-[#2f6fd0] text-[10px]">#{revision.revision}</span>
+                                                                <span className="min-w-0 flex-1">
+                                                                    <span className="block text-[11px] text-[#555]">{revisionNoteLabel(revision.note, i18n.language)}</span>
+                                                                    <span className="block mt-0.5 text-[10px] text-[#999]">
+                                                                        {new Date(Number(revision.created_at) || 0).toLocaleString(i18n.language)}
+                                                                        {' · '}
+                                                                        {snapshot.sampleCount ?? samples.length} {t('runHistory.samples')}
+                                                                        {' · '}
+                                                                        {taskCount} {t('runAudit.tasks')}
+                                                                    </span>
+                                                                </span>
+                                                                <span className="shrink-0 text-[10px] text-[#999]">{expanded ? t('runAudit.collapse') : t('runAudit.viewSnapshot')}</span>
+                                                            </button>
+                                                            {expanded && (
+                                                                <pre className="mx-3 mb-2 p-2 rounded bg-[#f7f7f7] text-[10px] text-[#555] overflow-auto max-h-64 whitespace-pre-wrap break-all">{JSON.stringify(summary, null, 2)}</pre>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
                 )}
 
                 {!win.maximized && (

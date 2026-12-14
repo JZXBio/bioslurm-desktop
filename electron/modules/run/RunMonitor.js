@@ -1,4 +1,5 @@
 // electron/modules/run/RunMonitor.js
+import { runMetaFile } from './runLayout.js';
 import { getRunSession, updateRunSession, listRunSamples, listRunTasks, updateRunSample, updateRunTask, addRunEvent, upsertRunJobAttempt, listRunSlurmJobs, upsertRunSlurmJob } from '../../services/runDatabase/index.js';
 import { saveSoftwareRun } from '../../services/database/repositories/SoftwareRunRepository.js';
 import { getControllerStatus } from './RunControllerClient.js';
@@ -19,7 +20,7 @@ function heartbeatAlive(heartbeat) {
 
 async function mirrorOrchestratorSlurmJobs(session, samples, state) {
     if (session.mode !== 'slurm' || session.controller_instance !== 'orchestrator' || !session.remote_root) return;
-    const jobs = await readRemoteJson(`${session.remote_root}/slurm/jobs.json`, {}).catch(() => ({}));
+    const jobs = await readRemoteJson(runMetaFile(session.remote_root, 'slurm/jobs.json'), {}).catch(() => ({}));
     const jobsByKey = new Map(Object.values(jobs || {}).filter(Boolean).map((job) => [job.sampleKey, job]));
     for (const sample of samples) {
         const sampleState = state.samples?.[sample.sample_key];
@@ -334,7 +335,7 @@ export async function refreshRun(id, provided = null) {
                 await startOrchestratorRun({
                     runId: session.id,
                     runRoot: session.remote_root,
-                    stateFile: `${session.remote_root}/state.json`,
+                    stateFile: runMetaFile(session.remote_root, 'state.json'),
                     plan: session.plan_json,
                     config,
                     mode,
@@ -453,6 +454,12 @@ export async function refreshRun(id, provided = null) {
         nextSession.controller_pid = null;
     }
     const latestSession = await getRunSession(id);
+    if (latestSession && Number(latestSession.updated_at || 0) > Number(session.updated_at || 0)) {
+        // A newer state (for example a clean/reload/reset) happened while this
+        // refresh was reading the remote controller. Do not write stale status
+        // back over it.
+        return latestSession;
+    }
     if (latestSession && TERMINAL.has(latestSession.status) && !TERMINAL.has(nextSession.status)
         && !heartbeatAlive(heartbeat)) {
         return latestSession;

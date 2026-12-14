@@ -12,7 +12,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { readJson, writeJsonAtomic, appendLine } = require('./lib/fsx');
 
-const VERSION = '1.56.0';
+const VERSION = '1.72.0';
 
 function arg(name) {
     const index = process.argv.indexOf(`--${name}`);

@@ -144,11 +144,8 @@ export function sanitizeFlowGraph({ nodes = [], edges = [], edgeMeta = {}, flowI
         const splitInput = (isBranchNode(fromNode) && branchKindOf(fromNode) === 'route_split')
             ? edgeList.find((item) => item.to_node_id === fromNode.id)
             : null;
-        const mergeOutput = (isBranchNode(toNode) && branchKindOf(toNode) === 'route_merge')
-            ? edgeList.find((item) => item.from_node_id === toNode.id)
-            : null;
         const effectiveFrom = splitInput ? nodeMap.get(splitInput.from_node_id) : fromNode;
-        const effectiveTo = mergeOutput ? nodeMap.get(mergeOutput.to_node_id) : toNode;
+        const effectiveTo = toNode;
         const fromSlots = outputSlotsOf(effectiveFrom, flowInputList);
         const toSlots = inputSlotsOf(effectiveTo, flowOutputList);
 

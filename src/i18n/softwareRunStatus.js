@@ -2,14 +2,14 @@ export default {
     'zh-CN': {
         pending: '未开始', preparing: '准备中', running: '运行中', retrying: '重试中', pausing: '暂停中', paused: '已暂停', resuming: '恢复中',
         canceling: '取消中', unknown: '连接中断', completed: '完成', terminated: '终止', canceled: '已取消', failed: '失败',
-        tabAll: '全部', tabPending: '未开始', tabRunning: '进行中', tabCompleted: '已完成',
+        tabAll: '全部', tabPending: '未开始', tabRunning: '进行中', tabCompleted: '已完成', tabHidden: '已归档',
         stepBase: '基础信息', stepFlow: '命令流程', stepInputs: '输入参数', stepMode: '运行方式', stepNote: '备注',
         columnsMismatch: '各行列数不一致：{{counts}}{{suffix}} 列', emptyValue: '<空值>', unselected: '<未选择>',
     },
     'en-US': {
         pending: 'Not started', preparing: 'Preparing', running: 'Running', retrying: 'Retrying', pausing: 'Pausing', paused: 'Paused', resuming: 'Resuming',
         canceling: 'Canceling', unknown: 'Disconnected', completed: 'Completed', terminated: 'Terminated', canceled: 'Canceled', failed: 'Failed',
-        tabAll: 'All', tabPending: 'Not started', tabRunning: 'In progress', tabCompleted: 'Completed',
+        tabAll: 'All', tabPending: 'Not started', tabRunning: 'In progress', tabCompleted: 'Completed', tabHidden: 'Archived',
         stepBase: 'Basic info', stepFlow: 'Command flow', stepInputs: 'Input parameters', stepMode: 'Run mode', stepNote: 'Notes',
         columnsMismatch: 'Inconsistent column counts: {{counts}}{{suffix}} columns', emptyValue: '<empty>', unselected: '<not selected>',
     },

@@ -8,7 +8,9 @@ import { normalizeColor, colorToCss } from '../CommandEditor/utils/naming';
 import { setDragging } from '../../shared/dragState';
 import { ArrowRightIcon } from '../../../../icons/Navigate';
 import ExtractorPanel from './ExtractorPanel';
+import FileExtractorPanel from './FileExtractorPanel';
 import RouteSplitPanel from './RouteSplitPanel';
+import { localizeNodeName } from './utils/nodeName';
 
 const ROW_H = 30;
 const COL_W = 200;
@@ -154,6 +156,7 @@ function rowParts(item, i) {
     const itemType = (() => {
         if (!item || typeof item !== 'object') return '';
         if (item.shape === 'path') return 'file';
+        if (item.shape === 'dir') return 'folder';
         if (item.shape === 'scalar') return 'text';
         return typeof item.type === 'string' ? item.type : '';
     })();
@@ -224,7 +227,10 @@ export default function IOSlotsPanel({
     onExtractorChange,
     onCreateExtractorOutput,
     onDeleteExtractorOutput,
+    onUpdateExtractorOutput,
     onChangeMeta,
+    cleanupOutputs = [],
+    onSetOutputCleanup,
     onDeleteEdge,
     onClose,
     initialPos = null,
@@ -295,6 +301,8 @@ export default function IOSlotsPanel({
 
     // 列内展示方式：默认（名称+内容）/ 只看名称 / 只看内容（不影响 tooltip）
     const [displayMode, setDisplayMode] = useState('default');
+    const [cleanupMode, setCleanupMode] = useState(false);
+    const cleanupSlotIds = useMemo(() => new Set((cleanupOutputs || []).map((entry) => String(entry?.slotId || ''))), [cleanupOutputs]);
     // 中间列手写输入：本地草稿，失焦/回车才写回节点，避免输入时整张画布重渲染
     const [phDraft, setPhDraft] = useState({});
     // 预设/手写切换的本地状态（切换本身不写节点，避免卡顿）
@@ -471,14 +479,46 @@ export default function IOSlotsPanel({
         const startX = e.clientX;
         const startY = e.clientY;
         const { x, y } = posRef.current;
+        const panel = panelRef.current;
+        if (panel) panel.style.willChange = 'transform';
+        const bounds = getBoundsRef.current?.();
+        const panelW = panel?.offsetWidth || panelWidth;
+        const panelH = panel?.offsetHeight || 220;
+        const maxX = bounds ? Math.max(6, bounds.width - panelW - 6) : Math.max(6, window.innerWidth - panelW - 12);
+        const maxY = bounds ? Math.max(6, bounds.height - panelH - 6) : Math.max(6, window.innerHeight - panelH - 12);
+        const clamp = (nextX, nextY) => ({
+            x: Math.min(Math.max(nextX, 6), maxX),
+            y: Math.min(Math.max(nextY, 6), maxY),
+        });
         let last = null;
+        let pending = null;
+        let frame = 0;
+        const paint = () => {
+            frame = 0;
+            if (!panel || !pending) return;
+            panel.style.transform = `translate3d(${pending.x - x}px, ${pending.y - y}px, 0)`;
+        };
         const onMove = (ev) => {
-            last = clampToBounds(x + ev.clientX - startX, y + ev.clientY - startY);
-            setPos(last);
+            last = clamp(x + ev.clientX - startX, y + ev.clientY - startY);
+            pending = last;
+            if (!frame) frame = requestAnimationFrame(paint);
         };
         const onUp = () => {
+            if (frame) cancelAnimationFrame(frame);
+            frame = 0;
             setDragging(false);
-            if (last) onPosChange?.(last);   // 拖动结束才回写，避免画布每帧重渲染
+            if (last) {
+                setPos(last);
+                onPosChange?.(last);   // 拖动结束才回写，避免画布每帧重渲染
+                requestAnimationFrame(() => {
+                    if (!panel) return;
+                    panel.style.transform = '';
+                    panel.style.willChange = '';
+                });
+            } else if (panel) {
+                panel.style.transform = '';
+                panel.style.willChange = '';
+            }
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
         };
@@ -490,18 +530,23 @@ export default function IOSlotsPanel({
     const rowDragRef = useRef(null);
     const startRowDrag = (e, col, key) => {
         if (e.button !== 0) return;
+        if (connectRef.current?.from != null) return;
         e.stopPropagation();
         e.preventDefault();
-        rowDragRef.current = { col, key, startY: e.clientY, dy: 0 };
-        setDragRow({ col, key, dy: 0 });
+        rowDragRef.current = { col, key, startY: e.clientY, dy: 0, armed: false };
         setRowTip(null);
-        setDragging(true);
     };
 
     useEffect(() => {
         const onMove = (e) => {
             const d = rowDragRef.current;
             if (!d) return;
+            if (!d.armed) {
+                if (Math.abs(e.clientY - d.startY) < 4) return;
+                d.armed = true;
+                setDragRow({ col: d.col, key: d.key, dy: 0 });
+                setDragging(true);
+            }
 
             const colRef = d.col === 'A' ? orderARef : orderBRef;
             const setter = d.col === 'A' ? setOrderA : setOrderB;
@@ -662,6 +707,7 @@ export default function IOSlotsPanel({
         if (dragRow) return;   // 拖动排序时不弹
         const row = e.currentTarget;
         if (!row || !row.querySelector) return;
+        if (cleanupMode) return;
 
         const rect = row.getBoundingClientRect();
         const width = 340;
@@ -686,31 +732,31 @@ export default function IOSlotsPanel({
 
 
     const title = isExtractor ? (
-        <span className="truncate min-w-0">{node?.snapshot?.name || t('flowIOSlots.paramParser')}</span>
+        <span className="truncate min-w-0">{localizeNodeName(node?.snapshot, t) || t('flowIOSlots.paramParser')}</span>
     ) : isExtractorEdge ? (
         <span className="flex items-center gap-1 min-w-0">
-            <span className="truncate min-w-0">{fromNode?.snapshot?.name || fromNode?.source?.name || t('flowIOSlots.upstreamElement')}</span>
+            <span className="truncate min-w-0">{localizeNodeName(fromNode?.snapshot, t) || fromNode?.source?.name || t('flowIOSlots.upstreamElement')}</span>
             <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
-            <span className="truncate min-w-0">{toNode?.snapshot?.name || t('flowIOSlots.paramParser')}</span>
+            <span className="truncate min-w-0">{localizeNodeName(toNode?.snapshot, t) || t('flowIOSlots.paramParser')}</span>
         </span>
     ) : mode === 'edge' ? (
         <>
-            <span className="truncate min-w-0">{isDirectRoute ? directFromLabel : (aIsInputNode ? t('flowIOSlots.inputWholeFlow') : (fromNode?.snapshot?.name || t('flowIOSlots.aLabel')))}</span>
+            <span className="truncate min-w-0">{isDirectRoute ? directFromLabel : (aIsInputNode ? t('flowIOSlots.inputWholeFlow') : (localizeNodeName(fromNode?.snapshot, t) || t('flowIOSlots.aLabel')))}</span>
             <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
             {viaNode && (
                 <>
-                    <span className="truncate min-w-0">{isDirectRoute ? t('flowIOSlots.routePassthrough') : (viaNode?.snapshot?.name || t('flowIOSlots.branchLabel'))}</span>
+                    <span className="truncate min-w-0">{isDirectRoute ? t('flowIOSlots.routePassthrough') : (localizeNodeName(viaNode?.snapshot, t) || t('flowIOSlots.branchLabel'))}</span>
                     <ArrowRightIcon className="w-3 h-3 flex-shrink-0" />
                 </>
             )}
-            <span className="truncate min-w-0">{isDirectRoute ? directToLabel : (bIsOutputNode ? t('flowIOSlots.outputWholeFlow') : (toNode?.snapshot?.name || t('flowIOSlots.bLabel')))}</span>
+            <span className="truncate min-w-0">{isDirectRoute ? directToLabel : (bIsOutputNode ? t('flowIOSlots.outputWholeFlow') : (localizeNodeName(toNode?.snapshot, t) || t('flowIOSlots.bLabel')))}</span>
         </>
     ) : isInputSource ? (
         <span className="truncate min-w-0">{t('flowIOSlots.inputWholeFlow')}</span>
     ) : isOutputSource ? (
         <span className="truncate min-w-0">{t('flowIOSlots.outputWholeFlow')}</span>
     ) : (
-        <span className="truncate min-w-0">{node?.snapshot?.name || t('flowIOSlots.nodeLabel')}</span>
+        <span className="truncate min-w-0">{localizeNodeName(node?.snapshot, t) || t('flowIOSlots.nodeLabel')}</span>
     );
 
     const bodyH = isExtractor ? 540 : (isExtractorEdge ? 110 : Math.max(listA.length, listB.length, showMid ? midPhs.length : 0) * ROW_H + listTop + 12);
@@ -732,6 +778,7 @@ export default function IOSlotsPanel({
                 const slotType = String(item?.type || '').toLowerCase();
                 const isFileSlot = slotShape === 'path'
                     || slotType === 'file' || slotType === 'path' || slotType === 'folder' || slotType === 'dir';
+                const isDirSlot = slotShape === 'dir' || slotType === 'folder' || slotType === 'dir';
                 const colorMapForRow = col === 'A' ? aColorMap : bColorMap;
                 const rowInnerW = COL_W - 16 - 16 - 8;   // 行内可用宽度（padding + 编号 + 间距）
                 const showContent = !!parts.content && nameW <= 160 && (Math.min(nameW, 170) + contentW + 8 <= rowInnerW);
@@ -757,6 +804,7 @@ export default function IOSlotsPanel({
                                 e.stopPropagation();
                                 connectTo(c.from, idx);
                                 setConnect(null);
+                                setDragging(false);
                             }
                         }}
                         onClick={(e) => {
@@ -766,16 +814,21 @@ export default function IOSlotsPanel({
                                 e.stopPropagation();
                                 connectTo(c.from, idx);
                                 setConnect(null);
+                                setDragging(false);
                             }
                         }}
                         className={`absolute left-0 right-0 flex items-center gap-1 px-2 rounded border cursor-grab active:cursor-grabbing text-left
                             ${mapped
-                                ? (isFileSlot
+                                ? (isDirSlot
                                     ? 'bg-[#fff5e3] border-[#4a90d9] ring-1 ring-[#4a90d9]/40'
-                                    : 'bg-[#eef5ff] border-[#4a90d9] ring-1 ring-[#4a90d9]/40')
-                                : (isFileSlot
+                                    : (isFileSlot
+                                        ? 'bg-[#e8f7ee] border-[#2f7d4a] ring-1 ring-[#2f7d4a]/35'
+                                        : 'bg-[#eef5ff] border-[#4a90d9] ring-1 ring-[#4a90d9]/40'))
+                                : (isDirSlot
                                     ? 'bg-[#fffaf3] border-[#ecdfc8] hover:border-[#d9c49a]'
-                                    : 'bg-[#f4f8ff] border-[#d5e3f7] hover:border-[#a8c4ea]')}
+                                    : (isFileSlot
+                                        ? 'bg-[#eef8f2] border-[#c8e6d3] hover:border-[#8fc5a8]'
+                                        : 'bg-[#f4f8ff] border-[#d5e3f7] hover:border-[#a8c4ea]'))}
                             ${dragging ? 'shadow-lg z-10' : ''}`}
                         style={{
                             top,
@@ -845,6 +898,29 @@ export default function IOSlotsPanel({
                                         {t('flowIOSlots.current')}
                                     </span>
                                 )}
+                            </span>
+                        )}
+                                                {mode === 'node' && col === 'B' && cleanupMode && (() => {
+                            const key = String(item?.slotId || item?.name || idx);
+                            const checked = !!item?.cleanup || cleanupSlotIds.has(key);
+                            return (
+                                <span className="absolute left-full ml-12 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6" onMouseDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+                                    <button
+                                        type="button"
+                                        role="checkbox"
+                                        aria-checked={checked}
+                                        onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); onSetOutputCleanup?.(key, !checked); }}
+                                        onPointerDown={(e) => e.stopPropagation()}
+                                        onClick={(e) => e.stopPropagation()}
+                                        className={`w-4 h-4 rounded border flex items-center justify-center text-[10px] leading-none ${checked ? 'bg-[#4a90d9] border-[#4a90d9] text-white' : 'bg-white border-[#b8b8b8] text-transparent hover:border-[#4a90d9]'}`}
+                                        title={t('flowCleanup.toggle')}
+                                    >✓</button>
+                                </span>
+                            );
+                        })()}
+                        {mode === 'node' && col === 'B' && !cleanupMode && (item?.cleanup || cleanupSlotIds.has(String(item?.slotId || item?.name || idx))) && (
+                            <span className="absolute left-full ml-14 top-1/2 -translate-y-1/2 text-[#b03030] cursor-pointer" title={t('flowCleanup.toggle')} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setCleanupMode(true); }}>
+                                <svg viewBox="0 0 1024 1024" className="w-3.5 h-3.5" fill="currentColor" aria-hidden="true"><path d="M861.184 192.512q30.72 0 50.688 10.24t31.744 25.6 16.384 33.28 4.608 33.28q0 7.168-0.512 11.264t-0.512 7.168l0 6.144-67.584 0 0 537.6q0 20.48-8.192 39.424t-23.552 33.28-37.376 23.04-50.688 8.704l-456.704 0q-26.624 0-50.176-8.192t-40.448-23.04-26.624-35.84-9.728-47.616l0-527.36-63.488 0q-1.024-1.024-1.024-5.12-1.024-5.12-1.024-31.744 0-13.312 6.144-29.696t18.432-30.208 31.744-23.04 46.08-9.216l91.136 0 0-62.464q0-26.624 18.432-45.568t45.056-18.944l320.512 0q35.84 0 49.664 18.944t13.824 45.568l0 63.488q21.504 1.024 46.08 1.024l47.104 0zM384 192.512l320.512 0 0-64.512-320.512 0 0 64.512zM352.256 840.704q32.768 0 32.768-41.984l0-475.136-63.488 0 0 475.136q0 21.504 6.656 31.744t24.064 10.24zM545.792 839.68q17.408 0 23.552-9.728t6.144-31.232l0-475.136-63.488 0 0 475.136q0 40.96 33.792 40.96zM738.304 837.632q18.432 0 24.576-9.728t6.144-31.232l0-473.088-64.512 0 0 473.088q0 40.96 33.792 40.96z" /></svg>
                             </span>
                         )}
                         {mode === 'node' && col === 'B' && (
@@ -1000,6 +1076,12 @@ export default function IOSlotsPanel({
                                 sourceNode={extractorSourceNode}
                                 onChange={onExtractorChange}
                             />
+                        ) : node?.snapshot?.extractor?.mode === 'file' ? (
+                            <FileExtractorPanel
+                                node={node}
+                                sourceNode={extractorSourceNode}
+                                onChange={onExtractorChange}
+                            />
                         ) : (
                             <ExtractorPanel
                                 node={node}
@@ -1007,6 +1089,7 @@ export default function IOSlotsPanel({
                                 onChange={onExtractorChange}
                                 onCreateOutputParam={onCreateExtractorOutput}
                                 onDeleteOutputParam={onDeleteExtractorOutput}
+                                onUpdateOutputParam={onUpdateExtractorOutput}
                             />
                         )}
                     </div>
@@ -1039,6 +1122,16 @@ export default function IOSlotsPanel({
                     </div>
                 )}
 
+                
+                {mode === 'node' && listB.length > 0 && (
+                    <button
+                        type="button"
+                        onClick={() => setCleanupMode((value) => !value)}
+                        className={`absolute h-5 px-1.5 text-[10px] rounded border ${cleanupMode ? 'border-[#9ec7ee] bg-[#e8f3ff] text-[#2f6fd0]' : 'border-[#d0d0d0] bg-white text-[#777] hover:bg-[#f2f2f2]'}`}
+                        style={{ right: 10, top: 8 }}
+                        title={t('flowCleanup.toggle')}
+                    >{t('flowCleanup.toggle')}</button>
+                )}
                 {listA.length === 0 && listB.length > 0 && (mode === 'edge' || mode === 'node') && (
                     <div className="absolute text-[11px] text-[#999]" style={{ left: LEFT_X, top: listTop + 4, width: COL_W }}>
                         {isInputSource ? t('flowIOSlots.noInputList')
@@ -1263,7 +1356,9 @@ export default function IOSlotsPanel({
                         <span>{t('flowIOSlots.type')}</span>
                         {(() => {
                             const tp = String(rowTip.type || '').toLowerCase();
-                            const isFile = tp === 'file' || tp === 'path' || tp === 'folder' || tp === 'dir';
+                            const isDir = tp === 'folder' || tp === 'dir';
+                            const isFile = tp === 'file' || tp === 'path';
+                            if (isDir) return i18n.t('softwareRunPicker.directory');
                             return isFile ? t('flowIOSlots.file') : t('flowIOSlots.text');
                         })()}
                     </div>

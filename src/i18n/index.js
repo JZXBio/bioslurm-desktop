@@ -39,6 +39,9 @@ import runProgress from './runProgress';
 import runProgressTime from './runProgressTime';
 import runProgressFiles from './runProgressFiles';
 import runProgressExtra from './runProgressExtra';
+import runHistory from './runHistory';
+import runAudit from './runAudit';
+import flowCleanup from './flowCleanup';
 import serverSelect from './serverSelect';
 import serverSelectExtra from './serverSelectExtra';
 import serverEditor from './serverEditor';
@@ -194,6 +197,9 @@ const namespaces = {
     runProgressTime,
     runProgressFiles,
     runProgressExtra,
+    runHistory,
+    runAudit,
+    flowCleanup,
     serverSelect,
     serverSelectExtra,
     serverEditor,

@@ -1,3 +1,4 @@
+import { runMetaFile } from './runLayout.js';
 import { getRunSession, listRunSamples, listRunTasks, updateRunTask, updateRunSample } from '../../services/runDatabase/index.js';
 import { getRunSessionBySource } from '../../services/runDatabase/RunSessionRepository.js';
 import { readRemoteJson, runRemote, shQuote } from './RunSsh.js';
@@ -10,7 +11,7 @@ export async function checkRunConsistency(id, options = {}) {
     if (!root) {
         return { runId: session.id, status: session.status, issues: [{ type: 'missing_remote_root' }], text: '运行缺少远程目录' };
     }
-    const state = await readRemoteJson(`${root}/state.json`, null).catch(() => null);
+    const state = await readRemoteJson(runMetaFile(root, 'state.json'), null).catch(() => null);
     const [samples, tasks] = await Promise.all([listRunSamples(session.id), listRunTasks(session.id)]);
     const issues = [];
     const repairs = [];

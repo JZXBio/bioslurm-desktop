@@ -18,8 +18,9 @@ const { readJson, writeJsonAtomic, appendLine } = require('./lib/fsx');
 const { loadState, saveState, setStateSavedListener } = require('./lib/state');
 const { runScheduler } = require('./lib/scheduler');
 const { SlurmManager } = require('./lib/slurm-manager');
+const { runMetaDir, runMetaFile } = require('./lib/layout');
 
-const VERSION = '1.56.0';
+const VERSION = '1.72.0';
 const MAX_SCHEDULER_LOG_BYTES = 5 * 1024 * 1024;
 const DEFAULT_SCHEDULER_CONFIG = { idleExitSeconds: 60, logMaxBytes: MAX_SCHEDULER_LOG_BYTES };
 let schedulerLogMaxBytes = MAX_SCHEDULER_LOG_BYTES;
@@ -117,11 +118,11 @@ class RunRuntime {
         this.onlyTaskKeys = Array.isArray(spec.onlyTaskKeys) ? spec.onlyTaskKeys : [];
         this.sampleCpus = Math.max(0, Number(spec.sampleCpus) || 0);
         this.cpuBudgetTotal = Math.max(0, Number(spec.cpuBudgetTotal) || 0);
-        this.stateFile = path.resolve(String(spec.stateFile || path.join(this.root, 'state.json')));
-        this.controlFile = path.join(this.root, 'control.json');
-        this.heartbeatFile = path.join(this.root, 'heartbeat.json');
-        this.lockFile = path.join(this.root, 'controller.lock');
-        this.logFile = path.join(this.root, 'controller.log');
+        this.stateFile = path.resolve(String(spec.stateFile || runMetaFile(this.root, 'state.json')));
+        this.controlFile = runMetaFile(this.root, 'control.json');
+        this.heartbeatFile = runMetaFile(this.root, 'heartbeat.json');
+        this.lockFile = runMetaFile(this.root, 'controller.lock');
+        this.logFile = runMetaFile(this.root, 'controller.log');
         this.ctx = null;
         this.heartbeat = null;
         this.stopped = false;
@@ -160,6 +161,25 @@ class RunRuntime {
         const previousState = readJson(this.stateFile, null);
         cleanupStaleTasks(previousState, this.root, this.logFile);
         const state = loadState(this.stateFile, this.plan);
+        if (this.onlySampleKeys.length > 0) {
+            const scoped = new Set(this.onlySampleKeys);
+            for (const sample of this.plan.samples || []) {
+                if (scoped.has(sample.sampleKey)) continue;
+                const previous = previousState?.samples?.[sample.sampleKey];
+                const current = state.samples?.[sample.sampleKey];
+                if (!previous || !current) continue;
+                for (const [taskKey, taskState] of Object.entries(current.tasks || {})) {
+                    if (taskState.status === 'pending' && !previous.tasks?.[taskKey]) {
+                        taskState.status = 'skipped';
+                        taskState.finishedAt = Date.now();
+                    }
+                }
+                current.status = previous.status;
+                current.startedAt = previous.startedAt ?? current.startedAt;
+                current.finishedAt = previous.finishedAt ?? current.finishedAt;
+                current.error = previous.error ?? current.error;
+            }
+        }
         state.status = 'running';
         saveState(this.stateFile, state);
 
@@ -523,7 +543,7 @@ class Orchestrator {
                 await runtime.start();
             } catch (error) {
                 if (this.runtimes.get(spec.runId) === runtime) this.runtimes.delete(spec.runId);
-                appendLine(path.join(runtime.root, 'controller.log'), `recover failed: ${error.message}`);
+                appendLine(runMetaFile(runtime.root, 'controller.log'), `recover failed: ${error.message}`);
             }
         }
     }

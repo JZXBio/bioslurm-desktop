@@ -12,21 +12,87 @@ import InputConfigSection from './InputConfigSection';
 import RunFlowViewer from './RunFlowViewer';
 import RunModeConfig from './run/RunModeConfig';
 import RunProgressModal from './run/RunProgressModal';
+import RunStorageModal from './RunStorageModal';
 import ConfirmDialog from '../SoftwareBase/shared/ConfirmDialog';
 import InlineClearButton from '../SoftwareBase/shared/InlineClearButton';
 import useSoftwareOptions from './useSoftwareOptions';
 import useRunList from './useRunList';
 import { getCurrentUserUuid, onUserChange } from '../../../services/userService';
+import { formatSize } from '../../MiddlePanel/FileManager/utils/fileHelpers';
 import {
     RUN_TABS, RUN_STEPS, ensureRunDirOnce, makeDefaultDraft, splitRunPath,
     normalizeInputMode, matrixParseError, shellSingleQuote, parseMatrix, joinRunPath,
-    isFlowRecord, absolutizePath, shellQuotePath, getUserId, formatTime,
+    isFlowRecord, absolutizePath, shellQuotePath, getUserId, formatTime, rebaseRunHomePath,
 } from './runModel';
 
 
 const RUN_HISTORY_LS_KEY = 'bioslurm_software_run_history';
 const RUN_HISTORY_LS_VERSION = 1;
 const RUN_HISTORY_MAX = 10;
+
+const RUN_STAGE_KEYS = {
+    '恢复运行状态': 'stageRestoreRun',
+    '清理未完成步骤目录': 'stageCleanIncomplete',
+    '启动 Orchestrator': 'stageStartOrchestrator',
+    '清理旧运行': 'stageCleanOldRun',
+    '删除远端运行目录': 'stageDeleteRemoteDir',
+    '清理完成': 'stageCleanDone',
+    '生成运行计划': 'stageGeneratePlan',
+    '计算输入指纹': 'stageInputFingerprint',
+    '检查可复用运行': 'stageCheckReusable',
+    '恢复已有运行': 'stageResumeRun',
+    '创建运行记录': 'stageCreateRun',
+    '创建任务列表': 'stageCreateTasks',
+    '提交 Slurm 作业': 'stageSubmitSlurm',
+    '准备远程目录': 'stagePrepareRemoteDir',
+    '迁移旧运行到 Orchestrator': 'stageMigrateRun',
+    '强制终止远程进程': 'stageKillRemote',
+    '等待任务退出': 'stageWaitTaskExit',
+    '等待超时，准备强制终止': 'stageWaitTimeout',
+    '强制终止样本进程': 'stageKillSample',
+    '发送终止请求': 'stageSendTerminate',
+    '发送终止样本请求': 'stageSendTerminateSample',
+    '等待样本任务退出': 'stageWaitSampleExit',
+    '运行已自然完成': 'stageFinish',
+};
+
+const RUN_DETAIL_KEYS = {
+    '点击开始执行重新运行': 'stageCleanDetail',
+    '运行已自然完成': 'detailRunFinished',
+    '远程进程已确认结束': 'detailProcessEnded',
+    '未发现运行中进程': 'detailNoProcess',
+    '按步骤判断是否需要重跑': 'detailRerunByStep',
+    '调度器已启动': 'detailSchedulerStarted',
+    'Slurm 模式': 'detailSlurmMode',
+};
+
+function localizeRunStage(stage, t) {
+    const key = RUN_STAGE_KEYS[stage];
+    return key ? t(`softwareRunMain.${key}`) : stage;
+}
+
+function localizeRunDetail(detail, t) {
+    if (!detail) return '';
+    const key = RUN_DETAIL_KEYS[detail];
+    if (key) return t(`softwareRunMain.${key}`);
+    let match = detail.match(/^检查 (\d+) 个计划任务$/);
+    if (match) return t('softwareRunMain.detailCheckedTasks', { count: match[1] });
+    match = detail.match(/^(\d+) 个样本$/);
+    if (match) return t('softwareRunMain.detailSamples', { count: match[1] });
+    match = detail.match(/^(\d+) 个任务$/);
+    if (match) return t('softwareRunMain.detailTasks', { count: match[1] });
+    match = detail.match(/^已等待 (\d+) 秒$/);
+    if (match) return t('softwareRunMain.detailWaitedSeconds', { count: match[1] });
+    match = detail.match(/^样本 (.+) 已结束$/);
+    if (match) return t('softwareRunMain.detailSampleEnded', { key: match[1] });
+    match = detail.match(/^样本 (.+)$/);
+    if (match) return t('softwareRunMain.detailSample', { key: match[1] });
+    match = detail.match(/^远程进程仍在运行: (.+)$/);
+    if (match) return t('softwareRunMain.detailRemoteAlive', { list: match[1] });
+    match = detail.match(/^样本进程仍在运行: (.+)$/);
+    if (match) return t('softwareRunMain.detailSampleAlive', { list: match[1] });
+    return detail;
+}
 
 function loadRunHistory() {
     try {
@@ -323,9 +389,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
     useEffect(() => {
         if (!runStage) return undefined;
-        if (!['started', 'finished', 'terminateFailed', 'startFailed'].includes(runStage.stage)) {
-            return undefined;
-        }
+        if (!['started', 'finished'].includes(runStage.stage)) return undefined;
         const timer = setTimeout(() => setRunStage(null), 4000);
         return () => clearTimeout(timer);
     }, [runStage]);
@@ -412,21 +476,59 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         }
     };
 
-    const deleteRuns = async (ids) => {
+    const openRunStorage = (runId) => {
+        if (!runId) return;
+        setProgressRunId(runId);
+        setStorageRequest((value) => value + 1);
+    };
+
+    const openOrphanStorage = () => {
+        setRunStorageModal({ open: true, mode: 'orphans', runId: '' });
+    };
+
+    const openDeleteRunsConfirm = (ids, options = {}) => {
+        const unique = [...new Set(ids || [])].filter(Boolean);
+        if (unique.length === 0) return;
+        setDeleteRunsConfirm(unique);
+        setDeleteFilesChecked(!!options.defaultDeleteFiles);
+        setDeleteFolderInfo({ loading: true, bytes: 0, roots: [], error: '' });
+        const seq = deleteFolderInfoSeqRef.current + 1;
+        deleteFolderInfoSeqRef.current = seq;
+        (async () => {
+            const results = await Promise.all(unique.map(async (id) => {
+                try {
+                    return await window.electronAPI?.softwareRunFolderInfo?.(id);
+                } catch (error) {
+                    return { success: false, error: error.message };
+                }
+            }));
+            if (deleteFolderInfoSeqRef.current !== seq) return;
+            const roots = [...new Set(results.flatMap((item) => (item?.roots || [])))];
+            const bytes = results.reduce((sum, item) => sum + Math.max(0, Number(item?.bytes) || 0), 0);
+            const error = results.find((item) => item?.error)?.error || '';
+            setDeleteFolderInfo({ loading: false, bytes, roots, error });
+        })();
+    };
+
+    const deleteRuns = async (ids, options = {}) => {
         const unique = [...new Set(ids || [])].filter(Boolean);
         if (unique.length === 0) return;
         const hasActive = unique.some((id) => isActiveRun(runs.find((run) => run.id === id)));
         if (hasActive) {
             setDeleteRunsConfirm(null);
+            setDeleteFilesChecked(false);
+            setDeleteFolderInfo(null);
             setRunMenu(null);
             setError(t('softwareRunMain.errRunningDelete'));
             return;
         }
         setDeleteRunsConfirm(null);
+        setDeleteFilesChecked(false);
+        setDeleteFolderInfo(null);
         setRunMenu(null);
         const results = await Promise.all(unique.map(async (id) => {
             try {
-                const res = await window.electronAPI?.softwareRunDelete?.(id);
+                const res = await window.electronAPI?.softwareRunDelete?.(id, { deleteFiles: !!options.deleteFiles });
                 return res?.success ? null : (res?.error || t('softwareRunMain.deleteFailed'));
             } catch (e) {
                 return e.message || t('softwareRunMain.deleteFailed');
@@ -436,8 +538,22 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         setSelectedRunIds((prev) => prev.filter((id) => !unique.includes(id)));
         setSelectedId((prev) => (unique.includes(prev) ? null : prev));
         setLastRunId((prev) => (unique.includes(prev) ? null : prev));
+        setRunHistory((prev) => prev.filter((entry) => !unique.includes(entry.id)));
+        setProgressRunId((prev) => (unique.includes(prev) ? '' : prev));
         await load();
         if (failed.length > 0) setError(failed[0]);
+    };
+
+    const restoreHiddenRun = async (run) => {
+        if (!run?.id) return;
+        setRunMenu(null);
+        try {
+            const res = await window.electronAPI?.softwareRunRestore?.(run.id);
+            if (!res?.success) throw new Error(res?.error || t('softwareRunMain.restoreHiddenFailed'));
+            await load();
+        } catch (e) {
+            setError(e.message || t('softwareRunMain.restoreHiddenFailed'));
+        }
     };
 
     const cleanRunNow = async (run) => {
@@ -449,7 +565,15 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             const res = await window.electronAPI?.softwareRunClean?.(run.id, run.session?.id || '');
             if (!res?.success) throw new Error(res?.error || t('softwareRunMain.cleanFailed'));
             await load();
-            if (res.session?.id) setProgressRunId(res.session.id);
+            const nextRunId = res.session?.id || '';
+            if (nextRunId) {
+                // Force the progress modal to remount so it drops stale task/sample
+                // rows from before the remote directories were deleted.
+                setProgressRunId('');
+                setTimeout(() => setProgressRunId(nextRunId), 0);
+            } else {
+                setProgressRunId('');
+            }
         } catch (e) {
             setError(e.message || t('softwareRunMain.cleanFailed'));
         }
@@ -583,6 +707,11 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const [runMenu, setRunMenu] = useState(null);
     const [blankRunMenu, setBlankRunMenu] = useState(null);
     const [deleteRunsConfirm, setDeleteRunsConfirm] = useState(null);
+    const [deleteFilesChecked, setDeleteFilesChecked] = useState(false);
+    const [deleteFolderInfo, setDeleteFolderInfo] = useState(null);
+    const deleteFolderInfoSeqRef = useRef(0);
+    const [runStorageModal, setRunStorageModal] = useState(null);
+    const [storageRequest, setStorageRequest] = useState(0);
     const [cleanRunTarget, setCleanRunTarget] = useState(null);
     const [draftId, setDraftId] = useState('');
     const planVersionRef = useRef(0);
@@ -599,7 +728,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const [selectedFlowRecord, setSelectedFlowRecord] = useState(null);
     const [flowSnapshot, setFlowSnapshot] = useState(null);
     const [flowViewerRect, setFlowViewerRect] = useState(null);
-    const [pathPicker, setPathPicker] = useState({ open: false, mode: 'dir', target: null, path: '', input: '', entries: [], loading: false, error: '', history: [] });
+    const [pathPicker, setPathPicker] = useState({ open: false, mode: 'dir', target: null, path: '', input: '', entries: [], loading: false, error: '', history: [], selectedPath: '' });
     const [pickerMenu, setPickerMenu] = useState(null);
     const [pickerNewFolder, setPickerNewFolder] = useState(null);
     const [pickerDelete, setPickerDelete] = useState(null);
@@ -607,8 +736,10 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const [pickerShowFolders, setPickerShowFolders] = useState(true);
     const [pickerShowFiles, setPickerShowFiles] = useState(true);
     const [homeDir, setHomeDir] = useState('');
+    const [intermediateWarning, setIntermediateWarning] = useState('');
     const [pickerPanelWidth, setPickerPanelWidth] = useState(170);
     const pickerScrollRef = useRef(null);
+    const pickerScrollPositionsRef = useRef(new Map());
     const filteredPickerEntries = useMemo(() => {
         const keyword = pickerFilter.trim().toLowerCase();
         return pathPicker.entries.filter((entry) => {
@@ -623,6 +754,32 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         estimateSize: () => 30,
         overscan: 10,
     });
+
+    useEffect(() => {
+        if (!pathPicker.open || pathPicker.loading) return undefined;
+        const el = pickerScrollRef.current;
+        if (!el || !pathPicker.path) return undefined;
+        const restore = () => {
+            const savedTop = pickerScrollPositionsRef.current.get(pathPicker.path) || 0;
+            if (pickerScrollRef.current === el) {
+                el.scrollTop = savedTop;
+            }
+        };
+        const raf = requestAnimationFrame(restore);
+        let resizeRaf = 0;
+        const resizeObserver = typeof ResizeObserver !== 'undefined'
+            ? new ResizeObserver(() => {
+                cancelAnimationFrame(resizeRaf);
+                resizeRaf = requestAnimationFrame(restore);
+            })
+            : null;
+        resizeObserver?.observe(el);
+        return () => {
+            cancelAnimationFrame(raf);
+            cancelAnimationFrame(resizeRaf);
+            resizeObserver?.disconnect();
+        };
+    }, [pathPicker.open, pathPicker.loading, pathPicker.path, filteredPickerEntries.length]);
     const [saving, setSaving] = useState(false);
     const [progressRunId, setProgressRunId] = useState('');
     const {
@@ -639,6 +796,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         flowSearch,
         selectedFlowRecord,
         draftFlowId: draft.flowId,
+        draftFlowName: draft.flowName,
         flowSnapshot,
         flowPickerOpen,
     });
@@ -667,7 +825,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         const sameFlow = selectionFlowRef.current === flowKey;
         const matched = hasPending
             ? commandItems.filter((item) => {
-                const saved = pending[item.hierarchy];
+                const saved = pending[item.nodeId];
                 return !!saved && item.options.some((option) => option.id === saved);
             }).length
             : 0;
@@ -678,7 +836,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             const next = {};
             commandItems.forEach((item) => {
                 if (hasPending) {
-                    const saved = pending[item.hierarchy];
+                    const saved = pending[item.nodeId];
                     if (saved && item.options.some((option) => option.id === saved)) {
                         next[item.key] = saved;
                     }
@@ -755,20 +913,30 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     run_mode: draft.runMode,
                     note: draft.note,
                     flow_snapshot: flowSnapshot || (activeFlow?.content_json ? JSON.parse(JSON.stringify(activeFlow.content_json)) : null),
-                    commands: commandItems
-                        .map((item) => {
+                    node_resources: draft.nodeResourceOverrides || {},
+                    commands: (() => {
+                        const existingCommands = Array.isArray(existingRun?.config?.commands) ? existingRun.config.commands : [];
+                        const mapped = commandItems.flatMap((item) => {
                             const software = item.options.find((option) => option.id === commandSelections[item.key]);
-                            if (!software) return null;
-                            return {
-                                name: item.name,
-                                hierarchy: item.hierarchy,
-                                software_interface_id: software.id,
-                                path: software.check_target || software.address || '',
-                                activation_type: software.activation_type || '',
-                                activation_config: software.activation_config || '',
-                            };
-                        })
-                        .filter(Boolean),
+                            if (software) {
+                                return [{
+                                    node_id: item.nodeId || '',
+                                    name: item.name,
+                                    hierarchy: item.hierarchy,
+                                    software_interface_id: software.id,
+                                    path: software.check_target || software.address || '',
+                                    activation_type: software.activation_type || '',
+                                    activation_config: software.activation_config || '',
+                                }];
+                            }
+                            // Do not wipe saved interfaces when the async software
+                            // list has not restored the selection yet.
+                            const previous = existingCommands.find((entry) => item.nodeId
+                                && (entry?.node_id === item.nodeId || entry?.nodeId === item.nodeId));
+                            return previous ? [previous] : [];
+                        });
+                        return mapped;
+                    })(),
                     pre_selections: preSelections,
                     pre_selection_values: Object.fromEntries(
                         preSelectFields
@@ -879,11 +1047,16 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         setFlowSearch('');
         setEditorWin((prev) => ({ ...prev, maximized: false, minimized: false }));
         setFlowViewerOpen(false);
+        setIntermediateWarning('');
         setCreateOpen(true);
     };
 
-    const openRunEditor = async (run) => {        refreshSoftwareInterfaces?.();
+    const openRunEditor = async (run) => {
+        refreshSoftwareInterfaces?.();
+        setIntermediateWarning('');
         const config = run.config || {};
+        const resolvedHome = homeDir || await ensureRunDirOnce();
+        if (resolvedHome && resolvedHome !== homeDir) setHomeDir(resolvedHome);
         planVersionRef.current = Number(config.plan_version) || 0;
         savedIntermediateRef.current = String(config.intermediate_dir || '').trim();
         setDraftMeta({
@@ -895,7 +1068,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         setDraftId(run.id);
         setDraft({
             name: run.name || '',
-            intermediate: config.intermediate_dir || '',
+            intermediate: rebaseRunHomePath(config.intermediate_dir || '', resolvedHome),
             flowId: run.command_flow_id || '',
             flowName: run.command_flow_name || '',
             runMode: config.run_mode || 'direct',
@@ -908,6 +1081,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             slurmTime: config.slurm?.time || '',
             slurmExtra: config.slurm?.extra || '',
             note: config.note || '',
+            nodeResourceOverrides: config.node_resources || {},
         });
         setInputValues(config.inputs || {});
         setFlowSnapshot(config.flow_snapshot || null);
@@ -931,8 +1105,8 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             })));
         pendingSelectionRef.current = Array.isArray(config.commands)
             ? Object.fromEntries(config.commands
-                .filter((item) => item.hierarchy && item.software_interface_id)
-                .map((item) => [item.hierarchy, item.software_interface_id]))
+                .filter((item) => (item.node_id || item.nodeId) && item.software_interface_id)
+                .map((item) => [item.node_id || item.nodeId, item.software_interface_id]))
             : {};
         setCommandSelections({});
         setPreSelections(config.pre_selections || {});
@@ -999,10 +1173,15 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         if (visible) ensureRunDir();
     }, [visible, ensureRunDir]);
 
+    useEffect(() => onUserChange(() => {
+        setHomeDir('');
+        void ensureRunDir();
+    }), [ensureRunDir]);
+
     useEffect(() => {
         if (!homeDir) return;
         setDraft((prev) => {
-            const intermediate = absolutizePath(prev.intermediate, homeDir);
+            const intermediate = rebaseRunHomePath(absolutizePath(prev.intermediate, homeDir), homeDir);
             if (intermediate === prev.intermediate) return prev;
             return { ...prev, intermediate };
         });
@@ -1019,10 +1198,15 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
     const loadPickerPath = async (path, pushHistory = true) => {
         const targetPath = absolutizePath(path || '~', homeDir);
+        // Remember the current directory's scroll position before switching.
+        if (pathPicker.path && pickerScrollRef.current) {
+            pickerScrollPositionsRef.current.set(pathPicker.path, pickerScrollRef.current.scrollTop);
+        }
         setPathPicker((prev) => ({
             ...prev,
             loading: true,
             error: '',
+            selectedPath: '',
             input: targetPath,
             history: pushHistory && prev.path && prev.path !== targetPath
                 ? [...prev.history, prev.path].slice(-20)
@@ -1454,6 +1638,14 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
         }
     };
 
+    const confirmPickerSelection = (pathOverride = '') => {
+        const selected = String(pathOverride || pathPicker.selectedPath || '');
+        if (!selected) return;
+        rememberInputPickerDir(selected);
+        setInputValues((prev) => ({ ...prev, [pathPicker.target]: selected }));
+        setPathPicker((prev) => ({ ...prev, selectedPath: '', open: false }));
+    };
+
     const backPickerDirectory = () => {
         const previous = pathPicker.history[pathPicker.history.length - 1];
         if (!previous) return;
@@ -1520,6 +1712,25 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const defaultPath = (target) => {
         const [, base] = splitRunPath(draft[target]);
         patchDraft({ [target]: joinRunPath(homeDir ? `${homeDir}/.bioslurm/run` : '~/.bioslurm/run', base) });
+    };
+
+    const validateIntermediatePath = async () => {
+        const value = String(intermediateDir || '').trim();
+        if (!value || !window.electronAPI?.sshExec) return;
+        try {
+            const res = await window.electronAPI.sshExec(`if [ -d ${shellQuotePath(value)} ]; then echo __BIOSLURM_DIR_YES__; fi`);
+            if (res?.success === false) return;
+            if (String(res?.stdout || '').includes('__BIOSLURM_DIR_YES__')) {
+                setIntermediateWarning('');
+                return;
+            }
+            const home = homeDir || await ensureRunDirOnce();
+            const defaultBase = home ? `${home}/.bioslurm/run` : '~/.bioslurm/run';
+            patchDraft({ intermediate: joinRunPath(defaultBase, intermediateBase) });
+            setIntermediateWarning(t('softwareRunEditor.intermediateMissingReset'));
+        } catch {
+            /* keep the user's value when the check itself cannot run */
+        }
     };
 
     const chooseRunFlow = async (record) => {
@@ -1704,6 +1915,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     multiColumns = [...multiColumns, meta.columns];
                 }
             }
+            if (preSelectFields.some((field) => !String(preSelections[field.key] || '').trim())) return false;
             return new Set(multiColumns).size <= 1;
         }
         if (value === 4) return !!draft.runMode;
@@ -1715,6 +1927,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
     const openRunCard = (run) => {
         if (!run) return;
         if (run.session?.id) {
+            setStorageRequest(0);
             setProgressRunId(run.session.id);
             return;
         }
@@ -1900,6 +2113,14 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 <span className="ml-auto text-[10px] text-[#999]">{t('softwareRunMain.schedulerRuns', { count: schedulerStatus.activeRuns })}</span>
                             )}
                         </div>
+                        <button
+                            type="button"
+                            onClick={openOrphanStorage}
+                            className="px-3 py-2 flex items-center gap-1.5 border-t border-[#eeeeee] bg-[#fafafa] text-left text-[11px] text-[#8a6d1d] hover:bg-[#fff8e8]"
+                        >
+                            <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-[#d99a1a]" />
+                            <span className="truncate">{t('softwareRunMain.cleanOrphanRuns')}</span>
+                        </button>
                     </div>
                 </div>
             </aside>
@@ -1963,18 +2184,22 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                             ? t('statusCodes.runTerminateFailed')
                                             : runStage.stage === 'startFailed'
                                                 ? t('statusCodes.runStartFailed')
-                                                : `${runStage.kind === 'cancel' ? t('softwareRunMain.canceling') : t('softwareRunMain.preparing')}：${runStage.stage}`}
+                                                : `${runStage.kind === 'cancel' ? t('softwareRunMain.canceling') : t('softwareRunMain.preparing')}：${localizeRunStage(runStage.stage, t)}`}
                             </span>
                         </div>
                         {runStage.detail && (
-                            <div className="mt-0.5 pl-4 text-[11px] leading-4 text-[#888] break-all">{runStage.detail}</div>
+                            <div className="mt-0.5 pl-4 text-[11px] leading-4 text-[#888] break-all">{localizeRunDetail(runStage.detail, t)}</div>
                         )}
                     </div>
                 )}
 
                 <div ref={runListRef} onMouseDown={handleRunAreaMouseDown} onContextMenu={openBlankRunMenu} className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-3">
                     {!displayLoading && displayRuns.length === 0 ? (
-                        <div className="h-full min-h-[180px] flex items-center justify-center text-[13px] text-[#999]">{!connected ? t('softwareRunMain.connectFirst') : (search.trim() ? t('softwareRunMain.noMatchJobs') : t('softwareRunMain.noJobs'))}</div>
+                        <div className="h-full min-h-[180px] flex items-center justify-center text-[13px] text-[#999]">
+                            {tab === 'hidden' && connected
+                                ? t('softwareRunMain.noHiddenJobs')
+                                : (!connected ? t('softwareRunMain.connectFirst') : (search.trim() ? t('softwareRunMain.noMatchJobs') : t('softwareRunMain.noJobs')))}
+                        </div>
                     ) : viewMode === 'card' ? (
                         <div className="flex flex-wrap gap-2">
                             {displayRuns.map((run) => (
@@ -1982,6 +2207,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                             ))}
                         </div>
                     ) : (
+                        <>
                         <div className="bg-white border border-[#e0e0e0] rounded overflow-hidden">
                             <div className="grid grid-cols-[1fr_100px_180px_180px_220px] bg-[#f8f8f8] border-b border-[#e0e0e0] px-3 py-2 text-[11px] text-[#888]">
                                 <span>{t('softwareRunMain.colJob')}</span><span>{t('softwareRunMain.colStatus')}</span><span>{t('softwareRunMain.colFlow')}</span><span>{t('softwareRunMain.colCreated')}</span><span>{t('softwareRunMain.colError')}</span>
@@ -2007,6 +2233,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 </button>
                             ))}
                         </div>
+                        </>
                     )}
                 </div>
             </div>
@@ -2087,8 +2314,8 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                             clipPath: 'polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%, 10px 50%)',
                                             background: current ? '#4a90d9' : complete ? '#d7e8fa' : '#fff4d6',
                                             color: current ? '#fff' : complete ? '#2f6aa8' : '#8a6d1d',
-                                            width: 100,
-                                            minWidth: 100,
+                                            width: 112,
+                                            minWidth: 112,
                                             zIndex: RUN_STEPS.length - index,
                                         }}
                                     >
@@ -2096,7 +2323,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                             className="absolute left-[20px] text-[11px]"
                                             style={{ color: complete ? (current ? '#fff' : '#2f6aa8') : '#d99a1a' }}
                                         >{complete ? '✓' : '!'}</span>
-                                        <span>{label}</span>
+                                        <span className="leading-[1.15] text-center">{label}</span>
                                     </div>
                                 );
                             })}
@@ -2118,7 +2345,17 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                     <div className="flex-1 min-w-0 flex items-center border border-[#d0d0d0] rounded bg-white overflow-hidden focus-within:border-[#4a90d9]">
                                         <input
                                             value={intermediateDir}
-                                            onChange={(event) => patchDraft({ intermediate: joinRunPath(event.target.value, intermediateBase) })}
+                                            onChange={(event) => {
+                                                setIntermediateWarning('');
+                                                patchDraft({ intermediate: joinRunPath(event.target.value, intermediateBase) });
+                                            }}
+                                            onBlur={validateIntermediatePath}
+                                            onKeyDown={(event) => {
+                                                if (event.key === 'Enter') {
+                                                    event.preventDefault();
+                                                    event.currentTarget.blur();
+                                                }
+                                            }}
                                             className="flex-1 min-w-0 h-[28px] px-2 text-[12px] font-mono outline-none"
                                         />
                                         <div className="shrink-0 h-[28px] px-2 flex items-center border-l border-[#e0e0e0] bg-[#f5f5f5] text-[11px] font-mono text-[#666]">{intermediateBase}</div>
@@ -2126,6 +2363,9 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                     <button type="button" onClick={() => defaultPath('intermediate')} className="shrink-0 px-2 h-[28px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:border-[#4a90d9] whitespace-nowrap">{t('softwareRunEditor.defaultAddress')}</button>
                                     <button type="button" onClick={() => openPathPicker('intermediate')} className="shrink-0 px-2 h-[28px] text-[11px] rounded border border-[#d0d0d0] bg-white text-[#666] hover:border-[#4a90d9] whitespace-nowrap">{t('softwareRunEditor.choose')}</button>
                                 </div>
+                                {intermediateWarning && (
+                                    <div className="text-[11px] leading-4 text-[#a66a12]">{intermediateWarning}</div>
+                                )}
                             </div>
                         )}
 
@@ -2270,10 +2510,25 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             {runMenu && (
                 <div
                     className="fixed z-[150] w-[150px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0"
-                    style={{ left: Math.min(runMenu.x, window.innerWidth - 160), top: Math.min(runMenu.y, window.innerHeight - 120) }}
+                    style={{ left: Math.min(runMenu.x, window.innerWidth - 160), top: Math.min(runMenu.y, window.innerHeight - 230) }}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => event.stopPropagation()}
                 >
+                    {runMenu.run?.hidden ? (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => { void restoreHiddenRun(runMenu.run); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#2f6fd0] hover:bg-[#eef5ff]"
+                            >{t('softwareRunMain.restoreHidden')}</button>
+                            <button
+                                type="button"
+                                onClick={() => { openDeleteRunsConfirm(runMenu.ids, { defaultDeleteFiles: true }); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-[#c0392b] hover:bg-[#fdf0ee]"
+                            >{t('softwareRunEditor.deleteAction')}</button>
+                        </>
+                    ) : (
+                        <>
                     <button
                         type="button"
                         onClick={() => { openRunEditor(runMenu.run); setRunMenu(null); }}
@@ -2286,6 +2541,17 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 onClick={() => { setProgressRunId(runMenu.run.session.id); setRunMenu(null); }}
                                 className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
                             >{t('softwareRunEditor.execProgressBtn')}</button>
+                            {runMenu.run?.session?.remote_root && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const sourceId = runMenu.run?.id;
+                                        setRunMenu(null);
+                                        openRunStorage(sourceId);
+                                    }}
+                                    className="w-full text-left px-3 py-1.5 text-[12px] text-[#333] hover:bg-[#eef5ff]"
+                                >{t('softwareRunEditor.storageOverviewBtn')}</button>
+                            )}
                         </>
                     )}
                     <div className="h-px bg-[#eee]" />
@@ -2297,10 +2563,12 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     <button
                         type="button"
                         disabled={runMenuHasActive}
-                        onClick={() => { if (!runMenuHasActive) setDeleteRunsConfirm(runMenu.ids); }}
+                        onClick={() => { if (!runMenuHasActive) openDeleteRunsConfirm(runMenu.ids); }}
                         className="w-full text-left px-3 py-1.5 text-[12px] text-[#c0392b] hover:bg-[#fdf0ee] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                         title={runMenuHasActive ? t('softwareRunEditor.cannotDeleteRunning') : ''}
                     >{t('softwareRunEditor.deleteSelected')}{runMenu.ids?.length > 1 ? t('softwareRunEditor.selectedCount', { count: runMenu.ids.length }) : ''}</button>
+                        </>
+                    )}
                 </div>
             )}
 
@@ -2320,12 +2588,53 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
 
             {deleteRunsConfirm && (
                 <ConfirmDialog
-                    title={t('softwareRunEditor.deleteJobTitle')}
-                    message={t('softwareRunEditor.deleteConfirm', { count: deleteRunsConfirm.length })}
-                    confirmText={t('softwareRunEditor.deleteAction')}
-                    danger
-                    onCancel={() => setDeleteRunsConfirm(null)}
-                    onConfirm={() => deleteRuns(deleteRunsConfirm)}
+                    wide
+                    title={deleteFilesChecked ? t('softwareRunEditor.deleteJobTitle') : t('softwareRunEditor.hideJobTitle')}
+                    message={deleteFilesChecked
+                        ? t('softwareRunEditor.deleteConfirm', { count: deleteRunsConfirm.length })
+                        : t('softwareRunEditor.hideConfirm', { count: deleteRunsConfirm.length })}
+                    confirmText={deleteFilesChecked ? t('softwareRunEditor.deleteAction') : t('softwareRunEditor.hideAction')}
+                    danger={deleteFilesChecked}
+                    content={(
+                        <div className="mt-3 rounded border border-[#e5e5e5] bg-[#fafafa] p-3">
+                            <label className="flex items-center gap-2 text-[12px] text-[#333] cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={deleteFilesChecked}
+                                    onChange={(event) => setDeleteFilesChecked(event.target.checked)}
+                                    className="w-3.5 h-3.5 accent-[#d9534f]"
+                                />
+                                <span>{t('softwareRunEditor.deleteAllFiles')}</span>
+                            </label>
+                            <div className={`mt-2 text-[11px] leading-5 ${deleteFolderInfo?.error ? 'text-[#a66a12]' : 'text-[#777]'}`}>
+                                {deleteFolderInfo?.loading
+                                    ? t('softwareRunEditor.deleteFolderCalculating')
+                                    : deleteFolderInfo?.error
+                                        ? `${t('softwareRunEditor.deleteFolderSizeUnknown')}: ${deleteFolderInfo.error}`
+                                        : t('softwareRunEditor.deleteFolderSize', { size: formatSize(deleteFolderInfo?.bytes || 0) })}
+                            </div>
+                            {!!deleteFolderInfo?.roots?.length && (
+                                <div className="mt-1 text-[10px] leading-4 text-[#999] break-all max-h-[72px] overflow-y-auto thin-scrollbar">
+                                    {deleteFolderInfo.roots.join('\n')}
+                                </div>
+                            )}
+                            {deleteFilesChecked ? (
+                                <div className="mt-2 text-[11px] leading-4 text-[#c0392b]">
+                                    {t('softwareRunEditor.deleteFilesWarning')}
+                                </div>
+                            ) : (
+                                <div className="mt-2 text-[11px] leading-4 text-[#8a6d1d]">
+                                    {t('softwareRunEditor.hideHint')}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                    onCancel={() => {
+                        setDeleteRunsConfirm(null);
+                        setDeleteFilesChecked(false);
+                        setDeleteFolderInfo(null);
+                    }}
+                    onConfirm={() => deleteRuns(deleteRunsConfirm, { deleteFiles: deleteFilesChecked })}
                 />
             )}
 
@@ -2468,11 +2777,18 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
             ), document.body)}
 
             {progressRunId && (
-                <RunProgressModal runId={progressRunId} containerRef={runRootRef} onEditRun={openRunEditorFromProgress} onStartRun={startRunFromProgress} onClean={(sourceRunId, runId) => {
+                <RunProgressModal runId={progressRunId} storageRequest={storageRequest} containerRef={runRootRef} onEditRun={openRunEditorFromProgress} onStartRun={startRunFromProgress} onOpenRun={(runId) => setProgressRunId(runId)} onClean={(sourceRunId, runId) => {
                     const run = runs.find((item) => item.id === sourceRunId);
                     setCleanRunTarget(run ? { ...run, session: { ...(run.session || {}), id: runId || run.session?.id } } : { id: sourceRunId, name: progressRunId, session: { id: runId } });
-                }} onClose={() => setProgressRunId('')} />
+                }} onClose={() => { setProgressRunId(''); setStorageRequest(0); }} />
             )}
+
+            <RunStorageModal
+                open={!!runStorageModal?.open}
+                mode={runStorageModal?.mode || 'run'}
+                runId={runStorageModal?.runId || ''}
+                onClose={() => setRunStorageModal(null)}
+            />
 
             {commandMenu && createPortal(
                 <div
@@ -2574,7 +2890,7 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                     style={{ left: Math.max(8, Math.min(inputTooltip.x, window.innerWidth - 230)), top: Math.min(inputTooltip.y, window.innerHeight - 150) }}
                 >
                     <div className="font-mono text-[#333]">[{inputTooltip.name}]</div>
-                    <div>{t('softwareRunEditor.typeLabel')}{inputTooltip.field.shape === 'path' ? t('softwareRunInputs.file') : t('softwareRunInputs.text')}</div>
+                    <div>{t('softwareRunEditor.typeLabel')}{inputTooltip.field.shape === 'dir' ? t('softwareRunPicker.directory') : (inputTooltip.field.shape === 'path' ? t('softwareRunInputs.file') : t('softwareRunInputs.text'))}</div>
                     <div>{t('softwareRunEditor.nameFieldLabel')}{inputTooltip.field.name || t('flowExtractor.emptyValue')}</div>
                     <div className="h-px bg-[#eee] my-1.5" />
                     <div className="text-[#777]">
@@ -2681,6 +2997,16 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                 initialRect={flowViewerRect}
                 onRectChange={setFlowViewerRect}
                 onClose={() => setFlowViewerOpen(false)}
+                slurmMode={draft.runMode === 'slurm'}
+                resourceOverrides={draft.nodeResourceOverrides || {}}
+                onResourceOverrideChange={(nodeId, next) => {
+                    setDraft((prev) => {
+                        const map = { ...(prev.nodeResourceOverrides || {}) };
+                        if (next) map[nodeId] = next;
+                        else delete map[nodeId];
+                        return { ...prev, nodeResourceOverrides: map };
+                    });
+                }}
                 onSaveSnapshot={(snapshot) => {
                     setFlowSnapshot(snapshot);
                     if (snapshot?.name) patchDraft({ flowName: snapshot.name });
@@ -2756,6 +3082,11 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                         <div
                             ref={pickerScrollRef}
                             className="flex-1 min-w-0 overflow-y-auto thin-scrollbar px-1.5 py-1"
+                            onScroll={(event) => {
+                                if (pathPicker.path) {
+                                    pickerScrollPositionsRef.current.set(pathPicker.path, event.currentTarget.scrollTop);
+                                }
+                            }}
                             onContextMenu={(event) => {
                                 event.preventDefault();
                                 setPickerMenu({ x: event.clientX, y: event.clientY, entry: null });
@@ -2778,15 +3109,36 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                                 style={{ position: 'absolute', top: virtualItem.start, left: 0, right: 0, height: virtualItem.size }}
                                                 onClick={(event) => {
                                                     event.stopPropagation();
-                                                    if (entry.isDirectory) loadPickerPath(entry.path, true);
-                                                    else if (pathPicker.mode === 'file' || pathPicker.mode === 'matrix' || pathPicker.mode === 'files') selectInputFile(entry);
+                                                    if (entry.isDirectory) {
+                                                        if (pathPicker.mode === 'file') {
+                                                            setPathPicker((prev) => ({ ...prev, selectedPath: entry.path }));
+                                                        } else {
+                                                            loadPickerPath(entry.path, true);
+                                                        }
+                                                    } else if (pathPicker.mode === 'file') {
+                                                        setPathPicker((prev) => ({ ...prev, selectedPath: entry.path }));
+                                                    } else if (pathPicker.mode === 'matrix' || pathPicker.mode === 'files') {
+                                                        selectInputFile(entry);
+                                                    }
+                                                }}
+                                                onDoubleClick={(event) => {
+                                                    event.preventDefault();
+                                                    event.stopPropagation();
+                                                    if (entry.isDirectory) {
+                                                        setPathPicker((prev) => ({ ...prev, selectedPath: '' }));
+                                                        loadPickerPath(entry.path, true);
+                                                        return;
+                                                    }
+                                                    if (pathPicker.mode === 'file') {
+                                                        confirmPickerSelection(entry.path);
+                                                    }
                                                 }}
                                                 onContextMenu={(event) => {
                                                     event.preventDefault();
                                                     event.stopPropagation();
                                                     setPickerMenu({ x: event.clientX, y: event.clientY, entry });
                                                 }}
-                                                className={`w-full flex items-center gap-2 px-2 rounded text-[12px] text-left hover:bg-[#eef5ff] ${entry.isDirectory || ['file', 'matrix', 'files'].includes(pathPicker.mode) ? 'text-[#444] cursor-pointer' : 'text-[#999] cursor-default'}`}
+                                                className={`w-full flex items-center gap-2 px-2 rounded text-[12px] text-left hover:bg-[#eef5ff] ${pathPicker.selectedPath === entry.path ? 'bg-[#e8f3ff] text-[#2f6fd0]' : ''} ${entry.isDirectory || ['file', 'matrix', 'files'].includes(pathPicker.mode) ? 'text-[#444] cursor-pointer' : 'text-[#999] cursor-default'}`}
                                             >
                                                 {entry.isDirectory ? (
                                                     <FileTypeIcon file={{ ...entry, isDirectory: true }} size={16} />
@@ -2902,6 +3254,14 @@ export default function SoftwareRunWorkspace({ visible = true, connected = true 
                                 )}
                             </div>
                             <button type="button" onClick={() => setPathPicker((prev) => ({ ...prev, open: false }))} className="px-3 py-1.5 text-[12px] rounded-md border border-[#cfcfcf] bg-white">{t('softwareRunEditor.cancel')}</button>
+                            {pathPicker.mode === 'file' && (
+                                <button
+                                    type="button"
+                                    disabled={!pathPicker.selectedPath}
+                                    onClick={confirmPickerSelection}
+                                    className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                                >{t('softwareRunPicker.done')}</button>
+                            )}
                             {pathPicker.mode === 'files' && (
                                 <button type="button" onClick={() => setPathPicker((prev) => ({ ...prev, open: false }))} className="px-3 py-1.5 text-[12px] rounded bg-[#4a90d9] text-white">{t('softwareRunPicker.done')}</button>
                             )}

@@ -14,7 +14,7 @@ export default {
     },
     settings: {
         title: 'Configuración',
-        menu: { database: 'Base de datos', timezone: 'Zona horaria', terminal: 'Terminal', layout: 'Diseño', update: 'Actualización', language: 'Idioma' },
+        menu: { database: 'Base de datos', timezone: 'Zona horaria', terminal: 'Terminal', layout: 'Diseño', update: 'Actualización', language: 'Idioma', about: 'Acerca de' },
         language: { title: 'Idioma', description: 'Los cambios se aplican al instante y solo se guardan en este dispositivo.', label: 'Idioma de la interfaz' },
     },
     serverConfig: {

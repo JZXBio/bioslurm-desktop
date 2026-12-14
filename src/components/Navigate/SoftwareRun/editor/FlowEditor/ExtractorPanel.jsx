@@ -2,8 +2,13 @@
 // 只负责树形规则编辑，不执行解析。
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DndContext, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
 import i18n from '../../../../../i18n';
 import { createPortal } from 'react-dom';
+import PatternTagEditor from './PatternTagEditor';
+import SortableBranchCard from './SortableBranchCard';
 
 let seq = 0;
 const uid = (prefix) => `${prefix}_${Date.now().toString(36)}_${(seq += 1).toString(36)}`;
@@ -15,12 +20,17 @@ const FILE_READ = 'read';
 const METHOD_NONE = '';
 const JUDGE_NONE = '';
 const OUTPUT_NONE = '';
+// Parameter names are used as identifiers in commands. Only ASCII letters,
+// digits and underscore are allowed; the first character cannot be a digit.
+const PARAM_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const sanitizeParamName = (value) => String(value || '').replace(/[^A-Za-z0-9_]/g, '');
+const paramNameInvalidText = () => i18n.t('flowExtractor.nameInvalid');
 
 function makeExtraction() {
     return {
         id: uid('ex'),
         method: METHOD_NONE,
-        separator: 'space',
+        separator: 'tab',
         row: '1',
         col: '1',
         pattern: '',
@@ -70,18 +80,28 @@ function itemIsFile(item) {
     if (!item) return false;
     const shape = String(item.shape || '').toLowerCase();
     const type = String(item.type || '').toLowerCase();
-    return shape === 'path' || type === 'file' || type === 'path' || type === 'folder' || type === 'dir';
+    return shape === 'path' || shape === 'dir' || type === 'file' || type === 'path' || type === 'folder' || type === 'dir';
 }
 
-function ParamPicker({ params, value, onChange, onCreate, onDelete }) {
+function ParamPicker({ params, value, onChange, onCreate, onDelete, onUpdate }) {
     const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     const [name, setName] = useState('');
+    const [shape, setShape] = useState('scalar');
     const [error, setError] = useState('');
     const [menuPos, setMenuPos] = useState({ left: 8, top: 8 });
     const btnRef = useRef(null);
     const menuRef = useRef(null);
     const selected = params.find((p) => (p.slotId || p.name) === value) || null;
+    const typeBadge = (shape) => {
+        if (shape === 'file') {
+            return <span className="shrink-0 rounded border border-[#7fb894] bg-[#eef8f2] px-1 py-0.5 text-[9px] leading-none text-[#23633d]">{t('flowExtractor.typeFile')}</span>;
+        }
+        if (shape === 'dir') {
+            return <span className="shrink-0 rounded border border-[#e4c98a] bg-[#fdf6e9] px-1 py-0.5 text-[9px] leading-none text-[#8a5a1f]">{t('flowExtractor.typeDir')}</span>;
+        }
+        return <span className="shrink-0 rounded border border-[#c8d8ea] bg-[#eef5ff] px-1 py-0.5 text-[9px] leading-none text-[#2f6fd0]">{t('flowExtractor.typeText')}</span>;
+    };
 
     useEffect(() => {
         if (!open) return undefined;
@@ -111,9 +131,10 @@ function ParamPicker({ params, value, onChange, onCreate, onDelete }) {
         const n = name.trim();
         if (!n) { setError(t('flowExtractor.nameRequired')); return; }
         if (params.some((p) => p.name === n)) { setError(t('flowExtractor.nameExists')); return; }
-        const id = onCreate?.(n, '');
+        const id = onCreate?.(n, '', shape === 'scalar' ? null : { shape });
         if (id) onChange(id);
         setName('');
+        setShape('scalar');
         setError('');
         setOpen(false);
     };
@@ -128,6 +149,7 @@ function ParamPicker({ params, value, onChange, onCreate, onDelete }) {
                 title={selected ? `${selected.name}${selected.value && selected.value !== '<parsed from argument parser>' ? ` = ${selected.value}` : ''}` : t('flowExtractor.selectOutputParam')}
             >
                 <span className="flex-1 truncate">{selected ? selected.name : t('flowRouteSplit.none')}</span>
+                {selected ? typeBadge(selected.shape) : null}
                 <span className="text-[9px] text-[#999]">▾</span>
             </button>
             {open && createPortal(
@@ -140,39 +162,71 @@ function ParamPicker({ params, value, onChange, onCreate, onDelete }) {
                     <div className="max-h-[130px] overflow-y-auto thin-scrollbar flex flex-col gap-0.5">
                         {params.length === 0 ? (
                             <div className="px-1 py-1 text-[10px] text-[#aaa]">{t('flowExtractor.noOutputParams')}</div>
-                        ) : params.map((p) => (
-                            <div key={p.slotId || p.name} className="flex items-center gap-1">
-                                <button
-                                    type="button"
-                                    onClick={() => { onChange(p.slotId || p.name); setOpen(false); }}
-                                    className={`flex-1 min-w-0 text-left px-1.5 py-1 rounded text-[11px] hover:bg-[#eef5fd] ${(p.slotId || p.name) === value ? 'bg-[#eef5ff] text-[#4a90d9]' : 'text-[#333]'}`}
-                                >
-                                    <div className="truncate">{p.name}</div>
-                                    {p.value && p.value !== '<parsed from argument parser>' ? <div className="text-[9px] text-[#999] truncate">{p.value}</div> : null}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        onDelete?.(p);
-                                        if ((p.slotId || p.name) === value) onChange('');
-                                    }}
-                                    className="w-4 h-4 flex items-center justify-center rounded text-[11px] text-[#c0392b] hover:bg-[#f7e6e6]"
-                                    title={t('flowExtractor.deleteOutputParam')}
-                                >×</button>
-                            </div>
-                        ))}
+                        ) : params.map((p) => {
+                            const key = p.slotId || p.name;
+                            const pShape = p.shape || 'scalar';
+                            return (
+                                <div key={key} className="flex flex-col gap-0.5 border-b border-[#f0f0f0] pb-1">
+                                    <div className="flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => { onChange(key); setOpen(false); }}
+                                            className={`flex-1 min-w-0 text-left px-1.5 py-1 rounded text-[11px] hover:bg-[#eef5fd] ${key === value ? 'bg-[#eef5ff] text-[#4a90d9]' : 'text-[#333]'}`}
+                                        >
+                                            <div className="truncate">{p.name}</div>
+                                            {p.value && p.value !== '<parsed from argument parser>' ? <div className="text-[9px] text-[#999] truncate">{p.value}</div> : null}
+                                        </button>
+                                        <select
+                                            value={pShape}
+                                            onChange={(e) => onUpdate?.(key, {
+                                                shape: e.target.value,
+                                                ...(e.target.value === 'scalar' ? { extract: undefined } : {}),
+                                            })}
+                                            className="h-[20px] w-[52px] shrink-0 text-[10px] border border-[#d8d8d8] rounded bg-white"
+                                            title={t('flowExtractor.outputType')}
+                                        >
+                                            <option value="scalar">{t('flowExtractor.typeText')}</option>
+                                            <option value="file">{t('flowExtractor.typeFile')}</option>
+                                            <option value="dir">{t('flowExtractor.typeDir')}</option>
+                                        </select>
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (key === value) onChange?.('');
+                                                onDelete?.(p);
+                                            }}
+                                            className="w-4 h-4 flex items-center justify-center rounded text-[11px] text-[#c0392b] hover:bg-[#f7e6e6]"
+                                            title={t('flowExtractor.deleteOutputParam')}
+                                        >×</button>
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </div>
                     <div className="border-t border-[#eee] mt-1 pt-1">
                         {error && <div className="text-[10px] text-[#c0392b] mb-1">{error}</div>}
                         <div className="flex items-center gap-1">
                             <input
                                 value={name}
-                                onChange={(e) => { setName(e.target.value); setError(''); }}
+                                maxLength={64}
+                                onChange={(e) => {
+                                    setName(e.target.value);
+                                    setError('');
+                                }}
                                 onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
                                 placeholder={t('flowExtractor.paramName')}
                                 className="flex-1 min-w-0 h-[22px] text-[11px] border rounded px-1"
                             />
+                            <select
+                                value={shape}
+                                onChange={(e) => setShape(e.target.value)}
+                                className="h-[22px] w-[52px] shrink-0 text-[10px] border rounded bg-white"
+                            >
+                                <option value="scalar">{t('flowExtractor.typeText')}</option>
+                                <option value="file">{t('flowExtractor.typeFile')}</option>
+                                <option value="dir">{t('flowExtractor.typeDir')}</option>
+                            </select>
                             <button
                                 type="button"
                                 onClick={submit}
@@ -188,7 +242,7 @@ function ParamPicker({ params, value, onChange, onCreate, onDelete }) {
 }
 
 
-export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOutputParam, onDeleteOutputParam }) {
+export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOutputParam, onDeleteOutputParam, onUpdateOutputParam }) {
     const { t } = useTranslation();
     const config = node?.snapshot?.extractor || {};
     const sourceItems = useMemo(() => {
@@ -216,10 +270,28 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
         () => (Array.isArray(node?.snapshot?.outputList) ? node.snapshot.outputList : []),
         [node]
     );
+    const parsedValueLabel = (paramId) => {
+        const param = outputParams.find((item) => (item.slotId || item.name) === paramId);
+        if (param?.shape === 'file') return t('flowExtractor.parsedFile');
+        if (param?.shape === 'dir') return t('flowExtractor.parsedDir');
+        return t('flowExtractor.parsedValue');
+    };
+    const isPathOutput = (paramId) => {
+        const shape = outputParams.find((item) => (item.slotId || item.name) === paramId)?.shape;
+        return shape === 'file' || shape === 'dir';
+    };
 
     const [sourceKey, setSourceKey] = useState(config.sourceKey || SOURCE_NONE);
     const [fileMode, setFileMode] = useState(config.fileMode || FILE_NONE);
     const [branches, setBranches] = useState(() => (Array.isArray(config.branches) ? config.branches : []));
+    const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+    const branchIds = branches.map((branch, index) => branch.id || `branch_${index}`);
+    const handleBranchDragEnd = ({ active, over }) => {
+        if (!over || active.id === over.id) return;
+        const from = branchIds.indexOf(String(active.id));
+        const to = branchIds.indexOf(String(over.id));
+        if (from >= 0 && to >= 0) moveBranchTo(from, to);
+    };
     const hasSource = !!sourceNode;
     const sourceKeysSig = hasSource
         ? ['stdout', 'stderr', 'directory', ...sourceItems.map((x) => x.key)].join('|')
@@ -308,6 +380,31 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
     const removeBranch = (id) => {
         const next = branches.filter((b) => b.id !== id);
         commit({ ...config, sourceKey, fileMode, branches: next });
+    };
+
+    const moveBranchUp = (index) => {
+        if (index <= 0 || index >= branches.length) return;
+        const next = [...branches];
+        [next[index - 1], next[index]] = [next[index], next[index - 1]];
+        commit({ ...config, sourceKey, fileMode, branches: next });
+    };
+
+    const moveBranchTo = (from, to) => {
+        if (from == null || to == null || from === to) return;
+        if (from < 0 || from >= branches.length || to < 0 || to >= branches.length) return;
+        const next = [...branches];
+        const [moved] = next.splice(from, 1);
+        next.splice(to, 0, moved);
+        commit({ ...config, sourceKey, fileMode, branches: next });
+    };
+
+    const updateBranchSource = (branchId, nextSourceKey) => {
+        commit({
+            ...config,
+            sourceKey,
+            fileMode,
+            branches: branches.map((b) => (b.id === branchId ? { ...b, sourceKey: nextSourceKey } : b)),
+        });
     };
 
     const addExtraction = (branchId) => {
@@ -426,53 +523,75 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                     <div className="px-2 py-8 text-center text-[11px] text-[#999] bg-white border border-dashed border-[#d8d8d8] rounded-lg">
                         {t('flowRouteSplit.selectSourceFirst')}
                     </div>
-                ) : branches.map((branch) => (
-                    <div key={branch.id} className="border border-[#d8d8d8] rounded-lg bg-white p-2 shadow-sm">
-                        <div className="flex items-center gap-2">
-                            <span className="px-2 py-1 rounded border border-[#c8d8ea] bg-[#eef5ff] text-[#4a90d9] text-[11px] font-medium inline-flex items-center">
-                                {t('flowRouteSplit.sourceLabel')}
-                                {(String(branch.sourceKey).startsWith('out:') || String(branch.sourceKey).startsWith('in:')) && branch.fileMode ? (
-                                    <>
-                                        <SourceSep />
-                                        {fileModeLabel(branch.fileMode)}
-                                    </>
-                                ) : null}
-                                {(() => {
-                                    const src = sourceItems.find((x) => x.key === branch.sourceKey);
-                                    if (!src) {
-                                        return (
-                                            <>
-                                                <SourceSep />
-                                                {sourceLabel(branch.sourceKey, sourceItems)}
-                                            </>
-                                        );
-                                    }
-                                    return (
-                                        <>
-                                            <SourceSep />
-                                            <span className="text-[#8a8a8a]">#{src.index}</span>
-                                            {src.name ? (
-                                                <>
-                                                    <SourceThinSep />
-                                                    <span className="text-[#8b5cf6]">{src.name}</span>
-                                                </>
-                                            ) : null}
-                                            {src.content ? (
-                                                <>
-                                                    <SourceThinSep />
-                                                    <span>{src.content}</span>
-                                                </>
-                                            ) : null}
-                                        </>
-                                    );
-                                })()}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={() => removeBranch(branch.id)}
-                                className="ml-auto text-[12px] text-[#c0392b] hover:text-[#922b21]"
-                                title={t('flowExtractor.deleteSourceBranch')}
-                            >×</button>
+                ) : (
+                    <DndContext sensors={sensors} modifiers={[restrictToVerticalAxis]} collisionDetection={closestCenter} onDragEnd={handleBranchDragEnd}>
+                        <SortableContext items={branchIds} strategy={verticalListSortingStrategy}>
+                            {branches.map((branch, branchIndex) => (
+                                <SortableBranchCard
+                                    key={branchIds[branchIndex]}
+                                    id={branchIds[branchIndex]}
+                                    className="border border-[#d8d8d8] rounded-lg bg-white p-2 shadow-sm"
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <span className="px-2 py-1 rounded border border-[#c8d8ea] bg-[#eef5ff] text-[#4a90d9] text-[11px] font-medium inline-flex items-center">
+                                            <span className="shrink-0">{t('flowRouteSplit.sourceLabel')}</span>
+                                            <span className="mx-1 h-3 w-px bg-white/90" />
+                                            {(() => {
+                                                const src = sourceItems.find((x) => x.key === branch.sourceKey);
+                                                const isFileSource = String(branch.sourceKey).startsWith('out:') || String(branch.sourceKey).startsWith('in:');
+                                                if (!src) {
+                                                    return (
+                                                        <>
+                                                            {isFileSource && branch.fileMode ? (
+                                                                <>
+                                                                    <span>{fileModeLabel(branch.fileMode)}</span>
+                                                                    <SourceSep />
+                                                                </>
+                                                            ) : null}
+                                                            <span>{sourceLabel(branch.sourceKey, sourceItems)}</span>
+                                                        </>
+                                                    );
+                                                }
+                                                return (
+                                                    <>
+                                                        <span className="text-[#8a8a8a]">#{src.index}</span>
+                                                        {src.name ? (
+                                                            <>
+                                                                <SourceThinSep />
+                                                                <span className="text-[#8b5cf6]">{src.name}</span>
+                                                            </>
+                                                        ) : null}
+                                                        {src.content ? (
+                                                            <>
+                                                                <SourceThinSep />
+                                                                <span>{src.content}</span>
+                                                            </>
+                                                        ) : null}
+                                                        {isFileSource && branch.fileMode ? (
+                                                            <>
+                                                                <SourceSep />
+                                                                <span>{fileModeLabel(branch.fileMode)}</span>
+                                                            </>
+                                                        ) : null}
+                                                    </>
+                                                );
+                                            })()}
+                                        </span>
+                            <div className="ml-auto flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    disabled={branchIndex <= 0}
+                                    onClick={() => moveBranchUp(branchIndex)}
+                                    className="w-5 h-5 flex items-center justify-center rounded text-[11px] text-[#4a90d9] hover:bg-[#eef5ff] disabled:opacity-30 disabled:cursor-not-allowed"
+                                    title={t('flowRouteSplit.moveUp')}
+                                >▲</button>
+                                <button
+                                    type="button"
+                                    onClick={() => removeBranch(branch.id)}
+                                    className="text-[12px] text-[#c0392b] hover:text-[#922b21]"
+                                    title={t('flowExtractor.deleteSourceBranch')}
+                                >×</button>
+                            </div>
                         </div>
 
                         <div className="mt-2 flex flex-col gap-2">
@@ -534,11 +653,10 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                                             />
                                         )}
                                         {ex.method === 'specific_file' && (
-                                            <input
-                                                value={ex.filePattern || ''}
-                                                onChange={(e) => updateExtraction(branch.id, ex.id, { filePattern: e.target.value })}
+                                            <PatternTagEditor
+                                                patterns={Array.isArray(ex.filePatterns) ? ex.filePatterns : (ex.filePattern ? [ex.filePattern] : [])}
+                                                onChange={(patterns) => updateExtraction(branch.id, ex.id, { filePatterns: patterns, filePattern: patterns[0] || '' })}
                                                 placeholder={t('flowRouteSplit.filenameExample')}
-                                                className="ml-10 h-[22px] text-[10px] border rounded px-1 font-mono"
                                             />
                                         )}
                                     </div>
@@ -548,18 +666,29 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                                             <div key={jd.id} className="flex items-start gap-2">
                                                 <div className="w-[195px] flex flex-col gap-1">
                                                     <div className="flex items-center gap-1">
-                                                        <span className="text-[10px] text-[#777] shrink-0">{sourceKey === 'directory' ? t('flowRouteSplit.fileCount') : t('flowRouteSplit.decision')}</span>
+                                                        <span className="text-[10px] text-[#777] shrink-0">{sourceKey === 'directory'
+                                                            ? (ex.method === 'specific_file' ? t('flowRouteSplit.filenameCheck') : t('flowRouteSplit.directoryState'))
+                                                            : t('flowRouteSplit.decision')}</span>
                                                         <select
                                                             value={jd.mode}
                                                             onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { mode: e.target.value })}
                                                             className="h-[22px] text-[11px] border border-[#d8d8d8] rounded px-1 bg-white flex-1 min-w-0"
                                                         >
                                                             {sourceKey === 'directory' ? (
-                                                                <>
-                                                                    <option value="count0">0</option>
-                                                                    <option value="count1">1</option>
-                                                                    <option value="formula">{t('flowRouteSplit.formula')}</option>
-                                                                </>
+                                                                ex.method === 'specific_file' ? (
+                                                                    <>
+                                                                        <option value="all_exist">{t('flowRouteSplit.allExist')}</option>
+                                                                        <option value="not_all_exist">{t('flowRouteSplit.notAllExist')}</option>
+                                                                        <option value="other">{t('flowRouteSplit.other')}</option>
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <option value="empty_dir">{t('flowRouteSplit.emptyDir')}</option>
+                                                                        <option value="not_empty_dir">{t('flowRouteSplit.nonEmptyDir')}</option>
+                                                                        <option value="formula">{t('flowRouteSplit.formula')}</option>
+                                                                        <option value="other">{t('flowRouteSplit.other')}</option>
+                                                                    </>
+                                                                )
                                                             ) : (
                                                                 <>
                                                                     <option value={JUDGE_NONE}>{t('flowRouteSplit.none')}</option>
@@ -569,6 +698,7 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                                                                     <option value="notContains">{t('flowRouteSplit.notContains')}</option>
                                                                     {ex.method === 'regex' && <option value="mismatch">{t('flowRouteSplit.mismatch')}</option>}
                                                                     <option value="formula">{t('flowRouteSplit.formula')}</option>
+                                                                        <option value="other">{t('flowRouteSplit.other')}</option>
                                                                 </>
                                                             )}
                                                         </select>
@@ -605,22 +735,33 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
 
                                                 <div className="flex-1 min-w-0 border-l-2 border-[#d5e3f7] pl-2">
                                                     <div className="flex items-center gap-1 flex-wrap">
-                                                        <span className="text-[10px] text-[#777] shrink-0">{t('flowExtractor.outputParams')}</span>
+                                                        <span className="text-[10px] text-[#777] shrink-0">key</span>
                                                         <ParamPicker
                                                             params={outputParams}
                                                             value={jd.outputParamId}
                                                             onChange={(id) => updateJudgment(branch.id, ex.id, jd.id, { outputParamId: id })}
-                                                            onCreate={(name, value) => onCreateOutputParam?.(name, value)}
+                                                            onCreate={(name, value, meta) => onCreateOutputParam?.(name, value, meta)}
+                                                            onUpdate={(key, patch) => onUpdateOutputParam?.(key, patch)}
                                                             onDelete={(p) => onDeleteOutputParam?.(p.slotId || p.name)}
                                                         />
+                                                        <span className="text-[10px] text-[#777] shrink-0">value</span>
                                                         <select
-                                                            value={jd.content}
+                                                            value={sourceKey === 'directory' && jd.content === 'parsed' && !isPathOutput(jd.outputParamId) ? 'empty' : jd.content}
                                                             onChange={(e) => updateJudgment(branch.id, ex.id, jd.id, { content: e.target.value })}
                                                             className="h-[22px] text-[11px] border rounded px-1 bg-white"
                                                         >
-                                                            <option value="parsed">{t('flowExtractor.parsedValue')}</option>
-                                                            <option value="empty">{t('flowExtractor.emptyValue')}</option>
-                                                            <option value="manual">{t('flowExtractor.manualInput')}</option>
+                                                            {sourceKey === 'directory' && !isPathOutput(jd.outputParamId) ? (
+                                                                <>
+                                                                    <option value="empty">{t('flowExtractor.emptyValue')}</option>
+                                                                    <option value="manual">{t('flowExtractor.manualInput')}</option>
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <option value="parsed">{parsedValueLabel(jd.outputParamId)}</option>
+                                                                    <option value="empty">{t('flowExtractor.emptyValue')}</option>
+                                                                    <option value="manual">{t('flowExtractor.manualInput')}</option>
+                                                                </>
+                                                            )}
                                                         </select>
                                                         {jd.content === 'manual' && (
                                                             <input
@@ -638,8 +779,11 @@ export default function ExtractorPanel({ node, sourceNode, onChange, onCreateOut
                                 </div>
                             ))}
                         </div>
-                    </div>
-                ))}
+                                </SortableBranchCard>
+                            ))}
+                        </SortableContext>
+                    </DndContext>
+                )}
             </div>
         </div>
     );

@@ -14,7 +14,7 @@ export default {
     },
     settings: {
         title: '設定',
-        menu: { database: '資料庫', timezone: '時區', terminal: '終端機', layout: '版面', update: '更新', language: '語言' },
+        menu: { database: '資料庫', timezone: '時區', terminal: '終端機', layout: '版面', update: '更新', language: '語言', about: '關於' },
         language: { title: '語言', description: '修改後立即生效，僅儲存在本機。', label: '顯示語言' },
     },
     serverConfig: {

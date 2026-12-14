@@ -14,6 +14,13 @@ function formatBytes(bytes) {
 
 function DatabaseSetting() {
     const { t, i18n } = useTranslation();
+    const isChineseLocale = String(i18n.language || '').toLowerCase().startsWith('zh');
+    const tableLabel = (table) => (
+        isChineseLocale ? (table.label || table.name) : (table.labelEn || table.name)
+    );
+    const tableDesc = (table) => (
+        isChineseLocale ? (table.desc || '') : (table.descEn || '')
+    );
     const formatRows = (n) => (n == null ? '—' : n.toLocaleString(i18n.language));
     // ---------- 路径 ----------
     const [dbPath, setDbPath] = useState('');
@@ -340,12 +347,12 @@ function DatabaseSetting() {
                                                 <span
                                                     className="text-gray-200 truncate block"
                                                     title={
-                                                        tbl.desc
-                                                            ? `${tbl.label}\n${tbl.name}\n${tbl.desc}`
-                                                            : `${tbl.label}\n${tbl.name}`
+                                                        tableDesc(tbl)
+                                                            ? `${tableLabel(tbl)}\n${tbl.name}\n${tableDesc(tbl)}`
+                                                            : `${tableLabel(tbl)}\n${tbl.name}`
                                                     }
                                                 >
-                                                    {tbl.label}
+                                                    {tableLabel(tbl)}
                                                 </span>
                                             </td>
 
@@ -374,7 +381,7 @@ function DatabaseSetting() {
                                             <td className="px-3 py-2 align-middle text-center">
                                                 {tbl.clearable ? (
                                                     <button
-                                                        onClick={() => setPendingClear({ table: tbl.name, label: tbl.label })}
+                                                        onClick={() => setPendingClear({ table: tbl.name, label: tableLabel(tbl) })}
                                                         disabled={isBusy || t.rows === 0}
                                                         className={`px-2 py-0.5 text-[11px] rounded transition-colors ${
                                                             isBusy

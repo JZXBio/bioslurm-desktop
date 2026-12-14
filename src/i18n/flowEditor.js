@@ -1,7 +1,16 @@
 export default {
     'zh-CN': {
+        check: '检查', checkTitle: '流程检查', checkNoIssues: '未发现未配置或连接错误', checkIssues: '发现 {{count}} 个问题', checkClose: '关闭',
+        checkFlowEmpty: '流程中没有节点', checkEmptyCommand: '「{{name}}」命令为空', checkInputUnconnected: '「{{name}}」输入「{{input}}」未连接',
+        checkInputNoOutput: '输入节点「{{name}}」没有输出连线', checkOutputUnconnected: '输出节点「{{name}}」没有输入连线',
+        checkDanglingEdge: '存在指向不存在节点的连线', checkExtractorUnconfigured: '参数提取器「{{name}}」未配置提取规则',
+        checkBranchUnconfigured: '分支节点「{{name}}」未配置条件',
+        checkSplitEdgeInvalid: '分支「{{name}}」的输出连线未匹配有效分支规则',
+        checkMergeEdgeInvalid: '分支汇合「{{name}}」的入线分支规则无效',
+        checkMergeIncomplete: '分支汇合「{{name}}」存在未映射的输入',
+
         routeSplit: '路线分歧', routeMerge: '分歧汇合', branchSplit: '分支产生', branchMerge: '分支合并',
-        extractor: '参数解析器', input: '输入', blankFlow: '空白流程', blankCommand: '空白命令', untitled: '未命名',
+        extractor: '参数提取器', input: '输入', output: '输出', blankFlow: '空白流程', blankCommand: '空白命令', untitled: '未命名',
         copiedName: '(复制)', extractedOk: '✅ 已提取为单独记录', extractFailed: '提取失败: {{error}}', extractError: '提取异常: {{error}}',
         saveFailed: '保存失败: {{error}}', saved: '✅ 已保存', rootDeleted: '根流程已被删除，无法保存',
         parentDeleted: '父流程已被删除，无法保存', nodeRemoved: '该节点已被从父流程中移除，无法保存', saveError: '保存异常: {{error}}',
@@ -18,7 +27,7 @@ export default {
     },
     'en-US': {
         routeSplit: 'Route split', routeMerge: 'Route merge', branchSplit: 'Branch split', branchMerge: 'Branch merge',
-        extractor: 'Parameter parser', input: 'Input', blankFlow: 'Blank flow', blankCommand: 'Blank command', untitled: 'Untitled',
+        extractor: 'Parameter extractor', input: 'Input', output: 'Output', blankFlow: 'Blank flow', blankCommand: 'Blank command', untitled: 'Untitled',
         copiedName: ' (copy)', extractedOk: '✅ Extracted as a separate record', extractFailed: 'Extraction failed: {{error}}', extractError: 'Extraction error: {{error}}',
         saveFailed: 'Save failed: {{error}}', saved: '✅ Saved', rootDeleted: 'The root flow was deleted and cannot be saved',
         parentDeleted: 'The parent flow was deleted and cannot be saved', nodeRemoved: 'This node was removed from the parent flow and cannot be saved', saveError: 'Save error: {{error}}',
@@ -35,7 +44,7 @@ export default {
     },
     'zh-TW': {
         routeSplit: '路線分歧', routeMerge: '分歧匯合', branchSplit: '分支產生', branchMerge: '分支合併',
-        extractor: '參數解析器', input: '輸入', blankFlow: '空白流程', blankCommand: '空白指令', untitled: '未命名',
+        extractor: '參數提取器', input: '輸入', output: '輸出', blankFlow: '空白流程', blankCommand: '空白指令', untitled: '未命名',
         copiedName: '(複製)', extractedOk: '✅ 已提取為單獨記錄', extractFailed: '提取失敗: {{error}}', extractError: '提取異常: {{error}}',
         saveFailed: '儲存失敗: {{error}}', saved: '✅ 已儲存', rootDeleted: '根流程已被刪除，無法儲存',
         parentDeleted: '父流程已被刪除，無法儲存', nodeRemoved: '該節點已被從父流程中移除，無法儲存', saveError: '儲存異常: {{error}}',
@@ -52,7 +61,7 @@ export default {
     },
     'ja-JP': {
         routeSplit: 'ルート分岐', routeMerge: '分岐合流', branchSplit: 'ブランチ生成', branchMerge: 'ブランチ結合',
-        extractor: 'パラメーターパーサー', input: '入力', blankFlow: '空のフロー', blankCommand: '空のコマンド', untitled: '無題',
+        extractor: 'パラメーター抽出器', input: '入力', output: '出力', blankFlow: '空のフロー', blankCommand: '空のコマンド', untitled: '無題',
         copiedName: '（コピー）', extractedOk: '✅ 独立したレコードとして抽出しました', extractFailed: '抽出に失敗しました: {{error}}', extractError: '抽出エラー: {{error}}',
         saveFailed: '保存に失敗しました: {{error}}', saved: '✅ 保存しました', rootDeleted: 'ルートフローが削除されたため保存できません',
         parentDeleted: '親フローが削除されたため保存できません', nodeRemoved: 'このノードは親フローから削除されたため保存できません', saveError: '保存エラー: {{error}}',
@@ -69,7 +78,7 @@ export default {
     },
     'ko-KR': {
         routeSplit: '경로 분기', routeMerge: '분기 병합', branchSplit: '브랜치 생성', branchMerge: '브랜치 병합',
-        extractor: '파라미터 파서', input: '입력', blankFlow: '빈 워크플로', blankCommand: '빈 명령', untitled: '제목 없음',
+        extractor: '파라미터 추출기', input: '입력', output: '출력', blankFlow: '빈 워크플로', blankCommand: '빈 명령', untitled: '제목 없음',
         copiedName: '(복사)', extractedOk: '✅ 별도 레코드로 추출됨', extractFailed: '추출 실패: {{error}}', extractError: '추출 오류: {{error}}',
         saveFailed: '저장 실패: {{error}}', saved: '✅ 저장됨', rootDeleted: '루트 워크플로가 삭제되어 저장할 수 없습니다',
         parentDeleted: '상위 워크플로가 삭제되어 저장할 수 없습니다', nodeRemoved: '이 노드가 상위 워크플로에서 제거되어 저장할 수 없습니다', saveError: '저장 오류: {{error}}',
@@ -86,7 +95,7 @@ export default {
     },
     'de-DE': {
         routeSplit: 'Routenaufteilung', routeMerge: 'Routenzusammenführung', branchSplit: 'Zweig erzeugen', branchMerge: 'Zweig zusammenführen',
-        extractor: 'Parameterparser', input: 'Eingabe', blankFlow: 'Leerer Ablauf', blankCommand: 'Leerer Befehl', untitled: 'Unbenannt',
+        extractor: 'Parameterextraktor', input: 'Eingabe', output: 'Ausgabe', blankFlow: 'Leerer Ablauf', blankCommand: 'Leerer Befehl', untitled: 'Unbenannt',
         copiedName: ' (Kopie)', extractedOk: '✅ Als separater Eintrag extrahiert', extractFailed: 'Extraktion fehlgeschlagen: {{error}}', extractError: 'Extraktionsfehler: {{error}}',
         saveFailed: 'Speichern fehlgeschlagen: {{error}}', saved: '✅ Gespeichert', rootDeleted: 'Der Stammablauf wurde gelöscht und kann nicht gespeichert werden',
         parentDeleted: 'Der übergeordnete Ablauf wurde gelöscht und kann nicht gespeichert werden', nodeRemoved: 'Dieser Knoten wurde aus dem übergeordneten Ablauf entfernt und kann nicht gespeichert werden', saveError: 'Speicherfehler: {{error}}',
@@ -103,7 +112,7 @@ export default {
     },
     'fr-FR': {
         routeSplit: 'Divergence de route', routeMerge: 'Fusion de divergences', branchSplit: 'Création de branche', branchMerge: 'Fusion de branches',
-        extractor: 'Analyseur de paramètres', input: 'Entrée', blankFlow: 'Flux vide', blankCommand: 'Commande vide', untitled: 'Sans titre',
+        extractor: 'Analyseur de paramètres', input: 'Entrée', output: 'Sortie', blankFlow: 'Flux vide', blankCommand: 'Commande vide', untitled: 'Sans titre',
         copiedName: ' (copie)', extractedOk: '✅ Extrait comme enregistrement séparé', extractFailed: 'Échec de l’extraction : {{error}}', extractError: 'Erreur d’extraction : {{error}}',
         saveFailed: 'Échec de l’enregistrement : {{error}}', saved: '✅ Enregistré', rootDeleted: 'Le flux racine a été supprimé et ne peut pas être enregistré',
         parentDeleted: 'Le flux parent a été supprimé et ne peut pas être enregistré', nodeRemoved: 'Ce nœud a été retiré du flux parent et ne peut pas être enregistré', saveError: 'Erreur d’enregistrement : {{error}}',
@@ -120,7 +129,7 @@ export default {
     },
     'es-ES': {
         routeSplit: 'División de ruta', routeMerge: 'Unión de divisiones', branchSplit: 'Creación de rama', branchMerge: 'Fusión de ramas',
-        extractor: 'Analizador de parámetros', input: 'Entrada', blankFlow: 'Flujo vacío', blankCommand: 'Comando vacío', untitled: 'Sin título',
+        extractor: 'Analizador de parámetros', input: 'Entrada', output: 'Saída', output: 'Salida', blankFlow: 'Flujo vacío', blankCommand: 'Comando vacío', untitled: 'Sin título',
         copiedName: ' (copia)', extractedOk: '✅ Extraído como registro separado', extractFailed: 'Error al extraer: {{error}}', extractError: 'Excepción al extraer: {{error}}',
         saveFailed: 'Error al guardar: {{error}}', saved: '✅ Guardado', rootDeleted: 'El flujo raíz se eliminó y no se puede guardar',
         parentDeleted: 'El flujo padre se eliminó y no se puede guardar', nodeRemoved: 'Este nodo se eliminó del flujo padre y no se puede guardar', saveError: 'Excepción al guardar: {{error}}',
@@ -137,7 +146,7 @@ export default {
     },
     'ru-RU': {
         routeSplit: 'Разделение маршрута', routeMerge: 'Слияние маршрутов', branchSplit: 'Создание ветви', branchMerge: 'Слияние ветвей',
-        extractor: 'Парсер параметров', input: 'Вход', blankFlow: 'Пустой процесс', blankCommand: 'Пустая команда', untitled: 'Без имени',
+        extractor: 'Парсер параметров', input: 'Вход', output: 'Выход', blankFlow: 'Пустой процесс', blankCommand: 'Пустая команда', untitled: 'Без имени',
         copiedName: ' (копия)', extractedOk: '✅ Извлечено как отдельная запись', extractFailed: 'Не удалось извлечь: {{error}}', extractError: 'Ошибка извлечения: {{error}}',
         saveFailed: 'Не удалось сохранить: {{error}}', saved: '✅ Сохранено', rootDeleted: 'Корневой процесс удалён, сохранение невозможно',
         parentDeleted: 'Родительский процесс удалён, сохранение невозможно', nodeRemoved: 'Этот узел удалён из родительского процесса, сохранение невозможно', saveError: 'Ошибка сохранения: {{error}}',

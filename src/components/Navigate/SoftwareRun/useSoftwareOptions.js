@@ -14,6 +14,7 @@ export default function useSoftwareOptions({
     flowSearch,
     selectedFlowRecord,
     draftFlowId,
+    draftFlowName = '',
     flowSnapshot,
     flowPickerOpen = false,
 }) {
@@ -68,7 +69,19 @@ export default function useSoftwareOptions({
         return map;
     }, [softwareInterfaces]);
 
-    const activeFlow = selectedFlowRecord || flowOptions.find((record) => record.id === draftFlowId) || null;
+    const liveActiveFlow = selectedFlowRecord || flowOptions.find((record) => record.id === draftFlowId) || null;
+    const snapshotIsFlow = !!flowSnapshot && (flowSnapshot.kind === 'flow' || Array.isArray(flowSnapshot.nodes));
+    const snapshotActiveFlow = useMemo(() => (snapshotIsFlow
+        ? {
+            id: draftFlowId || liveActiveFlow?.id || '',
+            name: flowSnapshot.name || draftFlowName || liveActiveFlow?.name || '',
+            command_type: 'flow',
+            content_json: flowSnapshot,
+        }
+        : null), [snapshotIsFlow, draftFlowId, draftFlowName, flowSnapshot, liveActiveFlow?.id, liveActiveFlow?.name]);
+    // A saved job owns a snapshot. The live command record may have been edited,
+    // changed to a unit, or deleted; it must not change the job's flow identity.
+    const activeFlow = snapshotActiveFlow || liveActiveFlow || null;
     const flowContent = useMemo(
         () => flowSnapshot || activeFlow?.content_json || {},
         [flowSnapshot, activeFlow]
@@ -84,7 +97,8 @@ export default function useSoftwareOptions({
         return entries.map((entry, index) => {
             const options = [...(interfacesByName.get(entry.name) || [])].sort(compareSoftwareOptions);
             return {
-                key: `${index}:${entry.name}`,
+                key: entry.nodeId || `${index}:${entry.name}`,
+                nodeId: entry.nodeId || '',
                 name: entry.name,
                 hierarchy: entry.hierarchy,
                 parentHierarchy: entry.parentHierarchy,

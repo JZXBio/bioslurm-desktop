@@ -29,63 +29,87 @@ const TABLE_LABELS = {
     // ---- 命令历史 ----
     command_history: {
         label: '文件操作记录',
+        labelEn: 'File operations',
         desc: '文件管理器的复制 / 移动 / 删除 / 重命名等操作历史',
+        descEn: 'Copy / move / delete / rename operations from the file manager',
     },
     command_history2: {
         label: '终端命令记录',
+        labelEn: 'Terminal commands',
         desc: '终端里执行过的命令历史',
+        descEn: 'Commands executed in the terminal',
     },
 
     // ---- 传输 ----
     transfer_task: {
         label: '传输任务',
+        labelEn: 'Transfer tasks',
         desc: '文件传输任务的总体记录',
+        descEn: 'Overall file transfer task records',
     },
     transfer_file: {
         label: '传输文件明细',
+        labelEn: 'Transfer files',
         desc: '每个传输任务里单个文件的进度与状态',
+        descEn: 'Per-file progress and status for each transfer task',
     },
 
     // ---- 会话 ----
     server_user_session: {
         label: '连接会话记录',
+        labelEn: 'Connection sessions',
         desc: '每次连接服务器的时间、时长、状态',
+        descEn: 'Connection time, duration, and status for each server session',
     },
 
     // ---- 收藏夹（保护）----
     server_user_favorite: {
         label: '收藏夹',
+        labelEn: 'Favorites',
         desc: '文件管理器左侧收藏的目录',
+        descEn: 'Directories bookmarked in the file manager',
     },
 
     // ---- 远程代码历史 ----
     code_file_content: {
         label: '远程代码内容池',
+        labelEn: 'Remote code content',
         desc: '远程代码历史版本的去重内容（同一内容只存一份）',
+        descEn: 'Deduplicated content for remote code history versions',
     },
     code_file_event: {
         label: '远程代码历史',
+        labelEn: 'Remote code history',
         desc: '远程代码编辑器的保存 / 恢复历史',
+        descEn: 'Save / restore history for the remote code editor',
     },
 
     // ---- 本地代码历史 ----
     code_localfile_content: {
         label: '本地代码内容池',
+        labelEn: 'Local code content',
         desc: '本地代码历史版本的去重内容',
+        descEn: 'Deduplicated content for local code history versions',
     },
     code_localfile_event: {
         label: '本地代码历史',
+        labelEn: 'Local code history',
         desc: '本地代码编辑器的保存 / 恢复历史',
+        descEn: 'Save / restore history for the local code editor',
     },
 
     // ---- 关键表（保护，不给清空，但显示出来）----
     server_connect: {
         label: '服务器配置',
+        labelEn: 'Server configurations',
         desc: '保存的服务器连接信息（IP、用户名、密钥等）',
+        descEn: 'Saved server connection settings (IP, username, key, etc.)',
     },
     server_user: {
         label: '远端用户身份',
+        labelEn: 'Remote user identities',
         desc: '每台服务器上识别出的用户身份',
+        descEn: 'User identities detected on each server',
     },
 };
 
@@ -200,7 +224,9 @@ export function registerDbManagerIpc() {
                 list.push({
                     name: t,
                     label: meta.label || t,
+                    labelEn: meta.labelEn || t,
                     desc: meta.desc || '',
+                    descEn: meta.descEn || '',
                     rows,
                     bytes,
                     clearable: CLEARABLE_TABLES.has(t),

@@ -105,6 +105,36 @@ export async function deleteRunSession(id) {
     await execute('DELETE FROM run_session WHERE id = ?', [id]);
 }
 
+const KEEP_RUNS_PER_SOURCE = 5;
+const PROTECTED_RUN_STATUSES = new Set([
+    'preparing', 'running', 'pausing', 'paused', 'resuming', 'canceling', 'unknown',
+]);
+
+export async function pruneRunSessionsPerSource(keep = KEEP_RUNS_PER_SOURCE) {
+    const keepCount = Math.max(1, Number(keep) || KEEP_RUNS_PER_SOURCE);
+    const rows = await queryAll(
+        `SELECT id, source_run_id, status
+         FROM run_session
+         WHERE source_run_id IS NOT NULL AND source_run_id <> ''
+         ORDER BY source_run_id ASC, created_at DESC, id DESC`
+    );
+    const groups = new Map();
+    for (const row of rows) {
+        const key = String(row.source_run_id);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+    }
+    const removed = [];
+    for (const group of groups.values()) {
+        for (const row of group.slice(keepCount)) {
+            if (PROTECTED_RUN_STATUSES.has(String(row.status || ''))) continue;
+            await deleteRunSession(row.id);
+            removed.push(row.id);
+        }
+    }
+    return { removed };
+}
+
 export async function resetRunForClean(id, message = '已清理远端运行目录，点击开始执行重新运行') {
     await execute('DELETE FROM run_job_attempt WHERE run_id = ?', [id]);
     await execute('DELETE FROM run_slurm_job WHERE run_id = ?', [id]);

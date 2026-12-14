@@ -16,6 +16,7 @@ export {
     listRunSessions,
     getActiveRunSessions,
     deleteRunSession,
+    pruneRunSessionsPerSource,
     resetRunForClean,
 } from './RunSessionRepository.js';
 

@@ -5,6 +5,7 @@ import {
 import { createPortal, flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import PdfJsViewer from './PdfJsViewer';
+import MarkdownViewer from './MarkdownViewer';
 import VirtualTextViewer from './VirtualTextViewer';
 import ImageViewer from './ImageViewer';
 import TextWithLineNumbers from './TextWithLineNumbers';
@@ -15,7 +16,6 @@ import { getCache, setCache, clearCache, getViewerKind, formatSize, formatSpeed 
 // 🔥 新增：按行跳转
 import LineJumpViewer from './LineJumpViewer';
 
-const DRAG_THRESHOLD = 5;
 
 function FileViewerContent({
     file,
@@ -53,6 +53,7 @@ function FileViewerContent({
     const [useVirtualMode, setUseVirtualMode] = useState(false);
     // 🔥 新增：按行跳转模式
     const [useLineJump, setUseLineJump] = useState(false);
+    const [markdownMode, setMarkdownMode] = useState(true);
 
     const [loaded, setLoaded] = useState(0);
     const [total, setTotal] = useState(0);
@@ -68,8 +69,6 @@ function FileViewerContent({
     });
 
     const contentRef = useRef(null);
-    const isDraggingWindowRef = useRef(false);
-    const mouseDownPosRef = useRef({ x: 0, y: 0 });
     const currentRequestIdRef = useRef(null);
     const tooLargeRef = useRef(null);
     const lastReqKeyRef = useRef('');
@@ -84,6 +83,11 @@ function FileViewerContent({
     }, [file]);
 
     const fullPath = file?.path || '';
+    const isMarkdown = kind === 'text' && /\.(md|markdown)$/i.test(String(file?.name || ''));
+
+    useEffect(() => {
+        if (isMarkdown) setMarkdownMode(true);
+    }, [fullPath, isMarkdown]);
 
     // ============================================================
     // 🔥 showCopyToast
@@ -124,7 +128,14 @@ function FileViewerContent({
 
         const textContainer = startEl;
         const trs = Array.from(textContainer.querySelectorAll('tr'));
-        if (trs.length === 0) return '';
+        if (trs.length === 0) {
+            // Markdown preview is a normal text container without line-number rows.
+            try {
+                return String(range.toString()).trim();
+            } catch {
+                return '';
+            }
+        }
 
         const parts = [];
         for (const tr of trs) {
@@ -582,32 +593,19 @@ function FileViewerContent({
     const handleTitleMouseDown = useCallback((e) => {
         if (e.target.closest('button') || e.target.closest('input') || e.target.closest('select') || e.target.closest('textarea') || e.target.closest('.no-drag')) return;
         handleActivateWindow();
-        mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
-        isDraggingWindowRef.current = false;
-
-        const handleGlobalMouseMove = (moveEvent) => {
-            const dx = moveEvent.clientX - mouseDownPosRef.current.x;
-            const dy = moveEvent.clientY - mouseDownPosRef.current.y;
-            if (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD) {
-                if (!isDraggingWindowRef.current && onWindowDragStart) {
-                    isDraggingWindowRef.current = true;
-                    onWindowDragStart(e);
-                }
-            }
-        };
-        const handleGlobalMouseUp = () => {
-            isDraggingWindowRef.current = false;
-            document.removeEventListener('mousemove', handleGlobalMouseMove);
-            document.removeEventListener('mouseup', handleGlobalMouseUp);
-        };
-        document.addEventListener('mousemove', handleGlobalMouseMove);
-        document.addEventListener('mouseup', handleGlobalMouseUp);
+        // Start the window drag immediately with the mousedown coordinates.
+        // A movement threshold here makes the window feel stuck for the first
+        // few pixels before it starts following the pointer.
+        onWindowDragStart?.(e);
     }, [onWindowDragStart, handleActivateWindow]);
 
     const handleTitleDoubleClick = useCallback((e) => {
         if (e.target.closest('button') || e.target.closest('input') || e.target.closest('.no-drag')) return;
-        if (onWindowDoubleClick) onWindowDoubleClick(e);
-        else if (onWindowMaximize) onWindowMaximize();
+        // The file viewer title bar lives inside the window content, so the
+        // desktop window's own double-click handler would ignore it. Maximize
+        // through the explicit handler passed down by DesktopWindow.
+        if (onWindowMaximize) onWindowMaximize(e);
+        else if (onWindowDoubleClick) onWindowDoubleClick(e);
     }, [onWindowDoubleClick, onWindowMaximize]);
 
     // ============================================================
@@ -686,6 +684,15 @@ function FileViewerContent({
                     {canEdit && (
                         <button onClick={handleOpenInAceEditor} className="w-6 h-6 flex items-center justify-center rounded text-[#5FC4FA] hover:bg-[#5FC4FA]/15 hover:text-[#2b9fe0] transition-colors" title={t('fileViewer.openAce')}>
                             <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
+                        </button>
+                    )}
+                    {isMarkdown && (
+                        <button
+                            onClick={() => setMarkdownMode((value) => !value)}
+                            className={`h-6 px-2 rounded text-[11px] border transition-colors ${markdownMode ? 'border-[#b8d4ee] bg-[#e8f3ff] text-[#2f6fd0]' : 'border-transparent text-[#666666] hover:bg-[#e5e5e5]'}`}
+                            title={markdownMode ? t('fileViewer.markdownSource') : t('fileViewer.markdownPreview')}
+                        >
+                            {markdownMode ? t('fileViewer.markdownSource') : t('fileViewer.markdownPreview')}
                         </button>
                     )}
                     {canRefresh && (
@@ -815,13 +822,17 @@ function FileViewerContent({
                             </div>
                         )}
                         <div className="flex-1 min-h-0 relative">
-                            <TextWithLineNumbers text={text} startLineNo={startLineNo} autoScrollToBottom={viewMode === 'tail'} />
+                            {isMarkdown && markdownMode ? (
+                                <MarkdownViewer text={text} />
+                            ) : (
+                                <TextWithLineNumbers text={text} startLineNo={startLineNo} autoScrollToBottom={viewMode === 'tail'} />
+                            )}
                             <SelectionStatsToast
                                 lines={headTailStats.lines}
                                 chars={headTailStats.chars}
                                 startLine={headTailStats.startLine}
                                 endLine={headTailStats.endLine}
-                                disabled={false}
+                                disabled={isMarkdown && markdownMode}
                             />
                         </div>
                     </div>

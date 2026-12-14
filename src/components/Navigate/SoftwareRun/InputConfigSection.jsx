@@ -65,7 +65,7 @@ export default function InputConfigSection({
                                         {inputFields.map((field, index) => {
                                             const tone = field.shape === 'scalar'
                                                 ? 'bg-[#f4f8ff] border-[#e0e0e0]'
-                                                : 'bg-[#fffaf3] border-[#e0e0e0]';
+                                                : (field.shape === 'dir' ? 'bg-[#fffaf3] border-[#e0e0e0]' : 'bg-[#eef8f2] border-[#e0e0e0]');
                                             const value = inputValues[field.key] || '';
                                             const meta = inputMetaOf(field.key);
                                             const columnNames = matrixColumnNames(meta);
@@ -90,8 +90,8 @@ export default function InputConfigSection({
                                                     <div className={`w-[220px] shrink-0 flex flex-col gap-1 p-2 border rounded text-xs ${tone}`}>
                                                         <div className="text-[9px] text-gray-400 truncate" title={field.name}>#{index + 1} {field.name}</div>
                                                         <div className="flex items-center gap-1">
-                                                            <span className={`shrink-0 px-1 h-[22px] flex items-center text-[10px] border rounded ${field.shape === 'path' ? 'bg-[#fdf0e0] text-[#c67a2a] border-[#e8b87a]' : 'bg-[#e5f0fa] text-[#4a90d9] border-[#4a90d9]'}`}>
-                                                                {field.shape === 'path' ? t('softwareRunInputs.file') : t('softwareRunInputs.text')}
+                                                            <span className={`shrink-0 px-1 h-[22px] flex items-center text-[10px] border rounded ${field.shape === 'path' ? 'bg-[#dff1e6] text-[#23633d] border-[#7fb894]' : (field.shape === 'dir' ? 'bg-[#fdf0e0] text-[#c67a2a] border-[#e8b87a]' : 'bg-[#e5f0fa] text-[#4a90d9] border-[#4a90d9]')}`}>
+                                                                {field.shape === 'path' ? t('softwareRunInputs.file') : (field.shape === 'dir' ? t('softwareRunPicker.directory') : t('softwareRunInputs.text'))}
                                                             </span>
                                                             <div
                                                                 className="flex-1 min-w-0 h-[22px] px-1.5 rounded border border-[#e0e0e0] bg-white/70 text-[10px] flex items-center truncate"

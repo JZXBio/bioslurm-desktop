@@ -476,6 +476,7 @@ function ListView({
     <div className="relative flex flex-col h-full bg-[#fafafa]">
       <div
         ref={containerRef}
+        data-file-scroll-root="true"
         className="flex-1 overflow-x-auto overflow-y-hidden p-2 bg-[#fafafa] relative select-none"
         style={{ cursor: 'default' }}
         onClick={handleContainerClick}

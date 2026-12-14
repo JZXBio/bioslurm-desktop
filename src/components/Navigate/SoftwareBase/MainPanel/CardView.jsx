@@ -59,7 +59,7 @@ function CardPathTitle({ hierarchy, fullTitle, isActive }) {
     );
 }
 
-const CardItem = memo(function CardItem({ row, isActive, isNew, isQuick, isSelected, isLastSelected, onSelect, onOpen, onContextMenu, onToggleQuick }) {
+const CardItem = memo(function CardItem({ row, isActive, isNew, isRecent, isQuick, isSelected, isLastSelected, onSelect, onOpen, onContextMenu, onToggleQuick }) {
     const typeBadge = getTypeBadge(row);
     const fullTitle = (row.hierarchy || [row.name]).join(' / ');
 
@@ -103,6 +103,11 @@ const CardItem = memo(function CardItem({ row, isActive, isNew, isQuick, isSelec
                     {row.isInside ? '' : formatContentSize(row.contentSize)}
                 </span>
                 <div className="flex items-center gap-1 flex-shrink-0">
+                    {isRecent && (
+                        <span className="px-1 py-[1px] rounded-sm border text-[9px] font-medium bg-[#fff7e6] text-[#b7791f] border-[#f5d9a8]">
+                            Recent
+                        </span>
+                    )}
                     {isNew && (
                         <span className="px-1 py-[1px] rounded-sm border text-[9px] font-medium bg-[#eff6ff] text-[#3b82f6] border-[#bfdbfe]">
                             {i18n.t('softwareBaseUi.newBadge')}
@@ -127,6 +132,13 @@ const CONTENT_PAD_Y = 24;
 export default function CardView({ rows, activeId, lastSavedId, selectedIds = [], lastSelectedId = null, onSelect, onOpen, onContextMenu }) {
     const { t } = useTranslation();
     const grouped = useMemo(() => groupByCategory(rows || []), [rows]);
+    const recentRowKey = useMemo(() => {
+        const roots = (rows || [])
+            .filter((row) => row && !row.isInside && row.updated_at)
+            .slice()
+            .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+        return roots[0]?.rowKey || roots[0]?.id || null;
+    }, [rows]);
 
     const quickItems = useQuickUseStore((s) => s.items);
     const toggleQuick = useQuickUseStore((s) => s.toggle);
@@ -253,6 +265,7 @@ export default function CardView({ rows, activeId, lastSavedId, selectedIds = []
                                     row={row}
                                     isActive={activeId === (row.rowKey || row.id)}
                                     isNew={!row.isInside && row.id === lastSavedId}
+                                    isRecent={!row.isInside && recentRowKey === (row.rowKey || row.id)}
                                     isQuick={quickSet.has(`${row.rootId}::${row.isInside ? row.id : 'root'}`)}
                                     isSelected={selectedIds.includes(row.rowKey || row.id)}
                                     isLastSelected={lastSelectedId === (row.rowKey || row.id)}

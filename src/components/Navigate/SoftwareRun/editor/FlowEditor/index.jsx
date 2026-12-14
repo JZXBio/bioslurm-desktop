@@ -148,6 +148,9 @@ export default function FlowEditor({
     onDraftChange,
     tabDirty = false,
     runMode = false,
+    slurmMode = false,
+    resourceOverrides = {},
+    onResourceOverrideChange,
     onSaveSnapshot,
     onOpenChild,
 }) {
@@ -194,8 +197,12 @@ export default function FlowEditor({
     const [placeholders, setPlaceholders] = useState(() => (Array.isArray(initialData?.placeholders) ? initialData.placeholders : []));
     const [flowInputList, setFlowInputList] = useState(() => (Array.isArray(initialData?.inputList) ? initialData.inputList : []));
     const [flowOutputList, setFlowOutputList] = useState(() => (Array.isArray(initialData?.outputList) ? initialData.outputList : []));
+    const [cleanupOutputs, setCleanupOutputs] = useState(() => (Array.isArray(initialData?.cleanupOutputs) ? initialData.cleanupOutputs : []));
 
     const [saving, setSaving] = useState(false);
+    const [checkOpen, setCheckOpen] = useState(false);
+    const [checkIssues, setCheckIssues] = useState([]);
+    const [canvasIssues, setCanvasIssues] = useState([]);
     const [pendingDelete, setPendingDelete] = useState(null); // { name, isInside } | null
     const [formError, setFormError] = useState('');
 
@@ -372,7 +379,8 @@ export default function FlowEditor({
 
     const addBlankNodeAt = useCallback(async (kind, x, y) => {
         const isFlow = kind === 'flow';
-        const isExtractor = kind === 'extractor';
+        const isFileExtractor = kind === 'file_extractor';
+        const isExtractor = kind === 'extractor' || isFileExtractor;
         const isBranch = ['route_split', 'route_merge', 'branch_split', 'branch_merge'].includes(kind);
         const branchMode = kind.includes('merge') ? 'merger' : 'generator';
         const branchLabel = {
@@ -381,10 +389,22 @@ export default function FlowEditor({
             branch_split: t('flowEditor.branchSplit'),
             branch_merge: t('flowEditor.branchMerge'),
         }[kind];
+        const numberedBranchLabel = (() => {
+            if (!isBranch) return branchLabel;
+            const used = new Set((nodes || [])
+                .filter((node) => String(node?.snapshot?.branchKind || '') === kind)
+                .map((node) => {
+                    const match = String(node?.snapshot?.name || '').match(/(\d+)\s*$/);
+                    return match ? Number(match[1]) : 0;
+                }));
+            let index = 1;
+            while (used.has(index)) index += 1;
+            return `${branchLabel} ${index}`;
+        })();
         const content_json = isBranch
             ? {
                 kind: 'branch',
-                name: branchLabel,
+                name: numberedBranchLabel,
                 branchKind: kind,
                 branchMode,
                 rules: [],
@@ -392,9 +412,12 @@ export default function FlowEditor({
             : isExtractor
             ? {
                 kind: 'extractor',
-                name: t('flowEditor.extractor'),
+                name: isFileExtractor ? t('flowEditor.fileExtractor', { defaultValue: '文件提取器' }) : t('flowEditor.extractor'),
                 inputList: [{ type: 'literal', value: '', name: t('flowEditor.input'), shape: 'scalar', slotId: makeSlotId('in') }],
-                outputList: [],
+                outputList: isFileExtractor
+                    ? Array.from({ length: 4 }).map((_, i) => ({ name: `file_${i + 1}`, value: '', type: 'literal', shape: 'path', slotId: makeSlotId('out') }))
+                    : [],
+                extractor: isFileExtractor ? { mode: 'file', pattern: '*', limit: 2 } : undefined,
             }
             : (isFlow
                 ? { kind: 'flow', nodes: [], edges: [], placeholders: [], inputList: [], outputList: [], script_header: 'set -euo pipefail' }
@@ -402,8 +425,10 @@ export default function FlowEditor({
         await addNode({
             id: null,
             name: isBranch
-                ? branchLabel
-                : (isExtractor ? t('flowEditor.extractor') : (isFlow ? t('flowEditor.blankFlow') : t('flowEditor.blankCommand'))),
+                ? numberedBranchLabel
+                : (isExtractor
+                    ? (isFileExtractor ? t('flowEditor.fileExtractor', { defaultValue: '文件提取器' }) : t('flowEditor.extractor'))
+                    : (isFlow ? t('flowEditor.blankFlow') : t('flowEditor.blankCommand'))),
             category: '',
             content_json,
         }, x, y);
@@ -698,6 +723,128 @@ export default function FlowEditor({
         }
     }, [formData, nodes, edges, edgeMeta, initialData, saveCommand]);
 
+    const runFlowCheck = () => {
+        const issues = [];
+        const isBranchNode = (node) => node?.node_type === 'branch' || node?.snapshot?.kind === 'branch';
+        const branchKindOf = (node) => node?.snapshot?.branchKind || (node?.snapshot?.branchMode === 'merger' ? 'branch_merge' : 'branch_split');
+        const hasExtractorConfig = (snapshot) => {
+            const extractor = snapshot?.extractor;
+            if (!extractor || typeof extractor !== 'object') return false;
+            return (extractor.branches || []).some((branch) => (branch?.extractions || []).some((extraction) => (
+                (extraction?.judgments || []).length > 0
+                || (extraction?.filePatterns || []).length > 0
+                || String(extraction?.filePattern || '').trim()
+            )));
+        };
+        const routeSplitOptionCount = (node) => {
+            let count = 0;
+            for (const branch of node?.snapshot?.extractor?.branches || []) {
+                const extractions = Array.isArray(branch?.extractions) ? branch.extractions : [];
+                for (const extraction of extractions) count += (extraction?.judgments || []).length;
+            }
+            return count;
+        };
+        const scan = (content, parents = []) => {
+            const nodeList = Array.isArray(content?.nodes) ? content.nodes : [];
+            const graphEdges = Array.isArray(content?.edges) ? content.edges : [];
+            const graphMeta = content?.edge_meta && typeof content.edge_meta === 'object' ? content.edge_meta : {};
+            const nodeIds = new Set(nodeList.map((node) => node.id));
+            const displayName = (name) => [...parents, name].filter(Boolean).join(' / ');
+            const edgeMetaFor = (fromId, toId) => {
+                const direct = graphMeta?.[`${fromId}|${toId}`];
+                if (direct) return direct;
+                for (const [key, value] of Object.entries(graphMeta || {})) {
+                    const parts = String(key).split('|');
+                    let from = parts[0] || '';
+                    let to = parts[1] || '';
+                    try { from = decodeURIComponent(from); } catch { /* ignore */ }
+                    try { to = decodeURIComponent(to); } catch { /* ignore */ }
+                    if (from === fromId && to === toId) return value;
+                }
+                return null;
+            };
+            if (nodeList.length === 0 && parents.length === 0) issues.push(t('flowEditor.checkFlowEmpty'));
+            for (const edge of graphEdges) {
+                if (!nodeIds.has(edge.from_node_id) || !nodeIds.has(edge.to_node_id)) {
+                    issues.push(t('flowEditor.checkDanglingEdge'));
+                    break;
+                }
+            }
+            const mergeOptionValues = new Set();
+            for (const node of nodeList) {
+                if (!isBranchNode(node) || branchKindOf(node) !== 'route_split') continue;
+                const count = routeSplitOptionCount(node);
+                for (let ruleNo = 1; ruleNo <= count; ruleNo += 1) mergeOptionValues.add(`${node.id}:${ruleNo}`);
+            }
+            for (const node of nodeList) {
+                const snapshot = node.snapshot || {};
+                const name = displayName(node?.snapshot?.name || node?.source?.name || node?.name || node?.id || '');
+                const incoming = graphEdges.filter((edge) => edge.to_node_id === node.id);
+                const outgoing = graphEdges.filter((edge) => edge.from_node_id === node.id);
+                if (node.node_type === 'command') {
+                    if (!String(snapshot.raw_command || '').trim()) issues.push(t('flowEditor.checkEmptyCommand', { name }));
+                    const incomingSlots = new Set();
+                    for (const edge of incoming) {
+                        const meta = edgeMetaFor(edge.from_node_id, edge.to_node_id);
+                        for (const mapping of meta?.mapping || []) {
+                            if (mapping?.toSlotId) incomingSlots.add(mapping.toSlotId);
+                        }
+                        if (edge.to_slot && Number.isInteger(edge.to_slot.index)) {
+                            const slot = (snapshot.inputList || [])[edge.to_slot.index];
+                            if (slot?.slotId) incomingSlots.add(slot.slotId);
+                        }
+                    }
+                    for (const input of snapshot.inputList || []) {
+                        const text = String(input?.value?.text || '');
+                        if (!text.includes('[')) continue;
+                        if (!incomingSlots.has(input.slotId)) {
+                            issues.push(t('flowEditor.checkInputUnconnected', { name, input: input.name || text }));
+                        }
+                    }
+                }
+                if (node.node_type === 'input' && outgoing.length === 0) issues.push(t('flowEditor.checkInputNoOutput', { name }));
+                if (node.node_type === 'output' && incoming.length === 0) issues.push(t('flowEditor.checkOutputUnconnected', { name }));
+                if (node.node_type === 'extractor' && !hasExtractorConfig(snapshot)) issues.push(t('flowEditor.checkExtractorUnconfigured', { name }));
+                if (node.node_type === 'branch' && snapshot.kind === 'branch' && snapshot.branchKind === 'route_split' && !hasExtractorConfig(snapshot)) {
+                    issues.push(t('flowEditor.checkBranchUnconfigured', { name }));
+                }
+                if (isBranchNode(node) && branchKindOf(node) === 'route_split') {
+                    const count = routeSplitOptionCount(node);
+                    for (const edge of outgoing) {
+                        const meta = edgeMetaFor(edge.from_node_id, edge.to_node_id);
+                        const branchNo = Number(meta?.branchNo) || (edge.from_slot?.index != null ? Number(edge.from_slot.index) + 1 : 0);
+                        if (!branchNo || branchNo > count) issues.push(t('flowEditor.checkSplitEdgeInvalid', { name }));
+                    }
+                }
+                if (isBranchNode(node) && branchKindOf(node) === 'route_merge') {
+                    const hasKeys = (snapshot.inputList || []).length > 0;
+                    for (const edge of incoming) {
+                        const meta = edgeMetaFor(edge.from_node_id, edge.to_node_id);
+                        if (!hasKeys) {
+                            const branchKey = String(meta?.branchKey || '');
+                            if (!branchKey || !mergeOptionValues.has(branchKey)) issues.push(t('flowEditor.checkMergeEdgeInvalid', { name }));
+                        } else {
+                            const mapped = new Set((meta?.mapping || []).map((item) => item?.toSlotId).filter(Boolean));
+                            if ((snapshot.inputList || []).some((slot) => slot?.slotId && !mapped.has(slot.slotId))) {
+                                issues.push(t('flowEditor.checkMergeIncomplete', { name }));
+                            }
+                        }
+                    }
+                }
+                if (node.node_type === 'flow' && node.snapshot && Array.isArray(node.snapshot.nodes)) {
+                    scan(node.snapshot, [...parents, node?.snapshot?.name || node?.name || node?.id || '']);
+                }
+            }
+        };
+        const rootFlowName = String(formData?.name || initialData?.name || '').trim();
+        scan({ nodes, edges, edge_meta: edgeMeta }, rootFlowName ? [rootFlowName] : []);
+        for (const issue of canvasIssues) {
+            const issueName = rootFlowName ? `${rootFlowName} / ${issue.name}` : issue.name;
+            issues.push(t('flowEditor.checkMergeEdgeInvalid', { name: issueName }));
+        }
+        setCheckIssues([...new Set(issues)]);
+        setCheckOpen(true);
+    };
     const handleSave = async () => {
         if (!formData.name.trim()) return;
         setSaving(true);
@@ -721,6 +868,11 @@ export default function FlowEditor({
                 placeholders,
                 inputList: flowInputList,
                 outputList: flowOutputList,
+                cleanupOutputs: (cleanupOutputs || []).filter((item) => {
+                    const node = (nodes || []).find((entry) => entry.id === item.nodeId);
+                    if (!node) return false;
+                    return (node.snapshot?.outputList || []).some((output) => String(output?.slotId || output?.name || '') === String(item.slotId || ''));
+                }),
             };
 
             if (runMode) {
@@ -980,7 +1132,7 @@ export default function FlowEditor({
                                     style={{ width: `${nameInputWidth}px` }}
                                     className={`bg-transparent rounded px-2 py-0.5 text-sm font-semibold text-[#1a1a1a] focus:outline-none transition-colors
                                         ${formData.name.trim() === ''
-                                            ? 'bg-red-50 border border-red-400'
+                                            ? 'bg-red-50 border-2 border-red-500 ring-2 ring-red-200'
                                             : 'border border-transparent hover:border-[#c8c8c8] focus:border-[#4a90d9] focus:bg-white'}`}
                                 />
                             </div>
@@ -1031,11 +1183,22 @@ export default function FlowEditor({
                             registerViewportCenter={viewportCenterRef}
                             flowInputList={flowInputList}
                             flowOutputList={flowOutputList}
+                            cleanupOutputs={cleanupOutputs}
+                            onCleanupChange={(nodeId, slotId, checked) => setCleanupOutputs((prev) => {
+                                const key = String(slotId || '');
+                                const filtered = (prev || []).filter((item) => !(item.nodeId === nodeId && String(item.slotId || '') === key));
+                                return checked ? [...filtered, { nodeId, slotId: key }] : filtered;
+                            })}
+                            onValidationChange={setCanvasIssues}
                             flowPlaceholders={placeholders}
                             onBeforeStructureChange={markLocalStructureChange}
                             onAddBlankAt={addBlankNodeAt}
                             isActive={tabActive !== false}
                             onOpenChild={onOpenChild}
+                            runMode={runMode}
+                            slurmMode={slurmMode}
+                            resourceOverrides={resourceOverrides}
+                            onResourceOverrideChange={onResourceOverrideChange}
                         />
                         <div
                             onMouseDown={startPanelResize('right')}
@@ -1112,6 +1275,7 @@ export default function FlowEditor({
 
                         <div className="flex gap-2">
                             <button onClick={onClose} className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0]">{t('flowEditor.close')}</button>
+                            <button onClick={runFlowCheck} className="px-4 py-1.5 text-sm bg-white border border-[#c8c8c8] rounded hover:bg-[#f0f0f0]">{t('flowEditor.check')}</button>
                             <button
                                 onClick={handleSave}
                                 disabled={saving || !formData.name.trim()}
@@ -1144,6 +1308,31 @@ export default function FlowEditor({
                 </div>
             )}
 
+            {checkOpen && (
+                <div className="absolute inset-0 z-[180] bg-black/30 flex items-center justify-center p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setCheckOpen(false); }}>
+                    <div className="w-[min(520px,92%)] max-h-[75%] bg-white rounded-lg shadow-2xl border border-[#c8c8c8] flex flex-col overflow-hidden" onMouseDown={(event) => event.stopPropagation()}>
+                        <div className="h-9 shrink-0 px-3 flex items-center justify-between bg-[#f4f4f4] border-b border-[#d8d8d8]">
+                            <span className="text-[12px] font-semibold text-[#444]">{t('flowEditor.checkTitle')}</span>
+                            <button type="button" onClick={() => setCheckOpen(false)} className="w-6 h-6 rounded text-[#666] hover:bg-[#e0e0e0]">×</button>
+                        </div>
+                        <div className="flex-1 min-h-0 overflow-y-auto thin-scrollbar p-3">
+                            {checkIssues.length === 0 ? (
+                                <div className="rounded border border-[#c8e6d3] bg-[#f0faf2] px-3 py-4 text-[12px] text-[#2f7d4a]">{t('flowEditor.checkNoIssues')}</div>
+                            ) : (
+                                <div className="flex flex-col gap-1.5">
+                                    <div className="text-[11px] text-[#a66a12]">{t('flowEditor.checkIssues', { count: checkIssues.length })}</div>
+                                    {checkIssues.map((issue, index) => (
+                                        <div key={index} className="rounded border border-[#f1d7ab] bg-[#fff7e8] px-2.5 py-1.5 text-[11px] leading-5 text-[#7a5a17]">{issue}</div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                        <div className="h-10 shrink-0 px-3 flex items-center justify-end border-t border-[#e5e5e5] bg-[#fafafa]">
+                            <button type="button" onClick={() => setCheckOpen(false)} className="h-7 px-3 text-[11px] rounded bg-[#4a90d9] text-white hover:bg-[#3a7bc8]">{t('flowEditor.checkClose')}</button>
+                        </div>
+                    </div>
+                </div>
+            )}
             {pendingDelete && (
                 <ConfirmDialog
                     title={pendingDelete.isInside ? t('flowEditor.removeFromFlow') : t('flowEditor.deleteFlow')}

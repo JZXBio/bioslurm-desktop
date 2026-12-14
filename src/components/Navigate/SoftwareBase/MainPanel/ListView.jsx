@@ -118,6 +118,14 @@ export default function ListView({ rows, activeId, lastSavedId, selectedIds = []
         return sorted;
     }, [rows, sortConfig]);
 
+    const recentRowKey = useMemo(() => {
+        const roots = (rows || [])
+            .filter((row) => row && !row.isInside && row.updated_at)
+            .slice()
+            .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+        return roots[0]?.rowKey || roots[0]?.id || null;
+    }, [rows]);
+
     const virtualizer = useVirtualizer({
         count: sortedRows.length,
         getScrollElement: () => scrollRef.current,
@@ -178,6 +186,7 @@ export default function ListView({ rows, activeId, lastSavedId, selectedIds = []
                         const fullTitle = (row.hierarchy || [row.name]).join(' / ');
                         const isActive = activeId === (row.rowKey || row.id);
                         const isNew = !row.isInside && row.id === lastSavedId;
+                        const isRecent = !row.isInside && recentRowKey === (row.rowKey || row.id);
 
                         return (
                             <div
@@ -210,6 +219,11 @@ export default function ListView({ rows, activeId, lastSavedId, selectedIds = []
                                         <span className={`px-1.5 py-[1px] rounded-sm border text-[10px] font-medium tracking-wide whitespace-nowrap ${typeBadge.className}`}>
                                             {typeBadge.label}
                                         </span>
+                                        {isRecent && (
+                                            <span className="px-1 py-[1px] rounded-sm border text-[10px] font-medium bg-[#fff7e6] text-[#b7791f] border-[#f5d9a8] whitespace-nowrap">
+                                                Recent
+                                            </span>
+                                        )}
                                     </div>
                                     <div className="flex-shrink-0 px-3 min-w-0" style={{ width: colWidths.name }}>
                                         <span className={`truncate text-[13px] font-medium w-full block text-left ${isActive ? 'text-[#4a90d9]' : 'text-[#1a1a1a]'}`} title={fullTitle}>

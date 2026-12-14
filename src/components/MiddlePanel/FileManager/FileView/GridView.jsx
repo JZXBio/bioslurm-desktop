@@ -431,6 +431,7 @@ function GridView({
 
       <div
         ref={containerRef}
+        data-file-scroll-root="true"
         className="gridview-scroll flex-1 overflow-y-auto p-1 bg-[#fafafa] relative select-none"
         style={{ cursor: 'default' }}
         onClick={handleContainerClick}

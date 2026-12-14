@@ -185,3 +185,158 @@ select,
     box-shadow: 0 0 0 1px #4a90d9;
     cursor: pointer;
 }
+
+/* Markdown viewer: keep GitHub typography but fit the file viewer panel. */
+.file-viewer-markdown.markdown-body {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 24px 32px 64px;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #1f2328;
+}
+.file-viewer-markdown.markdown-body pre {
+    border-radius: 6px;
+}
+.file-viewer-markdown.markdown-body code {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", monospace;
+}
+.file-viewer-markdown.markdown-body table {
+    display: block;
+    max-width: 100%;
+    overflow: auto;
+}
+.file-viewer-markdown.markdown-body img {
+    max-width: 100%;
+}
+
+/* Markdown code blocks, mermaid, footnotes */
+.md-code-block {
+    position: relative;
+    margin: 16px 0;
+}
+.md-code-block > pre {
+    margin: 0;
+}
+.md-code-copy {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 2;
+    padding: 2px 8px;
+    font-size: 11px;
+    line-height: 18px;
+    color: #57606a;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #d0d7de;
+    border-radius: 4px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 120ms ease, background 120ms ease;
+}
+.md-code-block:hover .md-code-copy,
+.md-code-copy:focus {
+    opacity: 1;
+}
+.md-code-copy:hover {
+    background: #f3f4f6;
+}
+.md-mermaid-block {
+    margin: 16px 0;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    background: #f6f8fa;
+    overflow: hidden;
+}
+.md-mermaid-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px;
+    border-bottom: 1px solid #d0d7de;
+    background: #eef1f4;
+}
+.md-mermaid-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #57606a;
+    letter-spacing: 0.03em;
+}
+.md-block-button {
+    padding: 2px 9px;
+    font-size: 11px;
+    line-height: 18px;
+    color: #0969da;
+    background: #fff;
+    border: 1px solid #d0d7de;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.md-block-button:hover:not(:disabled) {
+    background: #f3f4f6;
+}
+.md-block-button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+.md-mermaid-source {
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #f6f8fa !important;
+}
+.md-mermaid-output {
+    padding: 12px;
+    overflow: auto;
+    background: #fff;
+    text-align: center;
+}
+.md-mermaid-output svg {
+    max-width: 100%;
+    height: auto;
+}
+.md-mermaid-error {
+    padding: 8px 10px;
+    font-size: 12px;
+    color: #cf222e;
+    background: #ffebe9;
+    border-bottom: 1px solid #ffcecb;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.file-viewer-markdown .footnotes {
+    margin-top: 32px;
+    padding-top: 12px;
+    border-top: 1px solid #d8dee4;
+    font-size: 12px;
+    color: #57606a;
+}
+.file-viewer-markdown .footnotes ol {
+    margin-top: 8px;
+    padding-left: 22px;
+}
+.file-viewer-markdown .footnotes li {
+    margin: 4px 0;
+}
+.file-viewer-markdown .footnotes li:target {
+    background: #fff8c5;
+}
+.file-viewer-markdown [data-footnote-ref] {
+    text-decoration: none;
+}
+.file-viewer-markdown mark {
+    padding: 0 0.15em;
+    border-radius: 2px;
+    background: #fff8c5;
+    color: inherit;
+}
+/* Desktop window dragging: keep the moving layer light and avoid hit-testing its content. */
+[data-desktop-window="true"][data-dragging="true"] {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12) !important;
+}
+[data-desktop-window="true"][data-dragging="true"] .window-content {
+    user-select: none;
+}

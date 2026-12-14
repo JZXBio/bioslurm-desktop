@@ -14,7 +14,7 @@ export default {
     },
     settings: {
         title: 'Einstellungen',
-        menu: { database: 'Datenbank', timezone: 'Zeitzone', terminal: 'Terminal', layout: 'Layout', update: 'Update', language: 'Sprache' },
+        menu: { database: 'Datenbank', timezone: 'Zeitzone', terminal: 'Terminal', layout: 'Layout', update: 'Update', language: 'Sprache', about: 'Info' },
         language: { title: 'Sprache', description: 'Änderungen wirken sofort und werden nur auf diesem Gerät gespeichert.', label: 'Anzeigesprache' },
     },
     serverConfig: {

@@ -23,5 +23,12 @@ export async function getLatestRevision(runId) {
 }
 
 export async function listRunRevisions(runId) {
-    return queryAll('SELECT * FROM run_revision WHERE run_id = ? ORDER BY revision ASC', [runId]);
+    const rows = await queryAll('SELECT * FROM run_revision WHERE run_id = ? ORDER BY revision ASC', [runId]);
+    return rows.map((row) => {
+        const out = { ...row };
+        try {
+            out.snapshot_json = JSON.parse(out.snapshot_json || '{}');
+        } catch { /* keep raw */ }
+        return out;
+    });
 }

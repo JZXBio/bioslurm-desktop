@@ -3,6 +3,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { taskMetaFile } = require('./layout');
 
 function spawnOrphanWatchdog(child) {
     if (process.platform === 'win32') return null;
@@ -60,6 +61,8 @@ function createTaskLogWriter(file) {
 function runCommand({ command, cwd, stdoutPath, stderrPath, env, onChild }) {
     return new Promise((resolve) => {
         fs.mkdirSync(cwd, { recursive: true });
+        fs.mkdirSync(path.dirname(stdoutPath), { recursive: true });
+        fs.mkdirSync(path.dirname(stderrPath), { recursive: true });
         const stdout = createTaskLogWriter(stdoutPath);
         const stderr = createTaskLogWriter(stderrPath);
         let settled = false;
@@ -104,7 +107,7 @@ function runCommand({ command, cwd, stdoutPath, stderrPath, env, onChild }) {
 
 function writeTaskScript(taskDir, command) {
     fs.mkdirSync(taskDir, { recursive: true });
-    const file = path.join(taskDir, 'cmd.sh');
+    const file = taskMetaFile(taskDir, 'cmd.sh');
     fs.writeFileSync(file, `#!/usr/bin/env bash\nset -o pipefail\n${command}\n`, { mode: 0o755 });
     return file;
 }

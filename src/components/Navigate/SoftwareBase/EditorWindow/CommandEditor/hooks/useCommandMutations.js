@@ -647,7 +647,7 @@ export function useCommandMutations({
                 name: item.name,
                 slotId: item.slotId,
                 // 🔥 输入列表保留用户的文件/值选择
-                shape: item.shape === 'scalar' ? 'scalar' : 'path',
+                shape: item.shape === 'dir' ? 'dir' : (item.shape === 'scalar' ? 'scalar' : 'path'),
             })),
             outputList: (formData.outputList || []).map(item => ({
                 type: item.type,
@@ -655,7 +655,8 @@ export function useCommandMutations({
                 name: item.name,
                 slotId: item.slotId,
                 // 输出列表也保留用户的文件/文字选择
-                shape: item.shape === 'scalar' ? 'scalar' : 'path',
+                shape: item.shape === 'dir' ? 'dir' : (item.shape === 'scalar' ? 'scalar' : 'path'),
+                ...(item.cleanup ? { cleanup: true } : {}),
             })),
             note: formData.note || '',
             scripts: formData.scripts.map(s => ({

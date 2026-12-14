@@ -1,17 +1,18 @@
 // electron/modules/run/RunControllerClient.js
+import { runMetaFile } from './runLayout.js';
 import path from 'path';
 import { readRemoteJson, writeRemoteJson, tailRemoteFile } from './RunSsh.js';
 
 export async function getControllerStatus(runRoot) {
     const [state, heartbeat] = await Promise.all([
-        readRemoteJson(path.posix.join(runRoot, 'state.json'), null),
-        readRemoteJson(path.posix.join(runRoot, 'heartbeat.json'), null),
+        readRemoteJson(runMetaFile(runRoot, 'state.json'), null),
+        readRemoteJson(runMetaFile(runRoot, 'heartbeat.json'), null),
     ]);
     return { state, heartbeat };
 }
 
 export async function sendControllerAction(runRoot, action, extra = {}) {
-    await writeRemoteJson(path.posix.join(runRoot, 'control.json'), {
+    await writeRemoteJson(runMetaFile(runRoot, 'control.json'), {
         action,
         revision: extra.revision || 0,
         updatedAt: Date.now(),
@@ -44,7 +45,7 @@ export async function waitForController(runRoot, timeoutMs = 12000, expectedRunI
         try { onProgress?.(attempt, Date.now() - started, status); } catch { /* ignore */ }
         await new Promise((resolve) => setTimeout(resolve, 700));
     }
-    const bootLog = await tailRemoteFile(path.posix.join(runRoot, 'controller.boot.log'), 30).catch(() => '');
+    const bootLog = await tailRemoteFile(runMetaFile(runRoot, 'controller.boot.log'), 30).catch(() => '');
     const detail = String(bootLog || '').trim();
     throw new Error(
         detail
