@@ -172,19 +172,24 @@ function TitleBar({
     const { getActiveCount, getRunningCount } = useTaskStore();
 
     useEffect(() => {
+        const applyState = (state) => {
+            if (state && typeof state.isMaximized === 'boolean') setIsMaximized(state.isMaximized);
+        };
         const checkMaximized = async () => {
-            if (window.electronAPI?.isMaximized) {
-                const result = await window.electronAPI.isMaximized();
-                setIsMaximized(result);
-            }
+            try {
+                if (window.electronAPI?.getWindowState) {
+                    applyState(await window.electronAPI.getWindowState());
+                    return;
+                }
+                if (window.electronAPI?.isMaximized) {
+                    setIsMaximized(await window.electronAPI.isMaximized());
+                }
+            } catch { /* ignore */ }
         };
         checkMaximized();
 
-        if (window.electronAPI?.onWindowStateChange) {
-            window.electronAPI.onWindowStateChange((data) => {
-                setIsMaximized(data.isMaximized);
-            });
-        }
+        const unsubscribe = window.electronAPI?.onWindowStateChange?.(applyState);
+        return () => { if (typeof unsubscribe === 'function') unsubscribe(); };
     }, []);
 
     const handleMinimize = () => window.electronAPI?.minimize();

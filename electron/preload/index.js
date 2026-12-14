@@ -45,6 +45,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     maximize: () => ipcRenderer.invoke('window:maximize'),
     close: () => ipcRenderer.invoke('window:close'),
     isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+    getWindowState: () => ipcRenderer.invoke('window:get-state'),
+    getWindowLogPath: () => ipcRenderer.invoke('window:get-log-path'),
+    windowLogEvent: (label, extra) => ipcRenderer.invoke('window:log-event', label, extra),
+    onWindowStateChange: (callback) => {
+        const listener = (_event, data) => {
+            try { callback(data); } catch { /* ignore */ }
+        };
+        ipcRenderer.on('window:state-change', listener);
+        return () => ipcRenderer.removeListener('window:state-change', listener);
+    },
     platform: process.platform,
 
     // ============================================================

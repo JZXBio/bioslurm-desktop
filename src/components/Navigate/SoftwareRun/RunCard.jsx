@@ -43,7 +43,7 @@ export default function RunCard({ run, selected, lastSelected, onSelect, onOpen,
                 <span>{t('softwareRunMisc.task')}</span>
                 <span className="font-mono">{completedTasks}/{totalTasks}</span>
             </div>
-            <div className="text-[10px] text-[#999] mt-1 truncate">{t('softwareRunMisc.startTime')}{formatTime(run.started_at || run.session?.started_at)}</div>
+            <div className="text-[10px] text-[#999] mt-1 truncate">{t('softwareRunMisc.startTime')}{formatTime(run.started_at || run.session?.started_at || run.session?.created_at || run.created_at)}</div>
             <div className="flex items-center justify-end gap-2 mt-auto pt-1.5 text-[10px] text-[#aaa]">
                 <span className="shrink-0">{t('softwareRunMisc.finishTime')}{formatTime(run.finished_at || run.session?.finished_at)}</span>
             </div>

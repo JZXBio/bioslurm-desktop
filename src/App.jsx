@@ -497,6 +497,17 @@ function App() {
     const serverPageVisible = activeButton === 'server' && serverVisible;
 
     useEffect(() => {
+        window.electronAPI?.windowLogEvent?.('active-button', {
+            activeButton,
+            navigateVisible,
+            serverPageVisible,
+            innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
+            devicePixelRatio: window.devicePixelRatio,
+        });
+    }, [activeButton, navigateVisible, serverPageVisible]);
+
+    useEffect(() => {
         const onNavigateWindows = (event) => {
             setNavigateInnerActive(!!event?.detail?.activeId);
         };

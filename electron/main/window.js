@@ -2,7 +2,7 @@
 import { BrowserWindow, shell, app, protocol, net } from 'electron';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
-import { setMainWindow } from '../ipc/window.js';
+import { recordWindowState, setMainWindow } from '../ipc/window.js';
 import { setMainWindowRef } from '../ipc/terminal.js';
 import { getSlotNo } from '../services/windowPool.js';
 
@@ -129,9 +129,25 @@ export function createWindow() {
         mainWindow.webContents.openDevTools();
     }
 
+    let resizeLogTimer = null;
+    for (const eventName of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen', 'minimize']) {
+        mainWindow.on(eventName, () => recordWindowState(mainWindow, eventName));
+    }
+    mainWindow.on('resize', () => {
+        if (resizeLogTimer) clearTimeout(resizeLogTimer);
+        resizeLogTimer = setTimeout(() => {
+            resizeLogTimer = null;
+            recordWindowState(mainWindow, 'resize');
+        }, 300);
+    });
+    mainWindow.on('closed', () => {
+        if (resizeLogTimer) clearTimeout(resizeLogTimer);
+    });
+
     mainWindow.once('ready-to-show', () => {
         mainWindow.show();
         mainWindow.focus();
+        recordWindowState(mainWindow, 'ready-to-show');
     });
 
     mainWindow.on('closed', () => {
