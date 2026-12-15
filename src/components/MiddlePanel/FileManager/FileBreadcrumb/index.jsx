@@ -617,6 +617,7 @@ function FileBreadcrumb({
           {/* 根目录 */}
           <button
             onClick={handleRoot}
+            title="/"
             className="px-2 py-0.5 text-sm text-[#555555] hover:text-[#1a1a1a] hover:bg-[#e0e0e0] rounded transition-colors flex-shrink-0 select-none no-drag"
           >
             /
@@ -642,6 +643,7 @@ function FileBreadcrumb({
 
                 <button
                   onClick={(e) => handleBreadcrumbClick(e, path)}
+                  title={path}
                   className={`px-2 py-0.5 text-sm rounded transition-colors select-none whitespace-nowrap no-drag ${
                     isLast ? 'text-[#1a1a1a] bg-[#e0e0e0] font-medium' : 'text-[#555555] hover:text-[#1a1a1a] hover:bg-[#e0e0e0]'
                   }`}

@@ -8,6 +8,7 @@ import FileView from './FileView';
 import IconSizeToast from './components/IconSizeToast';
 import FileManagerToast from './FileManagerToast';
 import { DialogRootContext } from './dialogs/DialogPortal';
+import { useWindowPath } from '../../../store/windowPathStore';
 
 function FileManager({
   sshConnected,
@@ -22,6 +23,7 @@ function FileManager({
   onWindowDragStart,
   isWindowActive = true,
   onWindowClick,
+  windowId,
 }) {
   const {
     directory: {
@@ -115,6 +117,8 @@ function FileManager({
       handlePermissionsConfirm,
     },
   } = useFileManager({ sshConnected, userUuid, initialCwd });
+
+  useWindowPath(windowId, currentPath);
 
   const isSearchMode = isSearching || searchResults.length > 0 || searchQuery.trim().length > 0;
   const sourceFiles = isSearchMode ? searchResults : files;

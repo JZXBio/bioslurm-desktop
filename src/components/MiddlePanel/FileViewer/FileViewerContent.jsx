@@ -13,6 +13,7 @@ import { CopyToast } from './ContextMenu';
 import SelectionStatsToast from './SelectionStatsToast';
 import { CopyIcon, SelectAllIcon, RefreshIcon } from '../../icons/ContextMenu';
 import { getCache, setCache, clearCache, getViewerKind, formatSize, formatSpeed } from './utils';
+import { useWindowPath } from '../../../store/windowPathStore';
 // 🔥 新增：按行跳转
 import LineJumpViewer from './LineJumpViewer';
 
@@ -84,6 +85,8 @@ function FileViewerContent({
 
     const fullPath = file?.path || '';
     const isMarkdown = kind === 'text' && /\.(md|markdown)$/i.test(String(file?.name || ''));
+
+    useWindowPath(windowId, fullPath);
 
     useEffect(() => {
         if (isMarkdown) setMarkdownMode(true);

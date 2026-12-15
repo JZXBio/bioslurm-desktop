@@ -1,6 +1,6 @@
 export default {
     'zh-CN': {
-        titleRemote: '代码编辑器（Monaco）', titleLocal: '本地代码编辑器（Monaco）', filesCount: '· {{count}} 个文件',
+        titleRemote: 'Monaco 编辑器', titleLocal: '本地 Monaco 编辑器', filesCount: '· {{count}} 个文件',
         save: '保存', saveTitle: '保存 (Ctrl+S)', saveAll: '全部保存', saveAllTitle: '全部保存 (Ctrl+Shift+S)',
         refresh: '刷新', refreshTitle: '重新加载当前文件', search: '搜索', searchTitle: '查找 (Ctrl+F)',
         replace: '替换', replaceTitle: '替换 (Ctrl+H)', goto: '跳转', gotoTitle: '跳转行 (Ctrl+G)',
@@ -8,7 +8,7 @@ export default {
         shortcuts: '快捷键', settings: '设置', minimize: '最小化', restore: '还原', maximize: '最大化', close: '关闭',
     },
     'en-US': {
-        titleRemote: 'Code editor (Monaco)', titleLocal: 'Local code editor (Monaco)', filesCount: '· {{count}} files',
+        titleRemote: 'Monaco Editor', titleLocal: 'Local Monaco editor', filesCount: '· {{count}} files',
         save: 'Save', saveTitle: 'Save (Ctrl+S)', saveAll: 'Save all', saveAllTitle: 'Save all (Ctrl+Shift+S)',
         refresh: 'Refresh', refreshTitle: 'Reload current file', search: 'Find', searchTitle: 'Find (Ctrl+F)',
         replace: 'Replace', replaceTitle: 'Replace (Ctrl+H)', goto: 'Go to', gotoTitle: 'Go to line (Ctrl+G)',
@@ -16,7 +16,7 @@ export default {
         shortcuts: 'Shortcuts', settings: 'Settings', minimize: 'Minimize', restore: 'Restore', maximize: 'Maximize', close: 'Close',
     },
     'zh-TW': {
-        titleRemote: '程式碼編輯器（Monaco）', titleLocal: '本機程式碼編輯器（Monaco）', filesCount: '· {{count}} 個檔案',
+        titleRemote: 'Monaco 編輯器', titleLocal: '本機 Monaco 編輯器', filesCount: '· {{count}} 個檔案',
         save: '儲存', saveTitle: '儲存 (Ctrl+S)', saveAll: '全部儲存', saveAllTitle: '全部儲存 (Ctrl+Shift+S)',
         refresh: '重新整理', refreshTitle: '重新載入目前檔案', search: '搜尋', searchTitle: '尋找 (Ctrl+F)',
         replace: '取代', replaceTitle: '取代 (Ctrl+H)', goto: '跳轉', gotoTitle: '跳轉行 (Ctrl+G)',
@@ -24,7 +24,7 @@ export default {
         shortcuts: '快速鍵', settings: '設定', minimize: '最小化', restore: '還原', maximize: '最大化', close: '關閉',
     },
     'ja-JP': {
-        titleRemote: 'コードエディター（Monaco）', titleLocal: 'ローカルコードエディター（Monaco）', filesCount: '· {{count}} ファイル',
+        titleRemote: 'Monaco エディター', titleLocal: 'ローカル Monaco エディター', filesCount: '· {{count}} ファイル',
         save: '保存', saveTitle: '保存 (Ctrl+S)', saveAll: 'すべて保存', saveAllTitle: 'すべて保存 (Ctrl+Shift+S)',
         refresh: '更新', refreshTitle: '現在のファイルを再読み込み', search: '検索', searchTitle: '検索 (Ctrl+F)',
         replace: '置換', replaceTitle: '置換 (Ctrl+H)', goto: '移動', gotoTitle: '行へ移動 (Ctrl+G)',
@@ -32,7 +32,7 @@ export default {
         shortcuts: 'ショートカット', settings: '設定', minimize: '最小化', restore: '元に戻す', maximize: '最大化', close: '閉じる',
     },
     'ko-KR': {
-        titleRemote: '코드 편집기(Monaco)', titleLocal: '로컬 코드 편집기(Monaco)', filesCount: '· {{count}}개 파일',
+        titleRemote: 'Monaco 편집기', titleLocal: '로컬 Monaco 편집기', filesCount: '· {{count}}개 파일',
         save: '저장', saveTitle: '저장 (Ctrl+S)', saveAll: '모두 저장', saveAllTitle: '모두 저장 (Ctrl+Shift+S)',
         refresh: '새로고침', refreshTitle: '현재 파일 다시 로드', search: '검색', searchTitle: '찾기 (Ctrl+F)',
         replace: '바꾸기', replaceTitle: '바꾸기 (Ctrl+H)', goto: '이동', gotoTitle: '줄로 이동 (Ctrl+G)',
@@ -40,7 +40,7 @@ export default {
         shortcuts: '단축키', settings: '설정', minimize: '최소화', restore: '복원', maximize: '최대화', close: '닫기',
     },
     'de-DE': {
-        titleRemote: 'Code-Editor (Monaco)', titleLocal: 'Lokaler Code-Editor (Monaco)', filesCount: '· {{count}} Dateien',
+        titleRemote: 'Monaco-Editor', titleLocal: 'Lokaler Monaco-Editor', filesCount: '· {{count}} Dateien',
         save: 'Speichern', saveTitle: 'Speichern (Ctrl+S)', saveAll: 'Alle speichern', saveAllTitle: 'Alle speichern (Ctrl+Shift+S)',
         refresh: 'Aktualisieren', refreshTitle: 'Aktuelle Datei neu laden', search: 'Suchen', searchTitle: 'Suchen (Ctrl+F)',
         replace: 'Ersetzen', replaceTitle: 'Ersetzen (Ctrl+H)', goto: 'Gehe zu', gotoTitle: 'Gehe zu Zeile (Ctrl+G)',
@@ -48,7 +48,7 @@ export default {
         shortcuts: 'Tastenkürzel', settings: 'Einstellungen', minimize: 'Minimieren', restore: 'Wiederherstellen', maximize: 'Maximieren', close: 'Schließen',
     },
     'fr-FR': {
-        titleRemote: 'Éditeur de code (Monaco)', titleLocal: 'Éditeur de code local (Monaco)', filesCount: '· {{count}} fichiers',
+        titleRemote: 'Éditeur Monaco', titleLocal: 'Éditeur Monaco local', filesCount: '· {{count}} fichiers',
         save: 'Enregistrer', saveTitle: 'Enregistrer (Ctrl+S)', saveAll: 'Tout enregistrer', saveAllTitle: 'Tout enregistrer (Ctrl+Shift+S)',
         refresh: 'Actualiser', refreshTitle: 'Recharger le fichier actuel', search: 'Rechercher', searchTitle: 'Rechercher (Ctrl+F)',
         replace: 'Remplacer', replaceTitle: 'Remplacer (Ctrl+H)', goto: 'Aller à', gotoTitle: 'Aller à la ligne (Ctrl+G)',
@@ -56,7 +56,7 @@ export default {
         shortcuts: 'Raccourcis', settings: 'Paramètres', minimize: 'Réduire', restore: 'Restaurer', maximize: 'Agrandir', close: 'Fermer',
     },
     'es-ES': {
-        titleRemote: 'Editor de código (Monaco)', titleLocal: 'Editor de código local (Monaco)', filesCount: '· {{count}} archivos',
+        titleRemote: 'Editor Monaco', titleLocal: 'Editor Monaco local', filesCount: '· {{count}} archivos',
         save: 'Guardar', saveTitle: 'Guardar (Ctrl+S)', saveAll: 'Guardar todo', saveAllTitle: 'Guardar todo (Ctrl+Shift+S)',
         refresh: 'Actualizar', refreshTitle: 'Recargar archivo actual', search: 'Buscar', searchTitle: 'Buscar (Ctrl+F)',
         replace: 'Reemplazar', replaceTitle: 'Reemplazar (Ctrl+H)', goto: 'Ir a', gotoTitle: 'Ir a la línea (Ctrl+G)',
@@ -64,7 +64,7 @@ export default {
         shortcuts: 'Atajos', settings: 'Ajustes', minimize: 'Minimizar', restore: 'Restaurar', maximize: 'Maximizar', close: 'Cerrar',
     },
     'ru-RU': {
-        titleRemote: 'Редактор кода (Monaco)', titleLocal: 'Локальный редактор кода (Monaco)', filesCount: '· файлов: {{count}}',
+        titleRemote: 'Редактор Monaco', titleLocal: 'Локальный редактор Monaco', filesCount: '· файлов: {{count}}',
         save: 'Сохранить', saveTitle: 'Сохранить (Ctrl+S)', saveAll: 'Сохранить всё', saveAllTitle: 'Сохранить всё (Ctrl+Shift+S)',
         refresh: 'Обновить', refreshTitle: 'Перезагрузить текущий файл', search: 'Поиск', searchTitle: 'Поиск (Ctrl+F)',
         replace: 'Заменить', replaceTitle: 'Заменить (Ctrl+H)', goto: 'Перейти', gotoTitle: 'Перейти к строке (Ctrl+G)',
@@ -72,7 +72,7 @@ export default {
         shortcuts: 'Горячие клавиши', settings: 'Настройки', minimize: 'Свернуть', restore: 'Восстановить', maximize: 'Развернуть', close: 'Закрыть',
     },
     'pt-BR': {
-        titleRemote: 'Editor de código (Monaco)', titleLocal: 'Editor de código local (Monaco)', filesCount: '· {{count}} arquivos',
+        titleRemote: 'Editor Monaco', titleLocal: 'Editor Monaco local', filesCount: '· {{count}} arquivos',
         save: 'Salvar', saveTitle: 'Salvar (Ctrl+S)', saveAll: 'Salvar tudo', saveAllTitle: 'Salvar tudo (Ctrl+Shift+S)',
         refresh: 'Atualizar', refreshTitle: 'Recarregar arquivo atual', search: 'Localizar', searchTitle: 'Localizar (Ctrl+F)',
         replace: 'Substituir', replaceTitle: 'Substituir (Ctrl+H)', goto: 'Ir para', gotoTitle: 'Ir para a linha (Ctrl+G)',

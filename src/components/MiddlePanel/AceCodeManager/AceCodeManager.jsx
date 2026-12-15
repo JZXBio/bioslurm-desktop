@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/AceCodeManager/AceCodeManager.jsx
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useWindowPath, useWindowInfo } from '../../../store/windowPathStore';
 import AceCodeManagerToolbar from './Toolbar';
 import AceFileTreePanel from './FileTree';
 import {
@@ -39,6 +40,7 @@ function AceCodeManager({
     onWindowClick,
     isWindowActive,
     isWindowMaximized,
+    windowId,
 }) {
     const { t } = useTranslation();
 
@@ -54,6 +56,9 @@ function AceCodeManager({
 
     const activeTab = tabs.find((t) => t.id === activeTabId);
     const hasFile = !!activeTab;
+
+    useWindowPath(windowId, activeTab?.path || '');
+    useWindowInfo(windowId, tabs.length, activeTab?.name || '', activeTab?.path || '');
 
     const hasInitializedRef = useRef(false);
 

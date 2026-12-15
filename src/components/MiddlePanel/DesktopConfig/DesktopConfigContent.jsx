@@ -32,21 +32,23 @@ const FONT_COLOR_PRESETS = [
 
 function WallpaperCard({ wallpaper, isActive, onClick, onRemove }) {
     const { t } = useTranslation();
-    const { fontColors, setFontColor } = useDesktopConfigStore();
-    const currentColor = fontColors[wallpaper.id] || '#ffffff';
+    const currentColor = useDesktopConfigStore(
+        (s) => s.fontColors[wallpaper.id] || '#ffffff'
+    );
+    const setFontColor = useDesktopConfigStore((s) => s.setFontColor);
 
     let previewStyle = {};
     if (wallpaper.type === 'color') previewStyle = { backgroundColor: wallpaper.value };
     else if (wallpaper.type === 'gradient') previewStyle = { background: wallpaper.value };
     else if (wallpaper.type === 'image') {
         previewStyle = {
-            backgroundImage: `url(${wallpaper.value})`,
+            backgroundImage: `url(${wallpaper.thumb || wallpaper.value})`,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
         };
     } else if (wallpaper.url) {
         previewStyle = {
-            backgroundImage: `url(${wallpaper.url})`,
+            backgroundImage: `url(${wallpaper.thumb || wallpaper.url})`,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
         };
@@ -102,6 +104,45 @@ function WallpaperCard({ wallpaper, isActive, onClick, onRemove }) {
     );
 }
 
+// Build a small preview for custom wallpapers so opening the settings window
+// does not decode the original full-resolution image every time.
+function createThumbnailFromFile(file, maxWidth = 480, maxHeight = 270) {
+    return new Promise((resolve) => {
+        if (!file || !String(file.type || '').startsWith('image/')) {
+            resolve('');
+            return;
+        }
+        const objectUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const scale = Math.min(
+                    maxWidth / img.naturalWidth,
+                    maxHeight / img.naturalHeight,
+                    1
+                );
+                const width = Math.max(1, Math.round(img.naturalWidth * scale));
+                const height = Math.max(1, Math.round(img.naturalHeight * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+                resolve(canvas.toDataURL('image/jpeg', 0.82));
+            } catch (_) {
+                resolve('');
+            } finally {
+                URL.revokeObjectURL(objectUrl);
+            }
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve('');
+        };
+        img.src = objectUrl;
+    });
+}
+
 function DesktopConfigContent({
     // props
     onMinimize,
@@ -143,10 +184,11 @@ function DesktopConfigContent({
                 if (window.electronAPI?.saveWallpaper) {
                     const res = await window.electronAPI.saveWallpaper({ buffer, ext });
                     if (res.success) {
+                        const thumb = await createThumbnailFromFile(file);
                         // 🔥 用 Query 参数传绝对路径，并进行 URL 编码，防止特殊字符出错
                         const encodedPath = encodeURIComponent(res.filePath);
                         const localUrl = `bioslurm-wallpaper://local/?path=${encodedPath}`;
-                        addCustomWallpaper(localUrl, file.name, res.filePath);
+                        addCustomWallpaper(localUrl, file.name, res.filePath, thumb);
                     } else {
                         alert(t('desktopConfig.saveFailed', { error: res.error }));
                     }

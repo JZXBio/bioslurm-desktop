@@ -4,7 +4,24 @@ import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useShellContextStore from '../../store/shellContextStore';
+import useWindowPathStore from '../../store/windowPathStore';
 import { TerminalIcon } from '../icons/system';
+
+// Measure monospace path text so the preview popup can shrink to its content
+// instead of always reserving a fixed generous width.
+let pathMeasureCanvas = null;
+function measurePathWidth(text) {
+    if (!text) return 0;
+    try {
+        if (!pathMeasureCanvas) pathMeasureCanvas = document.createElement('canvas');
+        const ctx = pathMeasureCanvas.getContext('2d');
+        if (!ctx) return text.length * 6.6;
+        ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        return ctx.measureText(text).width;
+    } catch (_) {
+        return text.length * 6.6;
+    }
+}
 
 function TaskBar({
     items = [],
@@ -19,6 +36,9 @@ function TaskBar({
     onRestoreAll,
 }) {
     const { t } = useTranslation();
+    const windowPaths = useWindowPathStore((s) => s.paths);
+    const windowInfos = useWindowPathStore((s) => s.infos);
+    const shellContexts = useShellContextStore((s) => s.contexts);
     const [isExpanded, setIsExpanded] = useState(false);
     const [contextMenu, setContextMenu] = useState(null);
     const menuRef = useRef(null);
@@ -29,7 +49,30 @@ function TaskBar({
     useEffect(() => {
         if (isExpanded && items.length > 0 && taskbarRef.current) {
             const rect = taskbarRef.current.getBoundingClientRect();
-            const thumbWidth = Math.min(items.length * 110 + 30, window.innerWidth - 20, 600);
+            const maxPopupWidth = Math.min(1100, window.innerWidth - 20);
+            const rowItems = items.filter(isPreviewRowItem);
+            const squareCount = items.length - rowItems.length;
+            let maxPathWidth = 0;
+            for (const item of rowItems) {
+                const isCode = isCodeEditorItem(item);
+                const info = isCode ? windowInfos?.[item.id] : null;
+                const rowPath = isCode
+                    ? (info?.activePath || getEffectivePath(item))
+                    : getEffectivePath(item);
+                if (rowPath) {
+                    maxPathWidth = Math.max(maxPathWidth, measurePathWidth(rowPath));
+                }
+            }
+            // 210 + 64 (fixed columns) + paddings/gaps/borders in the row + popup.
+            const frontWidth = 210 + 64 + 16 + 16 + 12 + 2 + 8;
+            const squareWidth = squareCount > 0
+                ? Math.min(squareCount, 4) * 88 + 20
+                : 0;
+            const desiredWidth = Math.max(340, frontWidth + maxPathWidth, squareWidth);
+            const thumbWidth = Math.max(
+                Math.min(340, maxPopupWidth),
+                Math.min(maxPopupWidth, Math.ceil(desiredWidth))
+            );
             let left = rect.left + 8;
             if (left + thumbWidth > window.innerWidth - 10) {
                 left = window.innerWidth - thumbWidth - 10;
@@ -42,7 +85,7 @@ function TaskBar({
                 width: thumbWidth,
             });
         }
-    }, [isExpanded, items]);
+    }, [isExpanded, items, windowPaths, windowInfos, shellContexts]);
 
     useEffect(() => {
         if (!isExpanded) return;
@@ -144,16 +187,56 @@ function TaskBar({
         }
     };
 
+    const getEffectivePath = (item) => {
+        // A stored empty path is meaningful for SSH-fallback terminals: their
+        // cwd is frozen, so fall back to the title instead of showing stale cwd.
+        if (windowPaths && Object.prototype.hasOwnProperty.call(windowPaths, item.id)) {
+            return windowPaths[item.id] || '';
+        }
+        if (item.type === 'terminal') return shellContexts?.[item.id]?.cwd || '';
+        return item.path || '';
+    };
+
+    const getBasename = (path) => {
+        if (!path) return '';
+        if (path === '/') return '/';
+        return path.split('/').filter(Boolean).pop() || path;
+    };
+
     const getDisplayTitle = (item) => {
-        if (item.type !== 'terminal') return item.title;
-        const ctx = useShellContextStore.getState().contexts[item.id];
-        const cwd = ctx?.cwd;
-        if (!cwd) return item.title;
-        const short = cwd === '/' ? '/' : cwd.split('/').filter(Boolean).pop() || cwd;
-        return `${item.title} · ${short}`;
+        if (item.type === 'file' || item.type === 'terminal') {
+            const path = getEffectivePath(item);
+            return path ? getBasename(path) : item.title;
+        }
+        return item.title;
+    };
+
+    const getTooltipTitle = (item) => {
+        const path = getEffectivePath(item);
+        if (item.type === 'file' || item.type === 'terminal') {
+            // Keep the window title together with the absolute path. SSH-fallback
+            // terminals have no trustworthy cwd, so only the title is shown.
+            return path ? `${item.title}\n${path}` : item.title;
+        }
+        if (path) return path;
+        return getDisplayTitle(item);
     };
 
     // 🔥 渲染 icon（兼容 React 元素 / 字符串）
+    const getStatusInfo = (item) => {
+        if (item.isMinimized) {
+            return { text: t('appShell.minimized'), cls: 'text-[#888888] bg-[#ececec]' };
+        }
+        if (item.isActive) {
+            return { text: t('appShell.active'), cls: 'text-[#2f6fd0] bg-[#e8f2ff]' };
+        }
+        return { text: t('appShell.inactive'), cls: 'text-[#777777] bg-[#ececec]' };
+    };
+
+    const PREVIEW_ROW_TYPES = new Set(['file', 'terminal', 'fileView', 'code', 'aceCode']);
+    const isPreviewRowItem = (item) => PREVIEW_ROW_TYPES.has(item.type);
+    const isCodeEditorItem = (item) => item.type === 'code' || item.type === 'aceCode';
+
     const renderIcon = (icon, size = 'w-4 h-4') => {
         if (!icon) return null;
         if (typeof icon === 'string') {
@@ -166,50 +249,154 @@ function TaskBar({
         if (!isExpanded || items.length === 0) return null;
 
         const { bottom, left, width } = thumbnailPosition;
+        const primaryItems = items.filter(isPreviewRowItem);
+        const secondaryItems = items.filter((item) => !isPreviewRowItem(item));
+
+        const renderStatus = (item) => {
+            const status = getStatusInfo(item);
+            return (
+                <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] leading-none ${status.cls}`}>
+                    {status.text}
+                </span>
+            );
+        };
+
+        const getWindowTypeLabel = (item) => {
+            if (item.type === 'file' || item.type === 'terminal') {
+                return item.title.replace(/\s*\d+\s*$/, '').trim() || item.title;
+            }
+            return getDisplayTitle(item);
+        };
+
+        const renderRow = (item, index) => {
+            const isFileOrTerminal = item.type === 'file' || item.type === 'terminal';
+            const isCode = isCodeEditorItem(item);
+            const path = getEffectivePath(item);
+            const info = isCode ? windowInfos?.[item.id] : null;
+            const tabCount = Number(info?.tabCount) || 0;
+            const activePath = info?.activePath || '';
+            const rowPath = isCode ? (activePath || path) : path;
+            const typeLabel = getWindowTypeLabel(item);
+            const status = getStatusInfo(item);
+            const tailIndex = rowPath ? rowPath.replace(/\/+$/, '').lastIndexOf('/') : -1;
+            const pathPrefix = tailIndex >= 0 ? rowPath.slice(0, tailIndex + 1) : '';
+            const pathName = tailIndex >= 0 ? rowPath.slice(tailIndex + 1) : rowPath;
+            const rowTitle = isFileOrTerminal
+                ? `${typeLabel}${item.displayNumber != null ? ` #${item.displayNumber}` : ''}`
+                : (isCode ? `${item.title} ${t('codeToolbar.filesCount', { count: tabCount })}` : typeLabel);
+
+            return (
+                <div
+                    key={item.id}
+                    data-taskbar-preview-row="true"
+                    className={`w-full min-w-0 grid items-center gap-x-2 px-2 py-1 rounded border cursor-pointer transition-colors ${
+                        item.isActive && !item.isMinimized
+                            ? 'bg-[#e8f2ff] border-[#b8d4ee]'
+                            : 'bg-[#fafafa] border-[#e0e0e0] hover:bg-[#efefef]'
+                    }`}
+                    style={{
+                        gridTemplateColumns: '210px 64px minmax(0, 1fr)',
+                        marginTop: index > 0 ? -1 : undefined,
+                    }}
+                    title={getTooltipTitle(item)}
+                    onClick={() => {
+                        onItemClick?.(item.id);
+                        setIsExpanded(false);
+                    }}
+                >
+                    <span className="min-w-0 flex items-center gap-1.5">
+                        <span className="w-4 h-4 flex items-center justify-center flex-shrink-0">
+                            {renderIcon(item.icon, 'w-4 h-4')}
+                        </span>
+                        <span className="min-w-0 truncate text-xs font-medium text-[#333333]">
+                            {rowTitle}
+                        </span>
+                    </span>
+                    <span className={`w-full truncate rounded px-1.5 py-0.5 text-center text-[10px] leading-none ${status.cls}`}>
+                        {status.text}
+                    </span>
+                    <span
+                        className="min-w-0 whitespace-normal break-all text-left font-mono text-[11px] leading-4"
+                        title={rowPath || undefined}
+                    >
+                        {rowPath ? (
+                            <>
+                                <span className="text-[#888888]">{pathPrefix}</span>
+                                <span className="font-semibold text-[#333333]">{pathName || '/'}</span>
+                            </>
+                        ) : '\u2014'}
+                    </span>
+                </div>
+            );
+        };
+
+        const renderSquareCard = (item) => {
+            const displayTitle = getDisplayTitle(item);
+            const status = getStatusInfo(item);
+            return (
+                <div
+                    key={item.id}
+                    className="flex flex-col items-center p-2 bg-[#fafafa] rounded cursor-pointer hover:bg-[#e0e0e0] transition-colors min-w-[80px] max-w-[110px] border border-[#d0d0d0] select-none"
+                    title={getTooltipTitle(item)}
+                    onClick={() => {
+                        onItemClick?.(item.id);
+                        setIsExpanded(false);
+                    }}
+                >
+                    <div className="w-7 h-7 flex items-center justify-center select-none">
+                        {renderIcon(item.icon, 'w-6 h-6')}
+                    </div>
+                    <div className="text-xs text-[#333333] truncate w-full text-center max-w-[90px] select-none">
+                        {displayTitle}
+                    </div>
+                    <div className={`mt-0.5 rounded px-1.5 py-0.5 text-[10px] leading-none select-none ${status.cls}`}>
+                        {status.text}
+                    </div>
+                </div>
+            );
+        };
 
         return createPortal(
             <div
-                className="taskbar-thumbnail-popup bg-[#f5f5f5] border border-[#d0d0d0] rounded-lg p-3 flex gap-3 flex-wrap overflow-y-auto shadow-2xl select-none"
+                className="taskbar-thumbnail-popup bg-[#f5f5f5] border border-[#d0d0d0] rounded-lg p-1.5 flex flex-col gap-1 overflow-y-auto shadow-2xl select-none"
                 style={{
                     position: 'fixed',
                     bottom: `${bottom}px`,
                     left: `${left}px`,
                     width: `${width || 'auto'}px`,
-                    maxWidth: '600px',
-                    maxHeight: '300px',
+                    maxWidth: '1100px',
+                    minWidth: '260px',
+                    maxHeight: '360px',
                     zIndex: 999999998,
-                    minWidth: '200px',
                     boxShadow: '0 10px 50px rgba(0,0,0,0.35)',
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
             >
-                {items.map((item) => {
-                    const displayTitle = getDisplayTitle(item);
-                    return (
-                        <div
-                            key={item.id}
-                            className="flex flex-col items-center p-2 bg-[#fafafa] rounded cursor-pointer hover:bg-[#e0e0e0] transition-colors min-w-[80px] border border-[#d0d0d0] select-none"
-                            onClick={() => {
-                                onItemClick?.(item.id);
-                                setIsExpanded(false);
-                            }}
-                        >
-                            <div className="w-7 h-7 flex items-center justify-center select-none">
-                                {renderIcon(item.icon, 'w-6 h-6')}
-                            </div>
-                            <div
-                                className="text-xs text-[#333333] truncate w-full text-center max-w-[70px] select-none"
-                                title={displayTitle}
-                            >
-                                {displayTitle}
-                            </div>
-                            <div className="text-[10px] text-[#666666] select-none">
-                                {item.isMinimized ? t('appShell.minimized') : t('appShell.active')}
-                            </div>
-                        </div>
-                    );
-                })}
+                <div className="flex items-center justify-end">
+                    <button
+                        type="button"
+                        data-taskbar-preview-close-all="true"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onCloseAll?.();
+                            setIsExpanded(false);
+                        }}
+                        className="rounded px-1.5 py-0.5 text-[11px] leading-none text-[#b03a3a] hover:bg-[#f7e4e4] transition-colors"
+                    >
+                        {t('appShell.closeAll')}
+                    </button>
+                </div>
+                {primaryItems.length > 0 && (
+                    <div className="flex flex-col">
+                        {primaryItems.map((item, index) => renderRow(item, index))}
+                    </div>
+                )}
+                {secondaryItems.length > 0 && (
+                    <div className="flex gap-2 flex-wrap">
+                        {secondaryItems.map(renderSquareCard)}
+                    </div>
+                )}
             </div>,
             document.body
         );
@@ -298,7 +485,9 @@ function TaskBar({
                 </svg>
             </button>
 
-            <div className="w-px h-6 bg-[#d0d0d0] flex-shrink-0" data-divider="true" />
+            {items.length > 0 && (
+                <div className="w-px h-6 bg-[#d0d0d0] flex-shrink-0" data-divider="true" />
+            )}
 
             {items.map((item) => {
                 const displayTitle = getDisplayTitle(item);
@@ -306,6 +495,7 @@ function TaskBar({
                     <div
                         key={item.id}
                         data-taskbar-item="true"
+                        title={getTooltipTitle(item)}
                         className={`flex items-center gap-1.5 px-3 py-1 rounded text-sm cursor-pointer transition-colors flex-shrink-0 border select-none ${
                             item.isActive && !item.isMinimized
                                 ? 'bg-[#d0d0d0] text-[#1a1a1a] border-[#b0b0b0]'
@@ -321,17 +511,12 @@ function TaskBar({
                         </span>
                         <span
                             className="max-w-[100px] truncate select-none"
-                            title={displayTitle}
                         >
                             {displayTitle}
                         </span>
                     </div>
                 );
             })}
-
-            {items.length === 0 && (
-                <div className="text-sm text-[#666666] ml-2 select-none">{t('appShell.ready')}</div>
-            )}
 
             <div className="flex-1" />
 

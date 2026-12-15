@@ -4,10 +4,10 @@ import i18n from '../i18n';
 
 export const PRESET_WALLPAPERS = [
     { id: 'blank', label: 'blank',   type: 'color', value: '#fafafa' },
-    { id: 'blue',  label: 'blue',   type: 'image', value: './resources/blue.jpeg' },
-    { id: 'red',   label: 'red',    type: 'image', value: './resources/red.jpeg' },
-    { id: 'tree',  label: 'tree',   type: 'image', value: './resources/tree.jpeg' },
-    { id: 'wolf',  label: 'wolf',   type: 'image', value: './resources/wolf.jpeg' },
+    { id: 'blue',  label: 'blue',   type: 'image', value: './resources/blue.jpeg',  thumb: './resources/wallpaper-thumbs/blue.jpg' },
+    { id: 'red',   label: 'red',    type: 'image', value: './resources/red.jpeg',   thumb: './resources/wallpaper-thumbs/red.jpg' },
+    { id: 'tree',  label: 'tree',   type: 'image', value: './resources/tree.jpeg',  thumb: './resources/wallpaper-thumbs/tree.jpg' },
+    { id: 'wolf',  label: 'wolf',   type: 'image', value: './resources/wolf.jpeg',  thumb: './resources/wallpaper-thumbs/wolf.jpg' },
 ];
 
 const DEFAULT_FONT_COLORS = {
@@ -69,6 +69,19 @@ function normalizeConfig(raw) {
         desktopBlur:
             typeof raw.desktopBlur === 'number' ? raw.desktopBlur : 0,
     };
+}
+
+// Compare normalized configs so opening the settings window (or refreshing on
+// focus) does not trigger a full desktop re-render when nothing changed.
+function isSameConfig(a, b) {
+    if (!a || !b) return false;
+    return (
+        a.wallpaperId === b.wallpaperId
+        && a.desktopBlur === b.desktopBlur
+        && JSON.stringify(a.fontColors) === JSON.stringify(b.fontColors)
+        && JSON.stringify(a.visibleApps) === JSON.stringify(b.visibleApps)
+        && JSON.stringify(a.customWallpapers) === JSON.stringify(b.customWallpapers)
+    );
 }
 
 function readCacheFromLS() {
@@ -135,34 +148,22 @@ const useDesktopConfigStore = create((set, get) => ({
     // ============================================================
     initConfig: async () => {
         const hasCache = get()._isLoaded;
-
-        if (hasCache) {
-            // ---- 后台刷新：不阻塞 ----
-            try {
-                const saved = await window.electronAPI?.desktopConfigRead?.();
-                if (saved && typeof saved === 'object') {
-                    const merged = normalizeConfig(saved);
-                    set(merged);
-                    writeCacheToLS(get());
-                }
-            } catch (e) {
-                console.warn('后台刷新桌面配置失败:', e);
-            }
-            return;
-        }
-
-        // ---- 无缓存：首次装 ----
         try {
             const saved = await window.electronAPI?.desktopConfigRead?.();
             if (saved && typeof saved === 'object') {
                 const merged = normalizeConfig(saved);
+                if (isSameConfig(get(), merged)) {
+                    return;
+                }
                 set(merged);
                 writeCacheToLS(get());
             }
         } catch (e) {
-            console.warn('加载桌面配置失败:', e);
+            console.warn(hasCache ? '后台刷新桌面配置失败:' : '加载桌面配置失败:', e);
         } finally {
-            set({ _isLoaded: true });
+            if (!get()._isLoaded) {
+                set({ _isLoaded: true });
+            }
         }
     },
 
@@ -198,13 +199,13 @@ const useDesktopConfigStore = create((set, get) => ({
     // ============================================================
     // 自定义壁纸
     // ============================================================
-    addCustomWallpaper: (url, name = i18n.t('finalUi.customWallpaper'), filePath = '') => {
+    addCustomWallpaper: (url, name = i18n.t('finalUi.customWallpaper'), filePath = '', thumb = '') => {
         const { customWallpapers } = get();
         if (customWallpapers.length >= 5) {
             return { success: false, error: i18n.t('finalUi.maxWallpapers') };
         }
         const id = `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        const newWallpaper = { id, name, url, filePath, fontColor: '#ffffff' };
+        const newWallpaper = { id, name, url, filePath, thumb, fontColor: '#ffffff' };
         set((s) => ({
             customWallpapers: [...s.customWallpapers, newWallpaper],
             wallpaperId: id,
@@ -267,6 +268,7 @@ async function refreshFromSharedFile() {
         const saved = await window.electronAPI?.desktopConfigRead?.();
         if (!saved || typeof saved !== 'object') return;
         const merged = normalizeConfig(saved);
+        if (isSameConfig(useDesktopConfigStore.getState(), merged)) return;
         useDesktopConfigStore.setState(merged);
         writeCacheToLS(useDesktopConfigStore.getState());
     } catch (_) {}

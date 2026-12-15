@@ -11,6 +11,7 @@ import { Terminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
 import { WebLinksAddon } from 'xterm-addon-web-links';
 import useShellContextStore from '../../../store/shellContextStore';
+import { useWindowPath } from '../../../store/windowPathStore';
 import useTerminalThemeStore, {
     TERMINAL_THEME_LIST,
     isLightTheme,
@@ -153,6 +154,7 @@ const TerminalContent = forwardRef(({
     onWindowDoubleClick,
     onWindowClick,
     className: _className,
+    windowId,
     ...restProps
 }, ref) => {
     const terminalRef = useRef(null);
@@ -178,6 +180,10 @@ const TerminalContent = forwardRef(({
     const mouseDownPosRef = useRef({ x: 0, y: 0 });
 
     const cwd = useShellContextStore((s) => s.contexts[terminalId]?.cwd);
+    // SSH fallback/exec shells have no OSC shell integration, so cwd would stay
+    // stale after the user runs `cd`. Do not expose a misleading path then.
+    const isSshFallback = shellSource === 'ssh-fallback';
+    useWindowPath(windowId, isSshFallback ? '' : (cwd || ''));
 
     const [contextMenu, setContextMenu] = useState(null);
     const [hasClipboardText, setHasClipboardText] = useState(false);
@@ -1685,6 +1691,14 @@ const TerminalContent = forwardRef(({
     const cwdShort = cwd
         ? (cwd === '/' ? '/' : cwd.split('/').filter(Boolean).pop() || cwd)
         : '';
+    const showCwd = !isSshFallback && !!cwdShort;
+    const showShellType = !!shellType && shellType !== 'bash';
+    const hasShellSourceBadge =
+        shellSource === 'forced'
+        || shellSource === 'forced-fallback'
+        || shellSource === 'bashrc-exec'
+        || shellSource === 'ssh-fallback';
+    const showShellStatus = showShellType || hasShellSourceBadge;
 
     // ============================================================
     // 右键菜单
@@ -1791,18 +1805,47 @@ const TerminalContent = forwardRef(({
                 <div className="flex items-center gap-2 text-sm min-w-0">
                     <span className="truncate">
                         {i18n.t('terminalContent.terminal', { id: displayNumber ?? terminalId })}
-                        {cwdShort && (
-                            <span className="ml-2" style={{ color: ui.titleSubText }}>
-                                · {cwdShort}
+                        {showCwd && (
+                            <button
+                                type="button"
+                                className="ml-2 inline-flex items-center gap-0.5 rounded px-1 py-0.5 -my-0.5
+                                           no-drag align-middle hover:bg-white/10 transition-colors"
+                                style={{ color: ui.titleSubText }}
+                                title={cwd}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleActivateWindow();
+                                    if (cwd) {
+                                        window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', {
+                                            detail: { cwd },
+                                        }));
+                                    }
+                                }}
+                            >
+                                <svg
+                                    viewBox="0 0 16 16"
+                                    className="w-3.5 h-3.5 flex-shrink-0"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.25"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <path d="M1.8 4.1h4.2l1.2 1.4h7v6.8c0 .5-.4.9-.9.9H2.7c-.5 0-.9-.4-.9-.9V4.1z" />
+                                </svg>
+                                <span className="truncate">{cwdShort}</span>
+                            </button>
+                        )}
+                        {showShellStatus && (
+                            <span className="ml-2 text-xs" style={{ color: ui.titleSubText }}>
+                                {showShellType && shellType}
+                                {shellSource === 'forced' && i18n.t('terminalContent.forced')}
+                                {shellSource === 'forced-fallback' && i18n.t('terminalContent.fallback')}
+                                {shellSource === 'bashrc-exec' && i18n.t('terminalContent.fromBashrc')}
+                                {shellSource === 'ssh-fallback' && i18n.t('terminalContent.sshFallback')}
                             </span>
                         )}
-                        <span className="ml-2 text-xs" style={{ color: ui.titleSubText }}>
-                            {shellType}
-                            {shellSource === 'forced' && i18n.t('terminalContent.forced')}
-                            {shellSource === 'forced-fallback' && i18n.t('terminalContent.fallback')}
-                            {shellSource === 'bashrc-exec' && i18n.t('terminalContent.fromBashrc')}
-                            {shellSource === 'ssh-fallback' && i18n.t('terminalContent.sshFallback')}
-                        </span>
                         {inAltBuffer && (
                             <span
                                 className="ml-2 text-xs cursor-help"
@@ -2196,7 +2239,7 @@ const TerminalContent = forwardRef(({
             )}
 
             {showExecConfirm && createPortal(
-                <div className="fixed inset-0 z-[10000000] bg-black/60 flex items-center justify-center">
+                <div className="absolute inset-0 z-[10000000] bg-black/60 flex items-center justify-center">
                     <div className="w-[380px] rounded-lg bg-[#2d2d30] p-5 shadow-2xl">
                         <h3 className="text-sm font-semibold text-gray-200 mb-2">
                             {i18n.t('terminalContent.switchExecTitle')}
@@ -2222,7 +2265,7 @@ const TerminalContent = forwardRef(({
                         </div>
                     </div>
                 </div>,
-                document.body
+                document.querySelector('[data-desktop-root="true"]') || document.body
             )}
         </div>
     );

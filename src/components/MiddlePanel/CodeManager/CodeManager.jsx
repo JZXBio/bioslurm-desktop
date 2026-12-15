@@ -1,6 +1,7 @@
 // src/components/MiddlePanel/CodeManager/CodeManager.jsx
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useWindowPath, useWindowInfo } from '../../../store/windowPathStore';
 import CodeManagerToolbar from './Toolbar';
 import FileTreePanel from './FileTree';
 import {
@@ -39,6 +40,7 @@ function CodeManager({
     onWindowClick,
     isWindowActive,
     isWindowMaximized,
+    windowId,
 }) {
     const { t } = useTranslation();
     const initRoot = useFileTreeStore((s) => s.initRoot);
@@ -53,6 +55,9 @@ function CodeManager({
 
     const activeTab = tabs.find((t) => t.id === activeTabId);
     const hasFile = !!activeTab;
+
+    useWindowPath(windowId, activeTab?.path || '');
+    useWindowInfo(windowId, tabs.length, activeTab?.name || '', activeTab?.path || '');
 
     const hasInitializedRef = useRef(false);
 

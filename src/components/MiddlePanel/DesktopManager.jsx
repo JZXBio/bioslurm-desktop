@@ -1178,6 +1178,8 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         id: w.id,
         type: w.type,
         title: w.title,
+        path: w.filePath || w.initialCwd || '',
+        displayNumber: w.displayNumber ?? null,
         icon: w.icon,
         isMinimized: w.isMinimized,
         isActive: activeWindowId === w.id,
@@ -1251,6 +1253,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     return (
         <div
             className="flex-1 flex flex-col overflow-clip relative min-h-0"
+            data-desktop-root="true"
             onScroll={(e) => {
                 const el = e.currentTarget;
                 if (el.scrollTop !== 0) el.scrollTop = 0;
