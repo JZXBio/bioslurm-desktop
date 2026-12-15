@@ -6,6 +6,7 @@ import { useSearch } from './useSearch';
 import { useDialogs } from './useDialogs';
 import { useTaskQueue } from './useTaskQueue';
 import { useKeyboard } from './useKeyboard';
+import { enqueueFilePaste, getFilePasteQueueSize, resetFilePasteQueue } from './fileOperationQueue';
 import { isArchiveFile } from '../utils/fileHelpers';
 import useClipboardStore, { CLIPBOARD_ACTION } from '../../../../store/clipboardStore';
 import useTaskStore, { TASK_STATUS, TASK_TYPE } from '../../../../store/taskStore';
@@ -20,7 +21,12 @@ import {
     STATUS
 } from '../../../../services/commandHistory';
 
+if (import.meta.hot) {
+    import.meta.hot.dispose(() => resetFilePasteQueue());
+}
+
 const DEFAULT_VIEW_MODES = ['grid', 'table'];
+const PASTE_COMMAND_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
 function generateUniqueName(name, existingNames) {
     const baseName = name.replace(/\((\d+)\)$/, '').trim();
@@ -124,6 +130,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     // ============================================================
     const [conflictDialog, setConflictDialog] = useState(null);
     const conflictResolveRef = useRef(null);
+    const conflictDialogQueueRef = useRef(Promise.resolve());
 
     // ============================================================
     // 权限对话框状态
@@ -250,11 +257,14 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     // ============================================================
     // 冲突对话框处理函数
     // ============================================================
-    const showConflictDialog = useCallback((conflicts) => {
-        return new Promise((resolve) => {
+    const showConflictDialog = useCallback((conflicts, targetPath = '') => {
+        const show = () => new Promise((resolve) => {
             conflictResolveRef.current = resolve;
-            setConflictDialog({ conflicts });
+            setConflictDialog({ conflicts, targetPath });
         });
+        const task = conflictDialogQueueRef.current.then(show);
+        conflictDialogQueueRef.current = task.catch(() => {});
+        return task;
     }, []);
 
     const handleConflictConfirm = useCallback((action) => {
@@ -559,13 +569,14 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 allCommands.push(cmd);
                 console.log(`📝 执行命令 ${i + 1}/${resolvedFiles.length}: ${cmd}`);
 
-                const result = await window.electronAPI.sshExec(cmd);
+                const result = await window.electronAPI.sshExec(cmd, undefined, { timeout: PASTE_COMMAND_TIMEOUT_MS });
 
                 // 🔥 修复：用 exit code + stderr 判断，不用 result.success
                 //    （SSHCommandExecutor 的 success 永远是 true，退出码在 result.code）
                 const exitCode = typeof result.code === 'number' ? result.code : 0;
                 const stderrText = (result.stderr || '').trim();
-                const ok = exitCode === 0 && !stderrText;
+                const ok = exitCode === 0;
+                if (stderrText) console.warn(`[paste] ${file.name} stderr: ${stderrText}`);
 
                 if (!ok) {
                     errorCount++;
@@ -596,7 +607,15 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
             const successCount = results.filter(r => r.success).length;
 
             if (action === CLIPBOARD_ACTION.CUT && failed.length === 0) {
-                clipboard.clear();
+                const current = useClipboardStore.getState();
+                const usedPaths = files
+                    .map((file) => String(file.path || (sourcePath === '/' ? `/${file.name}` : `${sourcePath}/${file.name}`)))
+                    .sort();
+                const currentPaths = (current.files || []).map((file) => String(file.path || '')).sort();
+                const sameClipboard = current.action === CLIPBOARD_ACTION.CUT
+                    && current.sourcePath === sourcePath
+                    && JSON.stringify(currentPaths) === JSON.stringify(usedPaths);
+                if (sameClipboard) clipboard.clear();
             }
 
             const hasWarnings = notFoundCount > 0 || skippedCount > 0;
@@ -647,132 +666,134 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         }
     }, [addTask, updateTask, updateProgress, completeTask, clipboard, directory, createHistoryForOperation, completeHistoryForOperation, updateHistoryRecord]);
 
-    // ============================================================
+﻿    // ============================================================
     // 粘贴入口
     // ============================================================
-    const handlePaste = useCallback(async (targetPath) => {
+    const detectPasteConflicts = useCallback(async (files, targetPath, sourcePath) => {
+        console.log('📥 检查粘贴冲突, targetPath:', targetPath);
+        let targetFiles = [];
+        try {
+            const listRes = await window.electronAPI.sshListFiles(targetPath);
+            targetFiles = listRes?.success ? (listRes.files || []) : [];
+        } catch { /* 获取目标大小时失败不影响冲突检测 */ }
+        const targetSizeByName = new Map(targetFiles.map((item) => [item.name, item.size]));
+
+        let sourceFiles = [];
+        try {
+            const sourceListRes = await window.electronAPI.sshListFiles(sourcePath);
+            sourceFiles = sourceListRes?.success ? (sourceListRes.files || []) : [];
+        } catch { /* 源文件大小获取失败时回退到剪贴板中的旧值 */ }
+        const sourceSizeByName = new Map(sourceFiles.map((item) => [item.name, item.size]));
+
+        const conflicts = [];
+        for (const file of files) {
+            const destPath = targetPath === '/' ? `/${file.name}` : `${targetPath}/${file.name}`;
+            const exists = await pathExists(destPath);
+            if (exists) {
+                const freshSourceSize = sourceSizeByName.has(file.name) ? sourceSizeByName.get(file.name) : null;
+                const fallbackSourceSize = Number.isFinite(Number(file.size)) ? Number(file.size) : null;
+                conflicts.push({
+                    name: file.name,
+                    oldSize: targetSizeByName.has(file.name) ? targetSizeByName.get(file.name) : null,
+                    newSize: freshSourceSize ?? fallbackSourceSize,
+                });
+            }
+        }
+        return conflicts;
+    }, []);
+
+    const conflictNamesKey = (conflicts) => conflicts
+        .map((item) => item.name)
+        .sort()
+        .join('\u0000');
+
+    const validatePasteSnapshot = useCallback((targetPath, snapshot) => {
         console.log('📥 handlePaste 被调用, targetPath:', targetPath);
         console.log('📥 clipboard 状态:', {
-            hasContent: clipboard.hasContent(),
-            files: clipboard.files,
-            action: clipboard.action,
-            sourcePath: clipboard.sourcePath,
+            files: snapshot.files,
+            action: snapshot.action,
+            sourcePath: snapshot.sourcePath,
         });
 
-        if (!clipboard.hasContent()) {
+        if (!snapshot.files || snapshot.files.length === 0 || !snapshot.action) {
             console.log('📭 剪贴板为空');
             pushToast(t('fileManagerActions.clipboardEmpty'), 'warning');
             return { success: false, error: t('fileManagerActions.clipboardEmpty') };
         }
 
-        if (isPastingRef.current) {
-            return { success: false, error: t('fileManagerActions.pastingWait') };
-        }
-
-        const { files, action, sourcePath } = clipboard;
-
-        if (!files || files.length === 0) {
-            pushToast(t('fileManagerActions.noFileClipboard'), 'warning');
-            return { success: false, error: t('fileManagerActions.noFileClipboard') };
-        }
-
-        if (action === CLIPBOARD_ACTION.CUT) {
-            const sameDirFiles = files.filter(file => {
-                const fileParentPath = getFileParentPath(file);
-                return fileParentPath === targetPath;
-            });
-
+        if (snapshot.action === CLIPBOARD_ACTION.CUT) {
+            const sameDirFiles = snapshot.files.filter((file) => getFileParentPath(file) === targetPath);
             if (sameDirFiles.length > 0) {
-                const names = sameDirFiles.map(f => f.name).join('、');
+                const names = sameDirFiles.map((f) => f.name).join('、');
                 const displayNames = sameDirFiles.length > 3
-                    ? t('fileManagerActions.sameDirNames', { names: sameDirFiles.slice(0, 3).map(f => f.name).join(', '), count: sameDirFiles.length })
+                    ? t('fileManagerActions.sameDirNames', { names: sameDirFiles.slice(0, 3).map((f) => f.name).join(', '), count: sameDirFiles.length })
                     : names;
                 pushToast(t('fileManagerActions.sameDirWarning', { names: displayNames }), 'warning');
-                console.log('⛔ 禁止同一目录剪切，文件:', sameDirFiles.map(f => f.name));
+                console.log('⛔ 禁止同一目录剪切，文件:', sameDirFiles.map((f) => f.name));
                 return { success: false, error: t('fileManagerActions.forbidSameDirCut'), cancelled: true };
             }
         }
+        return null;
+    }, [pushToast, t]);
 
-        if (action === CLIPBOARD_ACTION.COPY) {
-            const allInTarget = files.every(file => {
-                const fileParentPath = getFileParentPath(file);
-                return fileParentPath === targetPath;
-            });
+    // 请求时先检查冲突并弹出选择窗口，这样排队中的粘贴也能立刻让用户选择。
+    const preparePasteRequest = useCallback(async (targetPath, snapshot) => {
+        const validation = validatePasteSnapshot(targetPath, snapshot);
+        if (validation) return validation;
 
-            if (allInTarget && files.length > 0) {
-                console.log('📋 同目录复制，自动重命名');
-                isPastingRef.current = true;
-                try {
-                    const result = await executePaste(files, targetPath, sourcePath, action, 'rename');
-                    if (result.success) {
-                        await directory.loadDirectory(targetPath);
-                        if (result.results) {
-                            const newIds = result.results
-                                .map(r => {
-                                    const f = directory.files.find(f => f.name === r.destName);
-                                    return f?.id;
-                                })
-                                .filter(Boolean);
-                            setSelectedFiles(newIds);
-                        }
-                    } else if (result.error) {
-                        pushToast(t('fileManagerActions.pasteFailed', { error: result.error }), 'error');
-                    }
-                    return result;
-                } catch (error) {
-                    console.error('❌ 粘贴异常:', error);
-                    pushToast(t('fileManagerActions.pasteError', { error: error.message }), 'error');
-                    return { success: false, error: error.message };
-                } finally {
-                    isPastingRef.current = false;
-                }
-            }
+        const { files, action, sourcePath } = snapshot;
+        const allInTarget = action === CLIPBOARD_ACTION.COPY
+            && files.length > 0
+            && files.every((file) => getFileParentPath(file) === targetPath);
+        if (allInTarget) {
+            console.log('📋 同目录复制，自动重命名');
+            return { allInTarget: true, conflictKey: '', selectedAction: 'rename' };
         }
 
-        isPastingRef.current = true;
-        try {
-            let targetFiles = [];
-            try {
-                if (targetPath === directory.currentPath) {
-                    targetFiles = directory.files || [];
-                } else {
-                    const listRes = await window.electronAPI.sshListFiles(targetPath);
-                    targetFiles = listRes?.success ? (listRes.files || []) : [];
-                }
-            } catch { /* 获取目标大小时失败不影响冲突检测 */ }
-            const targetSizeByName = new Map(
-                targetFiles.map((item) => [item.name, item.size])
-            );
-            const conflicts = [];
-            for (const file of files) {
-                const destPath = targetPath === '/' ? `/${file.name}` : `${targetPath}/${file.name}`;
-                const exists = await pathExists(destPath);
-                if (exists) {
-                    conflicts.push({
-                        name: file.name,
-                        oldSize: targetSizeByName.has(file.name) ? targetSizeByName.get(file.name) : null,
-                        newSize: Number.isFinite(Number(file.size)) ? Number(file.size) : null,
-                    });
-                }
+        const conflicts = await detectPasteConflicts(files, targetPath, sourcePath);
+        if (conflicts.length === 0) {
+            return { allInTarget: false, conflictKey: '', selectedAction: 'overwrite' };
+        }
+
+        const selectedAction = await showConflictDialog(conflicts, targetPath);
+        if (selectedAction === null) {
+            console.log('⏹️ 用户取消了粘贴操作');
+            return { success: false, cancelled: true };
+        }
+
+        console.log(`📥 用户选择: ${selectedAction}`);
+        return {
+            allInTarget: false,
+            conflictKey: conflictNamesKey(conflicts),
+            selectedAction,
+        };
+    }, [validatePasteSnapshot, detectPasteConflicts, showConflictDialog]);
+
+    const handlePasteNow = useCallback(async (targetPath, snapshot, prepared) => {
+        const { files, action, sourcePath } = snapshot;
+
+        const refreshCutSource = (result) => {
+            if (
+                action === CLIPBOARD_ACTION.CUT
+                && sourcePath
+                && result
+                && (result.success || result.successCount > 0)
+            ) {
+                window.dispatchEvent(new CustomEvent('bioslurm-refresh-filemanager', {
+                    detail: { path: sourcePath },
+                }));
             }
+        };
 
-            if (conflicts.length > 0) {
-                const selectedAction = await showConflictDialog(conflicts);
-
-                if (selectedAction === null) {
-                    console.log('⏹️ 用户取消了粘贴操作');
-                    return { success: false, cancelled: true };
-                }
-
-                console.log(`📥 用户选择: ${selectedAction}`);
-
-                const result = await executePaste(files, targetPath, sourcePath, action, selectedAction);
+        if (prepared?.allInTarget) {
+            try {
+                const result = await executePaste(files, targetPath, sourcePath, action, 'rename');
                 if (result.success) {
                     await directory.loadDirectory(targetPath);
                     if (result.results) {
                         const newIds = result.results
-                            .map(r => {
-                                const f = directory.files.find(f => f.name === r.destName);
+                            .map((r) => {
+                                const f = directory.files.find((item) => item.name === r.destName);
                                 return f?.id;
                             })
                             .filter(Boolean);
@@ -782,15 +803,40 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                     pushToast(t('fileManagerActions.pasteFailed', { error: result.error }), 'error');
                 }
                 return result;
+            } catch (error) {
+                console.error('❌ 粘贴异常:', error);
+                pushToast(t('fileManagerActions.pasteError', { error: error.message }), 'error');
+                return { success: false, error: error.message };
+            }
+        }
+
+        isPastingRef.current = true;
+        try {
+            // 排队等待期间目标目录可能发生变化，执行前重新检查冲突。
+            const conflicts = await detectPasteConflicts(files, targetPath, sourcePath);
+            let selectedAction = 'overwrite';
+            if (conflicts.length > 0) {
+                const currentKey = conflictNamesKey(conflicts);
+                if (prepared && prepared.conflictKey === currentKey && prepared.selectedAction) {
+                    selectedAction = prepared.selectedAction;
+                } else {
+                    const choice = await showConflictDialog(conflicts, targetPath);
+                    if (choice === null) {
+                        console.log('⏹️ 用户取消了粘贴操作');
+                        return { success: false, cancelled: true };
+                    }
+                    selectedAction = choice;
+                    console.log(`📥 用户选择: ${selectedAction}`);
+                }
             }
 
-            const result = await executePaste(files, targetPath, sourcePath, action, 'overwrite');
+            const result = await executePaste(files, targetPath, sourcePath, action, selectedAction);
             if (result.success) {
                 await directory.loadDirectory(targetPath);
                 if (result.results) {
                     const newIds = result.results
-                        .map(r => {
-                            const f = directory.files.find(f => f.name === r.destName);
+                        .map((r) => {
+                            const f = directory.files.find((item) => item.name === r.destName);
                             return f?.id;
                         })
                         .filter(Boolean);
@@ -799,6 +845,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
             } else if (result.error) {
                 pushToast(t('fileManagerActions.pasteFailed', { error: result.error }), 'error');
             }
+            refreshCutSource(result);
             return result;
         } catch (error) {
             console.error('❌ 粘贴异常:', error);
@@ -807,35 +854,41 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         } finally {
             isPastingRef.current = false;
         }
-    }, [clipboard, executePaste, directory, setSelectedFiles, showConflictDialog, pushToast]);
-
-    // ============================================================
-    // 🔥 用 ref 保存最新的 handlePaste
-    // ============================================================
-    const handlePasteRef = useRef(handlePaste);
-    useEffect(() => {
-        handlePasteRef.current = handlePaste;
-    }, [handlePaste]);
-
-    // ============================================================
-    // 监听粘贴请求事件
-    // ============================================================
-    useEffect(() => {
-        const handlePasteRequest = (e) => {
-            const { targetPath } = e.detail || {};
-            if (targetPath) {
-                handlePasteRef.current(targetPath);
-            }
-        };
-        window.addEventListener('bioslurm-paste-request', handlePasteRequest);
-        return () => {
-            window.removeEventListener('bioslurm-paste-request', handlePasteRequest);
-        };
-    }, []);
+    }, [executePaste, directory, setSelectedFiles, detectPasteConflicts, showConflictDialog, pushToast, t]);
 
     // ============================================================
     // 🔥 用 ref 保存最新的 directory / sshConnected
     // ============================================================
+    // 所有文件管理器共享粘贴队列：允许继续复制/剪切，后续粘贴自动排队执行，
+    // 不再提示“请稍候再重新操作”。
+    const handlePaste = useCallback(async (targetPath) => {
+        const snapshot = useClipboardStore.getState();
+
+        let prepared;
+        try {
+            prepared = await preparePasteRequest(targetPath, snapshot);
+        } catch (error) {
+            console.error('❌ 粘贴检查异常:', error);
+            pushToast(t('fileManagerActions.pasteError', { error: error.message }), 'error');
+            return { success: false, error: error.message };
+        }
+        if (prepared?.cancelled || prepared?.error) return prepared;
+
+        const queued = getFilePasteQueueSize() > 0;
+        if (queued) {
+            pushToast(t('fileManagerActions.pasteQueued'), 'info');
+        }
+
+        return enqueueFilePaste(async () => {
+            isPastingRef.current = true;
+            try {
+                return await handlePasteNow(targetPath, snapshot, prepared);
+            } finally {
+                isPastingRef.current = false;
+            }
+        });
+    }, [preparePasteRequest, handlePasteNow, pushToast, t]);
+
     const directoryRef = useRef(directory);
     useEffect(() => {
         directoryRef.current = directory;
@@ -850,18 +903,25 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     // 🔥 监听全局刷新事件
     // ============================================================
     useEffect(() => {
-        const handleRefresh = () => {
-            useClipboardStore.getState().clearCut();
+        const handleRefresh = (event) => {
+            const scopedPath = event?.detail?.path || '';
             const dir = directoryRef.current;
             const connected = sshConnectedRef.current;
 
-            console.log('🔄 [useFileManager] 收到刷新事件');
+            console.log('🔄 [useFileManager] 收到刷新事件', scopedPath || '(全部)');
             console.log('🔄 [useFileManager] sshConnected =', connected);
             console.log('🔄 [useFileManager] directory.currentPath =', dir.currentPath);
 
+            if (scopedPath && dir.currentPath !== scopedPath) return;
+            if (!scopedPath) {
+                useClipboardStore.getState().clearCut();
+            }
             if (!connected) {
                 console.warn('⚠️ [useFileManager] sshConnected 为 false，跳过刷新');
                 return;
+            }
+            if (scopedPath) {
+                setSelectedFiles([]);
             }
             const path = dir.currentPath;
             if (path) {
@@ -1669,6 +1729,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         setExtractDialog: dialogs.setExtractDialog,
         handleRenameStart,
         handleDoubleClick,
+        handlePaste,
     });
 
     return {

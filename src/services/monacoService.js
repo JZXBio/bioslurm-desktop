@@ -3,6 +3,7 @@ import * as monaco from 'monaco-editor';
 // Register Python eagerly so shikiToMonaco sees it when providers are installed.
 import i18n from '../i18n';
 import { applyPythonTokenizerOverride } from './pythonLanguage.js';
+import { registerPythonFoldingProvider } from './pythonFoldingProvider.js';
 import {
     installShikiHighlighting,
     setShikiTheme,
@@ -716,6 +717,7 @@ export function initMonaco() {
     if (initialized) return;
     initialized = true;
     applyPythonTokenizerOverride(monaco);
+    registerPythonFoldingProvider(monaco);
     if (!shikiStarting) {
         shikiStarting = true;
         try {

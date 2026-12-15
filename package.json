@@ -1,7 +1,7 @@
 {
     "name": "BioSlurm",
     "private": true,
-    "version": "1.1.6",
+    "version": "1.1.7",
     "description": "BioSlurm - 生物信息学远程工作平台",
     "author": "JZXBio",
     "license": "Apache-2.0",
@@ -14,6 +14,7 @@
         "test:planner": "node scripts/test-run-planner.cjs",
         "test:scheduler-core": "node scripts/test-scheduler-core.mjs",
         "test:python-highlight": "node scripts/test-python-highlight.mjs",
+        "test:python-folding": "node scripts/test-python-folding.mjs",
         "licenses:generate": "node scripts/generate-third-party-notices.mjs",
         "test:python-textmate": "node scripts/test-python-textmate.mjs",
         "generate:onig-wasm": "node scripts/generate-onig-wasm.mjs",
@@ -141,7 +142,22 @@
             "createDesktopShortcut": true,
             "createStartMenuShortcut": true,
             "shortcutName": "BioSlurm",
-            "include": "build/installer.nsh"
+            "include": "build/installer.nsh",
+            "displayLanguageSelector": true,
+            "multiLanguageInstaller": true,
+            "installerLanguages": [
+                "en_US",
+                "zh_CN",
+                "zh_TW",
+                "ja_JP",
+                "ko_KR",
+                "de_DE",
+                "fr_FR",
+                "es_ES",
+                "ru_RU",
+                "pt_BR"
+            ],
+            "language": "1033"
         },
         "mac": {
             "category": "public.app-category.productivity",

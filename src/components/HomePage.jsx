@@ -165,26 +165,14 @@ function HomePage({ onOpenServerManager, onQuickStart, connecting = false }) {
 
                             <div className="home-mission-project">
                                 <p className="home-project-line">
-                                    <b>{t('homePage.funding')}</b>
-                                    2024 年“崖州湾”菁英人才项目，SKJC-JYRC-2024-80，中国三亚
-                                </p>
-                                <p className="home-project-line">
-                                    <b>{t('homePage.affiliation')}</b>
-                                    中国热带农业科学院三亚研究院，热带作物生物育种全国重点实验室
-                                </p>
-                                <p className="home-project-line">
-                                    <b>{t('homePage.contact')}</b>
-                                    429362103@qq.com
-                                </p>
-                                <p className="home-project-line">
                                     <b>GitHub：</b>
                                     <a
                                         className="home-project-link"
-                                        href="https://github.com/JZXBio?tab=repositories"
+                                        href="https://github.com/JZXBio/bioslurm-desktop"
                                         target="_blank"
                                         rel="noreferrer"
                                     >
-                                        https://github.com/JZXBio
+                                        https://github.com/JZXBio/bioslurm-desktop
                                     </a>
                                 </p>
                                 <p className="home-project-line">

@@ -37,6 +37,7 @@ export function useKeyboard({
     setExtractDialog,
     handleRenameStart,
     handleDoubleClick,
+    handlePaste,
 }) {
     const clipboardStore = useClipboardStore();
 
@@ -69,6 +70,7 @@ export function useKeyboard({
         setExtractDialog,
         handleRenameStart,
         handleDoubleClick,
+        handlePaste,
     });
 
     // 🔥 缓存 containerRef，保证 keydown 处理器里能拿到最新的
@@ -103,6 +105,7 @@ export function useKeyboard({
             setExtractDialog,
             handleRenameStart,
             handleDoubleClick,
+            handlePaste,
         };
         containerRefRef.current = containerRef;
     });
@@ -310,10 +313,7 @@ export function useKeyboard({
                 if (state.clipboard.files && state.clipboard.files.length > 0) {
                     e.preventDefault();
                     console.log('📥 Ctrl+V 粘贴:', state.clipboard.action, state.clipboard.files.length, '项');
-                    const event = new CustomEvent('bioslurm-paste-request', {
-                        detail: { targetPath: state.currentPath }
-                    });
-                    window.dispatchEvent(event);
+                    Promise.resolve(handlers.handlePaste?.(state.currentPath)).catch(() => {});
                 }
                 return;
             }

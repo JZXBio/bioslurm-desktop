@@ -98,6 +98,10 @@ function TimezoneSetting() {
     };
 
     const hasChanged = selectedTimezone !== originalTimezone;
+    // The system timezone may not be in the curated list; keep it selectable.
+    const timezoneOptions = selectedTimezone && !TIMEZONES.some(tz => tz.value === selectedTimezone)
+        ? [...TIMEZONES, { value: selectedTimezone, label: selectedTimezone }]
+        : TIMEZONES;
 
     const isSuccessMessage = messageKind === 'success';
     const isInfoMessage = messageKind === 'info';
@@ -126,7 +130,7 @@ function TimezoneSetting() {
                     onChange={handleTimezoneChange}
                     className="w-full max-w-md px-3 py-2 bg-[#1e1e1e] text-gray-300 border border-[#3d3d3d] rounded focus:outline-none focus:border-blue-500"
                 >
-                    {TIMEZONES.map(tz => (
+                    {timezoneOptions.map(tz => (
                         <option key={tz.value} value={tz.value}>
                             {tz.label}
                         </option>

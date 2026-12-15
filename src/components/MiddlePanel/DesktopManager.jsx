@@ -1087,6 +1087,38 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         };
     }, []);
 
+    // Ctrl+D on the virtual desktop clears the copy/cut state, even when no
+    // file manager window has focus. Leave editors/terminals and the file
+    // manager's own shortcut handling (which has the same behavior) alone.
+    useEffect(() => {
+        const handleDesktopCancelClipboard = (e) => {
+            if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+            if (String(e.key || '').toLowerCase() !== 'd') return;
+
+            const target = e.target instanceof Element ? e.target : document.activeElement;
+            if (target) {
+                if (target.closest('input, textarea, select, [contenteditable="true"], .monaco-editor, .ace_editor, .xterm, [data-terminal]')) {
+                    return;
+                }
+                if (target.closest('[data-filemanager-path]')) {
+                    return;
+                }
+            }
+
+            const clipboard = useClipboardStore.getState();
+            if (!clipboard.hasContent()) return;
+
+            e.preventDefault();
+            clipboard.clear();
+            console.log('🧹 [DesktopManager] Ctrl+D 取消复制/剪切状态');
+        };
+
+        window.addEventListener('keydown', handleDesktopCancelClipboard);
+        return () => {
+            window.removeEventListener('keydown', handleDesktopCancelClipboard);
+        };
+    }, []);
+
     useEffect(() => {
         if (!desktopContextMenu) return;
 

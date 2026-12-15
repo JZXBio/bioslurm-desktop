@@ -953,6 +953,10 @@ function TransferPanel({
                 remotePaths: openIntent.remotePaths,
             };
             setQueueOpen(true);
+            // Trigger the remote-init effect again after the pending intent is
+            // stored. Without this, the first click only opens the panel and
+            // the second click is needed to navigate/select the file.
+            setRemoteIntentVersion((version) => version + 1);
             return;
         }
 

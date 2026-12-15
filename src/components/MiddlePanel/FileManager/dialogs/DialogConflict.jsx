@@ -5,7 +5,7 @@ import { DialogPortal } from './DialogPortal';
 import { WarningIcon } from '../../../icons/System';
 import { formatSize } from '../utils/fileHelpers';
 
-function DialogConflict({ isOpen, conflicts, onConfirm, onCancel }) {
+function DialogConflict({ isOpen, conflicts, targetPath = '', onConfirm, onCancel }) {
     const { t } = useTranslation();
     const [selectedAction, setSelectedAction] = useState('overwrite');
 
@@ -28,9 +28,14 @@ function DialogConflict({ isOpen, conflicts, onConfirm, onCancel }) {
                 newSize: Number.isFinite(Number(item.newSize)) ? Number(item.newSize) : null,
             }
     ));
-    const displayNames = items.length > 10
-        ? `${items.slice(0, 10).map((item) => `${item.name}${item.oldSize != null ? `  (${formatSize(item.oldSize)})` : ''}`).join('\n')}\n${t('fileDialogs.conflict.moreFiles', { count: items.length })}`
-        : items.map((item) => `${item.name}${item.oldSize != null ? `  (${formatSize(item.oldSize)})` : ''}`).join('\n');
+    const maxVisibleItems = 10;
+    const visibleItems = items.slice(0, maxVisibleItems);
+    const hiddenCount = items.length - visibleItems.length;
+    const renderSizeChange = (item) => {
+        const oldText = item.oldSize != null ? formatSize(item.oldSize) : t('fileDialogs.conflict.unknown');
+        const newText = item.newSize != null ? formatSize(item.newSize) : t('fileDialogs.conflict.unknown');
+        return `${oldText} → ${newText} (${formatSizeDelta(item.newSize, item.oldSize)})`;
+    };
 
     return (
         <DialogPortal>
@@ -51,8 +56,37 @@ function DialogConflict({ isOpen, conflicts, onConfirm, onCancel }) {
                     <p className="text-sm text-[#666666] mb-2">
                         {t('fileDialogs.conflict.targetCount', { count: items.length })}
                     </p>
-                    <div className="bg-[#e8e8e8] rounded p-3 max-h-40 overflow-y-auto text-sm text-[#555555] font-mono whitespace-pre-wrap mb-4">
-                        {displayNames}
+                    {targetPath && (
+                        <div className="mb-3 rounded bg-[#eef4fb] px-3 py-2 text-xs text-[#4a6fa5]">
+                            <span className="font-medium">{t('fileDialogs.conflict.targetPathLabel', { defaultValue: '目标目录：' })}</span>
+                            <span className="ml-1 break-all font-mono text-[#3d5f8a]">{targetPath}</span>
+                        </div>
+                    )}
+                    <div className="bg-[#e8e8e8] rounded p-3 max-h-40 overflow-y-auto text-sm text-[#555555] font-mono mb-4">
+                        {items.length === 1 ? (
+                            <div className="whitespace-pre-wrap">
+                                {items[0].name}{items[0].oldSize != null ? `  (${formatSize(items[0].oldSize)})` : ''}
+                            </div>
+                        ) : (
+                            <div className="space-y-1">
+                                {visibleItems.map((item, index) => (
+                                    <div
+                                        key={`${item.name}-${index}`}
+                                        className="flex items-baseline justify-between gap-3"
+                                    >
+                                        <span className="min-w-0 break-all">{item.name}</span>
+                                        <span className="shrink-0 whitespace-nowrap text-xs text-[#7b8ba3]">
+                                            {renderSizeChange(item)}
+                                        </span>
+                                    </div>
+                                ))}
+                                {hiddenCount > 0 && (
+                                    <div className="pt-1 text-xs text-[#7b8ba3]">
+                                        {t('fileDialogs.conflict.moreFiles', { count: hiddenCount })}
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
                     {items.length === 1 && (
                         <div className="bg-[#e8f2ff] rounded p-2 mb-4 text-sm text-[#4a6fa5] font-mono">

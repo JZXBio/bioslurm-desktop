@@ -30,7 +30,7 @@ export function getFavorites(serverUserUuid) {
 /**
  * 添加收藏
  *   - 若 (serverUserUuid, path) 已存在 → 返回已存在记录，不重复插
- *   - sort_order 默认 = 当前最大值 + 1（追加到末尾）
+ *   - sort_order 默认 = 当前最小值 - 1（插入到最前面）
  */
 export function addFavorite(serverUserUuid, path, name) {
     return new Promise((resolve, reject) => {
@@ -50,15 +50,15 @@ export function addFavorite(serverUserUuid, path, name) {
                     return resolve({ success: true, record: existing, existed: true });
                 }
 
-                // 取当前最大 sort_order
+                // 取当前最小 sort_order，新收藏排在最上面
                 db.get(
-                    `SELECT MAX(sort_order) AS maxOrder FROM server_user_favorite WHERE server_user_uuid = ?`,
+                    `SELECT MIN(sort_order) AS minOrder FROM server_user_favorite WHERE server_user_uuid = ?`,
                     [serverUserUuid],
                     (err2, row) => {
                         if (err2) return reject(new Error(err2.message));
 
-                        const maxOrder = row && typeof row.maxOrder === 'number' ? row.maxOrder : -1;
-                        const nextOrder = maxOrder + 1;
+                        const minOrder = row && typeof row.minOrder === 'number' ? row.minOrder : 0;
+                        const nextOrder = minOrder - 1;
                         const id = genId();
                         const now = getNowUTC();
 

@@ -33,7 +33,10 @@ function AboutInfoRow({ label, children }) {
 }
 
 function Settings({ onClose }) {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
+    // Funding/institution/contact contents only have Chinese and English
+    // variants; other UI languages fall back to English.
+    const aboutValueLng = String(i18n.language || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
     const [activeTab, setActiveTab] = useState('language');
     const [layoutReset, setLayoutReset] = useState(false);
     const [railMode, setRailMode] = useState(() => {
@@ -397,16 +400,18 @@ function Settings({ onClose }) {
 
                                 <div className="mt-5 flex flex-col gap-2.5">
                                     <AboutInfoRow label={t('settingsPage.about.fundingLabel')}>
-                                        2024 年“崖州湾”菁英人才项目，SKJC-JYRC-2024-80，中国三亚
+                                        {t('settingsPage.about.fundingValue', { lng: aboutValueLng })}
                                     </AboutInfoRow>
                                     <AboutInfoRow label={t('settingsPage.about.institutionLabel')}>
-                                        中国热带农业科学院三亚研究院，热带作物生物育种全国重点实验室
+                                        {t('settingsPage.about.institutionValue', { lng: aboutValueLng })}
                                     </AboutInfoRow>
                                     <AboutInfoRow label={t('settingsPage.about.contactLabel')}>
-                                        <a href="mailto:429362103@qq.com" className="text-[#6ab0ff] hover:underline">429362103@qq.com</a>
+                                        <a href="mailto:429362103@qq.com" className="text-[#6ab0ff] hover:underline">
+                                            {t('settingsPage.about.contactValue', { lng: aboutValueLng })}
+                                        </a>
                                     </AboutInfoRow>
                                     <AboutInfoRow label={t('settingsPage.about.githubLabel')}>
-                                        <a href="https://github.com/JZXBio" target="_blank" rel="noreferrer" className="text-[#6ab0ff] hover:underline">https://github.com/JZXBio</a>
+                                        <a href="https://github.com/JZXBio/bioslurm-desktop" target="_blank" rel="noreferrer" className="text-[#6ab0ff] hover:underline">https://github.com/JZXBio/bioslurm-desktop</a>
                                     </AboutInfoRow>
                                     <AboutInfoRow label={t('settingsPage.about.citationLabel')}>
                                         {t('settingsPage.about.none')}

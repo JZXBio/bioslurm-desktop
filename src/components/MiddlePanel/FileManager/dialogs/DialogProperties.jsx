@@ -88,6 +88,11 @@ function DialogProperties({
         return (bytes / 1073741824).toFixed(2) + ' GB';
     };
 
+    const formatBytesDisplay = (bytes) => {
+        const value = Number(bytes) || 0;
+        return `${formatSize(value)} (${value})`;
+    };
+
     useEffect(() => {
         return () => {
             calcCancelledRef.current = true;
@@ -170,6 +175,23 @@ function DialogProperties({
             setItemCount(0);
             setSingleDirCalculated(false);
             setSingleDirPath('');
+            // 先显示缓存值，同时在后台重新获取一次真实大小。
+            const generation = calcGenerationRef.current;
+            const fullPath = file.path || (currentPath === '/' ? `/${file.name}` : `${currentPath}/${file.name}`);
+            setRefreshingSingle(true);
+            (async () => {
+                try {
+                    const result = await onCalculateSize?.(fullPath, false, false);
+                    if (generation !== calcGenerationRef.current || calcCancelledRef.current) return;
+                    if (result) setSize(result.size || 0);
+                } catch (error) {
+                    console.warn('自动刷新文件大小失败:', error);
+                } finally {
+                    if (generation === calcGenerationRef.current && !calcCancelledRef.current) {
+                        setRefreshingSingle(false);
+                    }
+                }
+            })();
             return;
         }
 
@@ -178,7 +200,7 @@ function DialogProperties({
         setSize(0);
         setItemCount(0);
         setSingleDirCalculated(false);
-    }, [isOpen, mode, singleFileKey, currentPath]);
+    }, [isOpen, mode, singleFileKey, currentPath, onCalculateSize]);
 
     useEffect(() => {
         if (!isOpen || mode !== 'multiple' || !selectedFiles || selectedFiles.length === 0) return;
@@ -188,6 +210,31 @@ function DialogProperties({
 
         const directFileSize = fileObjects.reduce((sum, f) => sum + (f.size || 0), 0);
         setSize(directFileSize);
+
+        // 纯文件多选：先显示缓存合计，再自动刷新一次。
+        // 含有文件夹时仍保持原来的手动计算逻辑。
+        if (folderObjects.length === 0 && fileObjects.length > 0) {
+            const generation = calcGenerationRef.current;
+            const paths = fileObjects.map((item) => (
+                item.path || (currentPath === '/' ? `/${item.name}` : `${currentPath}/${item.name}`)
+            )).filter(Boolean);
+            if (paths.length > 0) {
+                setRefreshingFileTotal(true);
+                (async () => {
+                    try {
+                        const result = await onCalculateSize?.(paths, false, false);
+                        if (generation !== calcGenerationRef.current || calcCancelledRef.current) return;
+                        if (result) setSize(result.size || 0);
+                    } catch (error) {
+                        console.warn('自动刷新多文件大小失败:', error);
+                    } finally {
+                        if (generation === calcGenerationRef.current && !calcCancelledRef.current) {
+                            setRefreshingFileTotal(false);
+                        }
+                    }
+                })();
+            }
+        }
 
         if (folderObjects.length > 0) {
             const folderPaths = folderObjects.map(f =>
@@ -201,19 +248,61 @@ function DialogProperties({
             setSubSize(0);
             setMultipleFolderCalculated(false);
         }
-    }, [isOpen, mode, selectedFilesKey, currentPath]);
+    }, [isOpen, mode, selectedFilesKey, currentPath, onCalculateSize]);
 
     useEffect(() => {
         if (!isOpen || mode !== 'searchMultiple' || !selectedFiles || selectedFiles.length === 0) return;
         const total = selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
         setTotalSize(total);
-    }, [isOpen, mode, selectedFiles]);
+        const hasFolder = selectedFiles.some((f) => f.isDirectory);
+        if (!hasFolder) {
+            const generation = calcGenerationRef.current;
+            const paths = selectedFiles.map((f) => f.path || '').filter(Boolean);
+            if (paths.length > 0) {
+                setRefreshingFileTotal(true);
+                (async () => {
+                    try {
+                        const result = await onCalculateSize?.(paths, false, false);
+                        if (generation !== calcGenerationRef.current || calcCancelledRef.current) return;
+                        if (result) setTotalSize(result.size || 0);
+                    } catch (error) {
+                        console.warn('自动刷新搜索结果大小失败:', error);
+                    } finally {
+                        if (generation === calcGenerationRef.current && !calcCancelledRef.current) {
+                            setRefreshingFileTotal(false);
+                        }
+                    }
+                })();
+            }
+        }
+    }, [isOpen, mode, selectedFiles, onCalculateSize]);
 
     useEffect(() => {
         if (!isOpen || mode !== 'searchBlank' || !searchResults || searchResults.length === 0) return;
         const total = searchResults.reduce((sum, f) => sum + (f.size || 0), 0);
         setTotalSize(total);
-    }, [isOpen, mode, searchResults]);
+        const hasFolder = searchResults.some((f) => f.isDirectory);
+        if (!hasFolder) {
+            const generation = calcGenerationRef.current;
+            const paths = searchResults.map((f) => f.path || '').filter(Boolean);
+            if (paths.length > 0) {
+                setRefreshingFileTotal(true);
+                (async () => {
+                    try {
+                        const result = await onCalculateSize?.(paths, false, false);
+                        if (generation !== calcGenerationRef.current || calcCancelledRef.current) return;
+                        if (result) setTotalSize(result.size || 0);
+                    } catch (error) {
+                        console.warn('自动刷新搜索结果大小失败:', error);
+                    } finally {
+                        if (generation === calcGenerationRef.current && !calcCancelledRef.current) {
+                            setRefreshingFileTotal(false);
+                        }
+                    }
+                })();
+            }
+        }
+    }, [isOpen, mode, searchResults, onCalculateSize]);
 
     useEffect(() => {
         if (!isOpen || mode !== 'blank' || !files) return;
@@ -224,13 +313,37 @@ function DialogProperties({
         setItemCount(fileList.length + folderList.length);
         setSize(fileList.reduce((sum, f) => sum + (f.size || 0), 0));
 
+        // 当前目录没有子文件夹时，文件大小直接相加；打开属性后自动刷新一次。
+        if (folderList.length === 0 && fileList.length > 0) {
+            const generation = calcGenerationRef.current;
+            const paths = fileList.map((item) => (
+                item.path || (currentPath === '/' ? `/${item.name}` : `${currentPath}/${item.name}`)
+            )).filter(Boolean);
+            if (paths.length > 0) {
+                setRefreshingFileTotal(true);
+                (async () => {
+                    try {
+                        const result = await onCalculateSize?.(paths, false, false);
+                        if (generation !== calcGenerationRef.current || calcCancelledRef.current) return;
+                        if (result) setSize(result.size || 0);
+                    } catch (error) {
+                        console.warn('自动刷新目录文件大小失败:', error);
+                    } finally {
+                        if (generation === calcGenerationRef.current && !calcCancelledRef.current) {
+                            setRefreshingFileTotal(false);
+                        }
+                    }
+                })();
+            }
+        }
+
         const folderPaths = folderList.map(f =>
             currentPath === '/' ? `/${f.name}` : `${currentPath}/${f.name}`
         );
         setBlankFolderPaths(folderPaths);
         setSubSize(0);
         setBlankSubCalculated(false);
-    }, [isOpen, mode, files, currentPath]);
+    }, [isOpen, mode, files, currentPath, onCalculateSize]);
 
     useEffect(() => {
         if (mode === 'blank') {
@@ -456,7 +569,7 @@ function DialogProperties({
                                                 className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
                                                 title={t('propertiesDialog.single.recalcSizeTitle')}
                                             >
-                                                {formatSize(size)}{refreshingSingle ? '...' : ''}
+                                                {formatBytesDisplay(size)}{refreshingSingle ? '...' : ''}
                                             </button>
                                             <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.recursiveStats')}</span>
                                         </>
@@ -476,7 +589,7 @@ function DialogProperties({
                                         className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
                                         title={t('propertiesDialog.single.recalcFileSizeTitle')}
                                     >
-                                        {formatSize(size)}{refreshingSingle ? '...' : ''}
+                                        {formatBytesDisplay(size)}{refreshingSingle ? '...' : ''}
                                     </button>
                                 )}
                             </div>
@@ -583,7 +696,7 @@ function DialogProperties({
                                     className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
                                     title={t('propertiesDialog.multiple.recalcFileTotal')}
                                 >
-                                    {formatSize(size)}{refreshingFileTotal ? '...' : ''}
+                                    {formatBytesDisplay(size)}{refreshingFileTotal ? '...' : ''}
                                 </button>
                                 <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.multiple.directAdd')}</span>
                             </div>
@@ -600,7 +713,7 @@ function DialogProperties({
                                                 className="text-sm text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
                                                 title={t('propertiesDialog.multiple.recalcFolderTotal')}
                                             >
-                                                {formatSize(subSize)}{refreshingFolderTotal ? '...' : ''}
+                                                {formatBytesDisplay(subSize)}{refreshingFolderTotal ? '...' : ''}
                                             </button>
                                             <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.recursiveStats')}</span>
                                         </>
@@ -654,7 +767,7 @@ function DialogProperties({
                                         className="text-sm font-medium text-[#2c3e6b] hover:text-[#1a2a4a] hover:underline cursor-pointer transition-colors"
                                         title={t('propertiesDialog.multiple.recalcAll')}
                                     >
-                                        {formatSize(size + subSize)}
+                                        {formatBytesDisplay(size + subSize)}
                                         {(refreshingFileTotal || refreshingFolderTotal) ? '...' : ''}
                                     </button>
                                 )}
@@ -716,7 +829,7 @@ function DialogProperties({
                             {hasFiles && (
                                 <div className="flex items-start">
                                     <span className="text-sm text-[#666666] w-24 flex-shrink-0 mt-0.5">{t('propertiesDialog.search.totalSize')}</span>
-                                    <span className="text-sm text-[#333333] select-text">{formatSize(totalSize)}</span>
+                                    <span className="text-sm text-[#333333] select-text">{formatBytesDisplay(totalSize)}{refreshingFileTotal ? '...' : ''}</span>
                                     <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.search.onlyFiles')}</span>
                                 </div>
                             )}
@@ -811,7 +924,7 @@ function DialogProperties({
                             </div>
                             <div className="flex items-center">
                                 <span className="text-sm text-[#666666] w-24 flex-shrink-0">{t('propertiesDialog.search.totalSize')}</span>
-                                <span className="text-sm text-[#333333]">{formatSize(totalSize)}</span>
+                                <span className="text-sm text-[#333333]">{formatBytesDisplay(totalSize)}{refreshingFileTotal ? '...' : ''}</span>
                                 <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.recursiveStats')}</span>
                             </div>
                         </div>
@@ -864,7 +977,7 @@ function DialogProperties({
                             </div>
                             <div className="flex items-center">
                                 <span className="text-sm text-[#666666] w-28 flex-shrink-0">{t('propertiesDialog.blank.currentDirSize')}</span>
-                                <span className="text-sm text-[#333333]">{formatSize(size)}</span>
+                                <span className="text-sm text-[#333333]">{formatBytesDisplay(size)}{refreshingFileTotal ? '...' : ''}</span>
                                 <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.blank.onlyCurrent')}</span>
                             </div>
                             {hasSubDir && (
@@ -875,7 +988,7 @@ function DialogProperties({
                                             <span className="text-sm text-[#333333]">{t('propertiesDialog.calculating')}</span>
                                         ) : blankSubCalculated ? (
                                             <>
-                                                <span className="text-sm text-[#333333]">{formatSize(subSize)}</span>
+                                                <span className="text-sm text-[#333333]">{formatBytesDisplay(subSize)}</span>
                                                 <span className="text-xs text-[#888888] ml-2">{t('propertiesDialog.recursiveStats')}</span>
                                             </>
                                         ) : (
@@ -900,7 +1013,7 @@ function DialogProperties({
                             {!hasSubDir && (
                                 <div className="flex items-center border-t border-[#e0e0e0] pt-2">
                                     <span className="text-sm text-[#666666] w-28 flex-shrink-0 font-medium">{t('propertiesDialog.multiple.total')}</span>
-                                    <span className="text-sm font-medium text-[#333333]">{formatSize(size)}</span>
+                                    <span className="text-sm font-medium text-[#333333]">{formatBytesDisplay(size)}{refreshingFileTotal ? '...' : ''}</span>
                                 </div>
                             )}
                         </div>

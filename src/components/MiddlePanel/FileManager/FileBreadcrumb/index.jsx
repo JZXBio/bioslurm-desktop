@@ -48,6 +48,7 @@ function FileBreadcrumb({
   const isDraggingThumbRef = useRef(false);
   const rafRef = useRef(null);
   const resizeTimerRef = useRef(null);
+  const wasBreadcrumbOverflowRef = useRef(false);
 
   const [dropdownState, setDropdownState] = useState({
     isOpen: false,
@@ -92,6 +93,7 @@ function FileBreadcrumb({
         const node = scrollContainerRef.current;
         if (!node) return;
         node.scrollLeft = node.scrollWidth;
+        wasBreadcrumbOverflowRef.current = node.scrollWidth > node.clientWidth + 1;
       });
     });
 
@@ -209,6 +211,13 @@ function FileBreadcrumb({
         cancelAnimationFrame(resizeTimerRef.current);
       }
       resizeTimerRef.current = requestAnimationFrame(() => {
+        const overflow = container.scrollWidth > container.clientWidth + 1;
+        if (overflow && !wasBreadcrumbOverflowRef.current) {
+          // When the breadcrumb becomes scrollable (e.g. after restoring the
+          // window), keep the current directory visible at the right edge.
+          container.scrollLeft = container.scrollWidth;
+        }
+        wasBreadcrumbOverflowRef.current = overflow;
         updateScrollbar();
         resizeTimerRef.current = null;
       });

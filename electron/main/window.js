@@ -83,6 +83,7 @@ export function createWindow() {
         minHeight: 600,
         frame: false,
         titleBarStyle: 'hidden',
+        show: false,
         title: buildTitle(),
         backgroundColor: '#1e1e1e',
         icon: path.join(__dirname, '../../public', 'favicon.ico'),
@@ -145,6 +146,7 @@ export function createWindow() {
     });
 
     mainWindow.once('ready-to-show', () => {
+        try { mainWindow.maximize(); } catch { /* ignore */ }
         mainWindow.show();
         mainWindow.focus();
         recordWindowState(mainWindow, 'ready-to-show');

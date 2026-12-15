@@ -7,11 +7,13 @@ export function registerSshExecIpc() {
     // 🔥 同步命令执行（支持 stdin）
     //    handler 签名：(event, command, stdin)
     //    stdin 为可选字符串；传入后会被写到远端 child process 的 stdin
-    ipcMain.handle('ssh:exec', async (event, command, stdin) => {
+    ipcMain.handle('ssh:exec', async (event, command, stdin, options = {}) => {
         try {
+            const timeout = Number(options?.timeout);
             const result = await executeCommand(command, {
                 background: false,
                 stdin,
+                ...(Number.isFinite(timeout) && timeout > 0 ? { timeout } : {}),
             });
             return result;
         } catch (error) {

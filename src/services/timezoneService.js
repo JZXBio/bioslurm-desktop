@@ -24,7 +24,15 @@ export const TIMEZONES = [
     { value: 'Pacific/Auckland', get label() { return i18n.t('servicesCommon.tzAuckland'); } },
 ];
 
-const DEFAULT_TIMEZONE = 'Asia/Shanghai';
+const detectSystemTimezone = () => {
+    try {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz) return tz;
+    } catch { /* ignore */ }
+    return 'Asia/Shanghai';
+};
+
+const DEFAULT_TIMEZONE = detectSystemTimezone();
 const LS_KEY = 'bioslurm_timezone';
 
 // ============================================================

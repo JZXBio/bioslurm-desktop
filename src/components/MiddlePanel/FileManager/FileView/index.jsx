@@ -115,6 +115,11 @@ const FileView = memo(({
       // detached; its scrollTop reads as 0 and must not overwrite the value
       // captured by the scroll listener.
       if (!scrollEl.isConnected) return;
+      // Maximizing the window can temporarily remove the scrollbar and clamp
+      // scrollTop to 0. Keep the remembered offset so restoring the window
+      // returns to the previous position instead of jumping to the top.
+      const hasScrollRange = scrollEl.scrollHeight - scrollEl.clientHeight > 1;
+      if (!hasScrollRange) return;
       scrollPositionsRef.current.set(key, {
         top: scrollEl.scrollTop,
         left: scrollEl.scrollLeft,
@@ -512,6 +517,7 @@ const FileView = memo(({
       <DialogConflict
         isOpen={!!conflictDialog}
         conflicts={conflictDialog?.conflicts || []}
+        targetPath={conflictDialog?.targetPath || ''}
         onConfirm={onConflictConfirm}
         onCancel={onConflictCancel}
       />

@@ -7,8 +7,8 @@ import { app } from 'electron';
 
 const CONFIG_FILE = 'config.json';
 
-// 默认时区
-const DEFAULT_TIMEZONE = 'Asia/Shanghai';
+// 默认时区（回退值）；未配置时优先使用当前系统的时区
+const FALLBACK_TIMEZONE = 'Asia/Shanghai';
 
 // 默认终端 shell 设置
 const DEFAULT_TERMINAL_SHELL = {
@@ -139,9 +139,39 @@ export function setDbPathInConfig(newPath) {
 // 时区配置读写
 // ============================================================
 
+function isValidTimezone(timezone) {
+    if (!timezone || typeof timezone !== 'string') return false;
+    try {
+        Intl.DateTimeFormat('en-US', { timeZone: timezone });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function readInstallerTimezone() {
+    try {
+        // Written next to the installed executable by the NSIS installer.
+        const file = path.join(path.dirname(app.getPath('exe')), 'installer-timezone.txt');
+        if (!fs.existsSync(file)) return null;
+        const timezone = fs.readFileSync(file, 'utf8').trim();
+        return isValidTimezone(timezone) ? timezone : null;
+    } catch {
+        return null;
+    }
+}
+
+export function getSystemTimezone() {
+    try {
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (isValidTimezone(timezone)) return timezone;
+    } catch { /* fall through */ }
+    return FALLBACK_TIMEZONE;
+}
+
 export function getTimezoneFromConfig() {
     const config = readConfig();
-    return config.timezone || DEFAULT_TIMEZONE;
+    return config.timezone || readInstallerTimezone() || getSystemTimezone();
 }
 
 export function setTimezoneInConfig(timezone) {
@@ -151,7 +181,7 @@ export function setTimezoneInConfig(timezone) {
 }
 
 export function getDefaultTimezone() {
-    return DEFAULT_TIMEZONE;
+    return readInstallerTimezone() || getSystemTimezone();
 }
 
 // ============================================================
