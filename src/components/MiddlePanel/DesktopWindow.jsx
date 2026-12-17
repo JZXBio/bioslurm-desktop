@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 
 const MIN_WIDTH = 580;
 const MIN_HEIGHT = 350;
@@ -37,6 +38,8 @@ const DesktopWindow = forwardRef(({
     onFocus,
     onClose,
     onMinimize,
+    canDuplicate = false,
+    onDuplicate,
     isMinimized,
     windowOrderIndex = 0,   // 🔥 用于计算非激活窗口之间的层级
     defaultWidth = 500,
@@ -44,6 +47,7 @@ const DesktopWindow = forwardRef(({
     defaultX = 50,
     defaultY = 50,
 }, ref) => {
+    const { t } = useTranslation();
     const [position, setPosition] = useState({ x: defaultX, y: defaultY });
     const [size, setSize] = useState({ width: defaultWidth, height: defaultHeight });
     const [isMaximized, setIsMaximized] = useState(false);
@@ -53,6 +57,8 @@ const DesktopWindow = forwardRef(({
     const [resizeStart, setResizeStart] = useState({ x: 0, y: 0, width: 0, height: 0 });
     const [resizeDirection, setResizeDirection] = useState('');
     const containerRef = useRef(null);
+    const [titleBarMenu, setTitleBarMenu] = useState(null);
+    const titleBarMenuRef = useRef(null);
 
     const [restoreState, setRestoreState] = useState({
         x: defaultX,
@@ -1064,6 +1070,120 @@ const DesktopWindow = forwardRef(({
             backgroundColor: '#fafafa',
         };
 
+    const handleTitleBarContextMenu = useCallback((e) => {
+        const target = e.target;
+        if (!(target instanceof Element)) return;
+        // Keep native editing menus for inputs in the titlebar (e.g. file
+        // manager search/path) and never hijack an open custom popup.
+        if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
+        if (target.closest('[role="menu"], [role="dialog"], .dropdown-container, .settings-dropdown, .view-settings-dropdown')) return;
+
+        const inTitleBar = !!target.closest('[data-window-titlebar="true"]');
+        const rect = containerRef.current?.getBoundingClientRect();
+        const inTopStrip = !!rect && e.clientY >= rect.top && e.clientY <= rect.top + 40;
+        if (!inTitleBar && !inTopStrip) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+        window.dispatchEvent(new CustomEvent('bioslurm-close-file-contextmenu'));
+        window.dispatchEvent(new CustomEvent('bioslurm-close-desktop-contextmenu'));
+        window.dispatchEvent(new CustomEvent('bioslurm-clear-contextmenu'));
+        onFocus?.();
+
+        const menuWidth = 120;
+        const menuHeight = canDuplicate ? 80 : 56;
+        let x = e.clientX;
+        let y = e.clientY;
+        if (x + menuWidth > window.innerWidth - 4) x -= menuWidth;
+        if (y + menuHeight > window.innerHeight - 4) y -= menuHeight;
+        setTitleBarMenu({ x: Math.max(4, x), y: Math.max(4, y) });
+    }, [canDuplicate, onFocus]);
+
+    useEffect(() => {
+        if (!titleBarMenu) return undefined;
+        const handleDismiss = (event) => {
+            if (titleBarMenuRef.current && titleBarMenuRef.current.contains(event.target)) return;
+            setTitleBarMenu(null);
+        };
+        const handleKey = (event) => {
+            if (event.key === 'Escape') setTitleBarMenu(null);
+        };
+        // Capture phase so a right-click inside another custom menu (file
+        // manager, terminal, ...) that stops propagation still dismisses it.
+        document.addEventListener('pointerdown', handleDismiss, true);
+        document.addEventListener('mousedown', handleDismiss, true);
+        document.addEventListener('contextmenu', handleDismiss, true);
+        document.addEventListener('keydown', handleKey, true);
+        return () => {
+            document.removeEventListener('pointerdown', handleDismiss, true);
+            document.removeEventListener('mousedown', handleDismiss, true);
+            document.removeEventListener('contextmenu', handleDismiss, true);
+            document.removeEventListener('keydown', handleKey, true);
+        };
+    }, [titleBarMenu]);
+
+    const titleBarMenuPortal = titleBarMenu && createPortal(
+        <div
+            ref={titleBarMenuRef}
+            role="menu"
+            data-window-titlebar-menu="true"
+            className="fixed bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-xl min-w-[120px] select-none overflow-hidden"
+            style={{
+                left: titleBarMenu.x,
+                top: titleBarMenu.y,
+                zIndex: 999999999,
+                boxShadow: '0 10px 40px rgba(0,0,0,0.25)',
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={(e) => e.stopPropagation()}
+        >
+            <div
+                role="menuitem"
+                className="px-3 py-1 text-xs text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none flex items-center gap-1.5"
+                onClick={() => {
+                    setTitleBarMenu(null);
+                    onMinimize?.();
+                }}
+            >
+                <svg viewBox="0 0 16 16" className="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                    <path d="M3.5 8h9" />
+                </svg>
+                <span>{t('appShell.minimizeWindow')}</span>
+            </div>
+            {canDuplicate && (
+                <div
+                    role="menuitem"
+                    className="px-3 py-1 text-xs text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none flex items-center gap-1.5"
+                    onClick={() => {
+                        setTitleBarMenu(null);
+                        onDuplicate?.();
+                    }}
+                >
+                    <svg viewBox="0 0 16 16" className="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="5" y="5" width="8" height="8" rx="1" />
+                        <path d="M11 5V3.8c0-.4-.3-.8-.8-.8H3.8c-.5 0-.8.3-.8.8v6.4c0 .5.3.8.8.8H5" />
+                    </svg>
+                    <span>{t('appShell.duplicateWindow')}</span>
+                </div>
+            )}
+            <div
+                role="menuitem"
+                className="px-3 py-1 text-xs text-red-600 hover:bg-red-600 hover:text-white cursor-pointer transition-colors select-none flex items-center gap-1.5 border-t border-[#d0d0d0]"
+                onClick={() => {
+                    setTitleBarMenu(null);
+                    onClose?.();
+                }}
+            >
+                <svg viewBox="0 0 16 16" className="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                    <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
+                <span>{t('appShell.closeWindow')}</span>
+            </div>
+        </div>,
+        document.body
+    );
+
     const previewPortal = snapPreview && !isSnapping && isDragging && createPortal(
         <div
             className="pointer-events-none fixed"
@@ -1094,6 +1214,7 @@ const DesktopWindow = forwardRef(({
             }}
             onMouseMove={handleMouseMoveForCursor}
             onMouseLeave={handleMouseLeave}
+            onContextMenu={handleTitleBarContextMenu}
         >
             {!isMaximized && !isMinimized && renderResizeBorders()}
 
@@ -1106,6 +1227,7 @@ const DesktopWindow = forwardRef(({
             </div>
 
             {previewPortal}
+            {titleBarMenuPortal}
         </div>
     );
 });

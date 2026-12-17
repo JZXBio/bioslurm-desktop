@@ -12,6 +12,17 @@ import {
     isPathTooLong,
     appendIndex,
 } from './nameSanitizer.js';
+import {
+    createSftpGate,
+    probeRemoteEntryViaExec,
+} from './remotePlannerExec.js';
+
+// SFTP 优先；一次建链失败后在冷却期内直接用 EXEC 探测/规划，避免逐个文件等待 SFTP 超时
+const sftpGate = createSftpGate({
+    ensureSftp,
+    failureCooldownMs: 30 * 1000,
+    log: console,
+});
 
 // ============================================================
 // shell 安全引用
@@ -185,23 +196,48 @@ export function scanLocalPaths(localPaths) {
 export async function scanRemotePaths(remotePaths) {
     const dirs = [];
     const files = [];
-    const sftp = await ensureSftp();
+    // SFTP 优先；不可用/失败时改用 EXEC 探测（find 本身已走 executeCommand，不依赖 SFTP）
+    let sftp = await sftpGate.getSftp();
 
     for (let idx = 0; idx < remotePaths.length; idx++) {
         const p = remotePaths[idx];
         const entryId = `e_${idx}`;
 
-        let attrs;
-        try {
-            attrs = await new Promise((resolve, reject) => {
-                sftp.stat(p, (err, s) => (err ? reject(err) : resolve(s)));
-            });
-        } catch (e) {
-            continue;
+        let entry = null;
+        let sftpError = null;
+        if (sftp) {
+            try {
+                const attrs = await new Promise((resolve, reject) => {
+                    sftp.stat(p, (err, s) => (err ? reject(err) : resolve(s)));
+                });
+                entry = {
+                    exists: true,
+                    isDirectory: attrs.isDirectory(),
+                    isFile: attrs.isFile(),
+                    size: attrs.size || 0,
+                };
+            } catch (e) {
+                sftpError = e;
+            }
         }
+        if (!entry) {
+            try {
+                entry = await probeRemoteEntryViaExec(p, { executeCommand });
+            } catch (e) {
+                console.warn(`⚠️ [scanRemotePaths] EXEC 探测远端路径失败，跳过: ${p} - ${e.message}`);
+                continue;
+            }
+            if (sftpError && entry.exists) {
+                // SFTP stat 报错但 EXEC 能读到：说明 SFTP 通道不可靠，后续直接走 EXEC
+                console.warn(`⚠️ [scanRemotePaths] SFTP stat 失败（${sftpError.message}），后续改用 EXEC 探测`);
+                sftpGate.markUnavailable(sftpError);
+                sftp = null;
+            }
+        }
+        if (!entry.exists) continue;
         const baseName = p.split('/').filter(Boolean).pop() || p;
 
-        if (attrs.isDirectory()) {
+        if (entry.isDirectory) {
             dirs.push({
                 entryId, entryName: baseName, entryIsDir: 1,
                 name: baseName, relPath: baseName, fullPath: p,
@@ -248,11 +284,11 @@ export async function scanRemotePaths(remotePaths) {
                 }
                 // 链接 / 其他类型跳过（不下载不复制）
             }
-        } else if (attrs.isFile()) {
+        } else if (entry.isFile) {
             files.push({
                 entryId, entryName: baseName, entryIsDir: 0,
                 name: baseName, relPath: baseName, fullPath: p,
-                size: attrs.size || 0,
+                size: entry.size || 0,
             });
         }
     }
@@ -279,13 +315,38 @@ export async function buildUploadPlan({ taskId, localPaths, remoteDir, conflictA
     // 🔥 只注册"本批内"路径
     //    远端已有文件的冲突交给 uploadFile 里的 conflictAction 处理
     const usedPathKeys = new Set();
-    let sftpClient = null;
     let existsRemote = null;
     if (conflictAction === 'rename') {
-        sftpClient = await ensureSftp();
-        existsRemote = (remotePath) => new Promise((resolve) => {
-            sftpClient.stat(remotePath, (error) => resolve(!error));
-        });
+        const sftpClient = await sftpGate.getSftp();
+        if (sftpClient) {
+            existsRemote = (remotePath) => new Promise((resolve) => {
+                sftpClient.stat(remotePath, (error) => {
+                    if (!error) {
+                        resolve(true);
+                        return;
+                    }
+                    const code = error.code;
+                    if (code === 2 || code === 'ENOENT' || /no such file/i.test(String(error.message || ''))) {
+                        resolve(false);
+                        return;
+                    }
+                    // 权限/通道异常等无法判断是否真的不存在 → 用 EXEC 再确认，避免重命名冲突时覆盖已有文件
+                    probeRemoteEntryViaExec(remotePath, { executeCommand })
+                        .then((probe) => resolve(probe.exists))
+                        .catch(() => resolve(false));
+                });
+            });
+        } else {
+            existsRemote = async (remotePath) => {
+                try {
+                    const probe = await probeRemoteEntryViaExec(remotePath, { executeCommand });
+                    return probe.exists;
+                } catch (e) {
+                    console.warn(`⚠️ [buildUploadPlan] EXEC 探测远端路径失败（按不存在处理）: ${remotePath} - ${e.message}`);
+                    return false;
+                }
+            };
+        }
     }
 
     // ============================================================

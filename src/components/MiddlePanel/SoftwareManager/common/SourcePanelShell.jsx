@@ -79,7 +79,7 @@ function SourcePanelShell({
         <div className="flex-1 flex flex-col overflow-hidden h-full bg-[#fafafa]">
             {/* 标题栏 */}
             <div
-                className="flex items-center justify-between h-9 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] select-none flex-shrink-0 cursor-default"
+                className="flex items-center justify-between h-9 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] select-none flex-shrink-0 cursor-default" data-window-titlebar="true"
                 onMouseDown={handleMouseDown}
                 onDoubleClick={onWindowDoubleClick}
             >

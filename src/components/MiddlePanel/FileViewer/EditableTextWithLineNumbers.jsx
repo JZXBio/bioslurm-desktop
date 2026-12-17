@@ -34,13 +34,15 @@ const EditableTextWithLineNumbers = memo(function EditableTextWithLineNumbers({
     textareaRef,
     searchMatches = [],
     activeMatchIndex = -1,
+    onSelectionChange,
+    suspended = false,
 }) {
     const gutterRef = useRef(null);
     const mirrorRef = useRef(null);
     const [composing, setComposing] = useState(false);
-    const hasHighlights = searchMatches.length > 0;
+    const hasHighlights = !suspended && searchMatches.length > 0;
 
-    const lines = useMemo(() => String(value ?? '').split('\n'), [value]);
+    const lines = useMemo(() => (suspended ? [] : String(value ?? '').split('\n')), [value, suspended]);
 
     const lineOffsets = useMemo(() => {
         if (!hasHighlights) return [];
@@ -108,11 +110,15 @@ const EditableTextWithLineNumbers = memo(function EditableTextWithLineNumbers({
 
     return (
         <div className="w-full h-full flex bg-white overflow-hidden" data-editable-text="true">
-            <LineNumberGutter
-                lineCount={lines.length}
-                startLineNo={startLineNo}
-                gutterRef={gutterRef}
-            />
+            {suspended ? (
+                <div style={{ display: 'none' }} aria-hidden="true" />
+            ) : (
+                <LineNumberGutter
+                    lineCount={lines.length}
+                    startLineNo={startLineNo}
+                    gutterRef={gutterRef}
+                />
+            )}
             <div className="relative flex-1 min-w-0 h-full overflow-hidden bg-white">
                 {hasHighlights && (
                 <pre
@@ -161,23 +167,25 @@ const EditableTextWithLineNumbers = memo(function EditableTextWithLineNumbers({
                     value={value ?? ''}
                     onChange={(e) => onChange(e.target.value)}
                     onScroll={handleScroll}
+                    onSelect={onSelectionChange}
+                    onMouseUp={onSelectionChange}
+                    onKeyUp={onSelectionChange}
                     onCompositionStart={() => setComposing(true)}
                     onCompositionEnd={() => setComposing(false)}
                     wrap="off"
                     spellCheck={false}
                     autoCapitalize="off"
                     autoCorrect="off"
-                    className={`absolute inset-0 w-full h-full resize-none outline-none border-0 bg-transparent px-3 py-0 m-0 caret-[#333333]
+                    className={`fv-scrollbar-cursor absolute inset-0 w-full h-full resize-none outline-none border-0 bg-transparent px-3 py-0 m-0 caret-[#333333]
                                ${composing || !hasHighlights ? 'text-[#333333]' : 'text-transparent'}
                                ${composing || !hasHighlights ? 'selection:bg-[#4a90d9]/30' : 'selection:bg-[#4a90d9]/30 selection:text-transparent'}
-                               [&::-webkit-scrollbar]:w-2
-                               [&::-webkit-scrollbar]:h-2
+                               [&::-webkit-scrollbar]:w-3
+                               [&::-webkit-scrollbar]:h-3
                                [&::-webkit-scrollbar-track]:bg-transparent
-                               [&::-webkit-scrollbar-thumb]:bg-[#c0c0c0]
-                               [&::-webkit-scrollbar-thumb]:rounded-full
-                               [&::-webkit-scrollbar-thumb:hover]:bg-[#a0a0a0]
-                               [scrollbar-width:thin]
-                               [scrollbar-color:#c0c0c0_transparent]`}
+                               [&::-webkit-scrollbar-thumb]:bg-[#b8b8b8]
+                               [&::-webkit-scrollbar-thumb]:rounded-none
+                               [&::-webkit-scrollbar-thumb:hover]:bg-[#989898]
+                               [&::-webkit-scrollbar-corner]:bg-transparent`}
                     style={{
                         ...commonStyle,
                         paddingTop: 0,

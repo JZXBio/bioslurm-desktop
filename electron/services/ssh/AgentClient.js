@@ -266,13 +266,14 @@ class AgentClient {
         }, (opts.timeout || 30000) + 5000);
     }
 
-    fsStat(path) { return this.request('fs.stat', { path }); }
-    fsLstat(path) { return this.request('fs.lstat', { path }); }
+    // 文件 RPC：timeoutMs 可选，便于大文件 / 大目录降级读取时放宽超时
+    fsStat(path, timeoutMs = 60000) { return this.request('fs.stat', { path }, timeoutMs); }
+    fsLstat(path, timeoutMs = 60000) { return this.request('fs.lstat', { path }, timeoutMs); }
     fsReadFile(path, encoding = 'utf8') { return this.request('fs.readFile', { path, encoding }); }
-    fsReadFileBase64(path) { return this.request('fs.readFileBase64', { path }); }
+    fsReadFileBase64(path, timeoutMs = 60000) { return this.request('fs.readFileBase64', { path }, timeoutMs); }
     fsWriteFile(path, content, encoding = 'utf8') { return this.request('fs.writeFile', { path, content, encoding }); }
     fsWriteFileBase64(path, base64) { return this.request('fs.writeFileBase64', { path, base64 }); }
-    fsReaddir(path) { return this.request('fs.readdir', { path }); }
+    fsReaddir(path, timeoutMs = 60000) { return this.request('fs.readdir', { path }, timeoutMs); }
     fsMkdir(path, recursive = false) { return this.request('fs.mkdir', { path, recursive }); }
     fsRm(path, recursive = false, force = false) { return this.request('fs.rm', { path, recursive, force }); }
     fsRename(oldPath, newPath) { return this.request('fs.rename', { oldPath, newPath }); }

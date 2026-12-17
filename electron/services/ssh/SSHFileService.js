@@ -1,13 +1,38 @@
 // electron/services/ssh/SSHFileService.js
 import { getSshClient, getConnectedStatus, ensureSftp } from './SSHConnectionPool.js';
 import { getUserName, getGroupName, formatPermissionsFn, executeCommand } from './SSHCommandExecutor.js';
+import { getAgentClient } from './AgentClient.js';
 import {
     EXEC_LIST_TIMEOUT_MS,
     PYTHON_LIST_SCRIPT,
     buildFindListCommand,
+    normalizeAgentDirectoryEntries,
     parsePythonListOutput,
     parseFindListOutput,
 } from './execDirectoryListing.js';
+
+// SFTP 可能一直不响应（子系统被禁用/网络异常），给首次建链一个上限，
+// 超时后走 Agent / EXEC 回退，避免文件管理器无限等待。
+const SFTP_ATTEMPT_TIMEOUT_MS = 6000;
+// Agent 列目录要逐项 lstat / readlink，超大目录给更宽的超时
+const AGENT_LIST_TIMEOUT_MS = 120000;
+
+async function ensureSftpWithTimeout() {
+    let timer = null;
+    try {
+        return await Promise.race([
+            ensureSftp(),
+            new Promise((_, reject) => {
+                timer = setTimeout(
+                    () => reject(new Error(`SFTP 连接超时 (${SFTP_ATTEMPT_TIMEOUT_MS}ms)`)),
+                    SFTP_ATTEMPT_TIMEOUT_MS
+                );
+            }),
+        ]);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
 
 function sortFileEntries(files) {
     return [...files].sort((a, b) => {
@@ -21,7 +46,7 @@ function sortFileEntries(files) {
 // SFTP 列目录（首选实现）
 // ============================================================
 async function listFilesViaSftp(targetPath) {
-    const sftpClient = await ensureSftp();
+    const sftpClient = await ensureSftpWithTimeout();
     const files = await new Promise((resolve, reject) => {
         sftpClient.readdir(targetPath, (err, list) => {
             if (err) reject(err);
@@ -106,6 +131,18 @@ async function listFilesViaSftp(targetPath) {
 }
 
 // ============================================================
+// Agent 列目录（SFTP 不可用时的第一降级实现）
+// 远端 agent 的 fs.readdir 已直接返回 FileManager 所需元数据（含软链信息），
+// 这里只做字段规范化，不再逐项 exec。
+// ============================================================
+async function listFilesViaAgent(targetPath) {
+    const agent = getAgentClient();
+    if (!agent.isReady()) throw new Error('Agent 未就绪');
+    const res = await agent.fsReaddir(targetPath, AGENT_LIST_TIMEOUT_MS);
+    return normalizeAgentDirectoryEntries(res?.entries, targetPath);
+}
+
+// ============================================================
 // EXEC 列目录（SFTP 不可用时的降级实现）
 // ============================================================
 async function listFilesViaExec(targetPath) {
@@ -144,7 +181,7 @@ async function listFilesViaExec(targetPath) {
 }
 
 // ============================================================
-// 列出目录：优先 SFTP，失败时自动降级为 SSH exec
+// 列出目录：SFTP → Agent fs.readdir → EXEC python/find
 // ============================================================
 export async function listFiles(path) {
     const sshClient = getSshClient();
@@ -155,64 +192,68 @@ export async function listFiles(path) {
     }
 
     const targetPath = path || '/home';
+    const failures = [];
 
     try {
         const files = await listFilesViaSftp(targetPath);
         return { success: true, files: sortFileEntries(files), source: 'sftp' };
     } catch (sftpError) {
-        console.warn(`⚠️ [SFTP] 读取目录失败，尝试 EXEC 降级: ${targetPath} - ${sftpError.message}`);
+        failures.push({ source: 'sftp', message: sftpError.message });
+        console.warn(`⚠️ [SFTP] 读取目录失败，尝试 Agent fs.readdir 降级: ${targetPath} - ${sftpError.message}`);
+    }
+
+    const agent = getAgentClient();
+    if (agent.isReady()) {
         try {
-            const files = await listFilesViaExec(targetPath);
-            console.log(`✅ [EXEC] 目录读取成功: ${targetPath} (${files.length} 项)`);
-            return { success: true, files: sortFileEntries(files), source: 'exec' };
-        } catch (execError) {
-            console.error(`❌ 目录读取失败（SFTP 与 EXEC 均失败）: ${targetPath}`);
-            console.error(`   SFTP: ${sftpError.message}`);
-            console.error(`   EXEC: ${execError.message}`);
-            return {
-                success: false,
-                message: `SFTP 读取失败: ${sftpError.message}；EXEC 读取失败: ${execError.message}`,
-                error: sftpError.message,
-                path: targetPath,
-            };
+            const files = await listFilesViaAgent(targetPath);
+            console.log(`✅ [Agent] 目录读取成功: ${targetPath} (${files.length} 项)`);
+            return { success: true, files: sortFileEntries(files), source: 'agent' };
+        } catch (agentError) {
+            failures.push({ source: 'agent', message: agentError.message });
+            console.warn(`⚠️ [Agent] 读取目录失败，尝试 EXEC 降级: ${targetPath} - ${agentError.message}`);
         }
+    } else {
+        console.log(`ℹ️ [Agent] 未就绪，跳过 Agent 列目录降级: ${targetPath}`);
+    }
+
+    try {
+        const files = await listFilesViaExec(targetPath);
+        console.log(`✅ [EXEC] 目录读取成功: ${targetPath} (${files.length} 项)`);
+        return { success: true, files: sortFileEntries(files), source: 'exec' };
+    } catch (execError) {
+        failures.push({ source: 'exec', message: execError.message });
+
+        const sftpMessage = failures.find((item) => item.source === 'sftp')?.message || '未知错误';
+        const agentFailure = failures.find((item) => item.source === 'agent');
+        const execMessage = failures.find((item) => item.source === 'exec')?.message || execError.message;
+
+        console.error(`❌ 目录读取失败（SFTP${agentFailure ? '/Agent' : ''}/EXEC 均失败）: ${targetPath}`);
+        for (const failure of failures) {
+            console.error(`   ${failure.source.toUpperCase()}: ${failure.message}`);
+        }
+
+        return {
+            success: false,
+            message: `SFTP 读取失败: ${sftpMessage}`
+                + (agentFailure ? `；Agent 读取失败: ${agentFailure.message}` : '')
+                + `；EXEC 读取失败: ${execMessage}`,
+            error: sftpMessage,
+            path: targetPath,
+        };
     }
 }
 
 // ============================================================
 // 按需查询：读取单个软链接的目标
 // ============================================================
-export async function readLink(path) {
-    const sshClient = getSshClient();
-    const isConnected = getConnectedStatus();
-
-    if (!sshClient || !isConnected) {
-        return { success: false, error: '未连接到服务器' };
-    }
-
-    let sftpClient;
-    try {
-        sftpClient = await ensureSftp();
-    } catch (err) {
-        return { success: false, error: 'SFTP 连接失败: ' + err.message };
-    }
-
-    if (!path) {
-        return { success: false, error: 'path 不能为空' };
-    }
-
+async function readLinkViaSftp(sftpClient, path) {
     // 1. readlink 拿目标字符串
-    let target = null;
-    try {
-        target = await new Promise((resolve, reject) => {
-            sftpClient.readlink(path, (err, t) => {
-                if (err) reject(err);
-                else resolve(t);
-            });
+    const target = await new Promise((resolve, reject) => {
+        sftpClient.readlink(path, (err, t) => {
+            if (err) reject(err);
+            else resolve(t);
         });
-    } catch (err) {
-        return { success: false, error: 'readlink 失败: ' + err.message };
-    }
+    });
 
     // 2. stat 跟随链接，判断目标类型 / 是否断链
     let broken = false;
@@ -238,4 +279,88 @@ export async function readLink(path) {
         linkTargetIsDirectory: targetIsDirectory,
         linkTargetSize: targetSize,
     };
+}
+
+async function readLinkViaAgent(path) {
+    const agent = getAgentClient();
+    if (!agent.isReady()) throw new Error('Agent 未就绪');
+
+    const linkRes = await agent.fsReadlink(path);
+    const target = linkRes?.target;
+    if (!target) throw new Error('Agent 未返回软链接目标');
+
+    let broken = false;
+    let targetIsDirectory = false;
+    let targetSize = 0;
+    let realTargetPath = '';
+    try {
+        const targetStat = await agent.fsStat(path);
+        targetIsDirectory = !!targetStat?.isDirectory;
+        targetSize = Number(targetStat?.size) || 0;
+        try {
+            const realRes = await agent.fsRealpath(path);
+            realTargetPath = realRes?.realPath || '';
+        } catch (_) { /* realpath 失败不影响断链判断 */ }
+    } catch (_) {
+        broken = true;
+    }
+
+    return {
+        success: true,
+        linkTarget: target,
+        linkBroken: broken,
+        linkTargetIsDirectory: targetIsDirectory,
+        linkTargetSize: targetSize,
+        realTargetPath,
+    };
+}
+
+export async function readLink(path) {
+    const sshClient = getSshClient();
+    const isConnected = getConnectedStatus();
+
+    if (!sshClient || !isConnected) {
+        return { success: false, error: '未连接到服务器' };
+    }
+
+    if (!path) {
+        return { success: false, error: 'path 不能为空' };
+    }
+
+    let sftpClient = null;
+    let sftpError = null;
+    try {
+        sftpClient = await ensureSftpWithTimeout();
+    } catch (err) {
+        sftpError = err;
+    }
+
+    if (sftpClient) {
+        try {
+            return await readLinkViaSftp(sftpClient, path);
+        } catch (err) {
+            sftpError = err;
+            console.warn(`⚠️ [SFTP] readlink 失败，尝试 Agent 降级: ${path} - ${err.message}`);
+        }
+    } else {
+        console.warn(`⚠️ [SFTP] 不可用，尝试 Agent readlink 降级: ${path} - ${sftpError?.message || 'SFTP 连接失败'}`);
+    }
+
+    try {
+        const result = await readLinkViaAgent(path);
+        console.log(`✅ [Agent] readlink 成功: ${path}`);
+        return result;
+    } catch (agentError) {
+        if (agentError?.message === 'Agent 未就绪') {
+            return {
+                success: false,
+                error: `SFTP 连接失败: ${sftpError?.message || '未知错误'}；Agent 未就绪`,
+            };
+        }
+        console.warn(`⚠️ [Agent] readlink 失败: ${path} - ${agentError.message}`);
+        return {
+            success: false,
+            error: `SFTP readlink 失败: ${sftpError?.message || '未知错误'}；Agent 失败: ${agentError.message}`,
+        };
+    }
 }

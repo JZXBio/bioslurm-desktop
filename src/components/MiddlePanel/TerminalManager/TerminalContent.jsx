@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom';
 import { Terminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
 import { WebLinksAddon } from 'xterm-addon-web-links';
+import { WebglAddon } from 'xterm-addon-webgl';
 import useShellContextStore from '../../../store/shellContextStore';
 import { useWindowPath } from '../../../store/windowPathStore';
 import useTerminalThemeStore, {
@@ -119,6 +120,35 @@ function forceRedrawTerm(term) {
         term.clearTextureAtlas?.();
         term.refresh(0, term.rows - 1);
     } catch (_) {}
+}
+
+// ============================================================
+// WebGL 渲染器清理 / 回退
+//   - 正常销毁：只释放 addon，不再触发重绘
+//   - WebGL 不可用 / 初始化失败 / context lost：释放 addon，
+//     xterm 会通过 addon.dispose() 自动切回默认 DOM 渲染器
+// ============================================================
+function disposeWebglRenderer(term, redraw = false) {
+    if (!term) return;
+
+    const addon = term.__bioslurmWebglAddon || null;
+    const lossSub = term.__bioslurmWebglContextLossSub || null;
+    term.__bioslurmWebglAddon = null;
+    term.__bioslurmWebglContextLossSub = null;
+
+    try { lossSub?.dispose?.(); } catch (_) {}
+    if (!addon) return;
+
+    try {
+        // xterm-addon-webgl 的 dispose 会把 renderer 切回默认渲染器
+        addon.dispose();
+    } catch (e) {
+        console.warn('⚠️ WebGL addon 释放失败:', e?.message || e);
+    }
+
+    if (redraw) {
+        try { term.refresh(0, Math.max(0, term.rows - 1)); } catch (_) {}
+    }
 }
 
 // ============================================================
@@ -1174,6 +1204,42 @@ const TerminalContent = forwardRef(({
                 t.loadAddon(fit);
                 t.loadAddon(new WebLinksAddon());
                 t.open(el);
+
+                // ============================================================
+                // WebGL 渲染：大量输出时显著降低 CPU / 重排开销
+                //   - xterm-addon-webgl 需要 WebGL2；低配机 / 远程桌面 /
+                //     GPU 被禁用 / 初始化失败时，必须无损回退默认 DOM 渲染
+                //   - 运行中 WebGL context 丢失（驱动重置等）同样回退
+                // ============================================================
+                let webglAddon = null;
+                try {
+                    webglAddon = new WebglAddon();
+                    t.loadAddon(webglAddon);
+                    const lossSub = webglAddon.onContextLoss(() => {
+                        if (t.__bioslurmWebglAddon !== webglAddon) return;
+                        console.warn(
+                            `⚠️ [TerminalContent ${terminalId}] WebGL 上下文丢失，回退默认渲染`
+                        );
+                        // 延迟到当前事件回调结束后再释放，避免在 xterm 事件派发中重入
+                        setTimeout(() => {
+                            if (t.__bioslurmWebglAddon === webglAddon) {
+                                disposeWebglRenderer(t, true);
+                            }
+                        }, 0);
+                    });
+                    t.__bioslurmWebglAddon = webglAddon;
+                    t.__bioslurmWebglContextLossSub = lossSub;
+                } catch (webglErr) {
+                    console.warn(
+                        `⚠️ [TerminalContent ${terminalId}] WebGL 渲染不可用，回退默认渲染:`,
+                        webglErr?.message || webglErr
+                    );
+                    if (webglAddon) {
+                        // 释放可能已部分注册的 addon（其 dispose 已被 xterm 包装）
+                        try { webglAddon.dispose(); } catch (_) {}
+                    }
+                }
+
                 // xterm 的隐藏输入 textarea 默认带 aria-hidden，但它需要获得焦点，
                 // Chrome 会因此报 aria-hidden 焦点警告；移除并补上可访问名称。
                 const helperTextarea = el.querySelector('.xterm-helper-textarea');
@@ -1183,12 +1249,14 @@ const TerminalContent = forwardRef(({
                 }
             } catch (err) {
                 console.error(`❌ [TerminalContent ${terminalId}] xterm 初始化失败:`, err);
+                disposeWebglRenderer(t, false);
                 try { t?.dispose(); } catch (e) {}
                 t = null;
                 return;
             }
 
             if (cancelled) {
+                disposeWebglRenderer(t, false);
                 try { t.dispose(); } catch (e) {}
                 t = null;
                 return;
@@ -1539,6 +1607,7 @@ const TerminalContent = forwardRef(({
             inputLineDecorationsRef.current.clear();
 
             if (t) {
+                disposeWebglRenderer(t, false);
                 try { t.dispose(); } catch (e) {}
             }
             if (term.current === t) term.current = null;
@@ -1769,8 +1838,9 @@ const TerminalContent = forwardRef(({
             btnHoverText: '#1a1a1a',
             divider: '#d0d0d0',
             terminalBg: getThemeVars().background || '#ffffff',
-            scrollThumb: 'rgba(0,0,0,0.25)',
-            scrollThumbHover: 'rgba(0,0,0,0.4)',
+            scrollThumb: 'rgba(0,0,0,0.34)',
+            scrollThumbHover: 'rgba(0,0,0,0.54)',
+            scrollTrack: 'rgba(0,0,0,0.05)',
         }
         : {
             outerBg: '#1e1e1e',
@@ -1783,8 +1853,9 @@ const TerminalContent = forwardRef(({
             btnHoverText: '#ffffff',
             divider: '#3d3d3d',
             terminalBg: getThemeVars().background || '#1e1e1e',
-            scrollThumb: 'rgba(255,255,255,0.15)',
-            scrollThumbHover: 'rgba(255,255,255,0.35)',
+            scrollThumb: 'rgba(255,255,255,0.38)',
+            scrollThumbHover: 'rgba(255,255,255,0.58)',
+            scrollTrack: 'rgba(255,255,255,0.06)',
         };
 
     return (
@@ -1793,7 +1864,7 @@ const TerminalContent = forwardRef(({
             style={{ background: ui.outerBg }}
         >
             <div
-                className="flex items-center justify-between h-9 px-3 select-none flex-shrink-0 cursor-default"
+                className="flex items-center justify-between h-9 px-3 select-none flex-shrink-0 cursor-default" data-window-titlebar="true"
                 style={{
                     background: ui.titleBg,
                     borderBottom: `1px solid ${ui.titleBorder}`,
@@ -2005,7 +2076,6 @@ const TerminalContent = forwardRef(({
                     ref={terminalRef}
                     className={`w-full h-full overflow-hidden
                                pl-1 pr-1 pt-1 pb-2
-                               [&_.xterm-viewport]:[scrollbar-width:thin]
                                transition-opacity duration-150
                                ${shellReady ? 'opacity-100' : 'opacity-0'}`}
                     style={{
@@ -2013,23 +2083,23 @@ const TerminalContent = forwardRef(({
                         background: ui.terminalBg,
                         '--xterm-thumb': ui.scrollThumb,
                         '--xterm-thumb-hover': ui.scrollThumbHover,
-                        scrollbarColor: `${ui.scrollThumb} transparent`,
+                        '--xterm-track': ui.scrollTrack,
                     }}
                     onClick={handleTerminalClick}
                     onContextMenu={handleTerminalContextMenu}
                 />
 
                 <style>{`
-                    .xterm-viewport::-webkit-scrollbar { width: 8px; height: 8px; }
-                    .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
+                    .xterm-viewport::-webkit-scrollbar { width: 16px; height: 16px; }
+                    .xterm-viewport::-webkit-scrollbar-track { background: var(--xterm-track); }
                     .xterm-viewport::-webkit-scrollbar-thumb {
                         background: var(--xterm-thumb);
-                        border-radius: 4px;
+                        border-radius: 0;
                     }
                     .xterm-viewport::-webkit-scrollbar-thumb:hover {
                         background: var(--xterm-thumb-hover);
                     }
-                    .xterm-viewport::-webkit-scrollbar-corner { background: transparent; }
+                    .xterm-viewport::-webkit-scrollbar-corner { background: var(--xterm-track); }
                 `}</style>
 
                 {showLoading && (

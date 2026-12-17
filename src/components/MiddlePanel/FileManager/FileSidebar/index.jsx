@@ -397,7 +397,7 @@ const copyToastContent = copyToastVisible ? (
           <span>{t('fileSidebar.addCurrent')}</span>
         </div>
 
-        <div className="flex-shrink min-h-0 overflow-y-auto" style={{ maxHeight: '100%' }}>
+        <div className="fm-thin-scrollbar fv-scrollbar-cursor flex-shrink min-h-0 overflow-y-auto overflow-x-hidden" style={{ maxHeight: '100%' }}>
           {favLoading ? (
             <div className="px-3 py-1.5 text-xs text-[#aaaaaa] select-none">
               {t('fileSidebar.loading')}

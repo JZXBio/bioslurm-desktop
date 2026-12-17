@@ -623,13 +623,14 @@ function App() {
 
                     <ConnectionModal
                         contained
+                        layerClassName="z-[10002]"
                         visible={!connected && activeButton === 'server'}
                         status={quickConnection.status}
                         error={quickConnection.error}
                         onCancel={handleQuickConnectionCancel}
                         onDone={handleQuickConnectionDone}
                     />
-                    <div id="bioslurm-connection-overlay-root" className="absolute inset-0 z-[10001] pointer-events-none" />
+                    <div id="bioslurm-connection-overlay-root" className="absolute inset-0 z-[10002] pointer-events-none" />
 
                     <NavigatePanel
                         visible={navigateVisible}

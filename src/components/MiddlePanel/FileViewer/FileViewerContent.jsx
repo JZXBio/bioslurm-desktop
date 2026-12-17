@@ -10,6 +10,8 @@ import VirtualTextViewer from './VirtualTextViewer';
 import ImageViewer from './ImageViewer';
 import TextWithLineNumbers from './TextWithLineNumbers';
 import EditableTextWithLineNumbers from './EditableTextWithLineNumbers';
+import DelimitedTableView from './DelimitedTableView';
+import { detectDelimitedTable, findTableSearchMatches } from './delimitedTable';
 import { CopyToast } from './ContextMenu';
 import SelectionStatsToast from './SelectionStatsToast';
 import { CopyIcon, SelectAllIcon, RefreshIcon } from '../../icons/ContextMenu';
@@ -77,7 +79,9 @@ function FileViewerContent({
     const copyToastTimerRef = useRef(null);
 
     // Direct text editing and in-file search.
-    const [isEditing, setIsEditing] = useState(false);
+    const [isEditing, setIsEditing] = useState(true);
+    const [tableMode, setTableMode] = useState(false);
+    const [tableDelimiter, setTableDelimiter] = useState('auto');
     const [baselineText, setBaselineText] = useState('');
     const [saving, setSaving] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
@@ -100,6 +104,7 @@ function FileViewerContent({
     const editorRef = useRef(null);
     const pendingConfirmActionRef = useRef(null);
     const currentRequestIdRef = useRef(null);
+    const knownSizeRef = useRef(0);
     const tooLargeRef = useRef(null);
     const lastReqKeyRef = useRef('');
     const progressRef = useRef({ lastLoaded: 0, lastTime: 0, speed: 0 });
@@ -114,9 +119,14 @@ function FileViewerContent({
 
     const fullPath = file?.path || '';
     const isMarkdown = kind === 'text' && /\.(md|markdown)$/i.test(String(file?.name || ''));
-    const canSearchText = kind === 'text'
+    const textViewAvailable = kind === 'text'
         && !loading && !error && !tooLarge && !useVirtualMode && !useLineJump;
-    const canEditText = canSearchText && viewMode === 'full';
+    const canTableText = textViewAvailable && viewMode === 'full' && !isMarkdown;
+    const canSearchText = textViewAvailable;
+    const canEditText = textViewAvailable && viewMode === 'full' && !tableMode;
+    const canSaveText = canEditText || tableMode;
+    const markdownPreviewVisible = isMarkdown && markdownMode;
+    const editing = isEditing && canEditText && !markdownPreviewVisible;
 
     const searchMatches = useMemo(() => {
         if (!searchQuery || !text) return [];
@@ -134,6 +144,18 @@ function FileViewerContent({
         }
         return matches;
     }, [text, searchQuery]);
+
+    const tableSnapshot = useMemo(() => {
+        if (!tableMode || !text || isMarkdown || viewMode !== 'full' || !textViewAvailable) return null;
+        return detectDelimitedTable(text, startLineNo, tableDelimiter);
+    }, [tableMode, text, isMarkdown, viewMode, textViewAvailable, startLineNo, tableDelimiter]);
+
+    const tableSearchMatches = useMemo(() => {
+        if (!tableSnapshot || !searchQuery) return [];
+        return findTableSearchMatches(tableSnapshot, searchQuery, MAX_SEARCH_MATCHES);
+    }, [tableSnapshot, searchQuery]);
+
+    const activeSearchMatches = tableMode ? tableSearchMatches : searchMatches;
 
     useWindowPath(windowId, fullPath);
 
@@ -195,26 +217,97 @@ function FileViewerContent({
             try { rowSelected = range.intersectsNode(tr); } catch (_) {}
             if (!rowSelected) continue;
 
-            const contentTd = tr.querySelector('[data-text-content="true"]');
-            if (!contentTd) continue;
+            const contentCells = Array.from(tr.querySelectorAll('[data-text-content="true"]'));
+            if (contentCells.length === 0) continue;
 
-            const textNodes = [];
-            const walker = document.createTreeWalker(contentTd, NodeFilter.SHOW_TEXT);
-            let n;
-            while ((n = walker.nextNode())) {
-                let intersects = false;
-                try { intersects = range.intersectsNode(n); } catch (_) {}
-                if (!intersects) continue;
+            const cellTexts = [];
+            const cellIntersects = [];
+            for (const contentTd of contentCells) {
+                const textNodes = [];
+                const walker = document.createTreeWalker(contentTd, NodeFilter.SHOW_TEXT);
+                let n;
+                while ((n = walker.nextNode())) {
+                    let intersects = false;
+                    try { intersects = range.intersectsNode(n); } catch (_) {}
+                    if (!intersects) continue;
 
-                let start = 0, end = n.length;
-                if (n === range.startContainer) start = range.startOffset;
-                if (n === range.endContainer) end = range.endOffset;
-                if (start < end) textNodes.push(n.textContent.slice(start, end));
+                    let start = 0, end = n.length;
+                    if (n === range.startContainer) start = range.startOffset;
+                    if (n === range.endContainer) end = range.endOffset;
+                    if (start < end) textNodes.push(n.textContent.slice(start, end));
+                }
+                cellTexts.push(textNodes.join(''));
+                let intersectsCell = false;
+                try { intersectsCell = range.intersectsNode(contentTd); } catch (_) {}
+                cellIntersects.push(intersectsCell);
             }
-            parts.push(textNodes.join(''));
+            const firstCell = cellIntersects.indexOf(true);
+            const lastCell = cellIntersects.lastIndexOf(true);
+            if (firstCell >= 0) {
+                parts.push(cellTexts.slice(firstCell, lastCell + 1).join('\t'));
+            }
         }
         return parts.join('\n');
     }, []);
+
+    // Selection stats for the read-only view: row-based so the displayed line
+    // range matches the lines the user actually selected (including head/tail
+    // or line-jump offsets via startLineNo).
+    const statsFromRange = useCallback((range) => {
+        const extracted = extractSelectedText(range);
+        if (!extracted) return null;
+        const lines = extracted.split('\n').length;
+        let startLine = startLineNo;
+        let endLine = startLineNo + lines - 1;
+        const textContainer = contentRef.current?.querySelector('[data-text-container="true"]');
+        if (textContainer) {
+            const rows = Array.from(textContainer.querySelectorAll('tr'));
+            let firstRow = -1;
+            for (let i = 0; i < rows.length; i += 1) {
+                try {
+                    if (range.intersectsNode(rows[i])) {
+                        firstRow = i;
+                        break;
+                    }
+                } catch (_) { /* ignore */ }
+            }
+            if (firstRow >= 0) {
+                const rowEl = rows[firstRow];
+                const rowLineNo = rowEl?.getAttribute?.('data-line-no');
+                const parsedLineNo = rowLineNo != null && rowLineNo !== '' ? Number(rowLineNo) : NaN;
+                startLine = Number.isFinite(parsedLineNo) ? parsedLineNo : startLineNo + firstRow;
+                endLine = startLine + lines - 1;
+            }
+        }
+        return {
+            lines,
+            chars: extracted.length,
+            startLine,
+            endLine,
+        };
+    }, [extractSelectedText, startLineNo]);
+
+    // Selection stats for the editable textarea (window.getSelection() does
+    // not expose textarea selections, so derive them from selectionStart/End).
+    const calcStatsFromTextarea = useCallback(() => {
+        const el = editorRef.current;
+        if (!el) return;
+        const { selectionStart, selectionEnd, value } = el;
+        if (selectionEnd <= selectionStart) {
+            setHeadTailStats({ lines: 0, chars: 0, startLine: 0, endLine: 0 });
+            return;
+        }
+        const selected = value.slice(selectionStart, selectionEnd);
+        const before = value.slice(0, selectionStart);
+        const lines = selected.split('\n').length;
+        const startLine = startLineNo + (before.match(/\n/g)?.length || 0);
+        setHeadTailStats({
+            lines,
+            chars: selected.length,
+            startLine,
+            endLine: startLine + lines - 1,
+        });
+    }, [startLineNo]);
 
     // ============================================================
     // 🔥 writeToClipboard
@@ -273,7 +366,8 @@ function FileViewerContent({
     const isTextContainerVisible = useCallback(() => {
         const container = contentRef.current;
         if (!container) return false;
-        return !!container.querySelector('[data-text-container="true"]');
+        return !!container.querySelector('[data-text-container="true"]')
+            || !!container.querySelector('[data-editable-text="true"] textarea');
     }, []);
 
     // ============================================================
@@ -301,7 +395,9 @@ function FileViewerContent({
     }, []);
 
     const applyRefresh = useCallback(() => {
-        setIsEditing(false);
+        setIsEditing(true);
+        setTableMode(false);
+        setTableDelimiter('auto');
         setText('');
         setBaselineText('');
         setSearchOpen(false);
@@ -361,7 +457,10 @@ function FileViewerContent({
 
     const openSearch = useCallback(() => {
         if (!canSearchText) return;
-        if (isMarkdown && markdownMode) setMarkdownMode(false);
+        if (isMarkdown && markdownMode) {
+            setMarkdownMode(false);
+            setIsEditing(true);
+        }
         if (searchOpen) {
             focusSearchInput();
             return;
@@ -385,12 +484,12 @@ function FileViewerContent({
     }, []);
 
     const goToMatch = useCallback((delta) => {
-        if (!searchMatches.length) return;
+        if (!activeSearchMatches.length) return;
         setActiveMatchIndex((prev) => {
-            const current = prev >= searchMatches.length ? 0 : prev;
-            return (current + delta + searchMatches.length) % searchMatches.length;
+            const current = prev >= activeSearchMatches.length ? 0 : prev;
+            return (current + delta + activeSearchMatches.length) % activeSearchMatches.length;
         });
-    }, [searchMatches.length]);
+    }, [activeSearchMatches.length]);
 
     const handleSearchInputKeyDown = useCallback((e) => {
         if (e.key === 'Enter') {
@@ -417,7 +516,7 @@ function FileViewerContent({
             if (e.stopPropagation) e.stopPropagation();
         }
         handleActivateWindow();
-        if (!canEditText || saving || !dirty) return;
+        if (!canSaveText || saving || !dirty) return;
 
         const contentToSave = text;
         setSaving(true);
@@ -439,6 +538,7 @@ function FileViewerContent({
             setSize(byteSize);
             setLoaded(byteSize);
             setTotal(byteSize);
+            knownSizeRef.current = byteSize;
             setBaselineText(contentToSave);
 
             clearCache(fullPath);
@@ -466,9 +566,43 @@ function FileViewerContent({
             setSaving(false);
         }
     }, [
-        canEditText, saving, dirty, text, fullPath, viewMode, headSize, startLineNo,
+        canSaveText, saving, dirty, text, fullPath, viewMode, headSize, startLineNo,
         handleActivateWindow, showCopyToast, t,
     ]);
+
+    const handleToggleTable = useCallback(() => {
+        if (!canTableText) return;
+        handleActivateWindow();
+        if (tableMode) {
+            setTableMode(false);
+            setMarkdownMode(false);
+            setIsEditing(true);
+            if (!searchOpen) {
+                requestAnimationFrame(() => {
+                    editorRef.current?.focus({ preventScroll: true });
+                });
+            }
+        } else {
+            setMarkdownMode(false);
+            setHeadTailStats({ lines: 0, chars: 0, startLine: 0, endLine: 0 });
+            setTableMode(true);
+            setIsEditing(false);
+        }
+    }, [canTableText, tableMode, handleActivateWindow, searchOpen]);
+
+    const handleToggleMarkdownMode = useCallback(() => {
+        const next = !markdownMode;
+        setMarkdownMode(next);
+        if (next) {
+            closeSearch();
+            setIsEditing(false);
+        } else {
+            setIsEditing(true);
+            requestAnimationFrame(() => {
+                editorRef.current?.focus({ preventScroll: true });
+            });
+        }
+    }, [markdownMode, closeSearch]);
 
     const handleCloseWindow = useCallback((e) => {
         if (e) {
@@ -486,28 +620,32 @@ function FileViewerContent({
     useEffect(() => {
         setText('');
         setBaselineText('');
-        setIsEditing(false);
+        knownSizeRef.current = 0;
+        setIsEditing(true);
+        setTableMode(false);
         setSaving(false);
         setSearchOpen(false);
         setSearchQuery('');
         setActiveMatchIndex(0);
         setUnsavedConfirm(null);
+        setHeadTailStats({ lines: 0, chars: 0, startLine: 0, endLine: 0 });
         pendingConfirmActionRef.current = null;
     }, [fullPath]);
 
-    // Plain text files are always editable. Markdown keeps its preview as the
-    // default, and becomes editable when the source toggle is selected.
+    // Text files open directly in editing mode by default (selection stats are
+    // also shown from the editor). Markdown still opens in its preview; the
+    // table mode is a read-only aligned view on top of the same text.
     useEffect(() => {
-        if (!canEditText) {
+        if (!canEditText && isEditing && !loading) {
             setIsEditing(false);
-            return;
         }
-        if (isMarkdown && markdownMode) {
-            setIsEditing(false);
-            return;
+    }, [canEditText, isEditing, loading]);
+
+    useEffect(() => {
+        if (tableMode && !canTableText) {
+            setTableMode(false);
         }
-        setIsEditing(true);
-    }, [canEditText, isMarkdown, markdownMode, fullPath]);
+    }, [tableMode, canTableText]);
 
     useEffect(() => {
         if (searchOpen) focusSearchInput();
@@ -525,21 +663,21 @@ function FileViewerContent({
     }, [searchOpen, closeSearch]);
 
     useEffect(() => {
-        if (activeMatchIndex >= searchMatches.length) {
+        if (activeMatchIndex >= activeSearchMatches.length) {
             setActiveMatchIndex(0);
         }
-    }, [activeMatchIndex, searchMatches.length]);
+    }, [activeMatchIndex, activeSearchMatches.length]);
 
     useEffect(() => {
-        if (!isEditing || loading || searchOpen) return;
+        if (!editing || loading || searchOpen) return;
         const raf = requestAnimationFrame(() => {
             editorRef.current?.focus({ preventScroll: true });
         });
         return () => cancelAnimationFrame(raf);
-    }, [isEditing, loading, searchOpen]);
+    }, [editing, loading, searchOpen]);
 
     useEffect(() => {
-        if (!isEditing || !searchOpen) return;
+        if (!editing || !searchOpen) return;
         const textarea = editorRef.current;
         const match = searchMatches[activeMatchIndex];
         if (!textarea || !match) return;
@@ -549,7 +687,7 @@ function FileViewerContent({
         textarea.setSelectionRange(match.start, match.end);
         const lineIndex = text.slice(0, match.start).split('\n').length - 1;
         textarea.scrollTop = Math.max(0, lineIndex * 24 - textarea.clientHeight / 3);
-    }, [isEditing, searchOpen, searchMatches, activeMatchIndex, text]);
+    }, [editing, searchOpen, searchMatches, activeMatchIndex, text]);
 
     useEffect(() => {
         if (!isWindowActive) return undefined;
@@ -576,7 +714,7 @@ function FileViewerContent({
                 e.preventDefault();
                 e.stopPropagation();
                 openSearch();
-            } else if (isSave && canEditText) {
+            } else if (isSave && canSaveText) {
                 e.preventDefault();
                 e.stopPropagation();
                 handleSave();
@@ -586,14 +724,13 @@ function FileViewerContent({
         return () => document.removeEventListener('keydown', handleKeyDown, true);
     }, [
         isWindowActive, unsavedConfirm, cancelUnsavedConfirm,
-        canSearchText, canEditText, searchOpen, openSearch, closeSearch, handleSave,
+        canSearchText, canEditText, canSaveText, tableMode, searchOpen, openSearch, closeSearch, handleSave,
     ]);
 
     // ============================================================
     // 🔥 自定义右键菜单
     // ============================================================
     const handleContentContextMenu = useCallback((e) => {
-        if (isEditing) return;
         e.preventDefault();
         e.stopPropagation();
         handleActivateWindow();
@@ -612,7 +749,7 @@ function FileViewerContent({
         flushSync(() => {
             setContextMenu({ x, y });
         });
-    }, [isTextContainerVisible, handleActivateWindow, isEditing]);
+    }, [isTextContainerVisible, handleActivateWindow, editing]);
 
     const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
@@ -642,6 +779,20 @@ function FileViewerContent({
 
     const handleMenuCopy = async () => {
         setContextMenu(null);
+        // In edit mode the selection lives in the textarea, not in window.getSelection().
+        if (editing && !tableMode) {
+            const editor = contentRef.current?.querySelector('[data-editable-text="true"] textarea');
+            if (editor) {
+                const selected = editor.value.slice(editor.selectionStart ?? 0, editor.selectionEnd ?? 0);
+                if (!selected) {
+                    showCopyToast(t('fileViewer.noSelection'), 'warning');
+                    return;
+                }
+                const ok = await writeToClipboard(selected);
+                if (ok) showCopyToast(t('fileViewer.copied'));
+                return;
+            }
+        }
         const sel = window.getSelection();
         if (!sel || sel.rangeCount === 0) {
             showCopyToast(t('fileViewer.noSelection'), 'warning');
@@ -658,6 +809,14 @@ function FileViewerContent({
 
     const handleMenuSelectAll = () => {
         setContextMenu(null);
+        if (editing && !tableMode) {
+            const editor = contentRef.current?.querySelector('[data-editable-text="true"] textarea');
+            if (editor) {
+                editor.focus({ preventScroll: true });
+                editor.select();
+                return;
+            }
+        }
         selectAllText();
     };
 
@@ -671,23 +830,49 @@ function FileViewerContent({
     // ============================================================
     useEffect(() => {
         const handleCopy = async (e) => {
-            const sel = window.getSelection();
-            if (!sel || sel.rangeCount === 0) return;
-            const range = sel.getRangeAt(0);
-            if (!range || range.collapsed) return;
+            const active = document.activeElement;
+            const editor = editorRef.current;
+            let selectedText = '';
 
-            const extracted = extractSelectedText(range);
-            if (!extracted) return;
+            if (editing && !tableMode && editor && active === editor) {
+                // Default text-edit mode: the selection lives in the textarea,
+                // not in window.getSelection().
+                const start = editor.selectionStart ?? 0;
+                const end = editor.selectionEnd ?? 0;
+                if (end > start) selectedText = editor.value.slice(start, end);
+            } else if (active && active !== editor && (
+                active.tagName === 'INPUT'
+                || active.tagName === 'TEXTAREA'
+                || active.isContentEditable
+            )) {
+                // Search box / other inputs keep their native copy behaviour.
+                return;
+            } else {
+                const sel = window.getSelection();
+                if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+                    const range = sel.getRangeAt(0);
+                    selectedText = extractSelectedText(range) || String(range.toString()).trim();
+                }
+            }
+
+            if (!selectedText) return;
 
             e.preventDefault();
             e.stopPropagation();
 
-            const ok = await writeToClipboard(extracted);
+            let ok = false;
+            try {
+                if (e.clipboardData) {
+                    e.clipboardData.setData('text/plain', selectedText);
+                    ok = true;
+                }
+            } catch { /* fall back to clipboard API below */ }
+            if (!ok) ok = await writeToClipboard(selectedText);
             if (ok) showCopyToast(t('fileViewer.copied'));
         };
         document.addEventListener('copy', handleCopy);
         return () => document.removeEventListener('copy', handleCopy);
-    }, [extractSelectedText, writeToClipboard, showCopyToast]);
+    }, [editing, tableMode, extractSelectedText, writeToClipboard, showCopyToast, t]);
 
     // ============================================================
     // 🔥 Ctrl+A 拦截
@@ -705,50 +890,26 @@ function FileViewerContent({
             const range = selectAllText();
             if (!range) return;
             requestAnimationFrame(() => {
-                const extracted = extractSelectedText(range);
-                if (extracted) {
-                    const lines = extracted.split('\n').length;
-                    const baseLineNo = startLineNo;
-                    setHeadTailStats({
-                        lines,
-                        chars: extracted.length,
-                        startLine: baseLineNo,
-                        endLine: baseLineNo + lines - 1,
-                    });
-                }
+                const stats = statsFromRange(range);
+                if (stats) setHeadTailStats(stats);
             });
         };
         document.addEventListener('keydown', handler, true);
         return () => document.removeEventListener('keydown', handler, true);
-    }, [selectAllText, extractSelectedText, isTextContainerVisible, startLineNo, handleActivateWindow]);
+    }, [selectAllText, statsFromRange, isTextContainerVisible, handleActivateWindow]);
 
     // ============================================================
     // 🔥 选区统计
     // ============================================================
     const calcStatsFromSelection = useCallback(() => {
         const sel = window.getSelection();
-        if (!sel || sel.rangeCount === 0) {
-            setHeadTailStats({ lines: 0, chars: 0, startLine: 0, endLine: 0 });
-            return;
-        }
-        const extracted = extractSelectedText(sel.getRangeAt(0));
-        if (!extracted) {
-            setHeadTailStats({ lines: 0, chars: 0, startLine: 0, endLine: 0 });
-            return;
-        }
-        const lines = extracted.split('\n').length;
-        const baseLineNo = startLineNo;
-        setHeadTailStats({
-            lines,
-            chars: extracted.length,
-            startLine: baseLineNo,
-            endLine: baseLineNo + lines - 1,
-        });
-    }, [extractSelectedText, startLineNo]);
+        const stats = (sel && sel.rangeCount > 0) ? statsFromRange(sel.getRangeAt(0)) : null;
+        setHeadTailStats(stats || { lines: 0, chars: 0, startLine: 0, endLine: 0 });
+    }, [statsFromRange]);
 
     useEffect(() => {
         const active =
-            (!loading && !error && !tooLarge && !useVirtualMode && !isEditing && kind === 'text')
+            (!loading && !error && !tooLarge && !useVirtualMode && !editing && kind === 'text')
             || (!loading && !error && !tooLarge && !useVirtualMode && kind === null && autoResult);
 
         if (!active) {
@@ -758,7 +919,14 @@ function FileViewerContent({
 
         document.addEventListener('selectionchange', calcStatsFromSelection);
         return () => document.removeEventListener('selectionchange', calcStatsFromSelection);
-    }, [loading, error, tooLarge, useVirtualMode, isEditing, kind, autoResult, calcStatsFromSelection]);
+    }, [loading, error, tooLarge, useVirtualMode, editing, kind, autoResult, calcStatsFromSelection]);
+
+    // Textarea selections do not fire window selectionchange; recalculate the
+    // toast from the editor's selectionStart/End whenever it changes.
+    useEffect(() => {
+        if (!editing) return;
+        calcStatsFromTextarea();
+    }, [editing, text, startLineNo, calcStatsFromTextarea]);
 
     // ============================================================
     // 🔥 总行数统计
@@ -814,6 +982,7 @@ function FileViewerContent({
         lastReqKeyRef.current = reqKey;
 
         if (kind === 'folder') {
+            knownSizeRef.current = 0;
             setLoading(false); setError(''); setText(''); setBaselineText(''); setBlobUrl(''); setSize(0);
             setAutoResult(null); setTooLarge(null); setStartLineNo(1);
             return;
@@ -821,6 +990,7 @@ function FileViewerContent({
 
         if (!kind) {
             let cancelled = false;
+            knownSizeRef.current = 0;
             setLoading(true); setError(''); setText(''); setBaselineText(''); setBlobUrl(''); setSize(0);
             setAutoResult(null); setTooLarge(null); setStartLineNo(1);
             (async () => {
@@ -832,6 +1002,7 @@ function FileViewerContent({
                     else {
                         setAutoResult({ mode: res.mode, text: res.text || '', size: res.size || 0, headSize: res.headSize || 0 });
                         setSize(res.size || 0);
+                        knownSizeRef.current = Number(res.size) || 0;
                     }
                 } catch (e) { if (!cancelled) setError(e.message || t('fileViewer.unknownError')); }
                 finally { if (!cancelled) setLoading(false); }
@@ -843,20 +1014,9 @@ function FileViewerContent({
             };
         }
 
-        if (reloadKey === 0 && !tooLargeRef.current) {
-            const cached = getCache(fullPath, viewMode);
-            if (cached && cached.kind === kind) {
-                const cachedText = normalizeText(cached.text || '');
-                setLoading(false); setError(''); setText(cachedText); setBaselineText(cachedText); setBlobUrl(cached.blobUrl || '');
-                setSize(cached.size || 0); setLoaded(cached.size || 0); setTotal(cached.size || 0);
-                if (viewMode !== 'full') { setHeadSize(cached.headSize || 0); setStartLineNo(cached.startLineNo || 1); }
-                else { setHeadSize(0); setStartLineNo(1); }
-                return;
-            }
-        }
-
         let cancelled = false;
         let objectUrlToRevoke = '';
+        knownSizeRef.current = 0;
         setLoading(true); setError(''); setText(''); setBaselineText(''); setBlobUrl(''); setSize(0); setLoaded(0);
         setTotal(0); setSpeed(0); setAutoResult(null); setHeadSize(0); setStartLineNo(1);
         progressRef.current = { lastLoaded: 0, lastTime: 0, speed: 0 };
@@ -864,6 +1024,32 @@ function FileViewerContent({
 
         (async () => {
             try {
+                if (reloadKey === 0 && !tooLargeRef.current) {
+                    const cached = getCache(fullPath, viewMode);
+                    if (cached && cached.kind === kind) {
+                        let cacheValid = true;
+                        try {
+                            const statRes = await window.electronAPI.fileViewerStat?.(fullPath);
+                            if (statRes?.success && Number.isFinite(Number(statRes.size))) {
+                                if (Number(statRes.size) !== Number(cached.size || 0)) {
+                                    cacheValid = false;
+                                    console.log(`[FileViewer] 文件大小已变化，重新载入: ${fullPath} (${cached.size || 0} -> ${statRes.size})`);
+                                }
+                            }
+                        } catch (_) {}
+                        if (cancelled) return;
+                        if (cacheValid) {
+                            const cachedText = normalizeText(cached.text || '');
+                            setLoading(false); setError(''); setText(cachedText); setBaselineText(cachedText); setBlobUrl(cached.blobUrl || '');
+                            setSize(cached.size || 0); setLoaded(cached.size || 0); setTotal(cached.size || 0);
+                            knownSizeRef.current = Number(cached.size) || 0;
+                            if (viewMode !== 'full') { setHeadSize(cached.headSize || 0); setStartLineNo(cached.startLineNo || 1); }
+                            else { setHeadSize(0); setStartLineNo(1); }
+                            return;
+                        }
+                        clearCache(fullPath);
+                    }
+                }
                 if (kind === 'text') {
                     const res = await window.electronAPI.fileViewerReadText(fullPath, viewMode);
                     if (res?.requestId) currentRequestIdRef.current = res.requestId;
@@ -875,12 +1061,14 @@ function FileViewerContent({
                             setTooLarge(next);
                         }
                         setSize(res.size || 0);
+                        knownSizeRef.current = Number(res.size) || 0;
                         setViewMode('full'); setStartLineNo(1); setLoading(false); return;
                     }
                     if (!res.success) setError(res.error || t('fileViewer.readFailed'));
                     else {
                         const loadedText = normalizeText(res.text || '');
                         setText(loadedText); setBaselineText(loadedText); setSize(res.size || 0); setLoaded(res.size || 0); setTotal(res.size || 0); setTooLarge(null);
+                        knownSizeRef.current = Number(res.size) || 0;
                         if (res.mode !== 'full') { setHeadSize(res.headSize || 0); setStartLineNo(res.startLineNo || 1); }
                         else { setHeadSize(0); setStartLineNo(1); }
                         setCache(fullPath, viewMode, { kind: 'text', text: loadedText, size: res.size, headSize: res.headSize, startLineNo: res.startLineNo, loadedAt: Date.now() });
@@ -901,6 +1089,7 @@ function FileViewerContent({
                         const blob = new Blob([bytes], { type: res.mime });
                         const url = URL.createObjectURL(blob); objectUrlToRevoke = url;
                         setBlobUrl(url); setSize(res.size || 0); setLoaded(res.size || 0); setTotal(res.size || 0);
+                        knownSizeRef.current = Number(res.size) || 0;
                         setCache(fullPath, 'full', { kind, blobUrl: url, size: res.size || 0, loadedAt: Date.now() });
                     }
                 }
@@ -920,6 +1109,39 @@ function FileViewerContent({
             }
         };
     }, [file, kind, fullPath, reloadKey, viewMode]);
+
+    // Re-opening the same file from the file manager focuses the existing
+    // viewer window instead of creating a new one. Check the remote size and
+    // reload when it changed on disk.
+    useEffect(() => {
+        if (!fullPath || kind === 'folder') return undefined;
+        const handleOpenExisting = (event) => {
+            const detail = event?.detail || {};
+            if (detail.path && detail.path !== fullPath) return;
+            if (detail.windowId != null && windowId != null
+                && String(detail.windowId) !== String(windowId)) return;
+            (async () => {
+                try {
+                    if (loading) return;
+                    const res = await window.electronAPI.fileViewerStat?.(fullPath);
+                    if (!res?.success || !Number.isFinite(Number(res.size))) return;
+                    const remoteSize = Number(res.size);
+                    if (knownSizeRef.current === remoteSize) return;
+                    const reload = () => {
+                        clearCache(fullPath);
+                        setReloadKey((key) => key + 1);
+                    };
+                    if (dirty) {
+                        askUnsavedConfirm(t('fileViewer.unsavedReloadConfirm'), reload);
+                    } else {
+                        reload();
+                    }
+                } catch (_) {}
+            })();
+        };
+        window.addEventListener('bioslurm-fileviewer-open-existing', handleOpenExisting);
+        return () => window.removeEventListener('bioslurm-fileviewer-open-existing', handleOpenExisting);
+    }, [fullPath, kind, loading, dirty, windowId, askUnsavedConfirm, t]);
 
     // ============================================================
     // 🔥 标题栏拖拽 / 双击
@@ -1014,7 +1236,7 @@ function FileViewerContent({
         <div className="flex-1 flex flex-col overflow-hidden h-full bg-[#fafafa] relative">
             {/* 标题栏 */}
             <div
-                className="relative z-40 flex items-center justify-between h-9 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] select-none flex-shrink-0 cursor-default"
+                className="relative z-40 flex items-center justify-between h-9 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] select-none flex-shrink-0 cursor-default" data-window-titlebar="true"
                 onMouseDown={handleTitleMouseDown}
                 onDoubleClick={handleTitleDoubleClick}
             >
@@ -1035,20 +1257,44 @@ function FileViewerContent({
                             <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
                         </button>
                     )}
-                    {isMarkdown && (
+                    {canTableText && (
                         <button
-                            onClick={() => {
-                                const next = !markdownMode;
-                                setMarkdownMode(next);
-                                if (next) {
-                                    closeSearch();
-                                    setIsEditing(false);
-                                }
-                            }}
-                            className={`h-6 px-2 rounded text-[11px] border transition-colors ${markdownMode ? 'border-[#b8d4ee] bg-[#e8f3ff] text-[#2f6fd0]' : 'border-transparent text-[#666666] hover:bg-[#e5e5e5]'}`}
-                            title={markdownMode ? t('fileViewer.markdownSource') : t('fileViewer.markdownPreview')}
+                            type="button"
+                            onClick={handleToggleTable}
+                            className={`w-6 h-6 flex items-center justify-center rounded transition-colors flex-shrink-0 ${
+                                tableMode
+                                    ? 'bg-[#4a90d9] text-white hover:bg-[#3a7bc8]'
+                                    : 'text-[#666666] hover:text-[#333333] hover:bg-[#d0d0d0]'
+                            }`}
+                            title={t('fileViewer.tableMode')}
+                            aria-label={t('fileViewer.tableMode')}
                         >
-                            {markdownMode ? t('fileViewer.markdownSource') : t('fileViewer.markdownPreview')}
+                            <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <rect x="2.2" y="2.6" width="11.6" height="10.8" rx="1" />
+                                <path d="M2.2 6.2h11.6M2.2 9.8h11.6M6.1 2.6v10.8M9.9 2.6v10.8" />
+                            </svg>
+                        </button>
+                    )}
+                    {isMarkdown && !tableMode && (
+                        <button
+                            type="button"
+                            onClick={handleToggleMarkdownMode}
+                            className={`w-6 h-6 flex items-center justify-center rounded transition-colors flex-shrink-0 ${
+                                markdownMode
+                                    ? 'bg-[#4a90d9] text-white hover:bg-[#3a7bc8]'
+                                    : 'text-[#666666] hover:text-[#333333] hover:bg-[#d0d0d0]'
+                            }`}
+                            title={markdownMode ? t('fileViewer.markdownPreview') : t('fileViewer.markdownSource')}
+                            aria-label={markdownMode ? t('fileViewer.markdownPreview') : t('fileViewer.markdownSource')}
+                            aria-pressed={markdownMode}
+                        >
+                            {markdownMode ? (
+                                <span className="text-[13px] font-bold leading-none select-none" aria-hidden="true">M</span>
+                            ) : (
+                                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="M5.5 4L2 8l3.5 4M10.5 4L14 8l-3.5 4M9.2 2.8L6.8 13.2" />
+                                </svg>
+                            )}
                         </button>
                     )}
                     {canSearchText && (
@@ -1077,7 +1323,7 @@ function FileViewerContent({
                             <svg viewBox="0 0 16 16" className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" /><path d="M13.5 2.5V5.5H10.5" /></svg>
                         </button>
                     )}
-                    {canEditText && (
+                    {canSaveText && (
                         <button
                             type="button"
                             onClick={handleSave}
@@ -1133,13 +1379,13 @@ function FileViewerContent({
                             />
                             <span className="text-[10px] text-[#666666] flex-shrink-0 min-w-[26px] text-center tabular-nums">
                                 {searchQuery
-                                    ? ((activeMatchIndex < searchMatches.length ? activeMatchIndex + 1 : 0) + '/' + searchMatches.length)
+                                    ? ((activeMatchIndex < activeSearchMatches.length ? activeMatchIndex + 1 : 0) + '/' + activeSearchMatches.length)
                                     : '0/0'}
                             </span>
                             <button
                                 type="button"
                                 onClick={() => goToMatch(-1)}
-                                disabled={!searchMatches.length}
+                                disabled={!activeSearchMatches.length}
                                 title={t('fileViewer.previousMatch')}
                                 className="w-5 h-5 flex-shrink-0 flex items-center justify-center rounded text-[#555555] hover:bg-[#d0d0d0] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                             >
@@ -1148,7 +1394,7 @@ function FileViewerContent({
                             <button
                                 type="button"
                                 onClick={() => goToMatch(1)}
-                                disabled={!searchMatches.length}
+                                disabled={!activeSearchMatches.length}
                                 title={t('fileViewer.nextMatch')}
                                 className="w-5 h-5 flex-shrink-0 flex items-center justify-center rounded text-[#555555] hover:bg-[#d0d0d0] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                             >
@@ -1163,7 +1409,7 @@ function FileViewerContent({
                                 <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 4l8 8M12 4l-8 8" /></svg>
                             </button>
                         </div>
-                        {searchQuery && searchMatches.length === 0 && (
+                        {searchQuery && activeSearchMatches.length === 0 && (
                             <div className="mt-0.5 px-1 text-[10px] text-[#999999]">{t('fileViewer.noMatches')}</div>
                         )}
                     </div>
@@ -1280,32 +1526,59 @@ function FileViewerContent({
                             </div>
                         )}
                         <div className="flex-1 min-h-0 relative">
-                            {isMarkdown && markdownMode ? (
+                            {!markdownPreviewVisible && (
+                                <div
+                                    className={tableMode && canTableText
+                                        ? 'absolute inset-0 opacity-0 pointer-events-none'
+                                        : 'w-full h-full'}
+                                    aria-hidden={tableMode && canTableText ? 'true' : undefined}
+                                    inert={tableMode && canTableText ? true : undefined}
+                                >
+                                    {(editing || (tableMode && canTableText)) ? (
+                                        <EditableTextWithLineNumbers
+                                            value={text}
+                                            onChange={handleTextChange}
+                                            startLineNo={startLineNo}
+                                            textareaRef={editorRef}
+                                            searchMatches={searchOpen && !tableMode ? searchMatches : []}
+                                            activeMatchIndex={searchOpen && !tableMode ? activeMatchIndex : -1}
+                                            onSelectionChange={calcStatsFromTextarea}
+                                            suspended={tableMode && canTableText}
+                                        />
+                                    ) : (
+                                        <TextWithLineNumbers
+                                            text={text}
+                                            startLineNo={startLineNo}
+                                            autoScrollToBottom={viewMode === 'tail'}
+                                            searchMatches={searchOpen ? searchMatches : []}
+                                            activeMatchIndex={searchOpen ? activeMatchIndex : -1}
+                                        />
+                                    )}
+                                </div>
+                            )}
+                            {markdownPreviewVisible && (
                                 <MarkdownViewer text={text} />
-                            ) : isEditing ? (
-                                <EditableTextWithLineNumbers
-                                    value={text}
-                                    onChange={handleTextChange}
-                                    startLineNo={startLineNo}
-                                    textareaRef={editorRef}
-                                    searchMatches={searchOpen ? searchMatches : []}
-                                    activeMatchIndex={searchOpen ? activeMatchIndex : -1}
-                                />
-                            ) : (
-                                <TextWithLineNumbers
-                                    text={text}
-                                    startLineNo={startLineNo}
-                                    autoScrollToBottom={viewMode === 'tail'}
-                                    searchMatches={searchOpen ? searchMatches : []}
-                                    activeMatchIndex={searchOpen ? activeMatchIndex : -1}
-                                />
+                            )}
+                            {tableMode && canTableText && (
+                                <div className="absolute inset-0 z-10 bg-white">
+                                    <DelimitedTableView
+                                        key={fullPath}
+                                        text={text}
+                                        startLineNo={startLineNo}
+                                        table={tableSnapshot}
+                                        delimiter={tableDelimiter}
+                                        onDelimiterChange={setTableDelimiter}
+                                        searchMatches={searchOpen ? tableSearchMatches : []}
+                                        activeMatchIndex={searchOpen ? activeMatchIndex : -1}
+                                    />
+                                </div>
                             )}
                             <SelectionStatsToast
                                 lines={headTailStats.lines}
                                 chars={headTailStats.chars}
                                 startLine={headTailStats.startLine}
                                 endLine={headTailStats.endLine}
-                                disabled={(isMarkdown && markdownMode) || isEditing}
+                                disabled={markdownPreviewVisible && !tableMode}
                             />
                         </div>
                     </div>

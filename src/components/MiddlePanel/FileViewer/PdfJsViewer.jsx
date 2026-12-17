@@ -481,16 +481,15 @@ function PdfJsViewer({ blobUrl }) {
             <div
                 ref={containerRef}
                 tabIndex={0}
-                className="flex-1 min-h-0 overflow-auto bg-[#f0f0f0]
+                className="fv-scrollbar-cursor flex-1 min-h-0 overflow-auto bg-[#f0f0f0]
                            outline-none relative
-                           [&::-webkit-scrollbar]:w-2
-                           [&::-webkit-scrollbar]:h-2
+                           [&::-webkit-scrollbar]:w-3
+                           [&::-webkit-scrollbar]:h-3
                            [&::-webkit-scrollbar-track]:bg-transparent
-                           [&::-webkit-scrollbar-thumb]:bg-[#c0c0c0]
-                           [&::-webkit-scrollbar-thumb]:rounded-full
-                           [&::-webkit-scrollbar-thumb:hover]:bg-[#a0a0a0]
-                           [scrollbar-width:thin]
-                           [scrollbar-color:#c0c0c0_transparent]"
+                           [&::-webkit-scrollbar-thumb]:bg-[#b8b8b8]
+                           [&::-webkit-scrollbar-thumb]:rounded-none
+                           [&::-webkit-scrollbar-thumb:hover]:bg-[#989898]
+                           [&::-webkit-scrollbar-corner]:bg-transparent"
             >
                 {loading && (
                     <div className="absolute inset-0 flex items-center justify-center bg-[#f0f0f0] z-10">

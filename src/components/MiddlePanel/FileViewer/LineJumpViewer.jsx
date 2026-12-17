@@ -395,12 +395,14 @@ export default function LineJumpViewer({ filePath, totalLines }) {
             {/* 内容 */}
             <div
                 ref={parentRef}
-                className="flex-1 min-h-0 overflow-auto bg-white relative
-                           [&::-webkit-scrollbar]:w-2
-                           [&::-webkit-scrollbar-thumb]:bg-[#c0c0c0]
-                           [&::-webkit-scrollbar-thumb]:rounded-full
-                           [scrollbar-width:thin]
-                           [scrollbar-color:#c0c0c0_transparent]"
+                className="fv-scrollbar-cursor flex-1 min-h-0 overflow-auto bg-white relative
+                           [&::-webkit-scrollbar]:w-3
+                           [&::-webkit-scrollbar]:h-3
+                           [&::-webkit-scrollbar-track]:bg-transparent
+                           [&::-webkit-scrollbar-thumb]:bg-[#b8b8b8]
+                           [&::-webkit-scrollbar-thumb]:rounded-none
+                           [&::-webkit-scrollbar-thumb:hover]:bg-[#989898]
+                           [&::-webkit-scrollbar-corner]:bg-transparent"
                 onContextMenu={handleContentContextMenu}
             >
                 {loading && (

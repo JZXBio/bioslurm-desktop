@@ -107,7 +107,7 @@ function AceCodeManagerToolbar({
     return (
         <>
             <div
-                className="flex items-center justify-between h-9 px-3 bg-[var(--cm-toolbar-bg)] border-b border-[var(--cm-border)] flex-shrink-0 select-none cursor-default transition-colors"
+                className="flex items-center justify-between h-9 px-3 bg-[var(--cm-toolbar-bg)] border-b border-[var(--cm-border)] flex-shrink-0 select-none cursor-default transition-colors" data-window-titlebar="true"
                 onMouseDown={onTitleMouseDown}
                 onDoubleClick={onTitleDoubleClick}
             >

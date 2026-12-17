@@ -209,7 +209,7 @@ export default function MarkdownViewer({ text }) {
             ref={containerRef}
             data-text-container="true"
             data-text-content="true"
-            className="markdown-body file-viewer-markdown select-text h-full overflow-auto"
+            className="fv-scrollbar-cursor markdown-body file-viewer-markdown select-text h-full overflow-auto"
         >
             <ReactMarkdown
                 remarkPlugins={[remarkFrontmatter, remarkMath, remarkGfm, remarkGemoji, remarkHighlightMark]}

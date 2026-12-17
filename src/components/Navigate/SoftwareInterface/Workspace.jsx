@@ -2620,7 +2620,7 @@ export default function SoftwareInterfaceWorkspace({ connected = false }) {
 
             {blankContextMenu && (
                 <div
-                    className="fixed z-[999999] w-[120px] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
+                    className="fixed z-[999999] w-[120px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
                     style={{
                         left: Math.min(blankContextMenu.x, window.innerWidth - 130),
                         top: Math.min(blankContextMenu.y, window.innerHeight - 40),

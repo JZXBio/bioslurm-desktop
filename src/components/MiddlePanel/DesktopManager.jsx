@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import DesktopWindow from './DesktopWindow';
 import TaskBar from './TaskBar';
+import { localizeWindowTitle } from './windowTitles';
 import FileManager from './FileManager/FileManager';
 import CommandHistory from './CommandHistory';
 import FileViewerContent from './FileViewer';
@@ -40,6 +41,8 @@ import {
 import useDesktopConfigStore, { PRESET_WALLPAPERS } from '../../store/desktopConfigStore';
 import useServerUserSoftwareStore from '../../store/serverUserSoftwareStore';
 import useClipboardStore from '../../store/clipboardStore';
+import useWindowPathStore from '../../store/windowPathStore';
+import useShellContextStore from '../../store/shellContextStore';
 import DesktopConfigContent from './DesktopConfig/DesktopConfigContent';
 
 // ============================================================
@@ -140,6 +143,8 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
 
     const [desktopContextMenu, setDesktopContextMenu] = useState(null);
     const desktopContextMenuRef = useRef(null);
+    const [quickContextMenu, setQuickContextMenu] = useState(null);
+    const quickContextMenuRef = useRef(null);
 
     const windowsRef = useRef(windows);
     const showDesktopModeRef = useRef(false);
@@ -153,7 +158,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     // 🔥 取出 _isLoaded，以及 setWallpaper
     const { 
         wallpaperId, fontColors, customWallpapers, visibleApps, desktopBlur, _isLoaded,
-        setWallpaper 
+        setWallpaper, toggleAppVisible,
     } = useDesktopConfigStore();
 
     const currentFontColor = fontColors[wallpaperId] || '#1a1a1a';
@@ -467,6 +472,9 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     ));
                 }
                 activateWindow(existing.id);
+                window.dispatchEvent(new CustomEvent('bioslurm-fileviewer-open-existing', {
+                    detail: { path: file.path, windowId: existing.id },
+                }));
                 return existing.id;
             }
 
@@ -672,6 +680,28 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         activateWindow, ensureCodeManagerLoaded,
         ensureAceCodeManagerLoaded,
     ]);
+
+    // Open a new terminal/file-manager window at the source window's current
+    // directory. Only terminal and file manager windows support duplication.
+    const duplicateWindow = useCallback((id) => {
+        const target = windowsRef.current.find((w) => w.id === id);
+        if (!target) return null;
+        if (target.type !== 'file' && target.type !== 'terminal') return null;
+
+        const paths = useWindowPathStore.getState().paths || {};
+        const storedPath = paths[id] || '';
+
+        if (target.type === 'file') {
+            const cwd = storedPath || target.initialCwd || '';
+            return openWindow('file', { initialCwd: cwd });
+        }
+
+        const shellCwd = target.terminalId != null
+            ? (useShellContextStore.getState().contexts?.[target.terminalId]?.cwd || '')
+            : '';
+        const cwd = storedPath || shellCwd || target.initialCwd || '';
+        return openWindow('terminal', { initialCwd: cwd });
+    }, [openWindow]);
 
     const closeWindow = useCallback((id) => {
         const target = windowsRef.current.find(w => w.id === id);
@@ -1231,6 +1261,35 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         };
     }, [desktopContextMenu]);
 
+    useEffect(() => {
+        if (!quickContextMenu) return undefined;
+
+        const handleClickOutside = (e) => {
+            if (quickContextMenuRef.current && quickContextMenuRef.current.contains(e.target)) {
+                return;
+            }
+            setQuickContextMenu(null);
+        };
+        const handleKey = (e) => {
+            if (e.key === 'Escape') setQuickContextMenu(null);
+        };
+
+        const raf = requestAnimationFrame(() => {
+            document.addEventListener('pointerdown', handleClickOutside, true);
+            document.addEventListener('mousedown', handleClickOutside, true);
+            document.addEventListener('contextmenu', handleClickOutside, true);
+            document.addEventListener('keydown', handleKey, true);
+        });
+
+        return () => {
+            cancelAnimationFrame(raf);
+            document.removeEventListener('pointerdown', handleClickOutside, true);
+            document.removeEventListener('mousedown', handleClickOutside, true);
+            document.removeEventListener('contextmenu', handleClickOutside, true);
+            document.removeEventListener('keydown', handleKey, true);
+        };
+    }, [quickContextMenu]);
+
     const handleDesktopContextMenu = useCallback((e) => {
         const target = e.target;
         if (!(target instanceof Element)) return;
@@ -1248,6 +1307,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         window.dispatchEvent(new CustomEvent('bioslurm-close-file-contextmenu'));
         window.dispatchEvent(new CustomEvent('bioslurm-close-all-dialogs'));
 
+        setQuickContextMenu(null);
         setDesktopContextMenu({
             x: e.clientX,
             y: e.clientY,
@@ -1261,16 +1321,36 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         window.dispatchEvent(new CustomEvent('bioslurm-refresh-filemanager'));
     }, []);
 
-    const taskbarItems = windows.map(w => ({
-        id: w.id,
-        type: w.type,
-        title: w.title,
-        path: w.filePath || w.initialCwd || '',
-        displayNumber: w.displayNumber ?? null,
-        icon: w.icon,
-        isMinimized: w.isMinimized,
-        isActive: activeWindowId === w.id,
-    }));
+    // Software quick entries are pinned on the taskbar's right side (icon-only),
+    // so their open windows do not also appear as text buttons in the regular
+    // window list. If an entry is hidden, its window falls back to the list.
+    const pinnedQuickAppTypes = new Set(SOFTWARE_ORDER.filter((id) => visibleApps.includes(id)));
+    const taskbarItems = windows
+        .filter((w) => !pinnedQuickAppTypes.has(w.type) && w.type !== 'commandHistory')
+        .map(w => ({
+            id: w.id,
+            type: w.type,
+            title: localizeWindowTitle(w, t),
+            path: w.filePath || w.initialCwd || '',
+            displayNumber: w.displayNumber ?? null,
+            icon: w.icon,
+            isMinimized: w.isMinimized,
+            isActive: activeWindowId === w.id,
+        }));
+    // Pinned quick-entry windows are hidden from the regular taskbar list, but
+    // the preview popup must still show them as square cards (as before).
+    const previewPinnedItems = windows
+        .filter((w) => pinnedQuickAppTypes.has(w.type) || w.type === 'commandHistory')
+        .map(w => ({
+            id: w.id,
+            type: w.type,
+            title: localizeWindowTitle(w, t),
+            path: w.filePath || w.initialCwd || '',
+            displayNumber: w.displayNumber ?? null,
+            icon: w.icon,
+            isMinimized: w.isMinimized,
+            isActive: activeWindowId === w.id,
+        }));
 
     const handleReorderTaskbarItems = useCallback((activeId, overId) => {
         if (activeId == null || overId == null || activeId === overId) return;
@@ -1341,6 +1421,131 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     }, [windowOrder]);
 
     const orderedVisibleApps = SOFTWARE_ORDER.filter(id => visibleApps.includes(id));
+
+    const softwareQuickApps = orderedVisibleApps.map((id) => {
+        const openWindow = windows.find((w) => w.type === id) || null;
+        const shortLabel = SOFTWARE_LABELS[id];
+        const fullLabel = id === 'sif'
+            ? 'Apptainer (.sif)'
+            : (['conda', 'python', 'r', 'module', 'docker'].includes(id)
+                ? t(`desktopManager.${id}`)
+                : shortLabel);
+        return {
+            id,
+            label: shortLabel,
+            // Keep the hover text aligned with the window title the regular
+            // taskbar button used to show before it became an icon-only entry.
+            hoverLabel: fullLabel,
+            Icon: SOFTWARE_ICON_MAP[id],
+            windowId: openWindow?.id ?? null,
+            isOpen: Boolean(openWindow),
+            isActive: Boolean(openWindow && activeWindowId === openWindow.id),
+            isMinimized: Boolean(openWindow?.isMinimized),
+        };
+    });
+    // Command history is a fixed first-row launcher; pin it to the taskbar
+    // (icon-only) immediately to the left of the six software entries.
+    const commandHistoryWindow = windows.find((w) => w.type === 'commandHistory') || null;
+    const quickApps = [
+        {
+            id: 'commandHistory',
+            label: t('desktopManager.commandHistoryLabel'),
+            hoverLabel: t('desktopManager.commandHistoryLabel'),
+            Icon: CommandHistoryIcon,
+            windowId: commandHistoryWindow?.id ?? null,
+            isOpen: Boolean(commandHistoryWindow),
+            isActive: Boolean(commandHistoryWindow && activeWindowId === commandHistoryWindow.id),
+            isMinimized: Boolean(commandHistoryWindow?.isMinimized),
+            pinnedOnly: true,
+        },
+        ...softwareQuickApps,
+    ];
+    const quickAppOpenWindow = quickContextMenu?.kind === 'app'
+        ? (windows.find((w) => w.type === quickContextMenu.appId) || null)
+        : null;
+
+    const positionQuickMenu = (clientX, clientY, menuHeight) => {
+        const menuWidth = 180;
+        let x = clientX;
+        let y = clientY;
+        if (x + menuWidth > window.innerWidth - 4) x -= menuWidth;
+        if (y + menuHeight > window.innerHeight - 4) y -= menuHeight;
+        return { x: Math.max(4, x), y: Math.max(4, y) };
+    };
+
+    const closeOtherContextMenus = () => {
+        window.dispatchEvent(new CustomEvent('bioslurm-close-file-contextmenu'));
+        window.dispatchEvent(new CustomEvent('bioslurm-close-desktop-contextmenu'));
+        window.dispatchEvent(new CustomEvent('bioslurm-clear-contextmenu'));
+        setDesktopContextMenu(null);
+    };
+
+    const handleQuickAppContextMenu = (e, appId) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeOtherContextMenus();
+        setQuickContextMenu({
+            kind: 'app',
+            appId,
+            ...positionQuickMenu(e.clientX, e.clientY, 132),
+        });
+    };
+
+    const handleQuickLauncherContextMenu = (e, launcherId) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeOtherContextMenus();
+        setQuickContextMenu({
+            kind: 'launcher',
+            launcherId,
+            ...positionQuickMenu(e.clientX, e.clientY, 78),
+        });
+    };
+
+    const handleQuickMenuAction = (action) => {
+        const menu = quickContextMenu;
+        setQuickContextMenu(null);
+        if (!menu) return;
+        window.dispatchEvent(new CustomEvent('bioslurm-close-file-contextmenu'));
+
+        if (action === 'hide') {
+            if (menu.kind === 'app') toggleAppVisible(menu.appId);
+            return;
+        }
+        if (action === 'closeApp') {
+            if (menu.kind === 'app') {
+                const openWindow = windowsRef.current.find((w) => w.type === menu.appId);
+                if (openWindow) closeWindow(openWindow.id);
+            }
+            return;
+        }
+        if (action === 'minimizeApp') {
+            if (menu.kind === 'app') {
+                const openWindow = windowsRef.current.find((w) => w.type === menu.appId);
+                if (openWindow) toggleMinimize(openWindow.id);
+            }
+            return;
+        }
+        if (action === 'closeAll') {
+            handleCloseAllWindows();
+            return;
+        }
+        if (action !== 'open') return;
+
+        if (menu.kind === 'app') {
+            openWindow(menu.appId);
+            return;
+        }
+        switch (menu.launcherId) {
+            case 'file': handleOpenFileManager(); break;
+            case 'terminal': handleNewTerminal(); break;
+            case 'code': handleOpenCodeManager(); break;
+            case 'aceCode': handleOpenAceCodeManager(); break;
+            case 'commandHistory': handleOpenCommandHistory(); break;
+            case 'desktopConfig': openWindow('desktopConfig'); break;
+            default: break;
+        }
+    };
 
     // 🔥 图片加载失败时，回退到默认（空白）壁纸
     const handleBgError = useCallback(() => {
@@ -1413,6 +1618,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         Icon={FileManagerIcon}
                         label={t('desktopManager.fileManagerLabel')}
                         fontColor={currentFontColor}
+                        onContextMenu={(e) => handleQuickLauncherContextMenu(e, 'file')}
                         onClick={(e) => {
                             e.stopPropagation();
                             handleOpenFileManager();
@@ -1422,6 +1628,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         Icon={TerminalIcon}
                         label={t('desktopManager.terminalLabel')}
                         fontColor={currentFontColor}
+                        onContextMenu={(e) => handleQuickLauncherContextMenu(e, 'terminal')}
                         onClick={(e) => {
                             e.stopPropagation();
                             handleNewTerminal();
@@ -1431,6 +1638,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         Icon={CodeManagerIcon}
                         label={t('desktopManager.codeMonacoLabel')}
                         fontColor={currentFontColor}
+                        onContextMenu={(e) => handleQuickLauncherContextMenu(e, 'code')}
                         onClick={(e) => {
                             e.stopPropagation();
                             handleOpenCodeManager();
@@ -1440,6 +1648,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         Icon={CodeManagerIcon2}
                         label={t('desktopManager.codeAceLabel')}
                         fontColor={currentFontColor}
+                        onContextMenu={(e) => handleQuickLauncherContextMenu(e, 'aceCode')}
                         onClick={(e) => {
                             e.stopPropagation();
                             handleOpenAceCodeManager();
@@ -1449,6 +1658,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         Icon={CommandHistoryIcon}
                         label={t('desktopManager.commandHistoryLabel')}
                         fontColor={currentFontColor}
+                        onContextMenu={(e) => handleQuickLauncherContextMenu(e, 'commandHistory')}
                         onClick={(e) => {
                             e.stopPropagation();
                             handleOpenCommandHistory();
@@ -1458,6 +1668,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         Icon={DesktopWindowConfigIcon}
                         label={t('desktopManager.configureDesktop')}
                         fontColor={currentFontColor}
+                        onContextMenu={(e) => handleQuickLauncherContextMenu(e, 'desktopConfig')}
                         onClick={(e) => {
                             e.stopPropagation();
                             openWindow('desktopConfig');
@@ -1476,6 +1687,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                                 Icon={Icon}
                                 label={SOFTWARE_LABELS[appId]}
                                 fontColor={currentFontColor}
+                                onContextMenu={(e) => handleQuickAppContextMenu(e, appId)}
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     openWindow(appId);
@@ -1494,7 +1706,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                             }
                         }}
                         id={window.id}
-                        title={window.title}
+                        title={localizeWindowTitle(window, t)}
                         icon={window.icon}
                         isActive={activeWindowId === window.id}
                         isMinimized={window.isMinimized}
@@ -1502,6 +1714,8 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         onFocus={() => activateWindow(window.id)}
                         onClose={() => closeWindow(window.id)}
                         onMinimize={() => toggleMinimize(window.id)}
+                        canDuplicate={window.type === 'file' || window.type === 'terminal'}
+                        onDuplicate={() => duplicateWindow(window.id)}
                         defaultWidth={window.defaultWidth}
                         defaultHeight={window.defaultHeight}
                         defaultX={window.defaultX}
@@ -1518,19 +1732,98 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     <TaskBar
                         items={taskbarItems}
                         onItemClick={handleTaskbarClick}
-                        onNewTerminal={handleNewTerminal}
                         sshConnected={sshConnected}
                         onCloseWindow={closeWindow}
+                        onDuplicateWindow={duplicateWindow}
                         onMinimizeWindow={toggleMinimize}
                         onCloseAll={handleCloseAllWindows}
                         onMinimizeAll={handleMinimizeAllWindows}
                         onRestoreAll={handleRestoreAllWindows}
+                        onOpenDesktopConfig={() => openWindow('desktopConfig')}
                         showDesktopMode={showDesktopMode}
                         onToggleShowDesktop={handleToggleShowDesktop}
                         onReorder={handleReorderTaskbarItems}
+                        quickApps={quickApps}
+                        previewExtraItems={previewPinnedItems}
+                        onOpenApp={(appId) => openWindow(appId)}
+                        onHideApp={(appId) => toggleAppVisible(appId)}
                     />
                 </div>
             </div>
+
+            {quickContextMenu && createPortal(
+                <div
+                    ref={quickContextMenuRef}
+                    data-portal="true"
+                    className="fixed bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-xl min-w-[170px] select-none overflow-hidden"
+                    style={{
+                        left: quickContextMenu.x,
+                        top: quickContextMenu.y,
+                        zIndex: 99999,
+                        boxShadow: '0 10px 40px rgba(0,0,0,0.25)',
+                    }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    {quickContextMenu.kind === 'app' ? (
+                        <>
+                            <div
+                                className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none"
+                                onClick={() => handleQuickMenuAction('open')}
+                            >
+                                {t('appShell.openEntry')}
+                            </div>
+                            <div
+                                className={`px-4 py-1.5 text-sm select-none transition-colors ${
+                                    quickAppOpenWindow
+                                        ? 'text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer'
+                                        : 'text-[#aaaaaa] cursor-not-allowed'
+                                }`}
+                                onClick={() => {
+                                    if (quickAppOpenWindow) handleQuickMenuAction('minimizeApp');
+                                }}
+                            >
+                                {quickAppOpenWindow?.isMinimized ? t('appShell.restoreWindow') : t('appShell.minimizeWindow')}
+                            </div>
+                            <div
+                                className={`px-4 py-1.5 text-sm select-none transition-colors ${
+                                    quickAppOpenWindow
+                                        ? 'text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer'
+                                        : 'text-[#aaaaaa] cursor-not-allowed'
+                                }`}
+                                onClick={() => {
+                                    if (quickAppOpenWindow) handleQuickMenuAction('closeApp');
+                                }}
+                            >
+                                {t('appShell.close')}
+                            </div>
+                            <div
+                                className="px-4 py-1 text-[11px] text-[#777777] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none border-t border-[#d0d0d0]"
+                                onClick={() => handleQuickMenuAction('hide')}
+                            >
+                                {t('appShell.hideEntry')}
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <div
+                                className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none"
+                                onClick={() => handleQuickMenuAction('open')}
+                            >
+                                {t('appShell.openNewWindow')}
+                            </div>
+                            <div
+                                className="px-4 py-1.5 text-sm text-red-600 hover:bg-red-600 hover:text-white cursor-pointer transition-colors select-none border-t border-[#d0d0d0]"
+                                onClick={() => handleQuickMenuAction('closeAll')}
+                            >
+                                {t('appShell.closeAllWindows')}
+                            </div>
+                        </>
+                    )}
+                </div>,
+                document.body
+            )}
 
             {desktopContextMenu && createPortal(
                 <div
@@ -1549,6 +1842,17 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                 >
                     <div
                         className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none flex items-center gap-2"
+                        onClick={() => {
+                            setDesktopContextMenu(null);
+                            handleNewTerminal();
+                        }}
+                    >
+                        <TerminalIcon className="w-4 h-4 flex-shrink-0" />
+                        <span>{t('desktopManager.openTerminal')}</span>
+                    </div>
+                    <div className="border-t border-[#d0d0d0]" />
+                    <div
+                        className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none flex items-center gap-2"
                         onClick={handleRefreshAllFileManagers}
                     >
                         <RefreshIcon className="w-4 h-4 flex-shrink-0" />
@@ -1562,7 +1866,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
 }
 
 // 🔥 扩展 QuickLaunchIcon，出现瞬间，隐藏缓动
-function QuickLaunchIcon({ Icon, label, onClick, className = '', fontColor = '#555555' }) {
+function QuickLaunchIcon({ Icon, label, onClick, onContextMenu, className = '', fontColor = '#555555' }) {
     return (
         <div
             data-quick-launch="true"
@@ -1575,14 +1879,15 @@ function QuickLaunchIcon({ Icon, label, onClick, className = '', fontColor = '#5
                        hover:transition-none
                        w-[88px] flex-shrink-0 select-none ${className}`}
             onDoubleClick={onClick}
+            onContextMenu={onContextMenu}
         >
             <Icon className="w-10 h-10" />
             <div
                 className="text-sm mt-1 text-center leading-tight whitespace-pre-line w-full"
-                style={{ color: fontColor }}
-            >
-                {label}
-            </div>
+            style={{ color: fontColor }}
+        >
+            {label}
+        </div>
         </div>
     );
 }

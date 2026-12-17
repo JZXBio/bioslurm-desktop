@@ -157,6 +157,13 @@ function GridView({
       if (e.target.closest('button') || e.target.closest('input') || e.target.closest('a')) return;
 
       const rect = container.getBoundingClientRect();
+      // Clicking/dragging the scrollbars must not start a marquee selection:
+      // a selection box near the scrollbar can create horizontal overflow and
+      // randomly pop up a horizontal scrollbar while dragging vertically.
+      const inVerticalScrollbar = e.clientX >= rect.left + container.clientWidth;
+      const inHorizontalScrollbar = e.clientY >= rect.top + container.clientHeight;
+      if (inVerticalScrollbar || inHorizontalScrollbar) return;
+
       const scrollTop = container.scrollTop;
       const scrollLeft = container.scrollLeft;
 
@@ -407,32 +414,40 @@ function GridView({
       {/* 🔥 网格滚动容器：
           - scrollbar-gutter: stable → 永远给滚动条预留空间，
             滚动条出现/消失都不会改变可用横向宽度，避免格子换行位置抖动
-          - 自定义细滚动条（8px），视觉上不突兀 */}
+          - 自定义滚动条（12px），便于抓取且不突兀 */}
       <style>{`
         .gridview-scroll {
           scrollbar-gutter: stable;
-          scrollbar-width: thin;
-          scrollbar-color: #c0c0c0 transparent;
+          overflow-x: hidden;
         }
         .gridview-scroll::-webkit-scrollbar {
-          width: 8px;
+          width: 12px;
+          height: 12px;
         }
         .gridview-scroll::-webkit-scrollbar-track {
           background: transparent;
         }
         .gridview-scroll::-webkit-scrollbar-thumb {
-          background: #c0c0c0;
-          border-radius: 4px;
+          background: #b8b8b8;
+          border-radius: 0;
         }
         .gridview-scroll::-webkit-scrollbar-thumb:hover {
-          background: #a0a0a0;
+          background: #989898;
+        }
+        .gridview-scroll::-webkit-scrollbar-corner {
+          background: transparent;
+        }
+        .gridview-scroll::-webkit-scrollbar-button {
+          display: none;
+          width: 0;
+          height: 0;
         }
       `}</style>
 
       <div
         ref={containerRef}
         data-file-scroll-root="true"
-        className="gridview-scroll flex-1 overflow-y-auto p-1 bg-[#fafafa] relative select-none"
+        className="gridview-scroll fv-scrollbar-cursor flex-1 overflow-y-auto overflow-x-hidden p-1 bg-[#fafafa] relative select-none"
         style={{ cursor: 'default' }}
         onClick={handleContainerClick}
         onContextMenu={(e) => {

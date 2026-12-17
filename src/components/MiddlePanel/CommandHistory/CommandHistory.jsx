@@ -302,7 +302,7 @@ function CommandHistory({
                 className="flex flex-col h-full bg-[#fafafa] relative"
             >
                 <div
-                    className="flex-shrink-0 cursor-default select-none"
+                    className="flex-shrink-0 cursor-default select-none" data-window-titlebar="true"
                     onMouseDown={handleTitleMouseDown}
                     onDoubleClick={handleTitleDoubleClick}
                 >

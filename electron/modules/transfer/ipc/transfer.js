@@ -16,6 +16,8 @@ import {
     cancelUnfinishedTransferFiles,
 } from '../../../services/database/index.js';
 import { ensureSftp } from '../services/TransferPlanner.js';
+import { removeRemoteFilesViaExec } from '../services/remotePlannerExec.js';
+import { executeCommand } from '../../../services/ssh/SSHCommandExecutor.js';
 
 async function cleanupCancelledParts(files, direction) {
     const candidates = (files || []).filter((f) => !f.is_directory && f.part_path);
@@ -23,10 +25,31 @@ async function cleanupCancelledParts(files, direction) {
 
     if (direction === 'upload') {
         let sftp = null;
-        try { sftp = await ensureSftp(); } catch { return; }
-        if (!sftp) return;
+        try { sftp = await ensureSftp(); } catch { sftp = null; }
+        const fallbackParts = [];
         for (const file of candidates) {
-            await new Promise((resolve) => sftp.unlink(file.part_path, () => resolve()));
+            if (!file.part_path) continue;
+            if (sftp) {
+                await new Promise((resolve) => {
+                    sftp.unlink(file.part_path, (err) => {
+                        // 不存在无需回退；其余失败交给 EXEC 清理
+                        if (err && err.code !== 2 && !/no such file/i.test(String(err.message || ''))) {
+                            fallbackParts.push(file.part_path);
+                        }
+                        resolve();
+                    });
+                });
+            } else {
+                fallbackParts.push(file.part_path);
+            }
+        }
+        if (fallbackParts.length > 0) {
+            try {
+                await removeRemoteFilesViaExec(fallbackParts, { executeCommand });
+                console.log(`🗑️ [transfer:cancel] 已通过 EXEC 清理 ${fallbackParts.length} 个远端 .part`);
+            } catch (e) {
+                console.warn('⚠️ [transfer:cancel] EXEC 清理远端 .part 失败:', e.message);
+            }
         }
         return;
     }
@@ -183,6 +206,22 @@ export function registerTransferIpc() {
                                     await new Promise((r) => sftp.unlink(partPath, () => r()));
                                     partDeleted = true;
                                     console.log(`🗑️ [cancel-file] 已删远端 .part: ${partPath}`);
+                                }
+                            } else {
+                                // SFTP 不可用：EXEC 回退清理远端 .part
+                                const partPath =
+                                    target.part_path ||
+                                    (target.target_path
+                                        ? `${target.target_path}.part`
+                                        : null);
+                                if (partPath) {
+                                    try {
+                                        await removeRemoteFilesViaExec([partPath], { executeCommand });
+                                        partDeleted = true;
+                                        console.log(`🗑️ [cancel-file] 已通过 EXEC 删除远端 .part: ${partPath}`);
+                                    } catch (e2) {
+                                        console.warn('⚠️ [cancel-file] EXEC 删除远端 .part 失败:', e2.message);
+                                    }
                                 }
                             }
                         } catch (e) {

@@ -5,6 +5,11 @@ import {
     encryptSecret,
     isEncryptionAvailable,
 } from '../../security/credentialStore.js';
+import {
+    parseStoredConnectionOptions,
+    prepareStoredConnectionOptions,
+    sanitizeStoredConnectionOptions,
+} from '../../ssh/connection/connectionOptions.js';
 
 function getNowUTC() {
     return new Date().toISOString();
@@ -29,7 +34,7 @@ function run(db, sql, params = []) {
 // whether a credential exists so it can show "已保存密码".
 const PUBLIC_SELECT = `
     SELECT
-        id, name, host, port, username, authType, privateKeyPath,
+        id, name, host, port, username, authType, privateKeyPath, jumpServerId, connectionOptions,
         createdAt, updatedAt, lastConnectTime,
         CASE WHEN password IS NOT NULL AND password <> '' THEN 1 ELSE 0 END AS hasPassword,
         CASE WHEN passphrase IS NOT NULL AND passphrase <> '' THEN 1 ELSE 0 END AS hasPassphrase
@@ -42,11 +47,16 @@ export function getAllServers() {
         if (!db) return reject(new Error('数据库未初始化'));
         db.all(`${PUBLIC_SELECT} ORDER BY name`, (err, rows) => {
             if (err) return reject(new Error(err.message));
-            resolve((rows || []).map((row) => ({
-                ...row,
-                hasPassword: Boolean(row.hasPassword),
-                hasPassphrase: Boolean(row.hasPassphrase),
-            })));
+            resolve((rows || []).map((row) => {
+                const { options, hasProxyPassword } = sanitizeStoredConnectionOptions(row.connectionOptions);
+                return {
+                    ...row,
+                    connectionOptions: options,
+                    hasProxyPassword,
+                    hasPassword: Boolean(row.hasPassword),
+                    hasPassphrase: Boolean(row.hasPassphrase),
+                };
+            }));
         });
     });
 }
@@ -70,9 +80,15 @@ export function addServer(server) {
 
         let password;
         let passphrase;
+        let connectionOptions;
         try {
             password = encryptSecret(server.password || '');
             passphrase = encryptSecret(server.passphrase || '');
+            connectionOptions = JSON.stringify(prepareStoredConnectionOptions({
+                incoming: server.connectionOptions || {},
+                existingStored: null,
+                encryptSecret,
+            }));
         } catch (error) {
             return reject(error);
         }
@@ -81,8 +97,8 @@ export function addServer(server) {
         const now = getNowUTC();
         db.run(`
             INSERT INTO server_connect
-            (id, name, host, port, username, password, authType, privateKeyPath, passphrase, createdAt, updatedAt)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (id, name, host, port, username, password, authType, privateKeyPath, jumpServerId, connectionOptions, passphrase, createdAt, updatedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
             id,
             server.name || '新站点',
@@ -92,6 +108,8 @@ export function addServer(server) {
             password,
             server.authType || 'password',
             server.privateKeyPath || '',
+            server.jumpServerId || '',
+            connectionOptions,
             passphrase,
             now,
             now,
@@ -102,53 +120,67 @@ export function addServer(server) {
     });
 }
 
-export function updateServer(id, updates) {
-    return new Promise((resolve, reject) => {
-        const db = getDb();
-        if (!db) return reject(new Error('数据库未初始化'));
+export async function updateServer(id, updates) {
+    const db = getDb();
+    if (!db) throw new Error('数据库未初始化');
 
-        const fields = [];
-        const values = [];
-        const add = (column, value) => {
-            fields.push(`${column} = ?`);
-            values.push(value);
-        };
+    const fields = [];
+    const values = [];
+    const add = (column, value) => {
+        fields.push(`${column} = ?`);
+        values.push(value);
+    };
 
-        // Never accept arbitrary column names from the renderer.
-        const allowed = ['name', 'host', 'port', 'username', 'authType', 'privateKeyPath'];
-        for (const key of allowed) {
-            if (Object.prototype.hasOwnProperty.call(updates, key)) {
-                add(key, updates[key]);
-            }
+    // Never accept arbitrary column names from the renderer.
+    const allowed = ['name', 'host', 'port', 'username', 'authType', 'privateKeyPath', 'jumpServerId'];
+    for (const key of allowed) {
+        if (Object.prototype.hasOwnProperty.call(updates, key)) {
+            add(key, updates[key]);
         }
+    }
 
-        try {
-            if (updates.clearPassword) {
-                add('password', '');
-            } else if (updates.password) {
-                // An empty password means "keep the saved one"; only an
-                // explicit clearPassword request removes it.
-                add('password', encryptSecret(updates.password));
-            }
+    const hasOwn = (key) => Object.prototype.hasOwnProperty.call(updates, key);
+    const touchesOptions = hasOwn('connectionOptions') || Boolean(updates.clearProxyPassword);
+    let existingRow = null;
+    if (touchesOptions) {
+        existingRow = await getServerWithSecrets(id);
+        if (!existingRow) throw new Error('服务器不存在');
+    }
 
-            if (updates.clearPassphrase) {
-                add('passphrase', '');
-            } else if (updates.passphrase) {
-                add('passphrase', encryptSecret(updates.passphrase));
-            }
-        } catch (error) {
-            return reject(error);
-        }
+    if (updates.clearPassword) {
+        add('password', '');
+    } else if (updates.password) {
+        // An empty password means "keep the saved one"; only an
+        // explicit clearPassword request removes it.
+        add('password', encryptSecret(updates.password));
+    }
 
-        if (fields.length === 0) return resolve(0);
+    if (updates.clearPassphrase) {
+        add('passphrase', '');
+    } else if (updates.passphrase) {
+        add('passphrase', encryptSecret(updates.passphrase));
+    }
 
-        values.push(getNowUTC());
-        values.push(id);
-        db.run(`UPDATE server_connect SET ${fields.join(', ')}, updatedAt = ? WHERE id = ?`, values, (err) => {
-            if (err) reject(new Error(err.message));
-            else resolve();
+    if (touchesOptions) {
+        const existingStored = existingRow?.connectionOptions ?? '{}';
+        const incoming = hasOwn('connectionOptions')
+            ? updates.connectionOptions
+            : parseStoredConnectionOptions(existingStored);
+        const stored = prepareStoredConnectionOptions({
+            incoming,
+            existingStored,
+            encryptSecret,
+            clearProxyPassword: Boolean(updates.clearProxyPassword),
         });
-    });
+        add('connectionOptions', JSON.stringify(stored));
+    }
+
+    if (fields.length === 0) return 0;
+
+    values.push(getNowUTC());
+    values.push(id);
+    await run(db, `UPDATE server_connect SET ${fields.join(', ')}, updatedAt = ? WHERE id = ?`, values);
+    return undefined;
 }
 
 export function duplicateServer(id, overrides = {}) {
@@ -161,8 +193,8 @@ export function duplicateServer(id, overrides = {}) {
             const now = getNowUTC();
             db.run(`
                 INSERT INTO server_connect
-                (id, name, host, port, username, password, authType, privateKeyPath, passphrase, createdAt, updatedAt)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, name, host, port, username, password, authType, privateKeyPath, jumpServerId, connectionOptions, passphrase, createdAt, updatedAt)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
                 newId,
                 overrides.name || `${row.name || '新站点'} - 副本`,
@@ -172,6 +204,8 @@ export function duplicateServer(id, overrides = {}) {
                 row.password || '',
                 row.authType || 'password',
                 row.privateKeyPath || '',
+                row.jumpServerId || '',
+                row.connectionOptions || '{}',
                 row.passphrase || '',
                 now,
                 now,

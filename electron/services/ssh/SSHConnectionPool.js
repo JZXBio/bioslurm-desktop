@@ -14,8 +14,23 @@ import {
 } from '../database/repositories/ServerUserSessionRepository.js';
 import { getAgentClient, resetAgentClient } from './AgentClient.js';
 import { getClientId } from '../config.js';
+import { buildSshConnectConfig } from './connection/connectConfig.js';
+import { createFrontTransport, hasFrontTransport } from './connection/frontTransport.js';
+import {
+    uploadLocalFileViaExec,
+    quoteShellArg,
+} from './connection/execTransfer.js';
+import {
+    tryUploadWithFallback,
+    withTimeout,
+    isAbortLikeError,
+} from './connection/transferFallback.js';
+import { attachX11Forwarder, describeX11Endpoint } from './connection/x11Forward.js';
 
 let sshClient = null;
+let jumpClients = [];
+let frontTransportStream = null;
+let x11Forwarder = null;
 let isConnected = false;
 let sftpClient = null;
 let sftpPromise = null;
@@ -51,6 +66,14 @@ let lastConnectionConfig = null;
 let sshReconnectTimer = null;
 let sshReconnectAttempt = 0;
 let sshUserDisconnect = false;
+
+// ============================================================
+// 1.2.0: interactive authentication (keyboard-interactive / OTP)
+// ============================================================
+const AUTH_TIMEOUT_MS = 180 * 1000;
+const KEYBOARD_INTERACTIVE_TIMEOUT_MS = 150 * 1000;
+let keyboardInteractiveSeq = 0;
+const pendingKeyboardInteractive = new Map();
 
 
 function clearSshReconnectTimer() {
@@ -118,6 +141,28 @@ const DL_WARMUP_MS      = 8 * 1000;
 const DL_SLOW_WINDOW_MS = 15 * 1000;
 const DL_SLOW_MIN_BYTES = 512 * 1024;
 const DL_TIMEOUT_MS     = 5 * 60 * 1000;
+
+// ============================================================
+// Agent 引导传输：SFTP 优先，EXEC 回退
+//   SFTP 建链/上传都有上限，超时后让等待方尽快回退 EXEC，避免无限等待
+// ============================================================
+const SFTP_CONNECT_TIMEOUT_MS = 10 * 1000;
+// SFTP 建链失败后的冷却期：避免批量传输/文件管理器对每个文件都重新等一次
+// 10s 超时（远端 sftp-server 缺失或卡死时尤其明显）。重连/断开时重置。
+const SFTP_FAILURE_COOLDOWN_MS = 30 * 1000;
+let sftpUnavailableUntil = 0;
+let sftpLastFailure = null;
+const SFTP_BOOTSTRAP_UPLOAD_TIMEOUTS = {
+    node: 5 * 60 * 1000,
+    pty: 2 * 60 * 1000,
+    agent: 60 * 1000,
+};
+const EXEC_BOOTSTRAP_UPLOAD_TIMEOUTS = {
+    node: 30 * 60 * 1000,
+    pty: 10 * 60 * 1000,
+    agent: 2 * 60 * 1000,
+};
+const EXEC_BOOTSTRAP_IDLE_TIMEOUT_MS = 60 * 1000;
 
 // ============================================================
 // 连接步骤广播
@@ -380,7 +425,7 @@ function getLocalResourcePath(fileName) {
 // ============================================================
 // SFTP 上传（带进度 + 节流）
 // ============================================================
-function sftpFastPutWithProgress(sftp, localPath, remotePath, label, remoteDir) {
+function sftpFastPutWithProgress(sftp, localPath, remotePath, label, remoteDir, options = {}) {
     return new Promise((resolve, reject) => {
         let totalSize = 0;
         try {
@@ -399,6 +444,8 @@ function sftpFastPutWithProgress(sftp, localPath, remotePath, label, remoteDir) 
                 concurrency: 16,
                 chunkSize: 32768,
                 step: (transferred) => {
+                    // 已回退 EXEC 后忽略迟到的 SFTP 进度，避免界面进度来回跳
+                    if (typeof options?.shouldIgnoreProgress === 'function' && options.shouldIgnoreProgress()) return;
                     const now = Date.now();
                     const pct = totalSize > 0
                         ? Math.min(100, Math.round((transferred / totalSize) * 100))
@@ -415,6 +462,10 @@ function sftpFastPutWithProgress(sftp, localPath, remotePath, label, remoteDir) 
                 if (err) {
                     reject(new Error(`${label}失败: ${err.message}`));
                 } else {
+                    if (typeof options?.shouldIgnoreProgress === 'function' && options.shouldIgnoreProgress()) {
+                        resolve();
+                        return;
+                    }
                     notifyNodePrep('uploading', 100, `${label} 100%`, remoteDir);
                     resolve();
                 }
@@ -650,6 +701,99 @@ async function withRuntimeLock(runtimeDir, fn) {
     }
 }
 
+// ============================================================
+// Agent 引导传输：SFTP 优先 / EXEC 回退
+//
+// - 先试 SFTP（快）；SFTP 不可用/失败/超时 → 用 exec 通道写 stdin 上传
+// - SFTP 与 EXEC 都失败时抛 TransferFallbackError，错误信息同时包含两端原因
+// - 取消/暂停/连接变化错误不触发回退，原样向上抛
+// - EXEC 上传自身是“临时文件 + 校验 + mv”的原子写入，不会留下半个目标文件
+// ============================================================
+function shouldAbortAgentBootstrap() {
+    if (!isConnected || agentStartGeneration !== connectionGeneration) {
+        return '连接已变化，取消 agent 启动';
+    }
+    return null;
+}
+
+function bootstrapLogger() {
+    return {
+        log: (...args) => console.log(...args),
+        warn: (...args) => console.warn(...args),
+        debug: (...args) => console.log(...args),
+    };
+}
+
+// 上传运行时/agent 文件：SFTP 临时文件 + mv；失败则 EXEC 原子写入目标
+async function uploadRuntimeFileWithFallback({
+    localPath,
+    remotePath,
+    stageDir,
+    uiLabel,
+    logLabel,
+    remoteDir,
+    mode = null,
+    sftpTimeoutMs,
+    execTimeoutMs,
+}) {
+    const sftpTmp = `${stageDir}/.sftp-upload-${crypto.randomBytes(6).toString('hex')}.tmp`;
+    // SFTP 超时/失败后后台 fastPut 可能仍在跑：一旦开始 EXEC 回退就忽略它的进度回调
+    const attemptState = { fallbackStarted: false };
+    try {
+        return await tryUploadWithFallback({
+            label: logLabel,
+            getSftp: () => ensureSftp(),
+            uploadViaSftp: async (sftp) => {
+                await withTimeout(
+                    sftpFastPutWithProgress(sftp, localPath, sftpTmp, uiLabel, remoteDir, {
+                        shouldIgnoreProgress: () => attemptState.fallbackStarted,
+                    }),
+                    sftpTimeoutMs,
+                    `SFTP 上传超时 (${sftpTimeoutMs}ms): ${uiLabel}`
+                );
+                // SFTP 先写自己的临时文件，成功后再原子替换目标，避免超时后后台 fastPut 覆盖 EXEC 的结果
+                const moved = await execScript(
+                    `mv -f ${quoteShellArg(sftpTmp)} ${quoteShellArg(remotePath)} && echo MOVED || echo FAIL`,
+                    30000
+                );
+                if (!moved.includes('MOVED')) {
+                    throw new Error(`${uiLabel} 重命名失败`);
+                }
+                return { bytes: fs.statSync(localPath).size };
+            },
+            uploadViaExec: async () => {
+                attemptState.fallbackStarted = true;
+                let lastPct = -1;
+                const onProgress = (transferred, total) => {
+                    const pct = total > 0 ? Math.min(100, Math.round((transferred / total) * 100)) : 0;
+                    if (pct === lastPct) return;
+                    lastPct = pct;
+                    notifyNodePrep('uploading', pct, `${uiLabel} ${pct}%`, remoteDir);
+                };
+                return uploadLocalFileViaExec(localPath, remotePath, {
+                    sshClient,
+                    mode,
+                    mkdir: false, // stage 目录已由调用方 mkdir -p 建好
+                    shouldAbort: shouldAbortAgentBootstrap,
+                    timeoutMs: execTimeoutMs,
+                    idleTimeoutMs: EXEC_BOOTSTRAP_IDLE_TIMEOUT_MS,
+                    onProgress,
+                    logger: bootstrapLogger(),
+                });
+            },
+            log: bootstrapLogger(),
+        });
+    } catch (err) {
+        if (err?.code === 'TRANSFER_FALLBACK_FAILED') {
+            notifyNodePrep('failed', -1, `${uiLabel}失败（SFTP 与 EXEC 均失败）`, remoteDir);
+        }
+        throw err;
+    } finally {
+        // 清理 SFTP 临时文件（成功时已被 mv；失败/超时后可能残留）
+        execScript(`rm -f ${quoteShellArg(sftpTmp)} 2>/dev/null || true`, 10000).catch(() => {});
+    }
+}
+
 async function installNodeRuntime(homeDir, runtimeDir, nodeDir, nodeBin) {
     const bioslurmDir = `${homeDir}/${REMOTE_DIR}`;
     const stage = `${runtimeDir}/.stage-node-${getClientId()}-${Date.now()}`;
@@ -670,7 +814,7 @@ async function installNodeRuntime(homeDir, runtimeDir, nodeDir, nodeBin) {
             if (!dlOk) {
                 if (result.reason === 'too-slow') {
                     console.log(
-                        `🐢 [Runtime] 远端下载太慢 (${result.speedKB ?? '?'} KB/s)，改用 SFTP 上传`
+                        `🐢 [Runtime] 远端下载太慢 (${result.speedKB ?? '?'} KB/s)，改用上传（SFTP 优先，失败回退 EXEC）`
                     );
                     notifyNodePrep(
                         'uploading', 0,
@@ -678,14 +822,14 @@ async function installNodeRuntime(homeDir, runtimeDir, nodeDir, nodeBin) {
                         bioslurmDir
                     );
                 } else if (result.reason === 'timeout') {
-                    console.log('⏱️ [Runtime] 远端下载超时，改用 SFTP 上传');
+                    console.log('⏱️ [Runtime] 远端下载超时，改用上传（SFTP 优先，失败回退 EXEC）');
                     notifyNodePrep('uploading', 0, '远端下载超时，切换到上传...', bioslurmDir);
                 } else {
-                    console.log('❌ [Runtime] 远端下载失败，改用 SFTP 上传');
+                    console.log('❌ [Runtime] 远端下载失败，改用上传（SFTP 优先，失败回退 EXEC）');
                 }
             }
         } else {
-            console.log('🤖 [Runtime] 远端无 curl/wget，直接走 SFTP 上传');
+            console.log('🤖 [Runtime] 远端无 curl/wget，直接走上传（SFTP 优先，失败回退 EXEC）');
         }
 
         if (!dlOk) {
@@ -695,15 +839,18 @@ async function installNodeRuntime(homeDir, runtimeDir, nodeDir, nodeBin) {
                 throw new Error(`本地 node 包不存在: ${localArchive}`);
             }
 
-            const sftp = await ensureSftp();
             notifyNodePrep('uploading', 0, '正在上传 node 包...', bioslurmDir);
-            await sftpFastPutWithProgress(
-                sftp,
-                localArchive,
-                `${stage}/${NODE_ARCHIVE}`,
-                '正在上传 node 包...',
-                bioslurmDir
-            );
+            await uploadRuntimeFileWithFallback({
+                localPath: localArchive,
+                remotePath: `${stage}/${NODE_ARCHIVE}`,
+                stageDir: stage,
+                uiLabel: '正在上传 node 包...',
+                logLabel: '上传 node 运行时包',
+                remoteDir: bioslurmDir,
+                mode: null,
+                sftpTimeoutMs: SFTP_BOOTSTRAP_UPLOAD_TIMEOUTS.node,
+                execTimeoutMs: EXEC_BOOTSTRAP_UPLOAD_TIMEOUTS.node,
+            });
         }
 
         const nodeStat = await execScript(
@@ -721,9 +868,12 @@ mv "${NODE_DIRNAME}/bin/node" ./node
 chmod +x ./node
 rm -rf "${NODE_DIRNAME}" "${NODE_ARCHIVE}"
 test -x ./node && echo UNPACK_OK || echo UNPACK_FAIL
-`, 180000);
+        `, 180000);
         if (!unpack.includes('UNPACK_OK')) {
             notifyNodePrep('failed', -1, '解压 node 失败', bioslurmDir);
+            if (/tar:.*(?:command )?not found|tar: not installed/i.test(unpack)) {
+                throw new Error('远端缺少 tar 命令，无法解压 node 运行时: ' + unpack.trim());
+            }
             throw new Error('解压 node 失败: ' + unpack.trim());
         }
 
@@ -764,15 +914,27 @@ async function installPtyRuntime(homeDir, runtimeDir, ptyDir) {
     try {
         await execScript(`mkdir -p "${stage}" && chmod 700 "${stage}"`, 10000);
 
-        const sftp = await ensureSftp();
         notifyNodePrep('uploading', 0, '正在上传 node-pty...', bioslurmDir);
-        await sftpFastPutWithProgress(
-            sftp,
-            localPtyTar,
-            `${stage}/node-pty-built.tar.gz`,
-            '正在上传 node-pty...',
-            bioslurmDir
-        );
+        try {
+            await uploadRuntimeFileWithFallback({
+                localPath: localPtyTar,
+                remotePath: `${stage}/node-pty-built.tar.gz`,
+                stageDir: stage,
+                uiLabel: '正在上传 node-pty...',
+                logLabel: '上传 node-pty 运行时包',
+                remoteDir: bioslurmDir,
+                mode: null,
+                sftpTimeoutMs: SFTP_BOOTSTRAP_UPLOAD_TIMEOUTS.pty,
+                execTimeoutMs: EXEC_BOOTSTRAP_UPLOAD_TIMEOUTS.pty,
+            });
+        } catch (err) {
+            // 连接变化/取消：向上抛，终止本次 agent 启动
+            if (isAbortLikeError(err)) throw err;
+            // node-pty 不是 agent 启动的硬依赖（agent 延迟加载 pty），传输失败时降级继续
+            console.warn('⚠️ [Runtime] node-pty 上传失败（SFTP 与 EXEC 均不可用），跳过终端运行时:', err.message);
+            notifyNodePrep('failed', -1, 'node-pty 上传失败（终端功能将不可用）', bioslurmDir);
+            return;
+        }
 
         const ptyTarStat = await execScript(
             `stat -c 'size=%s mtime=%y' "${stage}/node-pty-built.tar.gz" 2>/dev/null || echo "MISSING"`,
@@ -807,6 +969,9 @@ test -f node_modules/node-pty/package.json && echo PTY_OK || echo PTY_FAIL
                 `ls -la "${stage}/node_modules/node-pty/" 2>/dev/null || echo "PTY_DIR_MISSING"`,
                 10000
             );
+            if (/tar:.*(?:command )?not found|tar: not installed/i.test(unpack)) {
+                console.warn('⚠️ [Runtime] 远端缺少 tar 命令，node-pty 无法解压（EXEC 回退也依赖远端 tar）');
+            }
             console.warn('⚠️ [Runtime] node-pty 解压失败，目录内容:\n' + ptyLs);
             notifyNodePrep('failed', -1, 'node-pty 解压失败', bioslurmDir);
             return;
@@ -878,14 +1043,20 @@ test -x "${nodeBin}" && echo NODE_OK || echo NODE_FAIL
 
     // ---------- 2. node-pty ----------
     console.log('🤖 [Runtime] 检查 node-pty 运行时...');
+    let ptyAvailable = false;
     if (await hasValidPty(ptyDir)) {
         console.log('🤖 [Runtime] node-pty 已就绪（共享）:', ptyDir);
+        ptyAvailable = true;
     } else {
         await installPtyRuntime(homeDir, runtimeDir, ptyDir);
+        ptyAvailable = await hasValidPty(ptyDir);
+        if (!ptyAvailable) {
+            console.warn('⚠️ [Runtime] node-pty 不可用，agent 仍会启动，但终端功能降级');
+        }
     }
 
-    notifyNodePrep('done', 100, '运行时已就绪', bioslurmDir);
-    return { nodeBin, ptyDir };
+    notifyNodePrep('done', 100, ptyAvailable ? '运行时已就绪' : 'node 已就绪（终端运行时不可用）', bioslurmDir);
+    return { nodeBin, ptyDir, ptyAvailable };
 }
 
 // ============================================================
@@ -987,23 +1158,57 @@ async function uploadAgentScript(instDir, agentScriptAbs) {
     }
 
     const tmp = `${instDir}/.agent.js.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    const sftp = await ensureSftp();
+    try {
+        const result = await tryUploadWithFallback({
+            label: '上传 agent.js',
+            getSftp: () => ensureSftp(),
+            uploadViaSftp: async (sftp) => {
+                try {
+                    await withTimeout(
+                        new Promise((resolve, reject) => {
+                            sftp.fastPut(localAgent, tmp, {}, (err) =>
+                                err ? reject(new Error('上传 agent.js 失败: ' + err.message)) : resolve()
+                            );
+                        }),
+                        SFTP_BOOTSTRAP_UPLOAD_TIMEOUTS.agent,
+                        `SFTP 上传超时 (${SFTP_BOOTSTRAP_UPLOAD_TIMEOUTS.agent}ms): agent.js`
+                    );
+                } catch (e) {
+                    // fastPut 失败/超时后可能留下半个临时文件，先清掉
+                    await execScript(`rm -f ${quoteShellArg(tmp)} 2>/dev/null || true`, 5000).catch(() => {});
+                    throw e;
+                }
 
-    await new Promise((resolve, reject) => {
-        sftp.fastPut(localAgent, tmp, {}, (err) =>
-            err ? reject(new Error('上传 agent.js 失败: ' + err.message)) : resolve()
-        );
-    });
-
-    // 先传临时文件再 rename，旧进程/其他客户端永远读不到半个文件
-    const out = await execScript(`
-mv -f "${tmp}" "${agentScriptAbs}" && chmod 600 "${agentScriptAbs}" && echo MOVED || echo FAIL
+                // 先传临时文件再 rename，旧进程/其他客户端永远读不到半个文件
+                const out = await execScript(`
+mv -f ${quoteShellArg(tmp)} ${quoteShellArg(agentScriptAbs)} && chmod 600 ${quoteShellArg(agentScriptAbs)} && echo MOVED || echo FAIL
 `, 10000);
-    if (!out.includes('MOVED')) {
-        throw new Error('安装 agent.js 失败');
-    }
+                if (!out.includes('MOVED')) {
+                    await execScript(`rm -f ${quoteShellArg(tmp)} 2>/dev/null || true`, 5000).catch(() => {});
+                    throw new Error('安装 agent.js 失败');
+                }
+                return { bytes: fs.statSync(localAgent).size };
+            },
+            uploadViaExec: async () => uploadLocalFileViaExec(localAgent, agentScriptAbs, {
+                sshClient,
+                mode: 0o600,
+                mkdir: false, // instDir 已由调用方 mkdir -p 建好
+                shouldAbort: shouldAbortAgentBootstrap,
+                timeoutMs: EXEC_BOOTSTRAP_UPLOAD_TIMEOUTS.agent,
+                idleTimeoutMs: EXEC_BOOTSTRAP_IDLE_TIMEOUT_MS,
+                logger: bootstrapLogger(),
+            }),
+            log: bootstrapLogger(),
+        });
 
-    console.log('📦 [Agent] agent.js 已就位:', agentScriptAbs);
+        console.log(
+            `📦 [Agent] agent.js 已就位 (${result.via === 'exec' ? 'EXEC 回退' : 'SFTP'}):`,
+            agentScriptAbs
+        );
+    } finally {
+        // 清理可能残留的 SFTP 临时文件
+        execScript(`rm -f ${quoteShellArg(tmp)} 2>/dev/null || true`, 5000).catch(() => {});
+    }
 }
 
 function assertAgentStartCurrent() {
@@ -1498,44 +1703,165 @@ function executeCommandInternal(command, options = {}) {
 export function getSshClient() { return sshClient; }
 export function getSftpClient() { return sftpClient; }
 
+// SFTP 失败冷却：冷却期内直接快速失败，调用方会走 Agent/EXEC 回退或重连后重试
+function markSftpUnavailable(err) {
+    sftpLastFailure = err || new Error('SFTP 不可用');
+    sftpUnavailableUntil = Date.now() + SFTP_FAILURE_COOLDOWN_MS;
+}
+
+function clearSftpUnavailable() {
+    sftpUnavailableUntil = 0;
+    sftpLastFailure = null;
+}
+
+function getSftpCooldownError() {
+    if (Date.now() >= sftpUnavailableUntil) return null;
+    const remainSec = Math.max(1, Math.ceil((sftpUnavailableUntil - Date.now()) / 1000));
+    const reason = sftpLastFailure?.message || '连接失败';
+    const err = new Error(`SFTP 暂不可用（${reason}），${remainSec}s 内跳过重试`);
+    err.code = 'SFTP_COOLDOWN';
+    return err;
+}
+
+// 手动重试/测试用：清除 SFTP 失败冷却
+export function resetSftpBackoff() {
+    clearSftpUnavailable();
+}
+
 // 为单个文件传输打开独立 SFTP 通道，避免并行流之间互相影响窗口
-export function openSftpChannel() {
+export function openSftpChannel(options = {}) {
+    const cooldownErr = getSftpCooldownError();
+    if (cooldownErr) return Promise.reject(cooldownErr);
+    const timeoutMs = Number(options?.timeoutMs) > 0 ? Number(options.timeoutMs) : SFTP_CONNECT_TIMEOUT_MS;
     return new Promise((resolve, reject) => {
         if (!sshClient || !isConnected) {
             reject(new Error('未连接到服务器'));
             return;
         }
-        sshClient.sftp((err, sftp) => {
-            if (err) reject(new Error('SFTP 连接失败: ' + err.message));
-            else resolve(sftp);
-        });
+        const client = sshClient;
+        let settled = false;
+        const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            const err = new Error(`SFTP 连接超时 (${timeoutMs}ms)`);
+            markSftpUnavailable(err);
+            reject(err);
+        }, timeoutMs);
+        try {
+            client.sftp((err, sftp) => {
+                if (settled) {
+                    // 超时后迟到的通道：直接关闭，避免泄漏
+                    try { sftp?.end?.(); } catch (_) {}
+                    return;
+                }
+                settled = true;
+                clearTimeout(timer);
+                if (err) {
+                    const wrapped = new Error('SFTP 连接失败: ' + err.message);
+                    markSftpUnavailable(wrapped);
+                    reject(wrapped);
+                } else {
+                    clearSftpUnavailable();
+                    resolve(sftp);
+                }
+            });
+        } catch (e) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            const wrapped = new Error('SFTP 连接失败: ' + (e?.message || e));
+            markSftpUnavailable(wrapped);
+            reject(wrapped);
+        }
     });
 }
 
-export function ensureSftp() {
+// 建链有超时上限：远端 sftp-server 缺失/无响应时尽快 reject，让调用方走 EXEC 回退
+export function ensureSftp(options = {}) {
     if (sftpClient) return Promise.resolve(sftpClient);
     if (sftpPromise) return sftpPromise;
 
-    sftpPromise = new Promise((resolve, reject) => {
-        if (!sshClient || !isConnected) {
-            sftpPromise = null;
-            return reject(new Error('未连接到服务器'));
-        }
-        sshClient.sftp((err, sftp) => {
-            sftpPromise = null;
-            if (err) {
-                reject(new Error('SFTP 连接失败: ' + err.message));
-            } else {
-                sftpClient = sftp;
-                console.log('✅ SFTP 连接成功');
-                resolve(sftp);
-            }
-        });
+    const client = sshClient;
+    if (!client || !isConnected) {
+        return Promise.reject(new Error('未连接到服务器'));
+    }
+    const cooldownErr = getSftpCooldownError();
+    if (cooldownErr) return Promise.reject(cooldownErr);
+    const timeoutMs = Number(options?.timeoutMs) > 0 ? Number(options.timeoutMs) : SFTP_CONNECT_TIMEOUT_MS;
+
+    let resolvePromise;
+    let rejectPromise;
+    const promise = new Promise((resolve, reject) => {
+        resolvePromise = resolve;
+        rejectPromise = reject;
     });
-    return sftpPromise;
+    sftpPromise = promise;
+
+    let settled = false;
+    let timer = null;
+    const finish = (err, sftp) => {
+        if (settled) {
+            try { sftp?.end?.(); } catch (_) {}
+            return;
+        }
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (sftpPromise === promise) sftpPromise = null;
+        if (err) {
+            markSftpUnavailable(err);
+            rejectPromise(err);
+        } else {
+            clearSftpUnavailable();
+            resolvePromise(sftp);
+        }
+    };
+
+    timer = setTimeout(() => {
+        finish(new Error(`SFTP 连接超时 (${timeoutMs}ms)`));
+    }, timeoutMs);
+
+    try {
+        client.sftp((err, sftp) => {
+            if (settled) {
+                try { sftp?.end?.(); } catch (_) {}
+                return;
+            }
+            if (err) {
+                finish(new Error('SFTP 连接失败: ' + err.message));
+                return;
+            }
+            if (!isConnected || sshClient !== client) {
+                try { sftp?.end?.(); } catch (_) {}
+                finish(new Error('连接已变化，SFTP 不可用'));
+                return;
+            }
+            sftpClient = sftp;
+            try {
+                // 通道异常关闭后清掉缓存，后续 ensureSftp 会重新建链（或回退 EXEC）
+                sftp.on?.('error', (e) => {
+                    console.warn('⚠️ SFTP 通道错误:', e?.message || e);
+                    if (sftpClient === sftp) sftpClient = null;
+                });
+                sftp.on?.('close', () => {
+                    if (sftpClient === sftp) sftpClient = null;
+                });
+            } catch (_) {}
+            console.log('✅ SFTP 连接成功');
+            finish(null, sftp);
+        });
+    } catch (e) {
+        finish(new Error('SFTP 连接失败: ' + (e?.message || e)));
+    }
+    return promise;
 }
 
 export function getConnectedStatus() { return isConnected; }
+
+// Main-process only: current runtime connection config (contains resolved
+// secrets in memory). Used by port-forwarding auto-start; never send to renderer.
+export function getCurrentConnectionConfig() {
+    return lastConnectionConfig ? { ...lastConnectionConfig } : null;
+}
 
 export function getCachedSysInfo() {
     if (sysInfoStatus === 'done') return cachedSysInfo;
@@ -1555,6 +1881,141 @@ export function getSysInfoStatus() { return sysInfoStatus; }
 // ============================================================
 // 断开连接（用户主动）
 // ============================================================
+// ============================================================
+// 1.2.0: jump host + interactive authentication helpers
+// ============================================================
+function closeJumpClient() {
+    const clients = jumpClients;
+    jumpClients = [];
+    if (frontTransportStream) {
+        const stream = frontTransportStream;
+        frontTransportStream = null;
+        try { stream.destroy?.(); } catch (_) {}
+    }
+    for (const client of clients.reverse()) {
+        try { client.end(); } catch (_) {}
+    }
+}
+
+function trackFrontTransport(stream) {
+    frontTransportStream = stream || null;
+    // HTTP/SOCKS proxy sockets can emit an error before ssh2 attaches its own
+    // listener (during async key/known_hosts/config work). Keep the handoff
+    // window from crashing; the stream's destroyed state is checked before use.
+    if (stream && typeof stream.setNoDelay === 'function' && typeof stream.on === 'function') {
+        stream.on('error', () => {});
+    }
+    return stream;
+}
+
+function notifyKeyboardInteractiveDone(requestId) {
+    if (!requestId) return;
+    for (const win of BrowserWindow.getAllWindows()) {
+        if (win.isDestroyed()) continue;
+        try { win.webContents.send('ssh:keyboard-interactive-done', { requestId }); } catch (_) {}
+    }
+}
+
+function requestKeyboardInteractive({ label, name, instructions, prompts }) {
+    const requestId = `ki_${Date.now()}_${++keyboardInteractiveSeq}`;
+    return new Promise((resolve, reject) => {
+        const windows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed());
+        if (windows.length === 0) {
+            reject(new Error('没有窗口可接收交互式认证输入'));
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            pendingKeyboardInteractive.delete(requestId);
+            notifyKeyboardInteractiveDone(requestId);
+            reject(new Error('交互式认证输入超时'));
+        }, KEYBOARD_INTERACTIVE_TIMEOUT_MS);
+
+        pendingKeyboardInteractive.set(requestId, { resolve, reject, timer });
+        const payload = { requestId, label, name, instructions, prompts };
+        for (const win of windows) {
+            try { win.webContents.send('ssh:keyboard-interactive', payload); } catch (_) {}
+        }
+    });
+}
+
+export function respondKeyboardInteractive(requestId, answers) {
+    const entry = pendingKeyboardInteractive.get(requestId);
+    if (!entry) return { success: false, error: '没有等待中的认证请求' };
+    clearTimeout(entry.timer);
+    pendingKeyboardInteractive.delete(requestId);
+    notifyKeyboardInteractiveDone(requestId);
+    entry.resolve(Array.isArray(answers) ? answers.map((value) => String(value ?? '')) : []);
+    return { success: true };
+}
+
+export function cancelKeyboardInteractive(requestId) {
+    const entry = pendingKeyboardInteractive.get(requestId);
+    if (!entry) return { success: false, error: '没有等待中的认证请求' };
+    clearTimeout(entry.timer);
+    pendingKeyboardInteractive.delete(requestId);
+    notifyKeyboardInteractiveDone(requestId);
+    entry.reject(new Error('用户取消了交互式认证'));
+    return { success: true };
+}
+
+function cancelAllKeyboardInteractive(reason = '连接已关闭') {
+    for (const [requestId, entry] of pendingKeyboardInteractive) {
+        clearTimeout(entry.timer);
+        pendingKeyboardInteractive.delete(requestId);
+        notifyKeyboardInteractiveDone(requestId);
+        try { entry.reject(new Error(reason)); } catch (_) {}
+    }
+}
+
+async function handleKeyboardInteractivePrompts({ config, label, name, instructions, prompts }) {
+    const list = Array.isArray(prompts) ? prompts : [];
+    const answers = new Array(list.length).fill('');
+    const pending = [];
+
+    list.forEach((prompt, index) => {
+        const promptText = String(prompt?.prompt || '');
+        const isOtp = /(otp|one[-\s]?time|verification|verify|code|token|验证码|動態|动态|短信|手机)/i.test(promptText);
+        const isPassword = /(password|passwd|passphrase|密码|密碼|口令)/i.test(promptText);
+        if (isPassword && !isOtp && config.password) {
+            answers[index] = config.password;
+        } else {
+            pending.push({
+                index,
+                prompt: promptText || `输入 ${index + 1}`,
+                echo: Boolean(prompt?.echo),
+            });
+        }
+    });
+
+    if (pending.length === 0) return answers;
+
+    const userAnswers = await requestKeyboardInteractive({
+        label,
+        name: name || '',
+        instructions: instructions || '',
+        prompts: pending,
+    });
+    pending.forEach((item, index) => {
+        answers[item.index] = String(userAnswers?.[index] ?? '');
+    });
+    return answers;
+}
+
+function attachKeyboardInteractiveHandler(client, config, label) {
+    client.on('keyboard-interactive', (name, instructions, _lang, prompts, finish) => {
+        console.log(`[SSH] 需要交互式认证: ${label}`);
+        handleKeyboardInteractivePrompts({ config, label, name, instructions, prompts })
+            .then((answers) => {
+                try { finish(answers); } catch (_) {}
+            })
+            .catch((error) => {
+                console.warn(`[SSH] 交互式认证失败/取消 (${label}):`, error.message);
+                try { finish([]); } catch (_) {}
+            });
+    });
+}
+
 export function disconnectSsh() {
     sshUserDisconnect = true;
     lastConnectionConfig = null;
@@ -1562,6 +2023,8 @@ export function disconnectSsh() {
     // 让还在进行中的连接回调失效，并立刻把标题切回“未连接”
     connectionGeneration++;
     resetAgentSwitchState();
+    closeJumpClient();
+    cancelAllKeyboardInteractive('连接已断开');
     currentServerName = null;
     currentServerHost = null;
     emitConnectionState('disconnected', null);
@@ -1598,6 +2061,8 @@ export function disconnectSsh() {
 
     if (sftpClient) { try { sftpClient.end(); } catch (e) {} sftpClient = null; }
     sftpPromise = null;
+    clearSftpUnavailable();
+    if (x11Forwarder) { try { x11Forwarder.dispose?.(); } catch (_) {} x11Forwarder = null; }
 
     if (sshClient) { try { sshClient.end(); } catch (e) {} sshClient = null; isConnected = false; }
 
@@ -1634,6 +2099,9 @@ export function connectSsh(config, options = {}) {
     if (!options.auto) sshReconnectAttempt = 0;
     clearSshReconnectTimer();
     resetAgentSwitchState();
+    closeJumpClient();
+    if (x11Forwarder) { try { x11Forwarder.dispose?.(); } catch (_) {} x11Forwarder = null; }
+    cancelAllKeyboardInteractive('重新连接');
     currentServerName = config.name || config.host || '';
     currentServerHost = config.host || '';
     emitConnectionState('connecting', currentServerName, myGen, currentServerHost);
@@ -1642,9 +2110,11 @@ export function connectSsh(config, options = {}) {
         if (agentHeartbeatTimer) { clearInterval(agentHeartbeatTimer); agentHeartbeatTimer = null; }
         if (agentReadyUnsubscribe) { try { agentReadyUnsubscribe(); } catch (_) {} agentReadyUnsubscribe = null; }
 
+        closeJumpClient();
         if (sshClient) { try { sshClient.end(); } catch (e) {} sshClient = null; isConnected = false; }
         if (sftpClient) { try { sftpClient.end(); } catch (e) {} sftpClient = null; }
         sftpPromise = null;
+        clearSftpUnavailable();
         try { resetAgentClient(); } catch (e) {}
 
         currentAgentPort = null;
@@ -1674,50 +2144,53 @@ export function connectSsh(config, options = {}) {
 
         sendConnectStep('dns', config.host);
 
-        const socket = net.createConnection({
-            host: config.host,
-            port: config.port || 22,
-            timeout: 3000
-        });
-
-        socket.on('connect', () => {
-            sendConnectStep('tcp', config.host);
-            socket.destroy();
-            startSSHConnection();
-        });
-
-        socket.on('error', (err) => {
-            socket.destroy();
-            if (!resolved) {
-                resolved = true;
-                let msg = err.message;
-                if (err.code === 'ENOTFOUND') msg = `主机 ${config.host} 不存在或无法解析`;
-                else if (err.code === 'ECONNREFUSED') msg = `端口 ${config.port || 22} 连接被拒绝`;
-                else if (err.code === 'ETIMEDOUT') msg = 'CONNECT_TIMEOUT';
-                if (currentSessionId) {
-                    updateServerUserSession(currentSessionId, {
-                        status: 'aborted', error: msg,
-                        disconnected_at: new Date().toISOString(),
-                    }).catch(() => {});
-                }
-                emitConnectionState('disconnected', null, myGen);
-                if (myGen === connectionGeneration) currentServerName = null;
-                reject(new Error(msg));
+        function failBeforeReady(message) {
+            if (resolved) return;
+            resolved = true;
+            isConnected = false;
+            if (currentSessionId) {
+                updateServerUserSession(currentSessionId, {
+                    status: 'aborted', error: message,
+                    disconnected_at: new Date().toISOString(),
+                }).catch(() => {});
             }
-        });
+            emitConnectionState('disconnected', null, myGen);
+            if (myGen === connectionGeneration) currentServerName = null;
+            closeJumpClient();
+            cancelAllKeyboardInteractive(message);
+            reject(new Error(message));
+        }
 
-        socket.on('timeout', () => {
-            socket.destroy();
-            if (!resolved) {
-                resolved = true;
-                emitConnectionState('disconnected', null, myGen);
-                if (myGen === connectionGeneration) currentServerName = null;
-                reject(new Error('CONNECT_TIMEOUT'));
+        async function startSSHConnection(sock = null) {
+            if (!config.password && !config.privateKeyPath && (config.authType || 'password') !== 'agent') {
+                try { sock?.destroy?.(); } catch (_) {}
+                failBeforeReady('请提供密码或私钥');
+                return;
             }
-        });
 
-        function startSSHConnection() {
+            let targetHostKeyError = null;
+            let connectConfig;
+            try {
+                connectConfig = await buildSshConnectConfig(config, {
+                    onHostKeyError: (message) => { targetHostKeyError = message; },
+                });
+            } catch (err) {
+                try { sock?.destroy?.(); } catch (_) {}
+                failBeforeReady(err.message);
+                return;
+            }
+            if (resolved || myGen !== connectionGeneration || sshUserDisconnect) {
+                try { sock?.destroy?.(); } catch (_) {}
+                return;
+            }
+            if (sock?.destroyed) {
+                failBeforeReady('代理连接已中断');
+                return;
+            }
+            if (sock) connectConfig.sock = sock;
+
             sshClient = new Client();
+            attachKeyboardInteractiveHandler(sshClient, config, config.name || config.host || '服务器');
             sendConnectStep('ssh', config.host);
 
             sshClient.on('ready', async () => {
@@ -1730,6 +2203,20 @@ export function connectSsh(config, options = {}) {
                     sshClient._sock?.setKeepAlive?.(true, 10000);
                 } catch (_) {}
                 emitConnectionState('connected', currentServerName, myGen, currentServerHost);
+                // X11 forwarding: attach before terminals are created. The
+                // terminal layer forces the SSH fallback shell when X11 is on
+                // (Agent PTY channels cannot request X11).
+                if (x11Forwarder) { try { x11Forwarder.dispose?.(); } catch (_) {} x11Forwarder = null; }
+                if (config?.options?.forwarding?.x11) {
+                    x11Forwarder = attachX11Forwarder(sshClient, {
+                        display: config.options.forwarding.x11Display || 'localhost:0',
+                    });
+                    if (x11Forwarder?.error) {
+                        console.warn(`[x11] X11 转发不可用：${x11Forwarder.error}`);
+                    } else {
+                        console.log(`[x11] X11 转发就绪 → 本机 X Server ${describeX11Endpoint(x11Forwarder.endpoint)}（终端使用 SSH 通道）`);
+                    }
+                }
                 sshReconnectAttempt = 0;
                 sendConnectStep('auth', config.host);
                 if (options.auto) notifyReconnected();
@@ -1764,12 +2251,12 @@ export function connectSsh(config, options = {}) {
                     if (bootId && currentSessionId) {
                         currentBootId = bootId;
                         backfillBootId(currentSessionId, bootId).catch(() => {});
-                        console.log(`🔑 [session] boot_id = ${bootId}`);
+                        console.log(`🕒 [session] boot_id = ${bootId}`);
                     }
                 }).catch(() => {});
 
                 getSysInfo().then((info) => {
-                    if (info) console.log('📊 [后端] 系统信息已缓存:', info.hostname);
+                    if (info) console.log('📊 [后端] 系统信息已缓存', info.hostname);
                 }).catch(() => {});
 
                 resolve({ success: true, message: '连接成功' });
@@ -1778,17 +2265,7 @@ export function connectSsh(config, options = {}) {
             sshClient.on('error', (err) => {
                 console.error('❌ SSH 错误:', err.message, 'level:', err.level);
                 if (!resolved) {
-                    resolved = true;
-                    isConnected = false;
-                    if (currentSessionId) {
-                        updateServerUserSession(currentSessionId, {
-                            status: 'aborted', error: err.message,
-                            disconnected_at: new Date().toISOString(),
-                        }).catch(() => {});
-                    }
-                    emitConnectionState('disconnected', null, myGen);
-                    if (myGen === connectionGeneration) currentServerName = null;
-                    reject(new Error(err.message));
+                    failBeforeReady(targetHostKeyError || err.message);
                 }
             });
 
@@ -1796,12 +2273,14 @@ export function connectSsh(config, options = {}) {
                 const wasConnected = isConnected;
                 isConnected = false;
                 emitConnectionState('disconnected', null, myGen);
+                if (x11Forwarder) { try { x11Forwarder.dispose?.(); } catch (_) {} x11Forwarder = null; }
                 if (myGen === connectionGeneration) currentServerName = null;
 
                 if (agentHeartbeatTimer) { clearInterval(agentHeartbeatTimer); agentHeartbeatTimer = null; }
                 if (agentReadyUnsubscribe) { try { agentReadyUnsubscribe(); } catch (_) {} agentReadyUnsubscribe = null; }
                 if (sftpClient) { try { sftpClient.end(); } catch (e) {} sftpClient = null; }
                 sftpPromise = null;
+                clearSftpUnavailable();
                 currentAgentPort = null;
                 userCache.clear();
                 groupCache.clear();
@@ -1818,6 +2297,8 @@ export function connectSsh(config, options = {}) {
                 }
 
                 notifyAgentMode('disconnected');
+                closeJumpClient();
+                cancelAllKeyboardInteractive('连接已关闭');
 
                 // 只在之前确实连接着的时候推一次（避免握手失败/主动 end 时误推）
                 const willReconnect = wasConnected && !sshUserDisconnect && myGen === connectionGeneration;
@@ -1834,65 +2315,18 @@ export function connectSsh(config, options = {}) {
 
                 console.log('SSH 连接关闭, hadError:', hadError);
                 if (!resolved && hadError) {
-                    resolved = true;
-                    reject(new Error('连接异常关闭'));
+                    failBeforeReady(targetHostKeyError || '连接异常关闭');
                 }
             });
 
-            const connectConfig = {
-                host: config.host,
-                port: config.port || 22,
-                username: config.username,
-                readyTimeout: 10000,
-
-                // SSH keepalive：15 秒发一次，3 次无响应视为断开（45s）
-                keepaliveInterval: 15000,
-                keepaliveCountMax: 3,
-            };
-
-            if (config.password) connectConfig.password = config.password;
-            if (config.passphrase) connectConfig.passphrase = config.passphrase;
-
-            if (config.privateKeyPath) {
-                try {
-                    const keyPath = config.privateKeyPath.replace(/^~/, process.env.HOME || process.env.USERPROFILE);
-                    let keyContent = fs.readFileSync(keyPath, 'utf8');
-                    if (keyContent.charCodeAt(0) === 0xFEFF) keyContent = keyContent.slice(1);
-                    if (keyContent.includes('\r\n')) keyContent = keyContent.replace(/\r\n/g, '\n');
-                    keyContent = keyContent.trim();
-                    connectConfig.privateKey = keyContent;
-                } catch (err) {
-                    if (!resolved) {
-                        resolved = true;
-                        emitConnectionState('disconnected', null, myGen);
-                        if (myGen === connectionGeneration) currentServerName = null;
-                        reject(new Error('读取私钥失败: ' + err.message));
-                    }
-                    return;
-                }
-            }
-
-            if (!config.password && !config.privateKeyPath) {
-                if (!resolved) {
-                    resolved = true;
-                    emitConnectionState('disconnected', null, myGen);
-                    if (myGen === connectionGeneration) currentServerName = null;
-                    reject(new Error('请提供密码或私钥'));
-                }
-                return;
-            }
-
             const timeout = setTimeout(() => {
                 if (!resolved) {
-                    resolved = true;
-                    sshClient.end();
+                    try { sshClient?.end(); } catch (_) {}
                     sshClient = null;
                     isConnected = false;
-                    emitConnectionState('disconnected', null, myGen);
-                    if (myGen === connectionGeneration) currentServerName = null;
-                    reject(new Error('HANDSHAKE_TIMEOUT'));
+                    failBeforeReady(targetHostKeyError || 'HANDSHAKE_TIMEOUT');
                 }
-            }, 10000);
+            }, AUTH_TIMEOUT_MS);
 
             sshClient.once('ready', () => clearTimeout(timeout));
             sshClient.once('error', () => clearTimeout(timeout));
@@ -1900,14 +2334,202 @@ export function connectSsh(config, options = {}) {
             try {
                 sshClient.connect(connectConfig);
             } catch (err) {
-                if (!resolved) {
-                    resolved = true;
-                    emitConnectionState('disconnected', null, myGen);
-                    if (myGen === connectionGeneration) currentServerName = null;
-                    reject(new Error(err.message));
-                }
+                clearTimeout(timeout);
+                failBeforeReady(err.message);
             }
         }
+
+        function startWithJumpChain(chain) {
+            const total = chain.length;
+            if (!total) {
+                failBeforeReady('跳板机配置不完整');
+                return;
+            }
+            jumpClients = [];
+            let targetStarted = false;
+            let hopTimer = null;
+
+            const clearHopTimer = () => {
+                if (hopTimer) {
+                    clearTimeout(hopTimer);
+                    hopTimer = null;
+                }
+            };
+
+            const connectHop = async (hop, index, sock = null) => {
+                if (resolved) return;
+                const hopNo = total - index;
+                const label = `跳板机 ${hopNo}/${total} ${hop.name || hop.host}`;
+                let hopHostKeyError = null;
+                let hopConfig;
+                try {
+                    hopConfig = await buildSshConnectConfig(hop, {
+                        isJump: true,
+                        onHostKeyError: (message) => { hopHostKeyError = message; },
+                    });
+                } catch (err) {
+                    try { sock?.destroy?.(); } catch (_) {}
+                    failBeforeReady(`${label} 连接配置失败: ${err.message}`);
+                    return;
+                }
+                if (resolved || myGen !== connectionGeneration || sshUserDisconnect) {
+                    try { sock?.destroy?.(); } catch (_) {}
+                    return;
+                }
+                if (sock?.destroyed) {
+                    failBeforeReady(`${label} 代理连接已中断`);
+                    return;
+                }
+                if (sock) hopConfig.sock = sock;
+
+                const jc = new Client();
+                jumpClients.push(jc);
+                attachKeyboardInteractiveHandler(jc, hop, label);
+                sendConnectStep('ssh', hop.host);
+
+                const onHopFail = (message) => {
+                    if (targetStarted) {
+                        console.warn(`⚠️ ${label} 连接异常: ${message}`);
+                        try { sshClient?.end(); } catch (_) {}
+                    } else {
+                        failBeforeReady(message);
+                    }
+                };
+
+                clearHopTimer();
+                hopTimer = setTimeout(() => {
+                    if (!targetStarted) failBeforeReady(hopHostKeyError || `${label} 握手超时`);
+                }, AUTH_TIMEOUT_MS);
+
+                jc.on('ready', () => {
+                    clearHopTimer();
+                    if (resolved) return;
+                    console.log(`✅ ${label} 已连接: ${hop.username}@${hop.host}`);
+                    if (index === 0) {
+                        jc.forwardOut('127.0.0.1', 0, config.host, config.port || 22, (err, stream) => {
+                            if (resolved) {
+                                try { stream?.destroy?.(); } catch (_) {}
+                                return;
+                            }
+                            if (err) {
+                                failBeforeReady(`${label} 转发到目标失败: ${err.message}`);
+                                return;
+                            }
+                            targetStarted = true;
+                            sendConnectStep('tcp', config.host);
+                            startSSHConnection(stream).catch((err) => failBeforeReady(err.message));
+                        });
+                    } else {
+                        const nextHop = chain[index - 1];
+                        jc.forwardOut('127.0.0.1', 0, nextHop.host, nextHop.port || 22, (err, stream) => {
+                            if (resolved) {
+                                try { stream?.destroy?.(); } catch (_) {}
+                                return;
+                            }
+                            if (err) {
+                                failBeforeReady(`${label} 转发到下一跳失败: ${err.message}`);
+                                return;
+                            }
+                            sendConnectStep('tcp', nextHop.host);
+                            connectHop(nextHop, index - 1, stream).catch((err) => failBeforeReady(err.message));
+                        });
+                    }
+                });
+
+                jc.on('error', (err) => {
+                    clearHopTimer();
+                    onHopFail(hopHostKeyError || `${label} 连接失败: ${err.message}`);
+                });
+
+                jc.on('close', () => {
+                    clearHopTimer();
+                    if (targetStarted) {
+                        if (!sshUserDisconnect) {
+                            try { sshClient?.end(); } catch (_) {}
+                        }
+                    } else if (!resolved) {
+                        failBeforeReady(hopHostKeyError || `${label} 连接已关闭`);
+                    }
+                });
+
+                try {
+                    jc.connect(hopConfig);
+                } catch (err) {
+                    clearHopTimer();
+                    onHopFail(`${label} 连接失败: ${err.message}`);
+                }
+            };
+
+            // chain is [immediateJump, itsJump, ...]; connect outermost first.
+            // Proxy/ProxyCommand options belong to the first SSH endpoint
+            // (outermost jump); inner hops are reached via forwardOut.
+            const outermost = chain[total - 1];
+            if (hasFrontTransport(outermost)) {
+                createFrontTransport(outermost)
+                    .then((stream) => {
+                        if (resolved) {
+                            try { stream?.destroy?.(); } catch (_) {}
+                            return undefined;
+                        }
+                        if (!stream) return connectHop(outermost, total - 1);
+                        trackFrontTransport(stream);
+                        sendConnectStep('tcp', outermost.host);
+                        return connectHop(outermost, total - 1, stream);
+                    })
+                    .catch((err) => failBeforeReady(`代理连接失败: ${err.message}`));
+            } else {
+                connectHop(outermost, total - 1).catch((err) => failBeforeReady(err.message));
+            }
+        }
+
+        const jumpChain = Array.isArray(config.jumps)
+            ? config.jumps.filter((item) => item && item.host)
+            : (config.jump && config.jump.host ? [config.jump] : []);
+        if (jumpChain.length) {
+            startWithJumpChain(jumpChain);
+            return;
+        }
+        if (hasFrontTransport(config)) {
+            createFrontTransport(config)
+                .then(async (stream) => {
+                    if (resolved) {
+                        try { stream?.destroy?.(); } catch (_) {}
+                        return;
+                    }
+                    trackFrontTransport(stream);
+                    sendConnectStep('tcp', config.host);
+                    await startSSHConnection(stream).catch((err) => failBeforeReady(err.message));
+                })
+                .catch((err) => failBeforeReady(`代理连接失败: ${err.message}`));
+            return;
+        }
+
+        const socket = net.createConnection({
+            host: config.host,
+            port: config.port || 22,
+            timeout: 3000
+        });
+
+        socket.on('connect', () => {
+            sendConnectStep('tcp', config.host);
+            socket.destroy();
+            startSSHConnection().catch((err) => failBeforeReady(err.message));
+        });
+
+        socket.on('error', (err) => {
+            socket.destroy();
+            if (resolved) return;
+            let msg = err.message;
+            if (err.code === 'ENOTFOUND') msg = `主机 ${config.host} 不存在或无法解析`;
+            else if (err.code === 'ECONNREFUSED') msg = `端口 ${config.port || 22} 连接被拒绝`;
+            else if (err.code === 'ETIMEDOUT') msg = 'CONNECT_TIMEOUT';
+            failBeforeReady(msg);
+        });
+
+        socket.on('timeout', () => {
+            socket.destroy();
+            failBeforeReady('CONNECT_TIMEOUT');
+        });
     });
 }
 

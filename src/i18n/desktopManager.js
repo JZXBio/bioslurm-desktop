@@ -7,7 +7,7 @@ export default {
         terminalTitle: '终端 {{id}}', loadingMonaco: '正在加载 Monaco 编辑器...', loadingAce: '正在加载 ACE 编辑器...',
         unknownWindow: '未知窗口', fileManagerDefault: '文件管理器 1', fileNameFallback: '文件', desktopTitle: 'BioSlurm 虚拟桌面',
         fileManagerLabel: '文件管理', terminalLabel: '终端', codeMonacoLabel: '代码编辑 (Monaco)', codeAceLabel: '代码编辑\n (ACE)',
-        commandHistoryLabel: '命令记录', configureDesktop: '配置桌面', refresh: '刷新',
+        commandHistoryLabel: '命令记录', configureDesktop: '配置桌面', openTerminal: "打开终端", refresh: '刷新',
     },
     'en-US': {
         conda: 'Conda environment', python: 'Python environment', r: 'R packages', module: 'Module modules', docker: 'Docker image',
@@ -17,7 +17,7 @@ export default {
         terminalTitle: 'Terminal {{id}}', loadingMonaco: 'Loading Monaco editor...', loadingAce: 'Loading ACE editor...',
         unknownWindow: 'Unknown window', fileManagerDefault: 'File manager 1', fileNameFallback: 'File', desktopTitle: 'BioSlurm virtual desktop',
         fileManagerLabel: 'Files', terminalLabel: 'Terminal', codeMonacoLabel: 'Code (Monaco)', codeAceLabel: 'Code\n (ACE)',
-        commandHistoryLabel: 'Command history', configureDesktop: 'Desktop settings', refresh: 'Refresh',
+        commandHistoryLabel: 'Command history', configureDesktop: 'Desktop settings', openTerminal: "Open terminal", refresh: 'Refresh',
     },
     'zh-TW': {
         conda: 'Conda 環境', python: 'Python 環境', r: 'R 套件', module: 'Module 模組', docker: 'Docker 映像',
@@ -27,7 +27,7 @@ export default {
         terminalTitle: '終端機 {{id}}', loadingMonaco: '正在載入 Monaco 編輯器...', loadingAce: '正在載入 ACE 編輯器...',
         unknownWindow: '未知視窗', fileManagerDefault: '檔案管理員 1', fileNameFallback: '檔案', desktopTitle: 'BioSlurm 虛擬桌面',
         fileManagerLabel: '檔案管理', terminalLabel: '終端機', codeMonacoLabel: '程式碼編輯 (Monaco)', codeAceLabel: '程式碼編輯\n (ACE)',
-        commandHistoryLabel: '指令記錄', configureDesktop: '設定桌面', refresh: '重新整理',
+        commandHistoryLabel: '指令記錄', configureDesktop: '設定桌面', openTerminal: "開啟終端機", refresh: '重新整理',
     },
     'ja-JP': {
         conda: 'Conda 環境', python: 'Python 環境', r: 'R パッケージ', module: 'Module モジュール', docker: 'Docker イメージ',
@@ -37,7 +37,7 @@ export default {
         terminalTitle: 'ターミナル {{id}}', loadingMonaco: 'Monaco エディターを読み込み中...', loadingAce: 'ACE エディターを読み込み中...',
         unknownWindow: '不明なウィンドウ', fileManagerDefault: 'ファイルマネージャー 1', fileNameFallback: 'ファイル', desktopTitle: 'BioSlurm 仮想デスクトップ',
         fileManagerLabel: 'ファイル管理', terminalLabel: 'ターミナル', codeMonacoLabel: 'コード編集 (Monaco)', codeAceLabel: 'コード編集\n (ACE)',
-        commandHistoryLabel: 'コマンド履歴', configureDesktop: 'デスクトップ設定', refresh: '更新',
+        commandHistoryLabel: 'コマンド履歴', configureDesktop: 'デスクトップ設定', openTerminal: "ターミナルを開く", refresh: '更新',
     },
     'ko-KR': {
         conda: 'Conda 환경', python: 'Python 환경', r: 'R 패키지', module: 'Module 모듈', docker: 'Docker 이미지',
@@ -47,7 +47,7 @@ export default {
         terminalTitle: '터미널 {{id}}', loadingMonaco: 'Monaco 편집기 로드 중...', loadingAce: 'ACE 편집기 로드 중...',
         unknownWindow: '알 수 없는 창', fileManagerDefault: '파일 관리자 1', fileNameFallback: '파일', desktopTitle: 'BioSlurm 가상 데스크톱',
         fileManagerLabel: '파일 관리', terminalLabel: '터미널', codeMonacoLabel: '코드 편집(Monaco)', codeAceLabel: '코드 편집\n (ACE)',
-        commandHistoryLabel: '명령 기록', configureDesktop: '데스크톱 설정', refresh: '새로고침',
+        commandHistoryLabel: '명령 기록', configureDesktop: '데스크톱 설정', openTerminal: "터미널 열기", refresh: '새로고침',
     },
     'de-DE': {
         conda: 'Conda-Umgebung', python: 'Python-Umgebung', r: 'R-Pakete', module: 'Module-Module', docker: 'Docker-Image',
@@ -57,7 +57,7 @@ export default {
         terminalTitle: 'Terminal {{id}}', loadingMonaco: 'Monaco-Editor wird geladen...', loadingAce: 'ACE-Editor wird geladen...',
         unknownWindow: 'Unbekanntes Fenster', fileManagerDefault: 'Dateimanager 1', fileNameFallback: 'Datei', desktopTitle: 'BioSlurm virtueller Desktop',
         fileManagerLabel: 'Dateien', terminalLabel: 'Terminal', codeMonacoLabel: 'Code (Monaco)', codeAceLabel: 'Code\n (ACE)',
-        commandHistoryLabel: 'Befehlsverlauf', configureDesktop: 'Desktop einrichten', refresh: 'Aktualisieren',
+        commandHistoryLabel: 'Befehlsverlauf', configureDesktop: 'Desktop einrichten', openTerminal: "Terminal öffnen", refresh: 'Aktualisieren',
     },
     'fr-FR': {
         conda: 'Environnement Conda', python: 'Environnement Python', r: 'Paquets R', module: 'Modules Module', docker: 'Image Docker',
@@ -67,7 +67,7 @@ export default {
         terminalTitle: 'Terminal {{id}}', loadingMonaco: 'Chargement de l’éditeur Monaco...', loadingAce: 'Chargement de l’éditeur ACE...',
         unknownWindow: 'Fenêtre inconnue', fileManagerDefault: 'Gestionnaire de fichiers 1', fileNameFallback: 'Fichier', desktopTitle: 'Bureau virtuel BioSlurm',
         fileManagerLabel: 'Fichiers', terminalLabel: 'Terminal', codeMonacoLabel: 'Code (Monaco)', codeAceLabel: 'Code\n (ACE)',
-        commandHistoryLabel: 'Historique', configureDesktop: 'Configurer le bureau', refresh: 'Actualiser',
+        commandHistoryLabel: 'Historique', configureDesktop: 'Configurer le bureau', openTerminal: "Ouvrir le terminal", refresh: 'Actualiser',
     },
     'es-ES': {
         conda: 'Entorno Conda', python: 'Entorno Python', r: 'Paquetes R', module: 'Módulos Module', docker: 'Imagen Docker',
@@ -77,7 +77,7 @@ export default {
         terminalTitle: 'Terminal {{id}}', loadingMonaco: 'Cargando editor Monaco...', loadingAce: 'Cargando editor ACE...',
         unknownWindow: 'Ventana desconocida', fileManagerDefault: 'Gestor de archivos 1', fileNameFallback: 'Archivo', desktopTitle: 'Escritorio virtual BioSlurm',
         fileManagerLabel: 'Archivos', terminalLabel: 'Terminal', codeMonacoLabel: 'Código (Monaco)', codeAceLabel: 'Código\n (ACE)',
-        commandHistoryLabel: 'Historial', configureDesktop: 'Configurar escritorio', refresh: 'Actualizar',
+        commandHistoryLabel: 'Historial', configureDesktop: 'Configurar escritorio', openTerminal: "Abrir terminal", refresh: 'Actualizar',
     },
     'ru-RU': {
         conda: 'Среда Conda', python: 'Среда Python', r: 'Пакеты R', module: 'Модули Module', docker: 'Образ Docker',
@@ -87,7 +87,7 @@ export default {
         terminalTitle: 'Терминал {{id}}', loadingMonaco: 'Загрузка редактора Monaco...', loadingAce: 'Загрузка редактора ACE...',
         unknownWindow: 'Неизвестное окно', fileManagerDefault: 'Файловый менеджер 1', fileNameFallback: 'Файл', desktopTitle: 'Виртуальный рабочий стол BioSlurm',
         fileManagerLabel: 'Файлы', terminalLabel: 'Терминал', codeMonacoLabel: 'Код (Monaco)', codeAceLabel: 'Код\n (ACE)',
-        commandHistoryLabel: 'История команд', configureDesktop: 'Настроить рабочий стол', refresh: 'Обновить',
+        commandHistoryLabel: 'История команд', configureDesktop: 'Настроить рабочий стол', openTerminal: "Открыть терминал", refresh: 'Обновить',
     },
     'pt-BR': {
         conda: 'Ambiente Conda', python: 'Ambiente Python', r: 'Pacotes R', module: 'Módulos Module', docker: 'Imagem Docker',
@@ -97,6 +97,6 @@ export default {
         terminalTitle: 'Terminal {{id}}', loadingMonaco: 'Carregando editor Monaco...', loadingAce: 'Carregando editor ACE...',
         unknownWindow: 'Janela desconhecida', fileManagerDefault: 'Gerenciador de arquivos 1', fileNameFallback: 'Arquivo', desktopTitle: 'Área de trabalho virtual BioSlurm',
         fileManagerLabel: 'Arquivos', terminalLabel: 'Terminal', codeMonacoLabel: 'Código (Monaco)', codeAceLabel: 'Código\n (ACE)',
-        commandHistoryLabel: 'Histórico', configureDesktop: 'Configurar área de trabalho', refresh: 'Atualizar',
+        commandHistoryLabel: 'Histórico', configureDesktop: 'Configurar área de trabalho', openTerminal: "Abrir terminal", refresh: 'Atualizar',
     },
 };

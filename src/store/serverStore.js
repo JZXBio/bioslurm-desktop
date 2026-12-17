@@ -25,6 +25,30 @@ const sortServers = (servers) => {
     });
 };
 
+const sanitizeServerUpdates = (updates = {}) => {
+    const publicUpdates = { ...updates };
+    if (updates.password) publicUpdates.hasPassword = true;
+    if (updates.clearPassword) publicUpdates.hasPassword = false;
+    if (updates.passphrase) publicUpdates.hasPassphrase = true;
+    if (updates.clearPassphrase) publicUpdates.hasPassphrase = false;
+    delete publicUpdates.password;
+    delete publicUpdates.passphrase;
+    delete publicUpdates.clearPassword;
+    delete publicUpdates.clearPassphrase;
+    if (Object.prototype.hasOwnProperty.call(updates, 'connectionOptions')) {
+        const options = updates.connectionOptions || {};
+        const proxy = options.proxy || {};
+        if (proxy.password) publicUpdates.hasProxyPassword = true;
+        publicUpdates.connectionOptions = {
+            ...options,
+            proxy: { ...proxy, password: '' },
+        };
+    }
+    if (updates.clearProxyPassword) publicUpdates.hasProxyPassword = false;
+    delete publicUpdates.clearProxyPassword;
+    return publicUpdates;
+};
+
 const useServerStore = create((set, get) => ({
     servers: [],
     selectedId: null,
@@ -60,8 +84,11 @@ const useServerStore = create((set, get) => ({
             username: server.username || '',
             authType: server.authType || 'password',
             privateKeyPath: server.privateKeyPath || '',
+            jumpServerId: server.jumpServerId || '',
+            connectionOptions: server.connectionOptions || {},
             hasPassword: false,
             hasPassphrase: false,
+            hasProxyPassword: false,
         };
 
         try {
@@ -78,6 +105,7 @@ const useServerStore = create((set, get) => ({
                     id: result.id,
                     hasPassword: Boolean(server.password),
                     hasPassphrase: Boolean(server.passphrase),
+                    hasProxyPassword: Boolean(server.connectionOptions?.proxy?.password),
                 };
                 set((state) => {
                     const newServers = sortServers([...state.servers, savedServer]);
@@ -98,15 +126,7 @@ const useServerStore = create((set, get) => ({
         try {
             const result = await window.electronAPI.dbUpdateServer(id, updates);
             if (result.success) {
-                const publicUpdates = { ...updates };
-                if (updates.password) publicUpdates.hasPassword = true;
-                if (updates.clearPassword) publicUpdates.hasPassword = false;
-                if (updates.passphrase) publicUpdates.hasPassphrase = true;
-                if (updates.clearPassphrase) publicUpdates.hasPassphrase = false;
-                delete publicUpdates.password;
-                delete publicUpdates.passphrase;
-                delete publicUpdates.clearPassword;
-                delete publicUpdates.clearPassphrase;
+                const publicUpdates = sanitizeServerUpdates(updates);
                 set((state) => ({
                     servers: state.servers.map((s) =>
                         s.id === id ? { ...s, ...publicUpdates } : s
@@ -125,15 +145,7 @@ const useServerStore = create((set, get) => ({
         try {
             const result = await window.electronAPI.dbUpdateServer(id, updates);
             if (result.success) {
-                const publicUpdates = { ...updates };
-                if (updates.password) publicUpdates.hasPassword = true;
-                if (updates.clearPassword) publicUpdates.hasPassword = false;
-                if (updates.passphrase) publicUpdates.hasPassphrase = true;
-                if (updates.clearPassphrase) publicUpdates.hasPassphrase = false;
-                delete publicUpdates.password;
-                delete publicUpdates.passphrase;
-                delete publicUpdates.clearPassword;
-                delete publicUpdates.clearPassphrase;
+                const publicUpdates = sanitizeServerUpdates(updates);
                 set((state) => {
                     const updated = state.servers.map((s) =>
                         s.id === id ? { ...s, ...publicUpdates } : s

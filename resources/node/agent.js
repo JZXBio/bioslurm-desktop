@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ~/.bioslurm/instances/<instance>/agent.cjs
-// BioSlurm 远端 agent v1.5.0
+// BioSlurm 远端 agent v1.6.0
 // - v1.3：无活跃连接时，空闲 N 分钟后自动退出
 // - v1.4：端口改为由 OS 分配（listen 0），启动后把实际端口写入端口文件
 // - v1.4.1：exec 支持 stdin（解决大文件保存时 spawn E2BIG）
@@ -13,6 +13,10 @@
 //           * 启动即生成随机 token 写入端口文件（0600），客户端必须先 hello 认证
 //           * 端口文件格式 pid:port:token:version
 //           * 不再依赖固定路径 ~/.bioslurm/agent.port，多人共用同一账号互不影响
+// - v1.6.0：文件 RPC 增强（SFTP 不可用时文件管理器 / 文件查看器仍可用）
+//           * fs.stat / fs.lstat 返回完整元数据（size/mode/mtime/权限/属主属组/nlink/设备位）
+//           * fs.readdir 直接返回 FileManager 所需元数据：软链目标、断链、真实路径、权限、属主/属组等
+//           * 属主/属组通过 /etc/passwd、/etc/group 缓存映射，失败回退数字 uid/gid，不再逐项 exec
 
 'use strict';
 
@@ -29,7 +33,7 @@ const { exec, spawn } = require('child_process');
 // ============================================================
 const PORT = parseInt(process.env.BIOSLURM_AGENT_PORT || '0', 10);
 const HOST = '127.0.0.1';
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 
 const AGENT_DIR = path.join(os.homedir(), '.bioslurm');
 
@@ -195,6 +199,240 @@ function checkPath(p) {
         }
     }
     return normalized;
+}
+
+// ============================================================
+// 文件元数据辅助（fs.stat / fs.lstat / fs.readdir）
+// ============================================================
+const S_IFMT = 0o170000;
+const S_IFDIR = 0o040000;
+const S_IFREG = 0o100000;
+const S_IFLNK = 0o120000;
+const S_IFCHR = 0o020000;
+const S_IFBLK = 0o060000;
+const S_IFIFO = 0o010000;
+const S_IFSOCK = 0o140000;
+
+// 与 Python stat.filemode 对齐的 10 位权限串（含 setuid/setgid/sticky）
+function formatFileMode(mode) {
+    const value = Number(mode) || 0;
+    let type = '-';
+    switch (value & S_IFMT) {
+        case S_IFDIR: type = 'd'; break;
+        case S_IFLNK: type = 'l'; break;
+        case S_IFCHR: type = 'c'; break;
+        case S_IFBLK: type = 'b'; break;
+        case S_IFIFO: type = 'p'; break;
+        case S_IFSOCK: type = 's'; break;
+        default: break;
+    }
+    const m = value & 0o7777;
+    const user = `${(m & 0o400) ? 'r' : '-'}${(m & 0o200) ? 'w' : '-'}${(m & 0o100)
+        ? ((m & 0o4000) ? 's' : 'x')
+        : ((m & 0o4000) ? 'S' : '-')}`;
+    const group = `${(m & 0o040) ? 'r' : '-'}${(m & 0o020) ? 'w' : '-'}${(m & 0o010)
+        ? ((m & 0o2000) ? 's' : 'x')
+        : ((m & 0o2000) ? 'S' : '-')}`;
+    const other = `${(m & 0o004) ? 'r' : '-'}${(m & 0o002) ? 'w' : '-'}${(m & 0o001)
+        ? ((m & 0o1000) ? 't' : 'x')
+        : ((m & 0o1000) ? 'T' : '-')}`;
+    return `${type}${user}${group}${other}`;
+}
+
+// 与 EXEC python 回退的 time.strftime("%Y/%m/%d %H:%M:%S", localtime) 对齐
+function formatLocalTime(value) {
+    if (!value) return '';
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} `
+        + `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+// /etc/passwd、/etc/group 映射缓存：避免每个条目都去 exec id -nu / id -ng。
+// 非 Linux 或读取失败时映射为空，回退为数字 uid / gid。
+const ID_MAP_TTL_MS = 60 * 1000;
+let idMapCache = null;
+let idMapPromise = null;
+
+async function loadIdMaps() {
+    if (idMapCache && Date.now() - idMapCache.loadedAt < ID_MAP_TTL_MS) {
+        return idMapCache;
+    }
+    if (idMapPromise) return idMapPromise;
+
+    idMapPromise = (async () => {
+        const users = new Map();
+        const groups = new Map();
+        try {
+            const passwd = await fsp.readFile('/etc/passwd', 'utf8');
+            for (const line of passwd.split('\n')) {
+                if (!line || line.startsWith('#')) continue;
+                const parts = line.split(':');
+                if (parts.length < 3) continue;
+                const uid = parseInt(parts[2], 10);
+                if (!Number.isNaN(uid) && !users.has(uid)) users.set(uid, parts[0]);
+            }
+        } catch (_) {
+            // Windows / 容器等没有 /etc/passwd：保持空映射，回退数字 uid
+        }
+        try {
+            const groupFile = await fsp.readFile('/etc/group', 'utf8');
+            for (const line of groupFile.split('\n')) {
+                if (!line || line.startsWith('#')) continue;
+                const parts = line.split(':');
+                if (parts.length < 3) continue;
+                const gid = parseInt(parts[2], 10);
+                if (!Number.isNaN(gid) && !groups.has(gid)) groups.set(gid, parts[0]);
+            }
+        } catch (_) {
+            // 同 /etc/passwd：保持空映射，回退数字 gid
+        }
+        const cache = { loadedAt: Date.now(), users, groups };
+        idMapCache = cache;
+        return cache;
+    })();
+
+    try {
+        return await idMapPromise;
+    } finally {
+        idMapPromise = null;
+    }
+}
+
+function resolveUserName(uid, maps) {
+    if (typeof uid !== 'number' || Number.isNaN(uid) || uid < 0) return '';
+    const name = maps?.users?.get(uid);
+    return name || String(uid);
+}
+
+function resolveGroupName(gid, maps) {
+    if (typeof gid !== 'number' || Number.isNaN(gid) || gid < 0) return '';
+    const group = maps?.groups?.get(gid);
+    return group || String(gid);
+}
+
+function statFlag(stat, method) {
+    return stat && typeof stat[method] === 'function' ? !!stat[method]() : false;
+}
+
+function buildStatInfo(stat, maps) {
+    return {
+        // 兼容旧字段
+        size: stat.size,
+        mode: stat.mode,
+        mtime: stat.mtime.toISOString(),
+        isDirectory: stat.isDirectory(),
+        isFile: stat.isFile(),
+        isSymbolicLink: stat.isSymbolicLink(),
+        // 新增元数据
+        mtimeMs: stat.mtimeMs,
+        atime: stat.atime ? stat.atime.toISOString() : '',
+        ctime: stat.ctime ? stat.ctime.toISOString() : '',
+        nlink: stat.nlink || 1,
+        isCharacterDevice: statFlag(stat, 'isCharacterDevice'),
+        isBlockDevice: statFlag(stat, 'isBlockDevice'),
+        isFIFO: statFlag(stat, 'isFIFO'),
+        isSocket: statFlag(stat, 'isSocket'),
+        uid: typeof stat.uid === 'number' ? stat.uid : undefined,
+        gid: typeof stat.gid === 'number' ? stat.gid : undefined,
+        owner: resolveUserName(stat.uid, maps),
+        group: resolveGroupName(stat.gid, maps),
+        permissions: formatFileMode(stat.mode),
+        modifyTime: formatLocalTime(stat.mtime),
+    };
+}
+
+async function mapWithConcurrency(items, concurrency, worker) {
+    const results = new Array(items.length);
+    let nextIndex = 0;
+    const run = async () => {
+        while (nextIndex < items.length) {
+            const index = nextIndex++;
+            results[index] = await worker(items[index], index);
+        }
+    };
+    const workerCount = Math.max(1, Math.min(concurrency, items.length));
+    await Promise.all(Array.from({ length: workerCount }, run));
+    return results;
+}
+
+async function buildDirectoryEntry(dirPath, dirent, maps) {
+    const name = dirent.name;
+    const fullPath = path.join(dirPath, name);
+
+    let stat = null;
+    try {
+        stat = await fsp.lstat(fullPath);
+    } catch (_) {
+        // 条目在列目录过程中被删除或无权限：仍返回 dirent 层面的信息，不整目录失败
+        stat = null;
+    }
+
+    const isLink = stat
+        ? stat.isSymbolicLink()
+        : (typeof dirent.isSymbolicLink === 'function' ? !!dirent.isSymbolicLink() : false);
+    const isDir = stat
+        ? stat.isDirectory()
+        : (typeof dirent.isDirectory === 'function' ? !!dirent.isDirectory() : false);
+    const lstatIsFile = stat
+        ? stat.isFile()
+        : (typeof dirent.isFile === 'function' ? !!dirent.isFile() : false);
+    const isChar = statFlag(stat, 'isCharacterDevice');
+    const isBlock = statFlag(stat, 'isBlockDevice');
+
+    let linkTarget = '';
+    let linkBroken = false;
+    let linkTargetIsDirectory = false;
+    let linkTargetSize = 0;
+    let realTargetPath = '';
+
+    if (isLink) {
+        try { linkTarget = await fsp.readlink(fullPath); } catch (_) {}
+        try {
+            // 跟随软链：目标不存在 / 无权限 / 循环均视为断链
+            const targetStat = await fsp.stat(fullPath);
+            linkTargetIsDirectory = targetStat.isDirectory();
+            linkTargetSize = Number(targetStat.size) || 0;
+        } catch (_) {
+            linkBroken = true;
+        }
+        if (!linkBroken) {
+            try { realTargetPath = await fsp.realpath(fullPath); } catch (_) {}
+        }
+    }
+
+    const directory = isDir || linkTargetIsDirectory;
+    const rawSize = stat ? (Number(stat.size) || 0) : 0;
+    const uid = stat && typeof stat.uid === 'number' ? stat.uid : undefined;
+    const gid = stat && typeof stat.gid === 'number' ? stat.gid : undefined;
+
+    return {
+        name,
+        path: fullPath,
+        isDirectory: directory,
+        isFile: !directory && !isLink && !isChar && !isBlock && lstatIsFile,
+        isLink,
+        isSymlinkToDirectory: isLink && linkTargetIsDirectory,
+        linkTarget,
+        linkBroken,
+        linkTargetIsDirectory,
+        linkTargetSize,
+        realTargetPath,
+        nlink: stat && stat.nlink ? stat.nlink : 1,
+        isCharDevice: isChar,
+        isBlockDevice: isBlock,
+        size: linkTargetIsDirectory ? 0 : (linkTargetSize || rawSize),
+        permissions: stat ? formatFileMode(stat.mode) : '',
+        owner: resolveUserName(uid, maps),
+        group: resolveGroupName(gid, maps),
+        modifyTime: stat ? formatLocalTime(stat.mtime) : '',
+        // 兼容旧版 fs.readdir 字段
+        mtime: stat ? stat.mtime.toISOString() : '',
+        mode: stat ? stat.mode : 0,
+        uid,
+        gid,
+    };
 }
 
 // ============================================================
@@ -531,19 +769,15 @@ const handlers = {
     async 'fs.stat'(params) {
         const p = checkPath(params.path);
         const stat = await fsp.stat(p);
-        return {
-            size: stat.size, mode: stat.mode, mtime: stat.mtime.toISOString(),
-            isDirectory: stat.isDirectory(), isFile: stat.isFile(), isSymbolicLink: stat.isSymbolicLink(),
-        };
+        const maps = await loadIdMaps();
+        return buildStatInfo(stat, maps);
     },
 
     async 'fs.lstat'(params) {
         const p = checkPath(params.path);
         const stat = await fsp.lstat(p);
-        return {
-            size: stat.size, mode: stat.mode, mtime: stat.mtime.toISOString(),
-            isDirectory: stat.isDirectory(), isFile: stat.isFile(), isSymbolicLink: stat.isSymbolicLink(),
-        };
+        const maps = await loadIdMaps();
+        return buildStatInfo(stat, maps);
     },
 
     async 'fs.readFile'(params) {
@@ -572,21 +806,42 @@ const handlers = {
 
     async 'fs.readdir'(params) {
         const p = checkPath(params.path);
-        const entries = await fsp.readdir(p, { withFileTypes: true });
-        const result = [];
-        for (const e of entries) {
-            const fullPath = path.join(p, e.name);
-            let stat = null;
-            try { stat = await fsp.lstat(fullPath); } catch (_) {}
-            result.push({
-                name: e.name, path: fullPath,
-                isDirectory: e.isDirectory(), isFile: e.isFile(), isSymbolicLink: e.isSymbolicLink(),
-                size: stat ? stat.size : 0,
-                mtime: stat ? stat.mtime.toISOString() : '',
-                mode: stat ? stat.mode : 0,
-            });
-        }
-        return { entries: result };
+        const dirents = await fsp.readdir(p, { withFileTypes: true });
+        const maps = await loadIdMaps();
+        const entries = await mapWithConcurrency(dirents, 32, async (dirent) => {
+            try {
+                return await buildDirectoryEntry(p, dirent, maps);
+            } catch (e) {
+                logErr(`[fs.readdir] 读取条目元数据失败: ${path.join(p, dirent.name)} - ${e.message}`);
+                const isDir = typeof dirent.isDirectory === 'function' ? !!dirent.isDirectory() : false;
+                const isFile = typeof dirent.isFile === 'function' ? !!dirent.isFile() : false;
+                const isLink = typeof dirent.isSymbolicLink === 'function' ? !!dirent.isSymbolicLink() : false;
+                return {
+                    name: dirent.name,
+                    path: path.join(p, dirent.name),
+                    isDirectory: isDir,
+                    isFile: isFile && !isDir && !isLink,
+                    isLink,
+                    isSymlinkToDirectory: false,
+                    linkTarget: '',
+                    linkBroken: false,
+                    linkTargetIsDirectory: false,
+                    linkTargetSize: 0,
+                    realTargetPath: '',
+                    nlink: 1,
+                    isCharDevice: false,
+                    isBlockDevice: false,
+                    size: 0,
+                    permissions: '',
+                    owner: '',
+                    group: '',
+                    modifyTime: '',
+                    mtime: '',
+                    mode: 0,
+                };
+            }
+        });
+        return { entries, count: entries.length };
     },
 
     async 'fs.mkdir'(params) {

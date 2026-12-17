@@ -1,5 +1,5 @@
 // src/components/ServerSelect/ServerManager.jsx
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useServerStore from '../../store/serverStore';
@@ -7,6 +7,7 @@ import ServerList from './ServerList';
 import ServerEditor from './ServerEditor';
 import ConnectionModal from '../ConnectionModal';
 import ConfirmDialog from '../ConfirmDialog';
+import KeyboardInteractiveModal from './KeyboardInteractiveModal';
 import ConnectionIcon from '../icons/System/ConnectionIcon';
 
 function ServerManager({
@@ -31,8 +32,42 @@ function ServerManager({
     const [pendingServer, setPendingServer] = useState(null);
     const [showConfirm, setShowConfirm] = useState(false);
     const [pendingConnect, setPendingConnect] = useState(null);
+    const [keyboardPrompt, setKeyboardPrompt] = useState(null);
 
     const pendingConnectResultRef = useRef(null);
+
+    useEffect(() => {
+        const offPrompt = window.electronAPI?.onKeyboardInteractive?.((payload) => {
+            if (payload?.requestId) setKeyboardPrompt(payload);
+        });
+        const offDone = window.electronAPI?.onKeyboardInteractiveDone?.((payload) => {
+            setKeyboardPrompt((prev) => (
+                prev && payload?.requestId && prev.requestId === payload.requestId ? null : prev
+            ));
+        });
+        return () => {
+            try { offPrompt?.(); } catch (_) {}
+            try { offDone?.(); } catch (_) {}
+        };
+    }, []);
+
+    const handleKeyboardSubmit = useCallback(async (requestId, answers) => {
+        setKeyboardPrompt(null);
+        try {
+            await window.electronAPI?.sshKeyboardInteractiveRespond?.(requestId, answers);
+        } catch (error) {
+            console.error('提交交互式认证失败:', error);
+        }
+    }, []);
+
+    const handleKeyboardCancel = useCallback(async (requestId) => {
+        setKeyboardPrompt(null);
+        try {
+            await window.electronAPI?.sshKeyboardInteractiveCancel?.(requestId);
+        } catch (error) {
+            console.error('取消交互式认证失败:', error);
+        }
+    }, []);
     const pendingConnectServerRef = useRef(null);
 
     const abortControllerRef = useRef(null);
@@ -69,6 +104,8 @@ function ServerManager({
             password: '',
             authType: 'password',
             privateKeyPath: '',
+            jumpServerId: '',
+            connectionOptions: {},
             passphrase: '',
         });
     };
@@ -181,6 +218,12 @@ function ServerManager({
                 host: server.host,
                 port: server.port || 22,
                 username: server.username,
+                authType: server.authType,
+                privateKeyPath: server.privateKeyPath,
+                jumpServerId: server.jumpServerId || '',
+                connectionOptions: server.connectionOptions || {},
+                password: server.password || undefined,
+                passphrase: server.passphrase || undefined,
             });
 
             if (controller.signal.aborted) {
@@ -461,6 +504,7 @@ function ServerManager({
             {connectionPortalTarget && createPortal(
                 <ConnectionModal
                     contained
+                    layerClassName="z-[10002]"
                     visible={connectionOverlayVisible}
                     status={connectionStatus}
                     error={connectionError}
@@ -487,6 +531,12 @@ function ServerManager({
                     onCancel={handleDeleteCancel}
                 />
             )}
+
+            <KeyboardInteractiveModal
+                prompt={keyboardPrompt}
+                onSubmit={handleKeyboardSubmit}
+                onCancel={handleKeyboardCancel}
+            />
         </div>
     );
 }

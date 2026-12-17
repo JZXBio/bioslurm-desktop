@@ -11,10 +11,11 @@ import {
     sendConnectStep,
     getSessionId,
     getBootId,
+    respondKeyboardInteractive,
+    cancelKeyboardInteractive,
 } from '../../services/ssh/SSHConnectionPool.js';
 import { getDb } from '../../services/database/index.js';
-import { getServerWithSecrets } from '../../services/database/repositories/ServerConnectRepository.js';
-import { decryptSecret } from '../../services/security/credentialStore.js';
+import { resolveConnectionConfig } from '../../services/ssh/connection/serverConfig.js';
 import { detectUserInfo } from '../../services/ssh/SSHUserDetector.js';
 import { getOrCreateServerUser } from '../../services/database/repositories/ServerUserRepository.js';
 import {
@@ -26,36 +27,22 @@ function getNowUTC() {
     return new Date().toISOString();
 }
 
+
 export function registerSshConnectionIpc() {
+
+    ipcMain.handle('ssh:keyboard-interactive-respond', async (_event, requestId, answers) => {
+        return respondKeyboardInteractive(requestId, answers);
+    });
+
+    ipcMain.handle('ssh:keyboard-interactive-cancel', async (_event, requestId) => {
+        return cancelKeyboardInteractive(requestId);
+    });
 
     // SSH 连接
     ipcMain.handle('ssh:connect', async (event, inputConfig) => {
-        let config = { ...(inputConfig || {}) };
+        let config;
         try {
-            if (config.id) {
-                const saved = await getServerWithSecrets(config.id);
-                if (saved) {
-                    config = {
-                        ...config,
-                        name: saved.name || config.name,
-                        host: saved.host || config.host,
-                        port: saved.port || config.port || 22,
-                        username: saved.username || config.username,
-                        authType: saved.authType || config.authType,
-                        privateKeyPath: saved.privateKeyPath || config.privateKeyPath,
-                    };
-                    const needsPassword = config.authType === 'password' || config.authType === 'key+password';
-                    if (needsPassword) {
-                        const savedPassword = decryptSecret(saved.password, 'SSH 密码');
-                        if (!config.password && savedPassword) config.password = savedPassword;
-                        const savedPassphrase = decryptSecret(saved.passphrase, '私钥密码');
-                        if (!config.passphrase && savedPassphrase) config.passphrase = savedPassphrase;
-                    } else {
-                        // Key-only auth should not silently reuse an old password.
-                        config.password = config.password || '';
-                    }
-                }
-            }
+            config = await resolveConnectionConfig(inputConfig || {});
         } catch (error) {
             return { success: false, message: error.message };
         }

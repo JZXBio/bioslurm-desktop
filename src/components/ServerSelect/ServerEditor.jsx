@@ -4,6 +4,9 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import useServerStore from '../../store/serverStore';
 import ServerStats from './ServerStats';
+import ConnectionAdvancedModal from './ConnectionAdvancedModal';
+import SshConfigImportModal from './SshConfigImportModal';
+import XshellImportModal from './XshellImportModal';
 
 function ServerEditor({
     onConnect,
@@ -30,6 +33,16 @@ function ServerEditor({
     const [credentialError, setCredentialError] = useState('');
     const [passwordFocused, setPasswordFocused] = useState(false);
     const [inputContextMenu, setInputContextMenu] = useState(null);
+    const [showAdvanced, setShowAdvanced] = useState(false);
+    const [showImport, setShowImport] = useState(false);
+    const [showXshellImport, setShowXshellImport] = useState(false);
+    const [dirty, setDirty] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [saveError, setSaveError] = useState('');
+    const [clearPasswordStaged, setClearPasswordStaged] = useState(false);
+    const [clearPassphraseStaged, setClearPassphraseStaged] = useState(false);
+    const [proxyPasswordDraft, setProxyPasswordDraft] = useState('');
+    const [clearProxyPasswordStaged, setClearProxyPasswordStaged] = useState(false);
 
     const statsRef = useRef(null);
     const inputContextMenuRef = useRef(null);
@@ -80,70 +93,203 @@ function ServerEditor({
         }
     }, [connectedServer]);
 
+    const resetFormFromServer = (srv) => {
+        if (!srv) return;
+        setForm({
+            name: srv.name || '',
+            host: srv.host || '',
+            port: (srv.port === '' || srv.port === null || srv.port === undefined)
+                ? ''
+                : String(srv.port),
+            username: srv.username || '',
+            // Secrets are never returned by the main process. The inputs
+            // intentionally start blank; a blank value keeps the saved one.
+            password: '',
+            authType: srv.authType || 'password',
+            privateKeyPath: srv.privateKeyPath || '',
+            jumpServerId: srv.jumpServerId || '',
+            connectionOptions: srv.connectionOptions || {},
+            passphrase: '',
+        });
+        setCredentialError('');
+        setPasswordFocused(false);
+        setClearPasswordStaged(false);
+        setClearPassphraseStaged(false);
+        setProxyPasswordDraft('');
+        setClearProxyPasswordStaged(false);
+        setDirty(false);
+        setSaveError('');
+    };
+
     useEffect(() => {
-        if (server) {
-            setForm({
-                name: server.name || '',
-                host: server.host || '',
-                port: (server.port === '' || server.port === null || server.port === undefined)
-                    ? ''
-                    : String(server.port),
-                username: server.username || '',
-                // Secrets are never returned by the main process. The inputs
-                // intentionally start blank; a blank value keeps the saved one.
-                password: '',
-                authType: server.authType || 'password',
-                privateKeyPath: server.privateKeyPath || '',
-                passphrase: '',
-            });
-            setCredentialError('');
-            setPasswordFocused(false);
-        }
-        // Only reset when switching servers, not on every auto-save update.
+        if (server) resetFormFromServer(server);
+        // Only reset when switching servers. Saved updates are applied
+        // explicitly by handleSave/resetFormFromServer, so edits stay a draft.
     }, [server?.id]);
+
+    const markDirty = () => {
+        setDirty(true);
+        setSaveError('');
+        setCredentialError('');
+    };
 
     const handleChange = (field, value) => {
         setForm((prev) => ({ ...prev, [field]: value }));
         if (!server) return;
-
-        if (field === 'port') {
-            const trimmed = String(value ?? '').trim();
-            if (trimmed === '') {
-                // Persist an intentionally empty port; connect will fall back to
-                // 22, but the input must not jump back to 22 while editing.
-                updateServer(server.id, { port: '' });
-                return;
-            }
-            const numeric = Number(trimmed);
-            if (Number.isInteger(numeric) && numeric > 0 && numeric <= 65535) {
-                updateServer(server.id, { port: numeric });
-            }
-            return;
+        if (field === 'password') {
+            if (value) setClearPasswordStaged(false);
+        } else if (field === 'passphrase') {
+            if (value) setClearPassphraseStaged(false);
         }
-
-        if (field === 'password' || field === 'passphrase') {
-            // Empty means "keep the existing saved secret". Only explicit
-            // clear buttons remove it. Persist non-empty drafts immediately
-            // because the form auto-saves other fields as well.
-            if (value) {
-                setCredentialError('');
-                updateServer(server.id, { [field]: value }).then((ok) => {
-                    if (!ok) setCredentialError(t('serverCredentials.passwordSaveFailed'));
-                });
-            }
-            return;
-        }
-
-        updateServer(server.id, { [field]: value });
+        markDirty();
     };
 
-    const handleClearPassword = async () => {
+    const handleClearPassword = () => {
         if (!server) return;
-        setForm((prev) => ({ ...prev, password: '' }));
-        const ok = await updateServer(server.id, { clearPassword: true });
-        setCredentialError(ok ? '' : t('serverCredentials.passwordSaveFailed'));
+        if (clearPasswordStaged) {
+            setClearPasswordStaged(false);
+        } else {
+            setClearPasswordStaged(true);
+            setForm((prev) => ({ ...prev, password: '' }));
+        }
+        markDirty();
     };
 
+    const handleClearPassphrase = () => {
+        if (!server) return;
+        if (clearPassphraseStaged) {
+            setClearPassphraseStaged(false);
+        } else {
+            setClearPassphraseStaged(true);
+            setForm((prev) => ({ ...prev, passphrase: '' }));
+        }
+        markDirty();
+    };
+
+    const updateConnectionOptions = (updater) => {
+        if (!server) return;
+        const current = form.connectionOptions || {};
+        const next = typeof updater === 'function' ? updater(current) : updater;
+        setForm((prev) => ({ ...prev, connectionOptions: next }));
+        markDirty();
+    };
+
+    const handleSaveAdvanced = async ({ connectionOptions, proxyPassword, clearProxyPassword, jumpServerId: nextJumpServerId }) => {
+        if (!server) return { success: false, error: '' };
+        const proxy = connectionOptions?.proxy || {};
+        const nextPassword = proxyPassword || '';
+        const nextClear = Boolean(clearProxyPassword && !nextPassword);
+        setForm((prev) => ({
+            ...prev,
+            jumpServerId: typeof nextJumpServerId === 'string' ? nextJumpServerId : prev.jumpServerId,
+            connectionOptions: { ...connectionOptions, proxy: { ...proxy, password: '' } },
+        }));
+        if (nextPassword) {
+            setProxyPasswordDraft(nextPassword);
+            setClearProxyPasswordStaged(false);
+        } else if (nextClear) {
+            setProxyPasswordDraft('');
+            setClearProxyPasswordStaged(true);
+        } else if (clearProxyPasswordStaged) {
+            // The modal was opened with a pending clear and the user toggled it
+            // off again; keep the saved password instead of clearing it.
+            setClearProxyPasswordStaged(false);
+        }
+        markDirty();
+        return { success: true };
+    };
+
+    const handleSave = async () => {
+        if (!server || saving) return false;
+        if (form.port !== '' && form.port !== null && form.port !== undefined) {
+            const parsedPort = Number(form.port);
+            if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+                setSaveError(t('serverEditor.invalidPort'));
+                return false;
+            }
+        }
+        setSaving(true);
+        setSaveError('');
+        try {
+            const options = form.connectionOptions || {};
+            const proxy = options.proxy || {};
+            const optionsForSave = {
+                ...options,
+                proxy: { ...proxy, password: proxyPasswordDraft || '' },
+            };
+            const updates = {
+                name: form.name,
+                host: form.host,
+                port: form.port === '' ? '' : Number(form.port),
+                username: form.username,
+                authType: form.authType,
+                privateKeyPath: form.privateKeyPath,
+                jumpServerId: form.jumpServerId || '',
+                connectionOptions: optionsForSave,
+            };
+            if (form.password) updates.password = form.password;
+            else if (clearPasswordStaged) updates.clearPassword = true;
+            if (form.passphrase) updates.passphrase = form.passphrase;
+            else if (clearPassphraseStaged) updates.clearPassphrase = true;
+            if (clearProxyPasswordStaged && !proxyPasswordDraft) updates.clearProxyPassword = true;
+
+            const ok = await updateServer(server.id, updates);
+            if (!ok) {
+                setSaveError(t('serverEditor.saveFailed'));
+                return false;
+            }
+            const publicOptions = {
+                ...options,
+                proxy: { ...proxy, password: '' },
+            };
+            setForm((prev) => ({
+                ...prev,
+                password: '',
+                passphrase: '',
+                connectionOptions: publicOptions,
+            }));
+            setClearPasswordStaged(false);
+            setClearPassphraseStaged(false);
+            setProxyPasswordDraft('');
+            setClearProxyPasswordStaged(false);
+            setCredentialError('');
+            setDirty(false);
+            setSaveError('');
+            return true;
+        } catch (err) {
+            setSaveError(err?.message || t('serverEditor.saveFailed'));
+            return false;
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleDiscard = () => {
+        if (!server || saving) return;
+        resetFormFromServer(server);
+    };
+
+    const handleConnectClick = async () => {
+        if (isConnecting || saving || !server) return;
+        if (dirty) {
+            const saved = await handleSave();
+            if (!saved) return;
+        }
+        onConnect({
+            ...server,
+            host: form.host,
+            port: form.port === ''
+                ? ''
+                : (Number(form.port) || server.port || 22),
+            username: form.username,
+            authType: form.authType,
+            privateKeyPath: form.privateKeyPath,
+            jumpServerId: form.jumpServerId || '',
+            connectionOptions: form.connectionOptions || {},
+            password: form.password || undefined,
+            passphrase: form.passphrase || undefined,
+        });
+    };
 
     const handleBrowsePrivateKey = async () => {
         try {
@@ -157,11 +303,15 @@ function ServerEditor({
     };
 
     const requiresPassword = () => {
-        return form.authType === 'password' || form.authType === 'key+password';
+        return form.authType === 'password';
     };
 
     const requiresPrivateKey = () => {
         return form.authType === 'key' || form.authType === 'key+password';
+    };
+
+    const requiresPassphrase = () => {
+        return form.authType === 'key+password';
     };
 
     // ============================================================
@@ -283,11 +433,40 @@ function ServerEditor({
     }
 
     // 🔥 连接按钮禁用条件（把 isConnecting 也算进去）
+    const advancedSummary = (() => {
+        const opts = form.connectionOptions || {};
+        const parts = [];
+        if (form.jumpServerId) {
+            const jump = servers.find((item) => item.id === form.jumpServerId);
+            parts.push(t('connection.summaryJumpHost', { name: jump?.name || jump?.host || t('serverEditor.jumpChainMissing') }));
+        }
+        if (!form.jumpServerId && opts.proxy?.type && opts.proxy.type !== 'none') {
+            parts.push(t('connection.summaryProxy', { type: opts.proxy.type }));
+        }
+        if (opts.knownHosts?.policy && opts.knownHosts.policy !== 'off') {
+            parts.push(t('connection.summaryKnownHosts', { policy: opts.knownHosts.policy }));
+        }
+        if (opts.forwarding?.agent) parts.push(t('connection.summaryAgentForward'));
+        if (opts.forwarding?.x11) parts.push(t('connection.summaryX11'));
+        if (opts.forwarding?.zmodem) parts.push(t('connection.summaryZmodem'));
+        if (Array.isArray(opts.portForwards) && opts.portForwards.length > 0) {
+            parts.push(t('connection.summaryPortForwards', { count: opts.portForwards.length }));
+        }
+        if (opts.loginScript?.enabled && opts.loginScript.steps?.length > 0) {
+            parts.push(t('connection.summaryLoginScript', { count: opts.loginScript.steps.length }));
+        }
+        return parts.join(' · ');
+    })();
+
     const connectDisabled =
         !form.host ||
         !form.username ||
-        (requiresPassword() && !form.password && !server.hasPassword) ||
+        (requiresPassword() && !form.password && (!server.hasPassword || clearPasswordStaged)) ||
         (requiresPrivateKey() && !form.privateKeyPath) ||
+        (requiresPassphrase() && !form.passphrase
+            && (!server.hasPassphrase || clearPassphraseStaged)
+            && (!server.hasPassword || clearPasswordStaged)) ||
+        saving ||
         isConnected ||
         isConnecting;
 
@@ -306,6 +485,11 @@ function ServerEditor({
                 {isConnecting && (
                     <span className="text-sm text-blue-400 bg-blue-500/10 px-3 py-1 rounded-full border border-blue-500/30">
                         {t('serverEditor.connecting')}
+                    </span>
+                )}
+                {dirty && (
+                    <span className="text-xs text-amber-300 bg-amber-500/10 px-2.5 py-1 rounded-full border border-amber-500/30">
+                        {t('serverEditor.unsaved')}
                     </span>
                 )}
             </div>
@@ -345,7 +529,7 @@ function ServerEditor({
                                         value={form.port}
                                         onChange={(e) => handleChange('port', e.target.value)}
                                         className="w-full px-3 py-2 bg-[#252526] text-gray-300 border border-[#3d3d3d] rounded focus:outline-none focus:border-blue-500 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                                        placeholder="22"
+                                        placeholder={t('serverEditor.portPlaceholder')}
                                     />
                                 </div>
                             </div>
@@ -353,36 +537,46 @@ function ServerEditor({
 
                         <div>
                             <label className="block text-sm text-gray-400 mb-1">{t('serverEditor.authType')}</label>
-                            <div className="flex flex-col gap-2">
-                                <label className="flex items-center gap-3 text-gray-300 cursor-pointer hover:bg-[#252526] px-2 py-1 rounded">
+                            <div className="flex flex-col gap-1">
+                                <label className="flex items-center gap-2.5 text-sm text-gray-300 cursor-pointer hover:bg-[#252526] px-1.5 py-0.5 rounded leading-5">
                                     <input
                                         type="radio"
                                         checked={form.authType === 'password'}
                                         onChange={() => handleChange('authType', 'password')}
                                         className="accent-blue-500"
                                     />
-                                    <span>{t('serverEditor.password')}</span>
+                                    <span className="whitespace-nowrap">{t('serverEditor.password')}</span>
                                     <span className="text-xs text-gray-500">{t('serverEditor.passwordDesc')}</span>
                                 </label>
-                                <label className="flex items-center gap-3 text-gray-300 cursor-pointer hover:bg-[#252526] px-2 py-1 rounded">
+                                <label className="flex items-center gap-2.5 text-sm text-gray-300 cursor-pointer hover:bg-[#252526] px-1.5 py-0.5 rounded leading-5">
                                     <input
                                         type="radio"
                                         checked={form.authType === 'key'}
                                         onChange={() => handleChange('authType', 'key')}
                                         className="accent-blue-500"
                                     />
-                                    <span>{t('serverEditor.key')}</span>
+                                    <span className="whitespace-nowrap">{t('serverEditor.key')}</span>
                                     <span className="text-xs text-gray-500">{t('serverEditor.keyDesc')}</span>
                                 </label>
-                                <label className="flex items-center gap-3 text-gray-300 cursor-pointer hover:bg-[#252526] px-2 py-1 rounded">
+                                <label className="flex items-center gap-2.5 text-sm text-gray-300 cursor-pointer hover:bg-[#252526] px-1.5 py-0.5 rounded leading-5">
                                     <input
                                         type="radio"
                                         checked={form.authType === 'key+password'}
                                         onChange={() => handleChange('authType', 'key+password')}
                                         className="accent-blue-500"
                                     />
-                                    <span>{t('serverEditor.keyPassword')}</span>
+                                    <span className="whitespace-nowrap">{t('serverEditor.keyPassword')}</span>
                                     <span className="text-xs text-gray-500">{t('serverEditor.keyPasswordDesc')}</span>
+                                </label>
+                                <label className="flex items-center gap-2.5 text-sm text-gray-300 cursor-pointer hover:bg-[#252526] px-1.5 py-0.5 rounded leading-5">
+                                    <input
+                                        type="radio"
+                                        checked={form.authType === 'agent'}
+                                        onChange={() => handleChange('authType', 'agent')}
+                                        className="accent-blue-500"
+                                    />
+                                    <span className="whitespace-nowrap">{t('serverEditor.agent')}</span>
+                                    <span className="text-xs text-gray-500">{t('serverEditor.agentDesc')}</span>
                                 </label>
                             </div>
                         </div>
@@ -399,11 +593,22 @@ function ServerEditor({
                             />
                         </div>
 
-                        {requiresPassword() && (
+                        {form.authType === 'password' && (
                             <div className="group">
-                                <label className="block text-sm text-gray-400 mb-1">
-                                    {form.authType === 'key+password' ? t('serverEditor.passwordField') : t('serverEditor.password')}
-                                </label>
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label className="block text-sm text-gray-400">
+                                        {t('serverEditor.password')}
+                                    </label>
+                                    {(server.hasPassword || clearPasswordStaged) && (
+                                        <button
+                                            type="button"
+                                            onClick={handleClearPassword}
+                                            className="text-[11px] text-gray-300 hover:text-red-400 hover:bg-red-500/10 group-focus-within:text-red-300 group-focus-within:bg-red-500/10 rounded px-1.5 py-0.5 -mr-1 transition-colors flex-shrink-0"
+                                        >
+                                            {clearPasswordStaged ? t('serverEditor.pendingClear') : t('serverCredentials.clearPassword')}
+                                        </button>
+                                    )}
+                                </div>
                                 <input
                                     type="password"
                                     value={form.password}
@@ -411,21 +616,8 @@ function ServerEditor({
                                     onFocus={() => setPasswordFocused(true)}
                                     onBlur={() => setPasswordFocused(false)}
                                     className="w-full px-3 py-2 bg-[#252526] text-gray-300 border border-[#3d3d3d] rounded focus:outline-none focus:border-blue-500"
-                                    placeholder={server.hasPassword && !passwordFocused ? '••••••••' : ''}
+                                    placeholder={server.hasPassword && !clearPasswordStaged && !passwordFocused ? '••••••••' : ''}
                                 />
-                                {(server.hasPassword || credentialError) && (
-                                    <div className="mt-1.5 flex items-center justify-end gap-2">
-                                        {server.hasPassword && (
-                                            <button
-                                                type="button"
-                                                onClick={handleClearPassword}
-                                                className="text-[11px] text-gray-300 hover:text-red-400 hover:bg-red-500/10 group-focus-within:text-red-300 group-focus-within:bg-red-500/10 rounded px-1.5 py-0.5 -mr-1.5 transition-colors flex-shrink-0"
-                                            >
-                                                {t('serverCredentials.clearPassword')}
-                                            </button>
-                                        )}
-                                    </div>
-                                )}
                                 {credentialError && (
                                     <p className="mt-1 text-[11px] text-red-400">{credentialError}</p>
                                 )}
@@ -451,16 +643,101 @@ function ServerEditor({
                                         {t('serverEditor.browse')}
                                     </button>
                                 </div>
+                                <p className="mt-1 text-[11px] text-gray-500">{t('serverEditor.keyFormatHint')}</p>
                             </div>
                         )}
 
-                        <div className="flex gap-3 pt-4 border-t border-[#2d2d2d]">
+                        {requiresPrivateKey() && (
+                            <div className="group">
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label className="block text-sm text-gray-400">
+                                        {form.authType === 'key+password' ? t('serverEditor.passwordField') : t('serverEditor.passphraseOptional')}
+                                    </label>
+                                    <div className="flex items-center justify-end gap-2 flex-wrap">
+                                        {(server.hasPassphrase || clearPassphraseStaged) && (
+                                            <button
+                                                type="button"
+                                                onClick={handleClearPassphrase}
+                                                className="text-[11px] text-gray-300 hover:text-red-400 hover:bg-red-500/10 group-focus-within:text-red-300 group-focus-within:bg-red-500/10 rounded px-1.5 py-0.5 -mr-1 transition-colors flex-shrink-0"
+                                            >
+                                                {clearPassphraseStaged ? t('serverEditor.pendingClear') : t('serverEditor.clearPassphrase')}
+                                            </button>
+                                        )}
+                                        {form.authType === 'key+password' && (server.hasPassword || clearPasswordStaged) && (
+                                            <button
+                                                type="button"
+                                                onClick={handleClearPassword}
+                                                className="text-[11px] text-gray-300 hover:text-red-400 hover:bg-red-500/10 group-focus-within:text-red-300 group-focus-within:bg-red-500/10 rounded px-1.5 py-0.5 -mr-1 transition-colors flex-shrink-0"
+                                            >
+                                                {clearPasswordStaged ? t('serverEditor.pendingClear') : t('serverCredentials.clearPassword')}
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                                <input
+                                    type="password"
+                                    value={form.passphrase}
+                                    onChange={(e) => handleChange('passphrase', e.target.value)}
+                                    className="w-full px-3 py-2 bg-[#252526] text-gray-300 border border-[#3d3d3d] rounded focus:outline-none focus:border-blue-500"
+                                    placeholder={form.authType === 'key+password'
+                                        ? t('serverEditor.passphrasePlaceholder')
+                                        : t('serverEditor.passphraseOptionalPlaceholder')}
+                                    autoComplete="new-password"
+                                />
+                                {credentialError && (
+                                    <p className="mt-1 text-[11px] text-red-400">{credentialError}</p>
+                                )}
+                            </div>
+                        )}
+
+                        {form.authType === 'agent' && (
+                            <div>
+                                <label className="block text-sm text-gray-400 mb-1">{t('serverEditor.agentType')}</label>
+                                <select
+                                    value={form.connectionOptions?.agent?.type || 'openSSH'}
+                                    onChange={(e) => updateConnectionOptions((prev) => ({
+                                        ...prev,
+                                        agent: { ...(prev.agent || {}), type: e.target.value },
+                                    }))}
+                                    className="w-full px-3 py-2 bg-[#252526] text-gray-300 border border-[#3d3d3d] rounded focus:outline-none focus:border-blue-500"
+                                >
+                                    <option value="openSSH">{t('serverEditor.agentOpenSSH')}</option>
+                                    <option value="pageant">{t('serverEditor.agentPageant')}</option>
+                                </select>
+                                <p className="mt-1 text-[11px] text-gray-500">{t('serverEditor.agentTypeHint')}</p>
+                            </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2">
                             <button
-                                onClick={() => onConnect({
-                                    ...server,
-                                    password: form.password || undefined,
-                                    passphrase: form.passphrase || undefined,
-                                })}
+                                type="button"
+                                onClick={() => setShowAdvanced(true)}
+                                className="px-3 py-1.5 text-xs bg-[#2d2d30] hover:bg-[#3d3d40] text-gray-300 border border-[#3d3d3d] rounded transition-colors flex-shrink-0"
+                            >
+                                {t('connection.advancedButton')}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setShowImport(true)}
+                                className="px-3 py-1.5 text-xs bg-[#2d2d30] hover:bg-[#3d3d40] text-gray-300 border border-[#3d3d3d] rounded transition-colors flex-shrink-0"
+                            >
+                                {t('connection.importButton')}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setShowXshellImport(true)}
+                                className="px-3 py-1.5 text-xs bg-[#2d2d30] hover:bg-[#3d3d40] text-gray-300 border border-[#3d3d3d] rounded transition-colors flex-shrink-0"
+                            >
+                                {t('connection.xshImportButton')}
+                            </button>
+                            <span className="text-[11px] text-gray-500 truncate basis-full">
+                                {advancedSummary || t('connection.summaryNone')}
+                            </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 pt-4 border-t border-[#2d2d2d]">
+                            <button
+                                onClick={handleConnectClick}
                                 disabled={connectDisabled}
                                 className={`px-6 py-2 rounded transition-colors ${
                                     connectDisabled
@@ -468,8 +745,28 @@ function ServerEditor({
                                         : 'bg-blue-600 hover:bg-blue-700 text-white'
                                 }`}
                             >
-                                {isConnecting ? t('serverEditor.connecting') : t('serverEditor.connect')}
+                                {isConnecting
+                                    ? t('serverEditor.connecting')
+                                    : (dirty ? t('serverEditor.saveAndConnect') : t('serverEditor.connect'))}
                             </button>
+                            <button
+                                type="button"
+                                onClick={handleSave}
+                                disabled={!dirty || saving}
+                                className="px-4 py-2 bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                                {saving ? t('serverEditor.saving') : t('serverEditor.save')}
+                            </button>
+                            {dirty && (
+                                <button
+                                    type="button"
+                                    onClick={handleDiscard}
+                                    disabled={saving}
+                                    className="px-4 py-2 bg-transparent border border-[#3d3d3d] hover:bg-[#2d2d30] text-gray-400 hover:text-gray-200 rounded transition-colors disabled:opacity-40"
+                                >
+                                    {t('serverEditor.discard')}
+                                </button>
+                            )}
                             {isConnected && onDisconnect && (
                                 <button
                                     onClick={onDisconnect}
@@ -479,6 +776,9 @@ function ServerEditor({
                                 </button>
                             )}
                         </div>
+                        {saveError && (
+                            <p className="text-[11px] text-red-400">{saveError}</p>
+                        )}
                     </div>
 
                     {isConnected && connectedServer && (
@@ -492,6 +792,31 @@ function ServerEditor({
                     )}
                 </div>
             </div>
+
+            <ConnectionAdvancedModal
+                open={showAdvanced}
+                options={form.connectionOptions || {}}
+                hasProxyPassword={Boolean(server.hasProxyPassword) || Boolean(proxyPasswordDraft)}
+                proxyPasswordPendingClear={clearProxyPasswordStaged}
+                serverName={form.name || server.name || `${form.username || ''}@${form.host || ''}`}
+                authType={form.authType}
+                connected={isConnected}
+                servers={servers}
+                serverId={server.id}
+                jumpServerId={form.jumpServerId || ''}
+                onClose={() => setShowAdvanced(false)}
+                onSave={handleSaveAdvanced}
+            />
+
+            <SshConfigImportModal
+                open={showImport}
+                onClose={() => setShowImport(false)}
+            />
+
+            <XshellImportModal
+                open={showXshellImport}
+                onClose={() => setShowXshellImport(false)}
+            />
 
             {inputContextMenu && createPortal(
                 <div

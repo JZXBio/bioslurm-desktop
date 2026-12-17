@@ -593,7 +593,7 @@ function FileBreadcrumb({
 
   return (
     <div
-      className="flex items-center h-10 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] flex-shrink-0 gap-1.5 select-none overflow-hidden relative"
+      className="flex items-center h-10 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] flex-shrink-0 gap-1.5 select-none overflow-hidden relative" data-window-titlebar="true"
       style={{ overflow: 'visible' }}
       onMouseDown={handleMouseDown}
     >

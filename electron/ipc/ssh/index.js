@@ -5,6 +5,9 @@ import { registerSshExecIpc } from './exec.js';
 import { registerSshSftpIpc } from './sftp.js';
 import { registerSshProcessIpc } from './process.js';
 import { registerSshSysInfoIpc } from './sysinfo.js';
+import { registerSshConfigIpc } from './config.js';
+import { registerSshForwardingIpc } from './forwarding.js';
+import { registerSshXshellIpc } from './xshell.js';
 
 export function registerSshIpc() {
     console.log('🔌 注册 SSH IPC 处理器...');
@@ -14,6 +17,9 @@ export function registerSshIpc() {
     registerSshSftpIpc();
     registerSshProcessIpc();
     registerSshSysInfoIpc();
+    registerSshConfigIpc();
+    registerSshForwardingIpc();
+    registerSshXshellIpc();
     console.log('✅ SSH IPC 处理器注册完成');
 }
 

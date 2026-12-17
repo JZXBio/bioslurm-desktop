@@ -123,6 +123,13 @@ Function BioSlurmTimezonePage
     ${NSD_CB_AddString} $BioSlurmTZCombo "Australia/Perth"
     ${NSD_CB_AddString} $BioSlurmTZCombo "Pacific/Auckland"
 
+    ; Select the default item explicitly: initial combo text alone stays blank
+    ; until the dropdown is opened.
+    ${NSD_CB_SelectString} $BioSlurmTZCombo "$(BioSlurmTZFollowSystem)"
+
+    ${NSD_CreateLabel} 0 62u 100% 48u "$(BioSlurmTZHint)"
+    Pop $0
+
     nsDialogs::Show
 FunctionEnd
 
@@ -204,6 +211,17 @@ LangString BioSlurmTZFollowSystem 1036 "Suivre le fuseau horaire du système"
 LangString BioSlurmTZFollowSystem 3082 "Seguir la zona horaria del sistema"
 LangString BioSlurmTZFollowSystem 1049 "Следовать часовому поясу системы"
 LangString BioSlurmTZFollowSystem 1046 "Seguir o fuso horário do sistema"
+
+LangString BioSlurmTZHint 1028 "預設跟隨 Windows 目前時區。$\r$\n如有需要可指定固定 IANA 時區。$\r$\n例如：Asia/Shanghai、Europe/Berlin。"
+LangString BioSlurmTZHint 1031 "Standardmäßig gilt die Windows-Zeitzone.$\r$\nBei Bedarf eine feste IANA-Zeitzone wählen.$\r$\nBeispiele: Asia/Shanghai, Europe/Berlin."
+LangString BioSlurmTZHint 1033 "Defaults to the current Windows timezone.$\r$\nPick a fixed IANA timezone if needed.$\r$\nExamples: Asia/Shanghai, Europe/Berlin."
+LangString BioSlurmTZHint 1036 "Par défaut, fuseau horaire de Windows.$\r$\nChoisissez un fuseau IANA fixe si besoin.$\r$\nExemples : Asia/Shanghai, Europe/Berlin."
+LangString BioSlurmTZHint 1041 "既定では Windows のタイムゾーンに従います。$\r$\n必要なら固定の IANA タイムゾーンを選択。$\r$\n例：Asia/Shanghai、Europe/Berlin。"
+LangString BioSlurmTZHint 1042 "기본값은 Windows 현재 시간대입니다.$\r$\n필요하면 고정 IANA 시간대를 선택하세요.$\r$\n예: Asia/Shanghai, Europe/Berlin."
+LangString BioSlurmTZHint 1046 "Por padrão, o fuso horário do Windows.$\r$\nEscolha um fuso IANA fixo se necessário.$\r$\nExemplos: Asia/Shanghai, Europe/Berlin."
+LangString BioSlurmTZHint 1049 "По умолчанию — часовой пояс Windows.$\r$\nПри необходимости выберите фиксированный IANA.$\r$\nПримеры: Asia/Shanghai, Europe/Berlin."
+LangString BioSlurmTZHint 2052 "默认跟随 Windows 当前时区。$\r$\n如有需要可指定固定 IANA 时区。$\r$\n例如：Asia/Shanghai、Europe/Berlin。"
+LangString BioSlurmTZHint 3082 "Por defecto, la zona horaria de Windows.$\r$\nElige una zona IANA fija si es necesario.$\r$\nEjemplos: Asia/Shanghai, Europe/Berlin."
 
 !endif
 

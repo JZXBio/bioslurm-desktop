@@ -28,10 +28,23 @@ import {
     downloadFile,
 } from '../services/RemoteTransferService.js';
 import {
+    createSftpGate,
+    mkdirRemoteRecursiveViaExec,
+    removeRemoteFilesViaExec,
+} from '../services/remotePlannerExec.js';
+import { executeCommand } from '../../../services/ssh/SSHCommandExecutor.js';
+import {
     getServerConnectId,
     getUserUuid,
     openSftpChannel,
 } from '../../../services/ssh/SSHConnectionPool.js';
+
+// SFTP 优先；一次建链失败后在冷却期内直接用 EXEC，避免每个目录/文件都等 SFTP 超时
+const sftpGate = createSftpGate({
+    ensureSftp,
+    failureCooldownMs: 30 * 1000,
+    log: console,
+});
 
 // ============================================================
 // taskId -> 控制句柄
@@ -138,15 +151,29 @@ export function destroyActiveStreams(ctl, matcher = null) {    if (!ctl?.activeS
 // 远端递归建目录
 // ============================================================
 async function mkdirRemoteRecursive(remoteDir) {
-    const sftp = await ensureSftp();
-    const parts = remoteDir.split('/').filter(Boolean);
-    let cur = remoteDir.startsWith('/') ? '/' : '';
-    for (const p of parts) {
-        cur = cur === '/' ? '/' + p : (cur ? cur + '/' + p : p);
-        await new Promise((resolve) => {
-            sftp.mkdir(cur, () => resolve());
-        });
+    const sftp = await sftpGate.getSftp();
+    if (sftp) {
+        try {
+            const parts = remoteDir.split('/').filter(Boolean);
+            let cur = remoteDir.startsWith('/') ? '/' : '';
+            for (const p of parts) {
+                cur = cur === '/' ? '/' + p : (cur ? cur + '/' + p : p);
+                await new Promise((resolve) => {
+                    sftp.mkdir(cur, () => resolve());
+                });
+            }
+            // SFTP mkdir 错误会被吞掉（多为“已存在”），用 stat 确认目录确实可用；
+            // 不存在/通道异常则回退 EXEC mkdir -p
+            const ok = await new Promise((resolve) => sftp.stat(remoteDir, (err) => resolve(!err)));
+            if (ok) return;
+            console.warn(`⚠️ [transfer] SFTP 建目录未成功，回退 EXEC: ${remoteDir}`);
+            sftpGate.markUnavailable(new Error('SFTP mkdir/stat 失败'));
+        } catch (e) {
+            console.warn(`⚠️ [transfer] SFTP 建目录异常，回退 EXEC: ${remoteDir} - ${e.message}`);
+            sftpGate.markUnavailable(e);
+        }
     }
+    await mkdirRemoteRecursiveViaExec(remoteDir, { executeCommand });
 }
 
 // ============================================================
@@ -589,18 +616,32 @@ export function registerTransferPlanIpc() {
                 const files = await getFilesByTask(taskId);
 
                 if (task.direction === 'upload') {
-                    let sftp = null;
-                    try {
-                        sftp = await ensureSftp();
-                    } catch (e) {
-                        console.warn('⚠️ [transfer:discard] ensureSftp 失败:', e.message);
-                    }
-
+                    const sftp = await sftpGate.getSftp();
+                    const pendingParts = [];
                     for (const f of files) {
                         if (f.is_directory) continue;
                         if (f.status === 'success') continue;
-                        if (sftp && f.part_path) {
-                            await new Promise((r) => sftp.unlink(f.part_path, () => r()));
+                        if (!f.part_path) continue;
+                        if (sftp) {
+                            await new Promise((r) => {
+                                sftp.unlink(f.part_path, (err) => {
+                                    // 文件不存在无需回退；其余失败交给 EXEC 清理
+                                    if (err && err.code !== 2 && !/no such file/i.test(String(err.message || ''))) {
+                                        pendingParts.push(f.part_path);
+                                    }
+                                    r();
+                                });
+                            });
+                        } else {
+                            pendingParts.push(f.part_path);
+                        }
+                    }
+                    if (pendingParts.length > 0) {
+                        try {
+                            await removeRemoteFilesViaExec(pendingParts, { executeCommand });
+                            console.log(`🗑️ [transfer:discard] 已通过 EXEC 清理 ${pendingParts.length} 个远端 .part`);
+                        } catch (e) {
+                            console.warn('⚠️ [transfer:discard] EXEC 清理远端 .part 失败:', e.message);
                         }
                     }
                 } else {

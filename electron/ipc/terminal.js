@@ -1,11 +1,15 @@
 // electron/ipc/terminal.js
-import { ipcMain } from 'electron';
+import { ipcMain, app, dialog } from 'electron';
+import { Buffer } from 'buffer';
+import path from 'path';
+import os from 'os';
 import { getAgentClient } from '../services/ssh/AgentClient.js';
 import {
     getSshClient,
     getConnectedStatus,
     getUserInfo,
     getCurrentAgentMode,
+    getCurrentConnectionConfig,
 } from '../services/ssh/SSHConnectionPool.js';
 import {
     parseShellIntegration,
@@ -17,23 +21,164 @@ import { getShellIntegrationWrite } from '../services/ssh/ShellIntegrationInject
 import { detectUserShell, guessShellType } from '../services/ssh/UserShellDetector.js';
 import { getTerminalShellSetting } from '../services/config.js';
 import { executeCommand } from '../services/ssh/SSHCommandExecutor.js';
+import { maybeStartLoginScript, feedLoginScript, disposeLoginScript } from '../services/ssh/scripts/loginScriptRunner.js';
+import { createZmodemTerminalSession } from '../services/ssh/connection/zmodemTransfer.js';
 
 let mainWindowRef = null;
 
 // terminalId -> { ptyId, displayNumber, shellType, shellSource, unsubscribeOutput, unsubscribeExit, rcDoneListener }
 const terminalShells = new Map();
+const zmodemSessions = new Map();
+
+// Login-script engines must be stopped before terminal pending state is dropped.
+function cleanupTerminalSession(terminalId) {
+    disposeLoginScript(terminalId);
+    const zmodem = zmodemSessions.get(terminalId);
+    if (zmodem) {
+        try { zmodem.dispose(); } catch (_) {}
+        zmodemSessions.delete(terminalId);
+    }
+    cleanupTerminalPending(terminalId);
+}
+
+// ============================================================
+// 终端输出批处理
+//   - 每个 terminalId 独立累积，约 8ms 或累计 64KB 合并为一次 IPC 发送
+//   - 只合并“输出”，不触碰输入 / 回显链路
+//   - 关闭、错误、重建、close-all、cleanupTerminals、PTY 退出等路径
+//     都必须先 flush，避免尾部输出被定时器/高水位逻辑吞掉
+// ============================================================
+const SHELL_OUTPUT_FLUSH_MS = 8;
+const SHELL_OUTPUT_FLUSH_BYTES = 64 * 1024;
+// terminalId -> { chunks: Array<string|Uint8Array>, bytes: number, timer: Timeout | null }
+const shellOutputBuffers = new Map();
 
 export function setMainWindowRef(window) {
     mainWindowRef = window;
 }
 
-function sendShellData(terminalId, data) {
-    if (mainWindowRef && !mainWindowRef.isDestroyed()) {
+function canSendToRenderer() {
+    return !!(mainWindowRef && !mainWindowRef.isDestroyed());
+}
+
+// 立即发送（不经过批处理队列），仅由 flush 流程调用
+function sendShellDataNow(terminalId, data) {
+    if (!canSendToRenderer()) return;
+    try {
         mainWindowRef.webContents.send(`ssh:shell-data:${terminalId}`, data);
+    } catch (e) {
+        console.warn(`⚠️ 终端 ${terminalId} 输出发送失败:`, e.message);
+    }
+}
+
+// 兼容 string / Buffer / Uint8Array；空数据直接忽略，其他类型按字符串处理
+function normalizeShellOutputChunk(data) {
+    if (data == null) return null;
+    if (typeof data === 'string') return data.length > 0 ? data : null;
+    if (Buffer.isBuffer(data)) return data.length > 0 ? data : null;
+    if (data instanceof Uint8Array) return data.byteLength > 0 ? data : null;
+    const text = String(data);
+    return text.length > 0 ? text : null;
+}
+
+function shellOutputChunkBytes(chunk) {
+    if (typeof chunk === 'string') return Buffer.byteLength(chunk, 'utf8');
+    return chunk.byteLength;
+}
+
+function toOutputBuffer(chunk) {
+    if (Buffer.isBuffer(chunk)) return chunk;
+    if (chunk instanceof Uint8Array) {
+        return Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    }
+    return Buffer.from(String(chunk), 'utf8');
+}
+
+// 纯字符串批次保持原样（与批处理前完全一致）；含二进制块时按 Buffer 拼接
+function buildShellOutputPayload(chunks) {
+    if (chunks.length === 1) return chunks[0];
+    if (chunks.every((chunk) => typeof chunk === 'string')) return chunks.join('');
+    return Buffer.concat(chunks.map(toOutputBuffer));
+}
+
+function flushShellOutput(terminalId) {
+    const buffer = shellOutputBuffers.get(terminalId);
+    if (!buffer) return;
+    shellOutputBuffers.delete(terminalId);
+    if (buffer.timer) {
+        clearTimeout(buffer.timer);
+        buffer.timer = null;
+    }
+    if (!buffer.chunks.length) return;
+
+    const payload = buildShellOutputPayload(buffer.chunks);
+    buffer.chunks = [];
+    buffer.bytes = 0;
+    if (payload != null) sendShellDataNow(terminalId, payload);
+}
+
+function flushAllShellOutput() {
+    for (const terminalId of Array.from(shellOutputBuffers.keys())) {
+        flushShellOutput(terminalId);
+    }
+}
+
+// Shell integration OSC（633/133）会触发 command-start/end、ready 等事件。
+// 批处理下如果当前块携带这些标记，先把此前缓冲的输出送出，维持
+// “此前输出 → 集成事件 → 当前块输出”的原有跨通道顺序，避免命令回显
+// 晚于 command-start 事件而影响前端命令跳转标记的定位。
+const SHELL_INTEGRATION_OSC_RE = new RegExp(`${String.fromCharCode(0x1b)}\\](?:633|133);`);
+function flushBeforeShellIntegration(terminalId, output) {
+    if (typeof output === 'string' && SHELL_INTEGRATION_OSC_RE.test(output)) {
+        flushShellOutput(terminalId);
+    }
+}
+
+function sendShellData(terminalId, data, options = {}) {
+    // 窗口已销毁时直接丢弃，不留下无主缓冲与定时器
+    if (!canSendToRenderer()) {
+        const stale = shellOutputBuffers.get(terminalId);
+        if (stale) {
+            if (stale.timer) clearTimeout(stale.timer);
+            shellOutputBuffers.delete(terminalId);
+        }
+        return;
+    }
+
+    const chunk = normalizeShellOutputChunk(data);
+    if (chunk == null) return;
+
+    // Mirror output into the login-script expect engine (passive; it never
+    // consumes or alters data). Active only while a script is running.
+    feedLoginScript(terminalId, chunk);
+
+    let buffer = shellOutputBuffers.get(terminalId);
+    if (!buffer) {
+        buffer = { chunks: [], bytes: 0, timer: null };
+        shellOutputBuffers.set(terminalId, buffer);
+    }
+    buffer.chunks.push(chunk);
+    buffer.bytes += shellOutputChunkBytes(chunk);
+
+    // 高水位或要求立即发送（错误提示等）：同步送出当前全部缓冲，保证顺序
+    if (buffer.bytes >= SHELL_OUTPUT_FLUSH_BYTES || options.immediate) {
+        flushShellOutput(terminalId);
+        return;
+    }
+
+    // 从首块开始计时，不做 debounce，避免持续输出时尾部迟迟不发送
+    if (!buffer.timer) {
+        buffer.timer = setTimeout(() => {
+            buffer.timer = null;
+            if (shellOutputBuffers.get(terminalId) !== buffer) return;
+            flushShellOutput(terminalId);
+        }, SHELL_OUTPUT_FLUSH_MS);
     }
 }
 
 function sendShellReady(terminalId, shellType) {
+    // 先送出已缓冲的初始输出（如 prompt / cd 回显），保证其顺序早于 ready
+    flushShellOutput(terminalId);
     if (!mainWindowRef || mainWindowRef.isDestroyed()) return;
     mainWindowRef.webContents.send('ssh:shell-ready-with-type', {
         terminalId,
@@ -57,6 +202,8 @@ async function createSshFallbackShell({
     shellPath,
     shellType,
     shellSource,
+    x11 = false,
+    zmodem = false,
 }) {
     const stream = await new Promise((resolve, reject) => {
         sshClient.shell(
@@ -65,6 +212,7 @@ async function createSshFallbackShell({
                 cols,
                 rows,
             },
+            x11 ? { x11: true } : undefined,
             (err, shellStream) => {
                 if (err) reject(new Error(`SSH 终端创建失败: ${err.message}`));
                 else resolve(shellStream);
@@ -72,8 +220,85 @@ async function createSshFallbackShell({
         );
     });
 
+    let initialCwdWritten = false;
+    const writeInitialCwd = () => {
+        if (initialCwdWritten) return;
+        initialCwdWritten = true;
+        if (cwd && typeof cwd === 'string' && cwd.trim().startsWith('/')) {
+            try {
+                stream.write(`cd -- ${shellQuote(cwd.trim())}\r`);
+            } catch (_) {}
+        }
+    };
+    // Login scripts drive menu bastions; only send the initial `cd` after a
+    // successful script run (timeout/error must not inject a command into a
+    // still-open menu).
+    const loginScriptHandle = maybeStartLoginScript({
+        terminalId,
+        write: (text) => stream.write(text),
+        onFinished: ({ reason }) => {
+            if (reason === 'done') writeInitialCwd();
+        },
+    });
+
+    const emitTerminalText = (data) => {
+        const text = Buffer.isBuffer(data) ? data.toString('utf8') : String(data ?? '');
+        flushBeforeShellIntegration(terminalId, text);
+        try {
+            parseShellIntegration(text, terminalId, displayNum);
+        } catch (e) {
+            console.warn('OSC 解析失败:', e.message);
+        }
+        sendShellData(terminalId, text);
+    };
+
+    let zmodemSession = null;
+    if (zmodem) {
+        const pickSendFiles = async () => {
+            const defaultDir = (() => {
+                try { return app.getPath('downloads'); } catch (_) { return path.join(os.homedir(), 'Downloads'); }
+            })();
+            const options = {
+                title: '选择要通过 ZMODEM 发送的文件',
+                defaultPath: defaultDir,
+                properties: ['openFile', 'multiSelections'],
+            };
+            const result = mainWindowRef && !mainWindowRef.isDestroyed()
+                ? await dialog.showOpenDialog(mainWindowRef, options)
+                : await dialog.showOpenDialog(options);
+            return result.canceled ? [] : result.filePaths;
+        };
+        try {
+            zmodemSession = createZmodemTerminalSession({
+                terminalId,
+                writeRaw: (buf) => {
+                    try { stream.write(buf); } catch (err) {
+                        console.warn(`终端 ${terminalId} ZMODEM 写入失败:`, err.message);
+                    }
+                },
+                emit: (buf) => emitTerminalText(buf),
+                emitStatus: (text) => sendShellData(terminalId, text, { immediate: true }),
+                getDownloadDir: () => {
+                    if (process.env.BIOSLURM_ZMODEM_DOWNLOAD_DIR) return process.env.BIOSLURM_ZMODEM_DOWNLOAD_DIR;
+                    try { return app.getPath('downloads'); } catch (_) { return path.join(os.homedir(), 'Downloads'); }
+                },
+                pickSendFiles,
+                log: (message) => console.warn(message),
+            });
+            zmodemSessions.set(terminalId, zmodemSession);
+        } catch (err) {
+            console.warn(`终端 ${terminalId} 初始化 ZMODEM 失败:`, err.message);
+            zmodemSession = null;
+        }
+    }
+
     const onData = (chunk) => {
+        if (zmodemSession) {
+            zmodemSession.handleOutput(chunk);
+            return;
+        }
         const data = chunk.toString('utf8');
+        flushBeforeShellIntegration(terminalId, data);
         try {
             parseShellIntegration(data, terminalId, displayNum);
         } catch (e) {
@@ -87,15 +312,22 @@ async function createSshFallbackShell({
 
     stream.on('close', () => {
         console.log(`📟 终端 ${terminalId} SSH 降级 shell 关闭`);
+        // 关闭前 flush 尾部输出
+        flushShellOutput(terminalId);
         terminalShells.delete(terminalId);
-        cleanupTerminalPending(terminalId);
+        cleanupTerminalSession(terminalId);
     });
 
     stream.on('error', (err) => {
         console.warn(`⚠️ 终端 ${terminalId} SSH 降级 shell 错误:`, err.message);
-        sendShellData(terminalId, `\r\n\x1b[31mSSH 终端错误: ${err.message}\x1b[0m\r\n`);
+        // immediate：连同已缓冲输出一起立即送出，错误提示不延迟
+        sendShellData(
+            terminalId,
+            `\r\n\x1b[31mSSH 终端错误: ${err.message}\x1b[0m\r\n`,
+            { immediate: true }
+        );
         terminalShells.delete(terminalId);
-        cleanupTerminalPending(terminalId);
+        cleanupTerminalSession(terminalId);
     });
 
     terminalShells.set(terminalId, {
@@ -107,12 +339,11 @@ async function createSshFallbackShell({
         unsubscribeOutput: null,
         unsubscribeExit: null,
         rcDoneListener: null,
+        zmodemSession,
     });
 
     // 写入初始 cwd；不强制替换用户默认 shell，避免依赖 shell 类型
-    if (cwd && typeof cwd === 'string' && cwd.trim().startsWith('/')) {
-        stream.write(`cd -- ${shellQuote(cwd.trim())}\r`);
-    }
+    if (!loginScriptHandle) writeInitialCwd();
 
     // 降级终端没有 OSC shell integration，直接通知前端已就绪
     sendShellReady(terminalId, shellType);
@@ -216,6 +447,9 @@ export function registerTerminalIpc() {
     ipcMain.handle('ssh:create-shell', async (event, terminalId, cwd, displayNumber, cols, rows, options = {}) => {
         console.log(`📟 [create-shell] terminalId=${terminalId} cols=${cols} rows=${rows}`);
 
+        // 同名终端重建 / 连接异常前，先送出旧缓冲，避免尾部输出被吞或与新输出错序
+        flushShellOutput(terminalId);
+
         const sshClient = getSshClient();
         const isConnected = getConnectedStatus();
         const agent = getAgentClient();
@@ -237,7 +471,7 @@ export function registerTerminalIpc() {
                 }
             } catch (_) {}
             terminalShells.delete(terminalId);
-            cleanupTerminalPending(terminalId);
+            cleanupTerminalSession(terminalId);
         }
 
         const userInfo = getUserInfo();
@@ -270,6 +504,34 @@ export function registerTerminalIpc() {
         console.log(
             `📟 [create-shell] shell=${shellPath} args=${shellArgs.join(' ')} source=${shellSource}`
         );
+
+        // X11 forwarding and ZMODEM need an SSH session channel / raw byte
+        // stream. The remote Agent PTY can support neither, so such sites use
+        // the SSH fallback shell for terminals.
+        const forwardingOptions = getCurrentConnectionConfig()?.options?.forwarding || {};
+        const x11Enabled = Boolean(forwardingOptions.x11);
+        const zmodemEnabled = Boolean(forwardingOptions.zmodem);
+        const sshOnlyFeatures = [x11Enabled ? 'X11' : '', zmodemEnabled ? 'ZMODEM' : ''].filter(Boolean).join('/');
+        if (x11Enabled || zmodemEnabled) {
+            try {
+                return await createSshFallbackShell({
+                    sshClient,
+                    terminalId,
+                    cwd,
+                    displayNum,
+                    cols: safeCols,
+                    rows: safeRows,
+                    shellPath,
+                    shellType,
+                    shellSource,
+                    x11: x11Enabled,
+                    zmodem: zmodemEnabled,
+                });
+            } catch (err) {
+                console.error(`[create-shell] ${sshOnlyFeatures} 终端创建失败:`, err);
+                return { success: false, error: `${sshOnlyFeatures} 需要 SSH 通道，但创建终端失败: ${err.message}` };
+            }
+        }
 
         if (!agent.isReady() || options.forceExec || getCurrentAgentMode() === 'exec') {
             console.warn(
@@ -326,9 +588,17 @@ export function registerTerminalIpc() {
             }
 
             // ---------- 订阅输出 ----------
+            // Login scripts consume raw PTY output through sendShellData and
+            // write through ptyWrite. Start before subscribing to output so a
+            // menu prompt in the very first chunk cannot be missed.
+            const loginScriptHandle = maybeStartLoginScript({
+                terminalId,
+                write: (text) => agent.ptyWrite(ptyId, text),
+            });
             const unsubscribeOutput = agent.onPtyOutput((params) => {
                 if (params.ptyId !== ptyId) return;
                 const output = params.data || '';
+                flushBeforeShellIntegration(terminalId, output);
                 try {
                     parseShellIntegration(output, terminalId, displayNum);
                 } catch (e) {
@@ -340,13 +610,15 @@ export function registerTerminalIpc() {
             const unsubscribeExit = agent.onPtyExit((params) => {
                 if (params.ptyId !== ptyId) return;
                 console.log(`📟 终端 ${terminalId} pty 退出 code=${params.exitCode}`);
+                // PTY 异常退出 / 正常退出：先送出尚未合并发送的尾部输出
+                flushShellOutput(terminalId);
                 // 清理 rc-done 监听
                 const entry = terminalShells.get(terminalId);
                 if (entry?.rcDoneListener) {
                     try { entry.rcDoneListener(); } catch (_) {}
                 }
                 terminalShells.delete(terminalId);
-                cleanupTerminalPending(terminalId);
+                cleanupTerminalSession(terminalId);
             });
 
             // ============================================================
@@ -355,67 +627,71 @@ export function registerTerminalIpc() {
 
             let rcDoneListener = null;
 
-            if (shellType === 'zsh') {
-                // zsh：延迟注入（等 .zshrc 加载完）
-                let injected = false;
-                const doInject = () => {
-                    if (injected) return;
-                    injected = true;
+            // Login scripts own the shell prompt; automatic shell-integration
+            // injection would send commands into menu bastions.
+            if (!loginScriptHandle) {
+                if (shellType === 'zsh') {
+                    // zsh：延迟注入（等 .zshrc 加载完）
+                    let injected = false;
+                    const doInject = () => {
+                        if (injected) return;
+                        injected = true;
+                        try {
+                            agent.ptyWrite(ptyId, getShellIntegrationWrite('zsh')).catch(() => {});
+                        } catch (e) {}
+                    };
+                    const unsub = agent.onPtyOutput((params) => {
+                        if (params.ptyId !== ptyId) return;
+                        setTimeout(doInject, 500);
+                        unsub();
+                    });
+                    setTimeout(doInject, 3000);
+                } else {
+                    // ============================================================
+                    // bash：source rc → 等 RcDone 哨兵 → 注入 integration
+                    //
+                    // source 命令末尾 printf 一个 OSC 序列，ShellIntegrationParser
+                    // 解析到后广播 ssh:rc-done，这里收到再注入。
+                    // 这样 .bashrc 慢也不会把 integration 插到 source 中间。
+                    // ============================================================
+                    let injected = false;
+                    let rcDoneTimer = null;
+                    const doInject = () => {
+                        if (injected) return;
+                        injected = true;
+                        if (rcDoneTimer) {
+                            clearTimeout(rcDoneTimer);
+                            rcDoneTimer = null;
+                        }
+                        try {
+                            agent.ptyWrite(ptyId, getShellIntegrationWrite('bash')).catch(() => {});
+                        } catch (e) {}
+                    };
+
+                    rcDoneListener = onRcDone((id) => {
+                        if (id !== terminalId) return;
+                        doInject();
+                    });
+
                     try {
-                        agent.ptyWrite(ptyId, getShellIntegrationWrite('zsh')).catch(() => {});
+                        agent.ptyWrite(
+                            ptyId,
+                            'source ~/.bash_profile 2>/dev/null || true; ' +
+                            'source ~/.bashrc 2>/dev/null || true; ' +
+                            'printf "\\033]633;P;RcDone=1\\033\\\\"; ' +
+                            'true\r'
+                        ).catch(() => {});
                     } catch (e) {}
-                };
-                const unsub = agent.onPtyOutput((params) => {
-                    if (params.ptyId !== ptyId) return;
-                    setTimeout(doInject, 500);
-                    unsub();
-                });
-                setTimeout(doInject, 3000);
-            } else {
-                // ============================================================
-                // bash：source rc → 等 RcDone 哨兵 → 注入 integration
-                //
-                // source 命令末尾 printf 一个 OSC 序列，ShellIntegrationParser
-                // 解析到后广播 ssh:rc-done，这里收到再注入。
-                // 这样 .bashrc 慢也不会把 integration 插到 source 中间。
-                // ============================================================
-                let injected = false;
-                let rcDoneTimer = null;
-                const doInject = () => {
-                    if (injected) return;
-                    injected = true;
-                    if (rcDoneTimer) {
-                        clearTimeout(rcDoneTimer);
-                        rcDoneTimer = null;
-                    }
-                    try {
-                        agent.ptyWrite(ptyId, getShellIntegrationWrite('bash')).catch(() => {});
-                    } catch (e) {}
-                };
 
-                rcDoneListener = onRcDone((id) => {
-                    if (id !== terminalId) return;
-                    doInject();
-                });
-
-                try {
-                    agent.ptyWrite(
-                        ptyId,
-                        'source ~/.bash_profile 2>/dev/null || true; ' +
-                        'source ~/.bashrc 2>/dev/null || true; ' +
-                        'printf "\\033]633;P;RcDone=1\\033\\\\"; ' +
-                        'true\r'
-                    ).catch(() => {});
-                } catch (e) {}
-
-                // 兜底：10 秒还没等到就强注（防 sentinel 丢失）
-                rcDoneTimer = setTimeout(() => {
-                    if (injected) return;
-                    console.warn(
-                        `[create-shell] 终端 ${terminalId} rc-done 超时，强制注入`
-                    );
-                    doInject();
-                }, 10000);
+                    // 兜底：10 秒还没等到就强注（防 sentinel 丢失）
+                    rcDoneTimer = setTimeout(() => {
+                        if (injected) return;
+                        console.warn(
+                            `[create-shell] 终端 ${terminalId} rc-done 超时，强制注入`
+                        );
+                        doInject();
+                    }, 10000);
+            }
             }
 
             terminalShells.set(terminalId, {
@@ -440,6 +716,10 @@ export function registerTerminalIpc() {
             };
         } catch (err) {
             console.error(`❌ [create-shell] 创建终端失败:`, err);
+            // 创建中途失败：兜底送出已到达的输出
+            flushShellOutput(terminalId);
+            disposeLoginScript(terminalId);
+            { const zm = zmodemSessions.get(terminalId); if (zm) { try { zm.dispose(); } catch (_) {} zmodemSessions.delete(terminalId); } }
             return { success: false, error: err.message };
         }
     });
@@ -450,6 +730,9 @@ export function registerTerminalIpc() {
     ipcMain.on('ssh:shell-write', async (event, { terminalId, data }) => {
         const entry = terminalShells.get(terminalId);
         if (!entry) return;
+
+        // ZMODEM owns the wire while active; Ctrl+C inside handleInput cancels.
+        if (entry.zmodemSession && entry.zmodemSession.handleInput(data)) return;
 
         if (entry.mode === 'ssh') {
             try {
@@ -496,6 +779,9 @@ export function registerTerminalIpc() {
     // 关闭
     // ============================================================
     ipcMain.handle('ssh:close-shell', async (event, terminalId) => {
+        // 关闭前 flush 尾部输出（即使 entry 已不存在，也清理可能残留的缓冲）
+        flushShellOutput(terminalId);
+
         const entry = terminalShells.get(terminalId);
         if (!entry) return { success: false, error: '终端不存在' };
 
@@ -518,12 +804,13 @@ export function registerTerminalIpc() {
             }
         } catch (_) {}
         terminalShells.delete(terminalId);
-        cleanupTerminalPending(terminalId);
+        cleanupTerminalSession(terminalId);
         return { success: true };
     });
 
     ipcMain.handle('ssh:close-all-shells', async () => {
         const ids = Array.from(terminalShells.keys());
+        flushAllShellOutput();
         for (const id of ids) {
             const entry = terminalShells.get(id);
 
@@ -544,14 +831,17 @@ export function registerTerminalIpc() {
                     if (agent.isReady()) await agent.ptyClose(entry.ptyId);
                 }
             } catch (_) {}
-            cleanupTerminalPending(id);
+            cleanupTerminalSession(id);
         }
         terminalShells.clear();
+        // 关闭过程中（await 期间）仍可能有输出到达，清空后兜底再 flush 一次
+        flushAllShellOutput();
         return { success: true };
     });
 }
 
 export function cleanupTerminals() {
+    flushAllShellOutput();
     for (const [id, entry] of terminalShells) {
         if (entry.rcDoneListener) {
             try { entry.rcDoneListener(); } catch (_) {}
@@ -570,7 +860,9 @@ export function cleanupTerminals() {
                 if (agent.isReady()) agent.ptyClose(entry.ptyId);
             }
         } catch (_) {}
-        cleanupTerminalPending(id);
+        cleanupTerminalSession(id);
     }
     terminalShells.clear();
+    // 关闭过程中可能又有输出进入缓冲，退出前兜底 flush
+    flushAllShellOutput();
 }

@@ -78,6 +78,43 @@ select,
     background: transparent;
 }
 
+/* 文件管理器收藏夹：细滚动条、直角滑块 */
+.fm-thin-scrollbar::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+.fm-thin-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+.fm-thin-scrollbar::-webkit-scrollbar-thumb {
+    background: #b8b8b8;
+    border-radius: 0;
+}
+.fm-thin-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #989898;
+}
+.fm-thin-scrollbar::-webkit-scrollbar-corner {
+    background: transparent;
+}
+.fm-thin-scrollbar::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+/* 滚动条区域固定为箭头光标，避免继承 textarea/文本区的 I-beam */
+.fv-scrollbar-cursor::-webkit-scrollbar,
+.fv-scrollbar-cursor::-webkit-scrollbar-track,
+.fv-scrollbar-cursor::-webkit-scrollbar-thumb,
+.fv-scrollbar-cursor::-webkit-scrollbar-corner {
+    cursor: default;
+}
+.fv-scrollbar-cursor::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
 /* 文件传输中的四格旋转状态：同一时间只有一格变绿 */
 .transfer-dots {
     display: inline-grid;
@@ -340,3 +377,10 @@ select,
 [data-desktop-window="true"][data-dragging="true"] .window-content {
     user-select: none;
 }
+
+/* Dark custom scrollbar for dark dialogs/panels (Electron/Chromium). */
+.dark-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+.dark-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.dark-scrollbar::-webkit-scrollbar-thumb { background: #4a4a4a; border-radius: 4px; }
+.dark-scrollbar::-webkit-scrollbar-thumb:hover { background: #5a5a5a; }
+.dark-scrollbar::-webkit-scrollbar-corner { background: transparent; }

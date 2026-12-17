@@ -45,6 +45,7 @@ import flowCleanup from './flowCleanup';
 import serverSelect from './serverSelect';
 import serverSelectExtra from './serverSelectExtra';
 import serverEditor from './serverEditor';
+import connection from './connection';
 import serverCredentials from './serverCredentials';
 import serverStats from './serverStats';
 import commonDialogs from './commonDialogs';
@@ -203,6 +204,7 @@ const namespaces = {
     serverSelect,
     serverSelectExtra,
     serverEditor,
+    connection,
     serverCredentials,
     serverStats,
     commonDialogs,

@@ -3,6 +3,7 @@ import { ipcMain, dialog, app, BrowserWindow } from 'electron';
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
+import { getDefaultXshellSessionsDir } from '../services/ssh/connection/xshellConfig.js';
 
 export function registerFileSelectorIpc() {
 
@@ -19,6 +20,48 @@ export function registerFileSelectorIpc() {
             // Do not filter by extension: users often keep an OpenSSH/PEM key
             // in a .txt file, and ssh2 identifies key formats by content.
         });
+
+        if (!result.canceled && result.filePaths.length > 0) {
+            return { success: true, path: result.filePaths[0] };
+        }
+        return { success: false, canceled: true };
+    });
+
+    // Select an arbitrary SSH config file (default: ~/.ssh). No extension
+    // filter: users may keep config files with any name or under a project dir.
+    ipcMain.handle('dialog:select-ssh-config', async () => {
+        const homeDir = os.homedir();
+        const sshDir = path.join(homeDir, '.ssh');
+        const defaultPath = fs.existsSync(sshDir) ? sshDir : homeDir;
+
+        const result = await dialog.showOpenDialog({
+            title: '选择 SSH 配置文件',
+            properties: ['openFile'],
+            defaultPath,
+        });
+
+    // Select a single Xshell session file (defaults to the Xshell Sessions dir).
+    ipcMain.handle('dialog:select-xshell-file', async () => {
+        const homeDir = os.homedir();
+        const sessionsDir = getDefaultXshellSessionsDir();
+        const fallbackDir = fs.existsSync(path.join(homeDir, 'Documents')) ? path.join(homeDir, 'Documents') : homeDir;
+        const defaultPath = sessionsDir || fallbackDir;
+
+        const result = await dialog.showOpenDialog({
+            title: '选择 Xshell 会话文件 (.xsh)',
+            properties: ['openFile'],
+            defaultPath,
+            filters: [
+                { name: 'Xshell 会话 (*.xsh)', extensions: ['xsh'] },
+                { name: '所有文件', extensions: ['*'] },
+            ],
+        });
+
+        if (!result.canceled && result.filePaths.length > 0) {
+            return { success: true, path: result.filePaths[0] };
+        }
+        return { success: false, canceled: true };
+    });
 
         if (!result.canceled && result.filePaths.length > 0) {
             return { success: true, path: result.filePaths[0] };

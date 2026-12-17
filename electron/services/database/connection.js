@@ -28,6 +28,8 @@ export function createTables(db) {
             password TEXT,
             authType TEXT DEFAULT 'password',
             privateKeyPath TEXT,
+            jumpServerId TEXT DEFAULT '',
+            connectionOptions TEXT DEFAULT '{}',
             passphrase TEXT,
             createdAt TEXT,
             updatedAt TEXT,
@@ -36,6 +38,18 @@ export function createTables(db) {
     `, (err) => {
         if (err) console.error('❌ 创建 server_connect 表失败:', err.message);
         else console.log('✅ server_connect 表已就绪');
+    });
+    // 1.2.0: optional one-hop jump host (references another saved server).
+    db.run(`ALTER TABLE server_connect ADD COLUMN jumpServerId TEXT DEFAULT ''`, (err) => {
+        if (err && !/duplicate column/i.test(String(err.message || ''))) {
+            console.warn('添加 server_connect.jumpServerId 失败:', err.message);
+        }
+    });
+    // 1.2.0: forward-compatible JSON column for proxy/agent/known_hosts/forwarding/login script options.
+    db.run(`ALTER TABLE server_connect ADD COLUMN connectionOptions TEXT DEFAULT '{}'`, (err) => {
+        if (err && !/duplicate column/i.test(String(err.message || ''))) {
+            console.warn('添加 server_connect.connectionOptions 失败:', err.message);
+        }
     });
 
     // ============================================================

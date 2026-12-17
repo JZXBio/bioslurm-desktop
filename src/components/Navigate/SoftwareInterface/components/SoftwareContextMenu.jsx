@@ -8,7 +8,7 @@ export default function SoftwareContextMenu({ menu, onClose, onEdit, onDelete })
     const ids = menu.ids || [menu.record?.id];
     return createPortal(
         <div
-            className="fixed z-[2000003] w-[140px] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
+            className="fixed z-[2000003] w-[140px] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
             style={{
                 left: Math.min(menu.x, window.innerWidth - 148),
                 top: Math.min(menu.y, window.innerHeight - 88),

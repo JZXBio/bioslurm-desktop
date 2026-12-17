@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useShellContextStore from '../../store/shellContextStore';
 import useWindowPathStore from '../../store/windowPathStore';
-import { TerminalIcon } from '../icons/system';
 import {
     DndContext,
     DragOverlay,
@@ -115,17 +114,24 @@ function SortableTaskbarItem(props) {
     );
 }
 
+const EMPTY_PREVIEW_ITEMS = [];
+
 function TaskBar({
     items = [],
     onItemClick,
-    onNewTerminal,
     sshConnected,
     onCloseWindow,
+    onDuplicateWindow,
+    quickApps = [],
+    previewExtraItems = EMPTY_PREVIEW_ITEMS,
+    onOpenApp,
+    onHideApp,
     onMinimizeWindow,
     // 🔥 新增：空位置右键菜单动作
     onCloseAll,
     onMinimizeAll,
     onRestoreAll,
+    onOpenDesktopConfig,
     showDesktopMode = false,
     onToggleShowDesktop,
     onReorder,
@@ -151,11 +157,12 @@ function TaskBar({
         : null;
 
     useEffect(() => {
-        if (isExpanded && items.length > 0 && taskbarRef.current) {
+        const previewItems = items.concat(previewExtraItems);
+        if (isExpanded && previewItems.length > 0 && taskbarRef.current) {
             const rect = taskbarRef.current.getBoundingClientRect();
             const maxPopupWidth = Math.min(1100, window.innerWidth - 20);
-            const rowItems = items.filter(isPreviewRowItem);
-            const squareCount = items.length - rowItems.length;
+            const rowItems = previewItems.filter(isPreviewRowItem);
+            const squareCount = previewItems.length - rowItems.length;
             let maxPathWidth = 0;
             for (const item of rowItems) {
                 const isCode = isCodeEditorItem(item);
@@ -189,7 +196,7 @@ function TaskBar({
                 width: thumbWidth,
             });
         }
-    }, [isExpanded, items, windowPaths, windowInfos, shellContexts]);
+    }, [isExpanded, items, previewExtraItems, windowPaths, windowInfos, shellContexts]);
 
     useEffect(() => {
         if (!isExpanded) return;
@@ -213,16 +220,21 @@ function TaskBar({
     }, [isExpanded]);
 
     useEffect(() => {
-        const handleClickOutside = (e) => {
+        const handleOutside = (e) => {
             if (menuRef.current && !menuRef.current.contains(e.target)) {
                 setContextMenu(null);
             }
         };
-        document.addEventListener('click', handleClickOutside);
-        document.addEventListener('contextmenu', handleClickOutside);
+        // Capture phase: close the taskbar menu even when another component
+        // (file manager, terminal, titlebar, ...) stops the contextmenu event
+        // or when the user starts dragging a tab instead of clicking.
+        document.addEventListener('pointerdown', handleOutside, true);
+        document.addEventListener('contextmenu', handleOutside, true);
+        document.addEventListener('click', handleOutside, true);
         return () => {
-            document.removeEventListener('click', handleClickOutside);
-            document.removeEventListener('contextmenu', handleClickOutside);
+            document.removeEventListener('pointerdown', handleOutside, true);
+            document.removeEventListener('contextmenu', handleOutside, true);
+            document.removeEventListener('click', handleOutside, true);
         };
     }, []);
 
@@ -236,12 +248,27 @@ function TaskBar({
         let x = e.clientX;
         let y = e.clientY;
 
-        const menuWidth = 120;
-        const menuHeight = 70;
+        const menuWidth = 140;
+        const canDuplicate = item && (item.type === 'file' || item.type === 'terminal');
+        const menuHeight = canDuplicate ? 102 : 70;
         if (x + menuWidth > window.innerWidth) x = x - menuWidth;
         if (y + menuHeight > window.innerHeight) y = y - menuHeight;
 
         setContextMenu({ x, y, item, type: 'item' });
+    };
+
+    const handleQuickAppContextMenu = (e, app) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        let x = e.clientX;
+        let y = e.clientY;
+        const menuWidth = 170;
+        const menuHeight = 140;
+        if (x + menuWidth > window.innerWidth) x -= menuWidth;
+        if (y + menuHeight > window.innerHeight) y -= menuHeight;
+
+        setContextMenu({ x: Math.max(4, x), y: Math.max(4, y), item: app, type: 'quickApp' });
     };
 
     // ============================================================
@@ -269,7 +296,7 @@ function TaskBar({
         let y = e.clientY;
 
         const menuWidth = 140;
-        const menuHeight = 100;
+        const menuHeight = 160;
         if (x + menuWidth > window.innerWidth) x = x - menuWidth;
         if (y + menuHeight > window.innerHeight) y = y - menuHeight;
 
@@ -278,8 +305,30 @@ function TaskBar({
 
     const handleMenuAction = (action, item) => {
         setContextMenu(null);
+        if (action === 'openApp') {
+            onOpenApp?.(item.id);
+            return;
+        }
+        if (action === 'hideApp') {
+            onHideApp?.(item.id);
+            return;
+        }
+        if (action === 'closeApp') {
+            if (item?.windowId != null) onCloseWindow?.(item.windowId);
+            return;
+        }
+        if (action === 'minimizeApp') {
+            if (item?.windowId != null) onMinimizeWindow?.(item.windowId);
+            return;
+        }
+        if (action === 'openDesktopConfig') {
+            onOpenDesktopConfig?.();
+            return;
+        }
         if (action === 'close') {
             onCloseWindow?.(item.id);
+        } else if (action === 'duplicate') {
+            onDuplicateWindow?.(item.id);
         } else if (action === 'toggle') {
             onMinimizeWindow?.(item.id);
         } else if (action === 'closeAll') {
@@ -313,6 +362,20 @@ function TaskBar({
             return path ? getBasename(path) : item.title;
         }
         return item.title;
+    };
+
+    // Square preview cards are compact: brand names only, without suffixes
+    // like "environment", "packages", "module", "image" etc.
+    const getSquareCardTitle = (item) => {
+        switch (item.type) {
+            case 'conda': return 'Conda';
+            case 'python': return 'Python';
+            case 'r': return 'R';
+            case 'module': return 'Module';
+            case 'sif': return 'Apptainer';
+            case 'docker': return 'Docker';
+            default: return getDisplayTitle(item);
+        }
     };
 
     const getTooltipTitle = (item) => {
@@ -350,11 +413,12 @@ function TaskBar({
     };
 
     const renderThumbnails = () => {
-        if (!isExpanded || items.length === 0) return null;
+        const previewItems = items.concat(previewExtraItems);
+        if (!isExpanded || previewItems.length === 0) return null;
 
         const { bottom, left, width } = thumbnailPosition;
-        const primaryItems = items.filter(isPreviewRowItem);
-        const secondaryItems = items.filter((item) => !isPreviewRowItem(item));
+        const primaryItems = previewItems.filter(isPreviewRowItem);
+        const secondaryItems = previewItems.filter((item) => !isPreviewRowItem(item));
 
         const renderStatus = (item) => {
             const status = getStatusInfo(item);
@@ -407,6 +471,7 @@ function TaskBar({
                         onItemClick?.(item.id);
                         setIsExpanded(false);
                     }}
+                    onContextMenu={(e) => handleContextMenu(e, item)}
                 >
                     <span className="min-w-0 flex items-center gap-1.5">
                         <span className="w-4 h-4 flex items-center justify-center flex-shrink-0">
@@ -435,22 +500,23 @@ function TaskBar({
         };
 
         const renderSquareCard = (item) => {
-            const displayTitle = getDisplayTitle(item);
+            const displayTitle = getSquareCardTitle(item);
             const status = getStatusInfo(item);
             return (
                 <div
                     key={item.id}
-                    className="flex flex-col items-center p-2 bg-[#fafafa] rounded cursor-pointer hover:bg-[#e0e0e0] transition-colors min-w-[80px] max-w-[110px] border border-[#d0d0d0] select-none"
+                    className="flex flex-col items-center justify-center p-2 bg-[#fafafa] rounded cursor-pointer hover:bg-[#e0e0e0] transition-colors w-[84px] h-[84px] flex-shrink-0 border border-[#d0d0d0] select-none"
                     title={getTooltipTitle(item)}
                     onClick={() => {
                         onItemClick?.(item.id);
                         setIsExpanded(false);
                     }}
+                    onContextMenu={(e) => handleContextMenu(e, item)}
                 >
                     <div className="w-7 h-7 flex items-center justify-center select-none">
                         {renderIcon(item.icon, 'w-6 h-6')}
                     </div>
-                    <div className="text-xs text-[#333333] truncate w-full text-center max-w-[90px] select-none">
+                    <div className="text-xs text-[#333333] truncate w-full text-center max-w-[76px] select-none">
                         {displayTitle}
                     </div>
                     <div className={`mt-0.5 rounded px-1.5 py-0.5 text-[10px] leading-none select-none ${status.cls}`}>
@@ -463,6 +529,7 @@ function TaskBar({
         return createPortal(
             <div
                 className="taskbar-thumbnail-popup bg-[#f5f5f5] border border-[#d0d0d0] rounded-lg p-1.5 flex flex-col gap-1 overflow-y-auto shadow-2xl select-none"
+                data-portal="true"
                 style={{
                     position: 'fixed',
                     bottom: `${bottom}px`,
@@ -476,6 +543,10 @@ function TaskBar({
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
+                onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }}
             >
                 <div className="flex items-center justify-end">
                     <button
@@ -497,7 +568,7 @@ function TaskBar({
                     </div>
                 )}
                 {secondaryItems.length > 0 && (
-                    <div className="flex gap-2 flex-wrap">
+                    <div className="flex gap-1.5 flex-wrap">
                         {secondaryItems.map(renderSquareCard)}
                     </div>
                 )}
@@ -510,6 +581,7 @@ function TaskBar({
         if (!contextMenu) return null;
 
         const isBlank = contextMenu.type === 'blank';
+        const isQuickApp = contextMenu.type === 'quickApp';
 
         return createPortal(
             <div
@@ -539,11 +611,63 @@ function TaskBar({
                         </div>
                         <div className="border-t border-[#d0d0d0] my-0" />
                         <div
+                            className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none"
+                            onClick={() => handleMenuAction('openDesktopConfig')}
+                        >
+                            {t('desktopManager.configureDesktop')}
+                        </div>
+                        <div className="border-t border-[#d0d0d0] my-0" />
+                        <div
                             className="px-4 py-1.5 text-sm text-red-600 hover:bg-red-600 hover:text-white cursor-pointer transition-colors select-none"
                             onClick={() => handleMenuAction('closeAll')}
                         >
                             {t('appShell.closeAll')}
                         </div>
+                    </>
+                ) : isQuickApp ? (
+                    <>
+                        <div
+                            className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none"
+                            onClick={() => handleMenuAction('openApp', contextMenu.item)}
+                        >
+                            {t('appShell.openEntry')}
+                        </div>
+                        <div
+                            className={`px-4 py-1.5 text-sm select-none transition-colors ${
+                                contextMenu.item.windowId != null
+                                    ? 'text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer'
+                                    : 'text-[#aaaaaa] cursor-not-allowed'
+                            }`}
+                            onClick={() => {
+                                if (contextMenu.item.windowId != null) {
+                                    handleMenuAction('minimizeApp', contextMenu.item);
+                                }
+                            }}
+                        >
+                            {contextMenu.item.isMinimized ? t('appShell.restoreWindow') : t('appShell.minimizeWindow')}
+                        </div>
+                        <div
+                            className={`px-4 py-1.5 text-sm select-none transition-colors ${
+                                contextMenu.item.windowId != null
+                                    ? 'text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer'
+                                    : 'text-[#aaaaaa] cursor-not-allowed'
+                            }`}
+                            onClick={() => {
+                                if (contextMenu.item.windowId != null) {
+                                    handleMenuAction('closeApp', contextMenu.item);
+                                }
+                            }}
+                        >
+                            {t('appShell.close')}
+                        </div>
+                        {!contextMenu.item.pinnedOnly && (
+                            <div
+                                className="px-4 py-1 text-[11px] text-[#777777] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none border-t border-[#d0d0d0]"
+                                onClick={() => handleMenuAction('hideApp', contextMenu.item)}
+                            >
+                                {t('appShell.hideEntry')}
+                            </div>
+                        )}
                     </>
                 ) : (
                     <>
@@ -553,6 +677,14 @@ function TaskBar({
                         >
                             {contextMenu.item.isMinimized ? t('appShell.restoreWindow') : t('appShell.minimizeWindow')}
                         </div>
+                        {(contextMenu.item.type === 'file' || contextMenu.item.type === 'terminal') && (
+                            <div
+                                className="px-4 py-1.5 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors select-none border-t border-[#d0d0d0]"
+                                onClick={() => handleMenuAction('duplicate', contextMenu.item)}
+                            >
+                                {t('appShell.duplicateWindow')}
+                            </div>
+                        )}
                         <div
                             className="px-4 py-1.5 text-sm text-red-600 hover:bg-red-600 hover:text-white cursor-pointer transition-colors select-none border-t border-[#d0d0d0]"
                             onClick={() => handleMenuAction('close', contextMenu.item)}
@@ -601,6 +733,7 @@ function TaskBar({
                     setActiveId(event.active.id);
                     dragEndedAtRef.current = 0;
                     setIsExpanded(false);
+                    setContextMenu(null);
                 }}
                 onDragEnd={(event) => {
                     const { active, over } = event;
@@ -651,14 +784,39 @@ function TaskBar({
 
             <div className="flex-1" />
 
-            <div className="flex items-center gap-2">
-                <button
-                    onClick={onNewTerminal}
-                    className="px-3 py-1.5 bg-[#4a90d9] hover:bg-[#3a7bc8] text-white rounded text-sm transition-colors flex-shrink-0 select-none flex items-center gap-1.5"
-                >
-                    <TerminalIcon className="w-4 h-4" />
-                    <span>{t('appShell.newTerminal')}</span>
-                </button>
+            <div className="flex items-center gap-0.5">
+                {quickApps.length > 0 && (
+                    <div className="flex items-center gap-0.5" data-taskbar-quick-apps="true">
+                        {quickApps.map((app) => {
+                            const AppIcon = app.Icon;
+                            return (
+                                <div key={app.id} className="relative group">
+                                    <button
+                                        type="button"
+                                        aria-label={app.hoverLabel || app.label}
+                                        onClick={() => onOpenApp?.(app.id)}
+                                        onContextMenu={(e) => handleQuickAppContextMenu(e, app)}
+                                        className={`relative w-9 h-9 flex items-center justify-center rounded transition-colors ${
+                                            app.isActive ? 'bg-[#d0d0d0]' : 'hover:bg-[#d0d0d0]'
+                                        }`}
+                                    >
+                                        {AppIcon && <AppIcon className="w-5 h-5" />}
+                                        {app.isOpen && (
+                                            <span
+                                                className={`absolute bottom-0.5 left-1/2 -translate-x-1/2 w-5 h-[3px] rounded-full ${
+                                                    app.isMinimized ? 'bg-[#888888]' : 'bg-[#4a90d9]'
+                                                }`}
+                                            />
+                                        )}
+                                    </button>
+                                    <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-0.5 whitespace-nowrap rounded bg-[#333333] px-2 py-1 text-xs text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-[100] shadow-lg">
+                                        {app.hoverLabel || app.label}
+                                    </span>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
                 <button
                     type="button"
                     onClick={onToggleShowDesktop}

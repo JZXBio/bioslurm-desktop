@@ -85,6 +85,27 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sshSwitchToExec: () => ipcRenderer.invoke('ssh:switch-to-exec'),
     sshCancelAgentSwitch: () => ipcRenderer.invoke('ssh:cancel-agent-switch'),
 
+    // 1.2.0: read-only import from ~/.ssh/config
+    sshConfigList: (filePath) => ipcRenderer.invoke('ssh:config:list', filePath),
+    sshConfigResolve: (alias, filePath) => ipcRenderer.invoke('ssh:config:resolve', alias, filePath),
+    sshXshList: (filePath) => ipcRenderer.invoke('ssh:xsh:list', filePath),
+
+    // 1.2.0: local / remote / dynamic (SOCKS5) port forwarding
+    sshForwardList: () => ipcRenderer.invoke('ssh:forward:list'),
+    sshForwardStart: (rule) => ipcRenderer.invoke('ssh:forward:start', rule),
+    sshForwardStop: (id) => ipcRenderer.invoke('ssh:forward:stop', id),
+    sshForwardStopAll: () => ipcRenderer.invoke('ssh:forward:stop-all'),
+
+    // 1.2.0: keyboard-interactive / OTP prompts
+    sshKeyboardInteractiveRespond: (requestId, answers) =>
+        ipcRenderer.invoke('ssh:keyboard-interactive-respond', requestId, answers),
+    sshKeyboardInteractiveCancel: (requestId) =>
+        ipcRenderer.invoke('ssh:keyboard-interactive-cancel', requestId),
+    onKeyboardInteractive: makeOn('ssh:keyboard-interactive'),
+    offKeyboardInteractive: () => ipcRenderer.removeAllListeners('ssh:keyboard-interactive'),
+    onKeyboardInteractiveDone: makeOn('ssh:keyboard-interactive-done'),
+    offKeyboardInteractiveDone: () => ipcRenderer.removeAllListeners('ssh:keyboard-interactive-done'),
+
     sshExecBackground: (command) => ipcRenderer.invoke('ssh:exec-background', command),
     sshCheckProcess: (pid) => ipcRenderer.invoke('ssh:check-process', pid),
     sshKillProcess: (pid) => ipcRenderer.invoke('ssh:kill-process', pid),
@@ -119,6 +140,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     fileViewerReadText: (remotePath, mode) => ipcRenderer.invoke('file-viewer:read-text', remotePath, mode),
     fileViewerReadBinary: (remotePath) => ipcRenderer.invoke('file-viewer:read-binary', remotePath),
     fileViewerReadAuto: (remotePath) => ipcRenderer.invoke('file-viewer:read-auto', remotePath),
+    fileViewerStat: (remotePath) => ipcRenderer.invoke('file-viewer:stat', remotePath),
 
     // 大文件按区间读取（全量模式）和行数统计
     fileViewerReadRange: (remotePath, start, length) => ipcRenderer.invoke('file-viewer:read-range', remotePath, start, length),
@@ -262,6 +284,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // 对话框
     // ============================================================
     selectPrivateKey: () => ipcRenderer.invoke('dialog:select-private-key'),
+    selectSshConfigFile: () => ipcRenderer.invoke('dialog:select-ssh-config'),
+    selectXshellFile: () => ipcRenderer.invoke('dialog:select-xshell-file'),
     dialogSaveFlowFile: (payload) => ipcRenderer.invoke('dialog:save-flow-file', payload),
     dialogOpenFlowFile: () => ipcRenderer.invoke('dialog:open-flow-file'),
     dialogLoadFlowSample: () => ipcRenderer.invoke('dialog:load-flow-sample'),

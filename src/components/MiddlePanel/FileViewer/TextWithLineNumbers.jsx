@@ -84,15 +84,14 @@ const TextWithLineNumbers = memo(function TextWithLineNumbers({
             ref={containerRef}
             data-text-container="true"
             tabIndex={-1}
-            className="w-full h-full overflow-auto bg-white outline-none
-                       [&::-webkit-scrollbar]:w-2
-                       [&::-webkit-scrollbar]:h-2
+            className="fv-scrollbar-cursor w-full h-full overflow-auto bg-white outline-none
+                       [&::-webkit-scrollbar]:w-3
+                       [&::-webkit-scrollbar]:h-3
                        [&::-webkit-scrollbar-track]:bg-transparent
-                       [&::-webkit-scrollbar-thumb]:bg-[#c0c0c0]
-                       [&::-webkit-scrollbar-thumb]:rounded-full
-                       [&::-webkit-scrollbar-thumb:hover]:bg-[#a0a0a0]
-                       [scrollbar-width:thin]
-                       [scrollbar-color:#c0c0c0_transparent]"
+                       [&::-webkit-scrollbar-thumb]:bg-[#b8b8b8]
+                       [&::-webkit-scrollbar-thumb]:rounded-none
+                       [&::-webkit-scrollbar-thumb:hover]:bg-[#989898]
+                       [&::-webkit-scrollbar-corner]:bg-transparent"
         >
             <table className="border-collapse w-full">
                 <tbody>

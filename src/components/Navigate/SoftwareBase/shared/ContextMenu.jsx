@@ -47,7 +47,7 @@ export default function ContextMenu({ x, y, row, ids = [], onClose, onEdit, onDu
         <div
             ref={rootRef}
             data-portal="true"
-            className="fixed z-[999999] bg-[#f5f5f5] border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
+            className="fixed z-[999999] bg-white border border-[#d0d0d0] rounded shadow-2xl py-0 select-none"
             style={{ left, top, minWidth: menuWidth }}
             onMouseDown={(e) => e.stopPropagation()}
         >
