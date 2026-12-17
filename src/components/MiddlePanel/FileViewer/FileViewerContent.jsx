@@ -9,6 +9,7 @@ import MarkdownViewer from './MarkdownViewer';
 import VirtualTextViewer from './VirtualTextViewer';
 import ImageViewer from './ImageViewer';
 import TextWithLineNumbers from './TextWithLineNumbers';
+import EditableTextWithLineNumbers from './EditableTextWithLineNumbers';
 import { CopyToast } from './ContextMenu';
 import SelectionStatsToast from './SelectionStatsToast';
 import { CopyIcon, SelectAllIcon, RefreshIcon } from '../../icons/ContextMenu';
@@ -17,6 +18,16 @@ import { useWindowPath } from '../../../store/windowPathStore';
 // 🔥 新增：按行跳转
 import LineJumpViewer from './LineJumpViewer';
 
+
+const MAX_SEARCH_MATCHES = 5000;
+
+function escapeRegExp(value) {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeText(value) {
+    return String(value ?? '').replace(/\r\n?/g, '\n');
+}
 
 function FileViewerContent({
     file,
@@ -65,11 +76,29 @@ function FileViewerContent({
     const [copyToast, setCopyToast] = useState({ message: '', type: 'success' });
     const copyToastTimerRef = useRef(null);
 
+    // Direct text editing and in-file search.
+    const [isEditing, setIsEditing] = useState(false);
+    const [baselineText, setBaselineText] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+    const [unsavedConfirm, setUnsavedConfirm] = useState(null);
+    const dirty = useMemo(
+        () => text.length !== baselineText.length || text !== baselineText,
+        [text, baselineText]
+    );
+
     const [headTailStats, setHeadTailStats] = useState({
         lines: 0, chars: 0, startLine: 0, endLine: 0,
     });
 
     const contentRef = useRef(null);
+    const searchWrapRef = useRef(null);
+    const searchPopoverRef = useRef(null);
+    const searchInputRef = useRef(null);
+    const editorRef = useRef(null);
+    const pendingConfirmActionRef = useRef(null);
     const currentRequestIdRef = useRef(null);
     const tooLargeRef = useRef(null);
     const lastReqKeyRef = useRef('');
@@ -85,6 +114,26 @@ function FileViewerContent({
 
     const fullPath = file?.path || '';
     const isMarkdown = kind === 'text' && /\.(md|markdown)$/i.test(String(file?.name || ''));
+    const canSearchText = kind === 'text'
+        && !loading && !error && !tooLarge && !useVirtualMode && !useLineJump;
+    const canEditText = canSearchText && viewMode === 'full';
+
+    const searchMatches = useMemo(() => {
+        if (!searchQuery || !text) return [];
+        const regex = new RegExp(escapeRegExp(searchQuery), 'gi');
+        const matches = [];
+        let match;
+        while ((match = regex.exec(text)) !== null) {
+            if (match[0].length === 0) {
+                regex.lastIndex += 1;
+                continue;
+            }
+            matches.push({ start: match.index, end: match.index + match[0].length });
+            if (matches.length >= MAX_SEARCH_MATCHES) break;
+            if (match.index === regex.lastIndex) regex.lastIndex += 1;
+        }
+        return matches;
+    }, [text, searchQuery]);
 
     useWindowPath(windowId, fullPath);
 
@@ -234,17 +283,48 @@ function FileViewerContent({
         if (onWindowClick) onWindowClick();
     }, [onWindowClick]);
 
-    const handleRefresh = useCallback((e) => {
-        if (e && e.stopPropagation) e.stopPropagation();
-        handleActivateWindow();
+    const askUnsavedConfirm = useCallback((message, onConfirm) => {
+        pendingConfirmActionRef.current = onConfirm;
+        setUnsavedConfirm({ message });
+    }, []);
+
+    const cancelUnsavedConfirm = useCallback(() => {
+        pendingConfirmActionRef.current = null;
+        setUnsavedConfirm(null);
+    }, []);
+
+    const confirmUnsaved = useCallback(() => {
+        const action = pendingConfirmActionRef.current;
+        pendingConfirmActionRef.current = null;
+        setUnsavedConfirm(null);
+        action?.();
+    }, []);
+
+    const applyRefresh = useCallback(() => {
+        setIsEditing(false);
+        setText('');
+        setBaselineText('');
+        setSearchOpen(false);
+        setSearchQuery('');
+        setActiveMatchIndex(0);
         clearCache(fullPath);
         const reqId = currentRequestIdRef.current;
         if (reqId) { try { window.electronAPI.fileViewerCancel?.(reqId); } catch (_) {} currentRequestIdRef.current = null; }
         setViewMode('full'); setTooLarge(null); setHeadSize(0); setStartLineNo(1);
-        setUseLineJump(false);   // 🔥 新增
+        setUseLineJump(false);
         setReloadKey((k) => k + 1);
-    }, [fullPath, handleActivateWindow]);
+    }, [fullPath]);
 
+    const handleRefresh = useCallback((e) => {
+        if (e && e.stopPropagation) e.stopPropagation();
+        handleActivateWindow();
+        if (saving) return;
+        if (dirty) {
+            askUnsavedConfirm(t('fileViewer.unsavedRefreshConfirm'), applyRefresh);
+            return;
+        }
+        applyRefresh();
+    }, [handleActivateWindow, dirty, saving, t, askUnsavedConfirm, applyRefresh]);
     const handleViewMode = useCallback((mode) => {
         setTooLarge(null); setViewMode(mode); setHeadSize(0); setStartLineNo(1);
     }, []);
@@ -262,9 +342,258 @@ function FileViewerContent({
     }, []);
 
     // ============================================================
+    // In-file search
+    // ============================================================
+    const focusSearchInput = useCallback(() => {
+        requestAnimationFrame(() => {
+            const input = searchInputRef.current;
+            if (!input) return;
+            input.focus();
+            input.select();
+        });
+    }, []);
+
+    const closeSearch = useCallback(() => {
+        setSearchOpen(false);
+        setSearchQuery('');
+        setActiveMatchIndex(0);
+    }, []);
+
+    const openSearch = useCallback(() => {
+        if (!canSearchText) return;
+        if (isMarkdown && markdownMode) setMarkdownMode(false);
+        if (searchOpen) {
+            focusSearchInput();
+            return;
+        }
+        setSearchOpen(true);
+    }, [canSearchText, isMarkdown, markdownMode, searchOpen, focusSearchInput]);
+
+    const handleToggleSearch = useCallback((e) => {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        handleActivateWindow();
+        if (searchOpen) closeSearch();
+        else openSearch();
+    }, [handleActivateWindow, searchOpen, closeSearch, openSearch]);
+
+    const handleSearchInputChange = useCallback((e) => {
+        setSearchQuery(e.target.value);
+        setActiveMatchIndex(0);
+    }, []);
+
+    const goToMatch = useCallback((delta) => {
+        if (!searchMatches.length) return;
+        setActiveMatchIndex((prev) => {
+            const current = prev >= searchMatches.length ? 0 : prev;
+            return (current + delta + searchMatches.length) % searchMatches.length;
+        });
+    }, [searchMatches.length]);
+
+    const handleSearchInputKeyDown = useCallback((e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            goToMatch(e.shiftKey ? -1 : 1);
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeSearch();
+        }
+    }, [closeSearch, goToMatch]);
+
+    // ============================================================
+    // Direct text editing / saving
+    // ============================================================
+    const handleTextChange = useCallback((value) => {
+        setText(value);
+    }, []);
+
+    const handleSave = useCallback(async (e) => {
+        if (e) {
+            if (e.preventDefault) e.preventDefault();
+            if (e.stopPropagation) e.stopPropagation();
+        }
+        handleActivateWindow();
+        if (!canEditText || saving || !dirty) return;
+
+        const contentToSave = text;
+        setSaving(true);
+        try {
+            const b64 = btoa(unescape(encodeURIComponent(contentToSave)));
+            const escapedPath = fullPath.replace(/'/g, `'\\''`);
+            const cmd = `base64 -d > '${escapedPath}'`;
+            const res = await window.electronAPI.sshExec(cmd, b64);
+            const exitCode = typeof res?.code === 'number' ? res.code : 0;
+            const stderrText = (res?.stderr || '').trim();
+            if (exitCode !== 0) {
+                showCopyToast(t('fileViewer.saveFailed', {
+                    error: stderrText || t('fileViewer.unknownError'),
+                }), 'error');
+                return;
+            }
+
+            const byteSize = new TextEncoder().encode(contentToSave).length;
+            setSize(byteSize);
+            setLoaded(byteSize);
+            setTotal(byteSize);
+            setBaselineText(contentToSave);
+
+            clearCache(fullPath);
+            setCache(fullPath, viewMode, {
+                kind: 'text',
+                text: contentToSave,
+                size: byteSize,
+                headSize,
+                startLineNo,
+                loadedAt: Date.now(),
+            });
+
+            const idx = fullPath.lastIndexOf('/');
+            const dirPath = idx > 0 ? fullPath.substring(0, idx) : '/';
+            window.dispatchEvent(new CustomEvent('bioslurm-refresh-filemanager', {
+                detail: { path: dirPath },
+            }));
+
+            showCopyToast(t('fileViewer.saved'));
+        } catch (error) {
+            showCopyToast(t('fileViewer.saveFailed', {
+                error: error?.message || t('fileViewer.unknownError'),
+            }), 'error');
+        } finally {
+            setSaving(false);
+        }
+    }, [
+        canEditText, saving, dirty, text, fullPath, viewMode, headSize, startLineNo,
+        handleActivateWindow, showCopyToast, t,
+    ]);
+
+    const handleCloseWindow = useCallback((e) => {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        handleActivateWindow();
+        if (dirty) {
+            askUnsavedConfirm(t('fileViewer.unsavedCloseConfirm'), () => onWindowClose?.());
+            return;
+        }
+        onWindowClose?.();
+    }, [dirty, handleActivateWindow, onWindowClose, t, askUnsavedConfirm]);
+
+    useEffect(() => {
+        setText('');
+        setBaselineText('');
+        setIsEditing(false);
+        setSaving(false);
+        setSearchOpen(false);
+        setSearchQuery('');
+        setActiveMatchIndex(0);
+        setUnsavedConfirm(null);
+        pendingConfirmActionRef.current = null;
+    }, [fullPath]);
+
+    // Plain text files are always editable. Markdown keeps its preview as the
+    // default, and becomes editable when the source toggle is selected.
+    useEffect(() => {
+        if (!canEditText) {
+            setIsEditing(false);
+            return;
+        }
+        if (isMarkdown && markdownMode) {
+            setIsEditing(false);
+            return;
+        }
+        setIsEditing(true);
+    }, [canEditText, isMarkdown, markdownMode, fullPath]);
+
+    useEffect(() => {
+        if (searchOpen) focusSearchInput();
+    }, [searchOpen, focusSearchInput]);
+
+    useEffect(() => {
+        if (!searchOpen) return undefined;
+        const handleDown = (e) => {
+            if (searchWrapRef.current?.contains(e.target)) return;
+            if (searchPopoverRef.current?.contains(e.target)) return;
+            closeSearch();
+        };
+        document.addEventListener('mousedown', handleDown);
+        return () => document.removeEventListener('mousedown', handleDown);
+    }, [searchOpen, closeSearch]);
+
+    useEffect(() => {
+        if (activeMatchIndex >= searchMatches.length) {
+            setActiveMatchIndex(0);
+        }
+    }, [activeMatchIndex, searchMatches.length]);
+
+    useEffect(() => {
+        if (!isEditing || loading || searchOpen) return;
+        const raf = requestAnimationFrame(() => {
+            editorRef.current?.focus({ preventScroll: true });
+        });
+        return () => cancelAnimationFrame(raf);
+    }, [isEditing, loading, searchOpen]);
+
+    useEffect(() => {
+        if (!isEditing || !searchOpen) return;
+        const textarea = editorRef.current;
+        const match = searchMatches[activeMatchIndex];
+        if (!textarea || !match) return;
+        // Do not steal/jump the caret while the user is typing in the editor.
+        if (document.activeElement === textarea) return;
+
+        textarea.setSelectionRange(match.start, match.end);
+        const lineIndex = text.slice(0, match.start).split('\n').length - 1;
+        textarea.scrollTop = Math.max(0, lineIndex * 24 - textarea.clientHeight / 3);
+    }, [isEditing, searchOpen, searchMatches, activeMatchIndex, text]);
+
+    useEffect(() => {
+        if (!isWindowActive) return undefined;
+        const handleKeyDown = (e) => {
+            if (unsavedConfirm) {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    cancelUnsavedConfirm();
+                }
+                return;
+            }
+            if (e.key === 'Escape' && searchOpen) {
+                e.preventDefault();
+                e.stopPropagation();
+                closeSearch();
+                return;
+            }
+            if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+            const key = String(e.key || '').toLowerCase();
+            const isFind = key === 'f' || e.code === 'KeyF';
+            const isSave = key === 's' || e.code === 'KeyS';
+            if (isFind && canSearchText) {
+                e.preventDefault();
+                e.stopPropagation();
+                openSearch();
+            } else if (isSave && canEditText) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleSave();
+            }
+        };
+        document.addEventListener('keydown', handleKeyDown, true);
+        return () => document.removeEventListener('keydown', handleKeyDown, true);
+    }, [
+        isWindowActive, unsavedConfirm, cancelUnsavedConfirm,
+        canSearchText, canEditText, searchOpen, openSearch, closeSearch, handleSave,
+    ]);
+
+    // ============================================================
     // 🔥 自定义右键菜单
     // ============================================================
     const handleContentContextMenu = useCallback((e) => {
+        if (isEditing) return;
         e.preventDefault();
         e.stopPropagation();
         handleActivateWindow();
@@ -283,7 +612,7 @@ function FileViewerContent({
         flushSync(() => {
             setContextMenu({ x, y });
         });
-    }, [isTextContainerVisible, handleActivateWindow]);
+    }, [isTextContainerVisible, handleActivateWindow, isEditing]);
 
     const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
@@ -419,7 +748,7 @@ function FileViewerContent({
 
     useEffect(() => {
         const active =
-            (!loading && !error && !tooLarge && !useVirtualMode && kind === 'text')
+            (!loading && !error && !tooLarge && !useVirtualMode && !isEditing && kind === 'text')
             || (!loading && !error && !tooLarge && !useVirtualMode && kind === null && autoResult);
 
         if (!active) {
@@ -429,7 +758,7 @@ function FileViewerContent({
 
         document.addEventListener('selectionchange', calcStatsFromSelection);
         return () => document.removeEventListener('selectionchange', calcStatsFromSelection);
-    }, [loading, error, tooLarge, useVirtualMode, kind, autoResult, calcStatsFromSelection]);
+    }, [loading, error, tooLarge, useVirtualMode, isEditing, kind, autoResult, calcStatsFromSelection]);
 
     // ============================================================
     // 🔥 总行数统计
@@ -485,14 +814,14 @@ function FileViewerContent({
         lastReqKeyRef.current = reqKey;
 
         if (kind === 'folder') {
-            setLoading(false); setError(''); setText(''); setBlobUrl(''); setSize(0);
+            setLoading(false); setError(''); setText(''); setBaselineText(''); setBlobUrl(''); setSize(0);
             setAutoResult(null); setTooLarge(null); setStartLineNo(1);
             return;
         }
 
         if (!kind) {
             let cancelled = false;
-            setLoading(true); setError(''); setText(''); setBlobUrl(''); setSize(0);
+            setLoading(true); setError(''); setText(''); setBaselineText(''); setBlobUrl(''); setSize(0);
             setAutoResult(null); setTooLarge(null); setStartLineNo(1);
             (async () => {
                 try {
@@ -517,7 +846,8 @@ function FileViewerContent({
         if (reloadKey === 0 && !tooLargeRef.current) {
             const cached = getCache(fullPath, viewMode);
             if (cached && cached.kind === kind) {
-                setLoading(false); setError(''); setText(cached.text || ''); setBlobUrl(cached.blobUrl || '');
+                const cachedText = normalizeText(cached.text || '');
+                setLoading(false); setError(''); setText(cachedText); setBaselineText(cachedText); setBlobUrl(cached.blobUrl || '');
                 setSize(cached.size || 0); setLoaded(cached.size || 0); setTotal(cached.size || 0);
                 if (viewMode !== 'full') { setHeadSize(cached.headSize || 0); setStartLineNo(cached.startLineNo || 1); }
                 else { setHeadSize(0); setStartLineNo(1); }
@@ -527,7 +857,7 @@ function FileViewerContent({
 
         let cancelled = false;
         let objectUrlToRevoke = '';
-        setLoading(true); setError(''); setText(''); setBlobUrl(''); setSize(0); setLoaded(0);
+        setLoading(true); setError(''); setText(''); setBaselineText(''); setBlobUrl(''); setSize(0); setLoaded(0);
         setTotal(0); setSpeed(0); setAutoResult(null); setHeadSize(0); setStartLineNo(1);
         progressRef.current = { lastLoaded: 0, lastTime: 0, speed: 0 };
         currentRequestIdRef.current = null;
@@ -549,10 +879,11 @@ function FileViewerContent({
                     }
                     if (!res.success) setError(res.error || t('fileViewer.readFailed'));
                     else {
-                        setText(res.text || ''); setSize(res.size || 0); setLoaded(res.size || 0); setTotal(res.size || 0); setTooLarge(null);
+                        const loadedText = normalizeText(res.text || '');
+                        setText(loadedText); setBaselineText(loadedText); setSize(res.size || 0); setLoaded(res.size || 0); setTotal(res.size || 0); setTooLarge(null);
                         if (res.mode !== 'full') { setHeadSize(res.headSize || 0); setStartLineNo(res.startLineNo || 1); }
                         else { setHeadSize(0); setStartLineNo(1); }
-                        setCache(fullPath, viewMode, { kind: 'text', text: res.text, size: res.size, headSize: res.headSize, startLineNo: res.startLineNo, loadedAt: Date.now() });
+                        setCache(fullPath, viewMode, { kind: 'text', text: loadedText, size: res.size, headSize: res.headSize, startLineNo: res.startLineNo, loadedAt: Date.now() });
                     }
                 } else {
                     const res = await window.electronAPI.fileViewerReadBinary(fullPath);
@@ -617,22 +948,36 @@ function FileViewerContent({
     const handleOpenInEditor = useCallback((e) => {
         if (e) e.stopPropagation();
         handleActivateWindow();
-        const filePath = fullPath; if (!filePath) return;
-        const idx = filePath.lastIndexOf('/'); const dirPath = idx > 0 ? filePath.substring(0, idx) : '/';
-        const fileName = file?.name || filePath.split('/').pop();
-        window.dispatchEvent(new CustomEvent('bioslurm-open-in-codemgr', { detail: { filePath, fileName, dirPath } }));
-        onWindowClose?.();
-    }, [fullPath, file, handleActivateWindow, onWindowClose]);
+        const openNow = () => {
+            const filePath = fullPath; if (!filePath) return;
+            const idx = filePath.lastIndexOf('/'); const dirPath = idx > 0 ? filePath.substring(0, idx) : '/';
+            const fileName = file?.name || filePath.split('/').pop();
+            window.dispatchEvent(new CustomEvent('bioslurm-open-in-codemgr', { detail: { filePath, fileName, dirPath } }));
+            onWindowClose?.();
+        };
+        if (dirty) {
+            askUnsavedConfirm(t('fileViewer.unsavedCloseConfirm'), openNow);
+            return;
+        }
+        openNow();
+    }, [fullPath, file, handleActivateWindow, onWindowClose, dirty, t, askUnsavedConfirm]);
 
     const handleOpenInAceEditor = useCallback((e) => {
         if (e) e.stopPropagation();
         handleActivateWindow();
-        const filePath = fullPath; if (!filePath) return;
-        const idx = filePath.lastIndexOf('/'); const dirPath = idx > 0 ? filePath.substring(0, idx) : '/';
-        const fileName = file?.name || filePath.split('/').pop();
-        window.dispatchEvent(new CustomEvent('bioslurm-open-in-codemgr2', { detail: { filePath, fileName, dirPath } }));
-        onWindowClose?.();
-    }, [fullPath, file, handleActivateWindow, onWindowClose]);
+        const openNow = () => {
+            const filePath = fullPath; if (!filePath) return;
+            const idx = filePath.lastIndexOf('/'); const dirPath = idx > 0 ? filePath.substring(0, idx) : '/';
+            const fileName = file?.name || filePath.split('/').pop();
+            window.dispatchEvent(new CustomEvent('bioslurm-open-in-codemgr2', { detail: { filePath, fileName, dirPath } }));
+            onWindowClose?.();
+        };
+        if (dirty) {
+            askUnsavedConfirm(t('fileViewer.unsavedCloseConfirm'), openNow);
+            return;
+        }
+        openNow();
+    }, [fullPath, file, handleActivateWindow, onWindowClose, dirty, t, askUnsavedConfirm]);
 
     // ============================================================
     // 🔥 复制图片
@@ -669,12 +1014,13 @@ function FileViewerContent({
         <div className="flex-1 flex flex-col overflow-hidden h-full bg-[#fafafa] relative">
             {/* 标题栏 */}
             <div
-                className="flex items-center justify-between h-9 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] select-none flex-shrink-0 cursor-default"
+                className="relative z-40 flex items-center justify-between h-9 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] select-none flex-shrink-0 cursor-default"
                 onMouseDown={handleTitleMouseDown}
                 onDoubleClick={handleTitleDoubleClick}
             >
                 <div className="flex items-center gap-2 text-sm text-[#333333] min-w-0">
                     <span className="truncate" title={fullPath}>{file?.path || ''}</span>
+                    {dirty && <span className="w-1.5 h-1.5 rounded-full bg-[#e6a23c] flex-shrink-0" title={t('fileViewer.unsaved')} />}
                     {size > 0 && <span className="text-xs text-[#888888] flex-shrink-0">{formatSize(size)}</span>}
                 </div>
 
@@ -691,16 +1037,72 @@ function FileViewerContent({
                     )}
                     {isMarkdown && (
                         <button
-                            onClick={() => setMarkdownMode((value) => !value)}
+                            onClick={() => {
+                                const next = !markdownMode;
+                                setMarkdownMode(next);
+                                if (next) {
+                                    closeSearch();
+                                    setIsEditing(false);
+                                }
+                            }}
                             className={`h-6 px-2 rounded text-[11px] border transition-colors ${markdownMode ? 'border-[#b8d4ee] bg-[#e8f3ff] text-[#2f6fd0]' : 'border-transparent text-[#666666] hover:bg-[#e5e5e5]'}`}
                             title={markdownMode ? t('fileViewer.markdownSource') : t('fileViewer.markdownPreview')}
                         >
                             {markdownMode ? t('fileViewer.markdownSource') : t('fileViewer.markdownPreview')}
                         </button>
                     )}
+                    {canSearchText && (
+                        <div ref={searchWrapRef} className="relative flex items-center no-drag">
+                            <button
+                                type="button"
+                                onClick={handleToggleSearch}
+                                className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${
+                                    searchOpen
+                                        ? 'bg-[#4a90d9]/15 text-[#2f6fd0]'
+                                        : 'text-[#666666] hover:text-[#333333] hover:bg-[#d0d0d0]'
+                                }`}
+                                title={searchOpen
+                                    ? t('fileViewer.closeSearch')
+                                    : `${t('fileViewer.search')} (Ctrl+F)`}
+                            >
+                                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                                    <circle cx="7" cy="7" r="4.3" />
+                                    <path d="M10.3 10.3L14 14" />
+                                </svg>
+                            </button>
+                        </div>
+                    )}
                     {canRefresh && (
                         <button onClick={handleRefresh} disabled={loading} className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${loading ? 'text-[#bbbbbb] cursor-not-allowed' : 'text-[#666666] hover:text-[#333333] hover:bg-[#d0d0d0]'}`} title={t('fileViewer.refresh')}>
                             <svg viewBox="0 0 16 16" className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" /><path d="M13.5 2.5V5.5H10.5" /></svg>
+                        </button>
+                    )}
+                    {canEditText && (
+                        <button
+                            type="button"
+                            onClick={handleSave}
+                            disabled={!dirty || saving}
+                            className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${
+                                !dirty || saving
+                                    ? 'text-[#bbbbbb] cursor-not-allowed'
+                                    : 'text-[#2f9e44] hover:bg-[#2f9e44]/15'
+                            }`}
+                            title={saving
+                                ? t('fileViewer.saving')
+                                : `${t('fileViewer.save')} (Ctrl+S)`}
+                        >
+                            {saving ? (
+                                <svg className="w-3.5 h-3.5 animate-spin" viewBox="0 0 16 16" fill="none">
+                                    <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeWidth="1.6" opacity="0.25" />
+                                    <path d="M8 2.5a5.5 5.5 0 015.2 3.7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                                </svg>
+                            ) : (
+                                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M2.5 2.5h8.4l2.6 2.6v8.4h-11v-11z" />
+                                    <path d="M4.8 2.5v4h5v-4" />
+                                    <rect x="5" y="9.2" width="6" height="3.3" />
+                                </svg>
+                            )}
                         </button>
                     )}
                     <button onClick={(e) => { e.stopPropagation(); handleActivateWindow(); onWindowMinimize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors" title={t('fileViewer.minimize')}>
@@ -709,10 +1111,63 @@ function FileViewerContent({
                     <button onClick={(e) => { e.stopPropagation(); handleActivateWindow(); onWindowMaximize?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors" title={isWindowMaximized ? t('fileViewer.restore') : t('fileViewer.maximize')}>
                         {isWindowMaximized ? <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="1" y="1" width="8" height="8" /><rect x="0.5" y="0.5" width="6" height="6" /></svg> : <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.2" fill="none"><rect x="0.5" y="0.5" width="9" height="9" /></svg>}
                     </button>
-                    <button onClick={(e) => { e.stopPropagation(); handleActivateWindow(); onWindowClose?.(); }} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666666] transition-colors" title={t('fileViewer.close')}>
+                    <button onClick={handleCloseWindow} className="w-6 h-6 flex items-center justify-center rounded hover:bg-red-500 hover:text-white text-[#666666] transition-colors" title={t('fileViewer.close')}>
                         <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" /><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" /></svg>
                     </button>
                 </div>
+                {searchOpen && canSearchText && (
+                    <div
+                        ref={searchPopoverRef}
+                        className="absolute right-1 top-full mt-1 w-[212px] rounded-md border border-[#c8c8c8] bg-[#f7f7f7] shadow-lg p-1 z-[100] no-drag"
+                        onMouseDown={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center gap-0.5">
+                            <input
+                                ref={searchInputRef}
+                                type="text"
+                                value={searchQuery}
+                                onChange={handleSearchInputChange}
+                                onKeyDown={handleSearchInputKeyDown}
+                                placeholder={t('fileViewer.searchPlaceholder')}
+                                className="flex-1 min-w-0 h-6 px-1.5 text-[11px] text-[#333333] bg-white border border-[#c8c8c8] rounded outline-none focus:border-[#4a90d9]"
+                            />
+                            <span className="text-[10px] text-[#666666] flex-shrink-0 min-w-[26px] text-center tabular-nums">
+                                {searchQuery
+                                    ? ((activeMatchIndex < searchMatches.length ? activeMatchIndex + 1 : 0) + '/' + searchMatches.length)
+                                    : '0/0'}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => goToMatch(-1)}
+                                disabled={!searchMatches.length}
+                                title={t('fileViewer.previousMatch')}
+                                className="w-5 h-5 flex-shrink-0 flex items-center justify-center rounded text-[#555555] hover:bg-[#d0d0d0] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                            >
+                                <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 10l4-4 4 4" /></svg>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => goToMatch(1)}
+                                disabled={!searchMatches.length}
+                                title={t('fileViewer.nextMatch')}
+                                className="w-5 h-5 flex-shrink-0 flex items-center justify-center rounded text-[#555555] hover:bg-[#d0d0d0] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                            >
+                                <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={closeSearch}
+                                title={t('fileViewer.closeSearch')}
+                                className="w-5 h-5 flex-shrink-0 flex items-center justify-center rounded text-[#555555] hover:bg-[#d0d0d0] transition-colors"
+                            >
+                                <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+                            </button>
+                        </div>
+                        {searchQuery && searchMatches.length === 0 && (
+                            <div className="mt-0.5 px-1 text-[10px] text-[#999999]">{t('fileViewer.noMatches')}</div>
+                        )}
+                    </div>
+                )}
             </div>
 
             {/* 内容区 */}
@@ -827,15 +1282,30 @@ function FileViewerContent({
                         <div className="flex-1 min-h-0 relative">
                             {isMarkdown && markdownMode ? (
                                 <MarkdownViewer text={text} />
+                            ) : isEditing ? (
+                                <EditableTextWithLineNumbers
+                                    value={text}
+                                    onChange={handleTextChange}
+                                    startLineNo={startLineNo}
+                                    textareaRef={editorRef}
+                                    searchMatches={searchOpen ? searchMatches : []}
+                                    activeMatchIndex={searchOpen ? activeMatchIndex : -1}
+                                />
                             ) : (
-                                <TextWithLineNumbers text={text} startLineNo={startLineNo} autoScrollToBottom={viewMode === 'tail'} />
+                                <TextWithLineNumbers
+                                    text={text}
+                                    startLineNo={startLineNo}
+                                    autoScrollToBottom={viewMode === 'tail'}
+                                    searchMatches={searchOpen ? searchMatches : []}
+                                    activeMatchIndex={searchOpen ? activeMatchIndex : -1}
+                                />
                             )}
                             <SelectionStatsToast
                                 lines={headTailStats.lines}
                                 chars={headTailStats.chars}
                                 startLine={headTailStats.startLine}
                                 endLine={headTailStats.endLine}
-                                disabled={isMarkdown && markdownMode}
+                                disabled={(isMarkdown && markdownMode) || isEditing}
                             />
                         </div>
                     </div>
@@ -914,6 +1384,57 @@ function FileViewerContent({
             )}
 
             {/* 已复制浮窗：相对 FileView 组件居中 */}
+            {unsavedConfirm && (
+                <div
+                    className="absolute inset-0 z-[300] bg-black/30 flex items-center justify-center select-none"
+                    onMouseDown={(e) => {
+                        e.stopPropagation();
+                        if (e.target === e.currentTarget) cancelUnsavedConfirm();
+                    }}
+                    onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }}
+                >
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={t('fileViewer.unsaved')}
+                        className="w-[400px] max-w-[calc(100%-32px)] rounded-lg bg-[#f7f7f7] border border-[#d0d0d0] shadow-2xl overflow-hidden"
+                        onMouseDown={(e) => e.stopPropagation()}
+                    >
+                        <div className="px-5 pt-4 pb-3 flex items-start gap-2.5">
+                            <svg viewBox="0 0 20 20" className="w-5 h-5 mt-0.5 flex-shrink-0 text-[#e6a23c]" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                                <path d="M10 2.6l7.4 12.8H2.6L10 2.6z" strokeLinejoin="round" />
+                                <path d="M10 7.5v3.8" strokeLinecap="round" />
+                                <circle cx="10" cy="13.5" r="0.7" fill="currentColor" stroke="none" />
+                            </svg>
+                            <div className="min-w-0">
+                                <h3 className="text-sm font-semibold text-[#1a1a1a]">{t('fileViewer.unsaved')}</h3>
+                                <p className="mt-1.5 text-sm leading-5 text-[#555555] break-words">{unsavedConfirm.message}</p>
+                            </div>
+                        </div>
+                        <div className="px-5 py-3 bg-[#eeeeee] border-t border-[#dddddd] flex items-center justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={cancelUnsavedConfirm}
+                                className="px-4 h-8 rounded text-sm bg-white border border-[#c8c8c8] hover:bg-[#e8e8e8] text-[#333333] transition-colors"
+                            >
+                                {t('fileViewer.cancel')}
+                            </button>
+                            <button
+                                type="button"
+                                autoFocus
+                                onClick={confirmUnsaved}
+                                className="px-4 h-8 rounded text-sm bg-[#4a90d9] hover:bg-[#3a7bc8] text-white transition-colors"
+                            >
+                                {t('fileViewer.confirm')}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {copyToast.message && <CopyToast message={copyToast.message} type={copyToast.type} />}
         </div>
     );

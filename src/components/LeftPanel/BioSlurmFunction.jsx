@@ -268,7 +268,7 @@ function BioSlurmFunction({ onToggleServerManager, serverManagerActive = false, 
     }
 
     return (
-        <div data-bioslurm-left-rail="1" className={`group relative ${railMode === 'labeled' ? 'w-16' : 'w-12'} bg-[#1a1a1a] border-r border-[#2d2d2d] flex flex-col items-center py-0 gap-0 flex-shrink-0`}>
+        <div data-bioslurm-left-rail="1" className={`group relative z-[10000] ${railMode === 'labeled' ? 'w-16' : 'w-12'} bg-[#1a1a1a] border-r border-[#2d2d2d] flex flex-col items-center py-0 gap-0 flex-shrink-0`}>
             <button
                 onClick={() => applyCollapsed(true)}
                 onContextMenu={(event) => {

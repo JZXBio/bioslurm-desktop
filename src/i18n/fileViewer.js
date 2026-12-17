@@ -1,4 +1,4 @@
-export default {
+﻿export default {
     'zh-CN': {
         noSelection: '没有选中内容', copied: '已复制', readFailed: '读取失败', unknownError: '未知错误',
         invalidPdf: '该文件不是有效的 PDF（文件头不匹配 %PDF-）', noImageData: '没有图片数据', imageLoadFailed: '图片加载失败',
@@ -17,6 +17,8 @@ export default {
         viewTailBtn: '查看尾部', viewHeadBtn: '查看头部',
         tooLargeHeadOnly: '文件过大（{{size}}），仅显示前 {{headSize}}', unsupportedPreview: '暂不支持预览该文件类型',
         copy: '复制', selectAll: '全选',
+        search: "搜索", searchPlaceholder: "搜索内容", previousMatch: "上一条", nextMatch: "下一条", closeSearch: "关闭搜索", noMatches: "无匹配", edit: "编辑", doneEditing: "完成编辑", save: "保存", saving: "保存中...", saved: "已保存", saveFailed: "保存失败: {{error}}", unsaved: "有未保存修改", unsavedRefreshConfirm: "有未保存的修改，刷新将丢失这些修改。继续？", unsavedCloseConfirm: "有未保存的修改，确定关闭？",
+        confirm: "确定", cancel: "取消",
     },
     'en-US': {
         noSelection: 'Nothing selected', copied: 'Copied', readFailed: 'Read failed', unknownError: 'Unknown error',
@@ -36,6 +38,8 @@ export default {
         viewTailBtn: 'View tail', viewHeadBtn: 'View head',
         tooLargeHeadOnly: 'File too large ({{size}}); showing first {{headSize}}', unsupportedPreview: 'Preview is not supported for this file type',
         copy: 'Copy', selectAll: 'Select all',
+        search: "Search", searchPlaceholder: "Search", previousMatch: "Previous match", nextMatch: "Next match", closeSearch: "Close search", noMatches: "No matches", edit: "Edit", doneEditing: "Done editing", save: "Save", saving: "Saving...", saved: "Saved", saveFailed: "Save failed: {{error}}", unsaved: "Unsaved changes", unsavedRefreshConfirm: "You have unsaved changes. Refreshing will discard them. Continue?", unsavedCloseConfirm: "You have unsaved changes. Close anyway?",
+        confirm: "OK", cancel: "Cancel",
     },
     'zh-TW': {
         noSelection: '沒有選取內容', copied: '已複製', readFailed: '讀取失敗', unknownError: '未知錯誤',
@@ -52,6 +56,8 @@ export default {
         viewTailBtn: '檢視尾部', viewHeadBtn: '檢視頭部',
         tooLargeHeadOnly: '檔案過大（{{size}}），僅顯示前 {{headSize}}', unsupportedPreview: '暫不支援預覽此檔案類型',
         copy: '複製', selectAll: '全選',
+        search: "搜尋", searchPlaceholder: "搜尋內容", previousMatch: "上一筆", nextMatch: "下一筆", closeSearch: "關閉搜尋", noMatches: "無符合項目", edit: "編輯", doneEditing: "完成編輯", save: "儲存", saving: "儲存中...", saved: "已儲存", saveFailed: "儲存失敗: {{error}}", unsaved: "有未儲存的修改", unsavedRefreshConfirm: "有未儲存的修改，重新整理將會遺失這些修改。繼續？", unsavedCloseConfirm: "有未儲存的修改，確定關閉？",
+        confirm: "確定", cancel: "取消",
     },
     'ja-JP': {
         noSelection: '選択された内容がありません', copied: 'コピーしました', readFailed: '読み取りに失敗しました', unknownError: '不明なエラー',
@@ -68,6 +74,8 @@ export default {
         viewTailBtn: '末尾を表示', viewHeadBtn: '先頭を表示',
         tooLargeHeadOnly: 'ファイルが大きすぎます（{{size}}）。先頭 {{headSize}} のみ表示', unsupportedPreview: 'このファイル形式のプレビューには未対応です',
         copy: 'コピー', selectAll: 'すべて選択',
+        search: "検索", searchPlaceholder: "検索内容", previousMatch: "前を検索", nextMatch: "次を検索", closeSearch: "検索を閉じる", noMatches: "一致なし", edit: "編集", doneEditing: "編集完了", save: "保存", saving: "保存中...", saved: "保存しました", saveFailed: "保存に失敗しました: {{error}}", unsaved: "未保存の変更があります", unsavedRefreshConfirm: "未保存の変更があります。更新すると失われます。続けますか？", unsavedCloseConfirm: "未保存の変更があります。閉じますか？",
+        confirm: "OK", cancel: "キャンセル",
     },
     'ko-KR': {
         noSelection: '선택된 내용이 없습니다', copied: '복사됨', readFailed: '읽기 실패', unknownError: '알 수 없는 오류',
@@ -84,6 +92,8 @@ export default {
         viewTailBtn: '끝 보기', viewHeadBtn: '시작 보기',
         tooLargeHeadOnly: '파일이 너무 큽니다({{size}}). 앞 {{headSize}}만 표시', unsupportedPreview: '이 파일 형식은 미리보기를 지원하지 않습니다',
         copy: '복사', selectAll: '전체 선택',
+        search: "검색", searchPlaceholder: "검색어", previousMatch: "이전 항목", nextMatch: "다음 항목", closeSearch: "검색 닫기", noMatches: "일치 항목 없음", edit: "편집", doneEditing: "편집 완료", save: "저장", saving: "저장 중...", saved: "저장됨", saveFailed: "저장 실패: {{error}}", unsaved: "저장되지 않은 변경 사항", unsavedRefreshConfirm: "저장되지 않은 변경 사항이 있습니다. 새로 고침하면 사라집니다. 계속하시겠습니까?", unsavedCloseConfirm: "저장되지 않은 변경 사항이 있습니다. 닫으시겠습니까?",
+        confirm: "확인", cancel: "취소",
     },
     'de-DE': {
         noSelection: 'Nichts ausgewählt', copied: 'Kopiert', readFailed: 'Lesen fehlgeschlagen', unknownError: 'Unbekannter Fehler',
@@ -100,6 +110,8 @@ export default {
         viewTailBtn: 'Ende anzeigen', viewHeadBtn: 'Anfang anzeigen',
         tooLargeHeadOnly: 'Datei zu groß ({{size}}); nur erste {{headSize}}', unsupportedPreview: 'Für diesen Dateityp wird keine Vorschau unterstützt',
         copy: 'Kopieren', selectAll: 'Alles auswählen',
+        search: "Suchen", searchPlaceholder: "Suchen", previousMatch: "Vorheriger Treffer", nextMatch: "Nächster Treffer", closeSearch: "Suche schließen", noMatches: "Keine Treffer", edit: "Bearbeiten", doneEditing: "Bearbeitung beenden", save: "Speichern", saving: "Speichern...", saved: "Gespeichert", saveFailed: "Speichern fehlgeschlagen: {{error}}", unsaved: "Ungespeicherte Änderungen", unsavedRefreshConfirm: "Es gibt ungespeicherte Änderungen. Beim Aktualisieren gehen sie verloren. Fortfahren?", unsavedCloseConfirm: "Ungespeicherte Änderungen. Trotzdem schließen?",
+        confirm: "OK", cancel: "Abbrechen",
     },
     'fr-FR': {
         noSelection: 'Aucun contenu sélectionné', copied: 'Copié', readFailed: 'Échec de la lecture', unknownError: 'Erreur inconnue',
@@ -116,6 +128,8 @@ export default {
         viewTailBtn: 'Voir la fin', viewHeadBtn: 'Voir le début',
         tooLargeHeadOnly: 'Fichier trop volumineux ({{size}}) ; premiers {{headSize}} seulement', unsupportedPreview: 'Aperçu non pris en charge pour ce type de fichier',
         copy: 'Copier', selectAll: 'Tout sélectionner',
+        search: "Rechercher", searchPlaceholder: "Rechercher", previousMatch: "Résultat précédent", nextMatch: "Résultat suivant", closeSearch: "Fermer la recherche", noMatches: "Aucun résultat", edit: "Modifier", doneEditing: "Terminer la modification", save: "Enregistrer", saving: "Enregistrement...", saved: "Enregistré", saveFailed: "Échec de l’enregistrement : {{error}}", unsaved: "Modifications non enregistrées", unsavedRefreshConfirm: "Des modifications ne sont pas enregistrées. Actualiser les supprimera. Continuer ?", unsavedCloseConfirm: "Des modifications ne sont pas enregistrées. Fermer quand même ?",
+        confirm: "OK", cancel: "Annuler",
     },
     'es-ES': {
         noSelection: 'Nada seleccionado', copied: 'Copiado', readFailed: 'Error de lectura', unknownError: 'Error desconocido',
@@ -132,6 +146,8 @@ export default {
         viewTailBtn: 'Ver final', viewHeadBtn: 'Ver principio',
         tooLargeHeadOnly: 'Archivo demasiado grande ({{size}}); solo primeros {{headSize}}', unsupportedPreview: 'Vista previa no compatible con este tipo de archivo',
         copy: 'Copiar', selectAll: 'Seleccionar todo',
+        search: "Buscar", searchPlaceholder: "Buscar", previousMatch: "Coincidencia anterior", nextMatch: "Coincidencia siguiente", closeSearch: "Cerrar búsqueda", noMatches: "Sin coincidencias", edit: "Editar", doneEditing: "Terminar edición", save: "Guardar", saving: "Guardando...", saved: "Guardado", saveFailed: "Error al guardar: {{error}}", unsaved: "Cambios sin guardar", unsavedRefreshConfirm: "Hay cambios sin guardar. Al actualizar se perderán. ¿Continuar?", unsavedCloseConfirm: "Hay cambios sin guardar. ¿Cerrar de todos modos?",
+        confirm: "Aceptar", cancel: "Cancelar",
     },
     'ru-RU': {
         noSelection: 'Ничего не выбрано', copied: 'Скопировано', readFailed: 'Ошибка чтения', unknownError: 'Неизвестная ошибка',
@@ -148,6 +164,8 @@ export default {
         viewTailBtn: 'Показать конец', viewHeadBtn: 'Показать начало',
         tooLargeHeadOnly: 'Файл слишком большой ({{size}}); показаны первые {{headSize}}', unsupportedPreview: 'Предпросмотр этого типа файлов не поддерживается',
         copy: 'Копировать', selectAll: 'Выбрать всё',
+        search: "Поиск", searchPlaceholder: "Поиск", previousMatch: "Предыдущее совпадение", nextMatch: "Следующее совпадение", closeSearch: "Закрыть поиск", noMatches: "Совпадений нет", edit: "Редактировать", doneEditing: "Завершить редактирование", save: "Сохранить", saving: "Сохранение...", saved: "Сохранено", saveFailed: "Не удалось сохранить: {{error}}", unsaved: "Несохранённые изменения", unsavedRefreshConfirm: "Есть несохранённые изменения. При обновлении они будут потеряны. Продолжить?", unsavedCloseConfirm: "Есть несохранённые изменения. Всё равно закрыть?",
+        confirm: "ОК", cancel: "Отмена",
     },
     'pt-BR': {
         noSelection: 'Nada selecionado', copied: 'Copiado', readFailed: 'Falha na leitura', unknownError: 'Erro desconhecido',
@@ -164,5 +182,7 @@ export default {
         viewTailBtn: 'Ver fim', viewHeadBtn: 'Ver início',
         tooLargeHeadOnly: 'Arquivo muito grande ({{size}}); somente primeiros {{headSize}}', unsupportedPreview: 'Pré-visualização não suportada para este tipo de arquivo',
         copy: 'Copiar', selectAll: 'Selecionar tudo',
+        search: "Pesquisar", searchPlaceholder: "Pesquisar", previousMatch: "Correspondência anterior", nextMatch: "Próxima correspondência", closeSearch: "Fechar pesquisa", noMatches: "Nenhuma correspondência", edit: "Editar", doneEditing: "Concluir edição", save: "Salvar", saving: "Salvando...", saved: "Salvo", saveFailed: "Falha ao salvar: {{error}}", unsaved: "Alterações não salvas", unsavedRefreshConfirm: "Há alterações não salvas. Atualizar irá descartá-las. Continuar?", unsavedCloseConfirm: "Há alterações não salvas. Fechar mesmo assim?",
+        confirm: "OK", cancel: "Cancelar",
     },
 };

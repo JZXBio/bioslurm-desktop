@@ -133,6 +133,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     const [windowOrder, setWindowOrder] = useState([]);
 
     const [activeWindowId, setActiveWindowId] = useState(null);
+    const [showDesktopMode, setShowDesktopMode] = useState(false);
 
     const [CodeManagerComp, setCodeManagerComp] = useState(null);
     const [AceCodeManagerComp, setAceCodeManagerComp] = useState(null);
@@ -141,6 +142,8 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     const desktopContextMenuRef = useRef(null);
 
     const windowsRef = useRef(windows);
+    const showDesktopModeRef = useRef(false);
+    const desktopSnapshotRef = useRef(null);
     const windowRefs = useRef({});
     const isInitializedRef = useRef(false);
     const scanServerIdRef = useRef(undefined);
@@ -293,6 +296,14 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     }, [AceCodeManagerComp]);
 
     const activateWindow = useCallback((id) => {
+        // Activating any window (new window, taskbar item, quick launch, ...)
+        // ends "show desktop" mode; previously visible windows stay minimized
+        // and are not unexpectedly restored later.
+        if (showDesktopModeRef.current) {
+            showDesktopModeRef.current = false;
+            desktopSnapshotRef.current = null;
+            setShowDesktopMode(false);
+        }
         setActiveWindowId(id);
         setWindowOrder(prev => {
             const filtered = prev.filter(wid => wid !== id);
@@ -734,6 +745,9 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     }, [activeWindowId, activateWindow, bringToFront]);
 
     const handleCloseAllWindows = useCallback(() => {
+        showDesktopModeRef.current = false;
+        desktopSnapshotRef.current = null;
+        setShowDesktopMode(false);
         const ids = windowsRef.current.map(w => w.id);
         for (const id of ids) {
             closeWindow(id);
@@ -741,13 +755,86 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     }, [closeWindow]);
 
     const handleMinimizeAllWindows = useCallback(() => {
+        if (showDesktopModeRef.current) {
+            setWindows(prev => prev.map(w => ({ ...w, isMinimized: true })));
+            setActiveWindowId(null);
+            return;
+        }
+        const visibleIds = windowsRef.current
+            .filter((w) => !w.isMinimized)
+            .map((w) => w.id);
+        if (visibleIds.length === 0) return;
+        desktopSnapshotRef.current = {
+            visibleIds,
+            activeId: visibleIds.includes(activeWindowId) ? activeWindowId : null,
+        };
         setWindows(prev => prev.map(w => ({ ...w, isMinimized: true })));
         setActiveWindowId(null);
-    }, []);
+        showDesktopModeRef.current = true;
+        setShowDesktopMode(true);
+    }, [activeWindowId]);
 
     const handleRestoreAllWindows = useCallback(() => {
+        showDesktopModeRef.current = false;
+        desktopSnapshotRef.current = null;
+        setShowDesktopMode(false);
         setWindows(prev => prev.map(w => ({ ...w, isMinimized: false })));
     }, []);
+
+    // Windows-style "Show desktop": minimize all currently visible windows and
+    // remember which ones were visible + active. Clicking again restores only
+    // those windows; windows that were already minimized stay minimized.
+    const handleToggleShowDesktop = useCallback(() => {
+        if (!showDesktopModeRef.current) {
+            const visibleIds = windowsRef.current
+                .filter((w) => !w.isMinimized)
+                .map((w) => w.id);
+            desktopSnapshotRef.current = {
+                visibleIds,
+                activeId: visibleIds.includes(activeWindowId) ? activeWindowId : null,
+            };
+            setWindows(prev => prev.map(w => ({ ...w, isMinimized: true })));
+            setActiveWindowId(null);
+            showDesktopModeRef.current = true;
+            setShowDesktopMode(true);
+            return;
+        }
+
+        const snapshot = desktopSnapshotRef.current || { visibleIds: [], activeId: null };
+        const existingIds = new Set(windowsRef.current.map(w => w.id));
+        const restoreIds = new Set(
+            (snapshot.visibleIds || []).filter((id) => existingIds.has(id))
+        );
+
+        setWindows(prev => prev.map(w => (
+            restoreIds.has(w.id) ? { ...w, isMinimized: false } : w
+        )));
+
+        const nextActive = snapshot.activeId != null && restoreIds.has(snapshot.activeId)
+            ? snapshot.activeId
+            : ([...restoreIds].pop() ?? null);
+        if (nextActive != null) {
+            setActiveWindowId(nextActive);
+            setWindowOrder(prev => [...prev.filter(id => id !== nextActive), nextActive]);
+        } else {
+            setActiveWindowId(null);
+        }
+
+        desktopSnapshotRef.current = null;
+        showDesktopModeRef.current = false;
+        setShowDesktopMode(false);
+    }, [activeWindowId]);
+
+    useEffect(() => {
+        if (!showDesktopModeRef.current) return;
+        // A new window (or any external restore) ends "show desktop"; do not
+        // keep a stale snapshot that would later restore unrelated windows.
+        if (windows.length === 0 || windows.some((w) => !w.isMinimized)) {
+            desktopSnapshotRef.current = null;
+            showDesktopModeRef.current = false;
+            setShowDesktopMode(false);
+        }
+    }, [windows]);
 
     const handleWindowMinimize = useCallback((windowId) => {
         toggleMinimize(windowId);
@@ -1185,6 +1272,19 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         isActive: activeWindowId === w.id,
     }));
 
+    const handleReorderTaskbarItems = useCallback((activeId, overId) => {
+        if (activeId == null || overId == null || activeId === overId) return;
+        setWindows(prev => {
+            const fromIndex = prev.findIndex(w => w.id === activeId);
+            const toIndex = prev.findIndex(w => w.id === overId);
+            if (fromIndex < 0 || toIndex < 0) return prev;
+            const next = [...prev];
+            const [moved] = next.splice(fromIndex, 1);
+            next.splice(toIndex, 0, moved);
+            return next;
+        });
+    }, []);
+
     const handleTaskbarClick = useCallback((id) => {
         const window = windowsRef.current.find(w => w.id === id);
         if (!window) return;
@@ -1252,7 +1352,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
 
     return (
         <div
-            className="flex-1 flex flex-col overflow-clip relative min-h-0"
+            className="flex-1 flex flex-col overflow-hidden relative min-h-0"
             data-desktop-root="true"
             onScroll={(e) => {
                 const el = e.currentTarget;
@@ -1289,7 +1389,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             </div>
 
             {/* 🔥 内容层，必须 relative + z-10，确保在背景上方 */}
-            <div className="relative z-10 flex-1 flex flex-col overflow-clip min-h-0">
+            <div className="relative z-10 flex-1 flex flex-col overflow-hidden min-h-0">
 
                 {/* 🔥 桌面中央文字（带 5 秒渐隐） */}
                 <div
@@ -1412,8 +1512,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                 ))}
 
                 <div
-                    className="absolute bottom-0 left-0 right-0 z-20 h-12"
-                    style={{ transform: 'translateZ(0)' }}
+                    className="absolute bottom-0 left-0 right-0 z-[2000] h-12"
                     data-taskbar="true"
                 >
                     <TaskBar
@@ -1426,6 +1525,9 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         onCloseAll={handleCloseAllWindows}
                         onMinimizeAll={handleMinimizeAllWindows}
                         onRestoreAll={handleRestoreAllWindows}
+                        showDesktopMode={showDesktopMode}
+                        onToggleShowDesktop={handleToggleShowDesktop}
+                        onReorder={handleReorderTaskbarItems}
                     />
                 </div>
             </div>

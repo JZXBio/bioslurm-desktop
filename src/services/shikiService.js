@@ -42,6 +42,9 @@ function tokenRules(tokens) {
     return [
         { scope: ['comment'], settings: { foreground: `#${tokens.comment}` } },
         { scope: ['string.regexp'], settings: { foreground: `#${tokens.regexp}` } },
+        // Highlight escape sequences (\n, \r, \xNN, ...) distinctly from the
+        // rest of the string, matching ACE's Python mode.
+        { scope: ['constant.character.escape', 'constant.other.escape'], settings: { foreground: `#${tokens.constant}` } },
         { scope: ['string'], settings: { foreground: `#${tokens.string}` } },
         { scope: ['constant.numeric'], settings: { foreground: `#${tokens.number}` } },
         { scope: ['number', 'number.hex'], settings: { foreground: `#${tokens.number}` } },

@@ -6,6 +6,7 @@ export default {
         keyPassword: '密钥 + 密码', keyPasswordDesc: '用户名 + 私钥 + 密码', username: '用户名',
         passwordField: '密码（Passphrase）', passwordPlaceholder: '私钥密码（Passphrase）', keyPath: '私钥路径',
         browse: '📂 浏览', connect: '连接', disconnect: '断开连接', selectKeyFailed: '选择私钥文件失败: {{error}}',
+        paste: "粘贴",
     },
     'en-US': {
         empty: 'Select or create a site', emptyHint: 'Click "New site" on the left to add one', editTitle: 'Edit site', connected: '● Connected', connecting: '● Connecting...',
@@ -14,6 +15,7 @@ export default {
         keyPassword: 'Key + password', keyPasswordDesc: 'Username + private key + password', username: 'Username',
         passwordField: 'Password (Passphrase)', passwordPlaceholder: 'Private key passphrase', keyPath: 'Private key path',
         browse: '📂 Browse', connect: 'Connect', disconnect: 'Disconnect', selectKeyFailed: 'Failed to select private key file: {{error}}',
+        paste: "Paste",
     },
     'zh-TW': {
         empty: '選擇或建立一個站點', emptyHint: '左側點擊「新站點」新增', editTitle: '編輯站點', connected: '● 已連線', connecting: '● 連線中...',
@@ -22,6 +24,7 @@ export default {
         keyPassword: '金鑰 + 密碼', keyPasswordDesc: '使用者名稱 + 私鑰 + 密碼', username: '使用者名稱',
         passwordField: '密碼（Passphrase）', passwordPlaceholder: '私鑰密碼（Passphrase）', keyPath: '私鑰路徑',
         browse: '📂 瀏覽', connect: '連線', disconnect: '中斷連線', selectKeyFailed: '選擇私鑰檔案失敗: {{error}}',
+        paste: "貼上",
     },
     'ja-JP': {
         empty: 'サイトを選択または作成', emptyHint: '左側の「新しいサイト」をクリックして追加', editTitle: 'サイトを編集', connected: '● 接続済み', connecting: '● 接続中...',
@@ -30,6 +33,7 @@ export default {
         keyPassword: '鍵 + パスワード', keyPasswordDesc: 'ユーザー名 + 秘密鍵 + パスワード', username: 'ユーザー名',
         passwordField: 'パスワード（パスフレーズ）', passwordPlaceholder: '秘密鍵のパスフレーズ', keyPath: '秘密鍵のパス',
         browse: '📂 参照', connect: '接続', disconnect: '切断', selectKeyFailed: '秘密鍵ファイルの選択に失敗しました: {{error}}',
+        paste: "貼り付け",
     },
     'ko-KR': {
         empty: '사이트를 선택하거나 생성하세요', emptyHint: '왼쪽 "새 사이트"를 클릭하여 추가', editTitle: '사이트 편집', connected: '● 연결됨', connecting: '● 연결 중...',
@@ -38,6 +42,7 @@ export default {
         keyPassword: '키 + 비밀번호', keyPasswordDesc: '사용자 이름 + 개인 키 + 비밀번호', username: '사용자 이름',
         passwordField: '비밀번호(패스프레이즈)', passwordPlaceholder: '개인 키 패스프레이즈', keyPath: '개인 키 경로',
         browse: '📂 찾아보기', connect: '연결', disconnect: '연결 해제', selectKeyFailed: '개인 키 파일 선택 실패: {{error}}',
+        paste: "붙여넣기",
     },
     'de-DE': {
         empty: 'Site auswählen oder erstellen', emptyHint: 'Links auf „Neue Site“ klicken, um eine hinzuzufügen', editTitle: 'Site bearbeiten', connected: '● Verbunden', connecting: '● Verbindung...',
@@ -46,6 +51,7 @@ export default {
         keyPassword: 'Schlüssel + Passwort', keyPasswordDesc: 'Benutzername + privater Schlüssel + Passwort', username: 'Benutzername',
         passwordField: 'Passwort (Passphrase)', passwordPlaceholder: 'Passphrase des privaten Schlüssels', keyPath: 'Pfad zum privaten Schlüssel',
         browse: '📂 Durchsuchen', connect: 'Verbinden', disconnect: 'Trennen', selectKeyFailed: 'Schlüsseldatei konnte nicht ausgewählt werden: {{error}}',
+        paste: "Einfügen",
     },
     'fr-FR': {
         empty: 'Sélectionnez ou créez un site', emptyHint: 'Cliquez sur « Nouveau site » à gauche pour en ajouter', editTitle: 'Modifier le site', connected: '● Connecté', connecting: '● Connexion...',
@@ -54,6 +60,7 @@ export default {
         keyPassword: 'Clé + mot de passe', keyPasswordDesc: 'Nom d’utilisateur + clé privée + mot de passe', username: 'Nom d’utilisateur',
         passwordField: 'Mot de passe (phrase secrète)', passwordPlaceholder: 'Phrase secrète de la clé privée', keyPath: 'Chemin de la clé privée',
         browse: '📂 Parcourir', connect: 'Connecter', disconnect: 'Déconnecter', selectKeyFailed: 'Échec de la sélection du fichier de clé : {{error}}',
+        paste: "Coller",
     },
     'es-ES': {
         empty: 'Selecciona o crea un sitio', emptyHint: 'Haz clic en "Nuevo sitio" a la izquierda para añadir', editTitle: 'Editar sitio', connected: '● Conectado', connecting: '● Conectando...',
@@ -62,6 +69,7 @@ export default {
         keyPassword: 'Clave + contraseña', keyPasswordDesc: 'Usuario + clave privada + contraseña', username: 'Usuario',
         passwordField: 'Contraseña (frase de paso)', passwordPlaceholder: 'Frase de paso de la clave privada', keyPath: 'Ruta de la clave privada',
         browse: '📂 Examinar', connect: 'Conectar', disconnect: 'Desconectar', selectKeyFailed: 'No se pudo seleccionar la clave privada: {{error}}',
+        paste: "Pegar",
     },
     'ru-RU': {
         empty: 'Выберите или создайте сайт', emptyHint: 'Нажмите «Новый сайт» слева, чтобы добавить', editTitle: 'Редактировать сайт', connected: '● Подключено', connecting: '● Подключение...',
@@ -70,6 +78,7 @@ export default {
         keyPassword: 'Ключ + пароль', keyPasswordDesc: 'Имя пользователя + закрытый ключ + пароль', username: 'Имя пользователя',
         passwordField: 'Пароль (кодовая фраза)', passwordPlaceholder: 'Кодовая фраза закрытого ключа', keyPath: 'Путь к закрытому ключу',
         browse: '📂 Обзор', connect: 'Подключиться', disconnect: 'Отключиться', selectKeyFailed: 'Не удалось выбрать файл ключа: {{error}}',
+        paste: "Вставить",
     },
     'pt-BR': {
         empty: 'Selecione ou crie um site', emptyHint: 'Clique em "Novo site" à esquerda para adicionar', editTitle: 'Editar site', connected: '● Conectado', connecting: '● Conectando...',
@@ -78,5 +87,6 @@ export default {
         keyPassword: 'Chave + senha', keyPasswordDesc: 'Usuário + chave privada + senha', username: 'Usuário',
         passwordField: 'Senha (passphrase)', passwordPlaceholder: 'Passphrase da chave privada', keyPath: 'Caminho da chave privada',
         browse: '📂 Procurar', connect: 'Conectar', disconnect: 'Desconectar', selectKeyFailed: 'Falha ao selecionar a chave privada: {{error}}',
+        paste: "Colar",
     },
 };

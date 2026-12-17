@@ -397,7 +397,7 @@ function ServerManager({
                 left: 'var(--bioslurm-rail-width, 0px)',
                 top: 'calc(2.5rem + var(--app-banner-offset, 0px))',
             }}
-            className={`fixed inset-x-0 bottom-0 z-[9999] flex flex-col overflow-hidden bg-[#1e1e1e] ${
+            className={`fixed inset-x-0 bottom-0 z-[10001] flex flex-col overflow-hidden bg-[#1e1e1e] ${
                 visible
                     ? 'opacity-100 pointer-events-auto visible'
                     : 'opacity-0 pointer-events-none invisible'

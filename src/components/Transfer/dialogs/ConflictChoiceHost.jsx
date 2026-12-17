@@ -13,6 +13,7 @@ export function ConflictChoiceHost() {
             isOpen={!!state.isOpen}
             conflicts={state.conflicts}
             action={state.action}
+            targetPath={state.targetPath}
             onConfirm={(choice) => close(choice)}
             onCancel={() => close(null)}
         />

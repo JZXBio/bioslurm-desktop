@@ -22,13 +22,6 @@ const MIN_PANEL_HEIGHT = 500;
 
 const DRAG_THRESHOLD = 5;
 
-function getPanelLeftInset() {
-    if (typeof window === 'undefined') return 0;
-    const raw = getComputedStyle(document.documentElement).getPropertyValue('--bioslurm-rail-width');
-    const value = Number.parseFloat(raw);
-    return Number.isFinite(value) ? Math.max(0, value) : 0;
-}
-
 const shellQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 
 const normalizeDirPath = (value) => {
@@ -248,6 +241,44 @@ function TransferPanel({
         setPanelPosition({ x, y });
     }, [visible, panelSize.width, panelSize.height]);
 
+    // Keep the floating transfer window reachable when the app window is
+    // resized smaller: if any edge of the panel would be clipped by the window,
+    // maximize it once. Resizing back up does not undo the maximize.
+    useEffect(() => {
+        if (!visible || isMaximized) return undefined;
+
+        let rafId = null;
+        const checkAfterResize = () => {
+            rafId = null;
+            if (isMaximized) return;
+            const winW = window.innerWidth;
+            const winH = window.innerHeight;
+            const x = panelPosition.x;
+            const y = panelPosition.y;
+            const w = panelSize.width;
+            const h = panelSize.height;
+            const clipped = x < 0 || y < 0
+                || x + w > winW + 1
+                || y + h > winH + 1;
+            if (clipped) {
+                isMaximizedAtMouseDownRef.current = false;
+                setIsMaximized(true);
+            }
+        };
+
+        const handleResize = () => {
+            if (rafId === null) {
+                rafId = requestAnimationFrame(checkAfterResize);
+            }
+        };
+
+        window.addEventListener('resize', handleResize);
+        return () => {
+            window.removeEventListener('resize', handleResize);
+            if (rafId !== null) cancelAnimationFrame(rafId);
+        };
+    }, [visible, isMaximized, panelPosition.x, panelPosition.y, panelSize.width, panelSize.height]);
+
     // ============================================================
     // 点击面板外部隐藏
     // ============================================================
@@ -284,6 +315,10 @@ function TransferPanel({
             const target = e.target;
             if (!target) { closePanel(); return; }
             if (target instanceof Element && target.closest('[data-toggle-target="transfer"]')) return;
+            // Title bar interactions (maximize / minimize / settings / drag)
+            // are app chrome, not a click on the desktop; they must not close
+            // the transfer panel.
+            if (target instanceof Element && target.closest('[data-app-titlebar="true"]')) return;
             if (typeof panel.contains === 'function' && target instanceof Node) {
                 if (panel.contains(target)) return;
             }
@@ -448,8 +483,7 @@ function TransferPanel({
         let newX = e.clientX - restoreWidth / 2;
         let newY = e.clientY - TITLE_BAR_HEIGHT / 2;
         const MIN_VISIBLE = 80;
-        const leftInset = getPanelLeftInset();
-        newX = Math.max(leftInset, Math.min(winW - MIN_VISIBLE, newX));
+        newX = Math.max(0, Math.min(winW - MIN_VISIBLE, newX));
         newY = Math.max(TITLE_BAR_HEIGHT, Math.min(winH - 40, newY));
 
         setIsMaximized(false);
@@ -484,8 +518,7 @@ function TransferPanel({
         }
 
         setIsDraggingPanel(true);
-        const leftInset = getPanelLeftInset();
-        const startX = Math.max(leftInset, panelPosition.x);
+        const startX = Math.max(0, panelPosition.x);
         const startY = Math.max(TITLE_BAR_HEIGHT, panelPosition.y);
         if (startX !== panelPosition.x || startY !== panelPosition.y) {
             setPanelPosition({ x: startX, y: startY });
@@ -532,9 +565,10 @@ function TransferPanel({
             const winW = window.innerWidth;
             const winH = window.innerHeight;
             const MIN_VISIBLE = 80;
-            const leftInset = getPanelLeftInset();
 
-            const minX = leftInset;
+            // Let the panel slide under the left rail; the rail is layered
+            // above it, so the panel still cannot cover the rail.
+            const minX = 0;
             const maxX = winW - MIN_VISIBLE;
             newX = Math.max(minX, Math.min(maxX, newX));
 
@@ -1308,9 +1342,16 @@ function TransferPanel({
             const target = remoteDir === '/' ? `/${f.name}` : `${remoteDir}/${f.name}`;
             try {
                 const res = await window.electronAPI.sshExec(
-                    `test -e ${shellQuote(target)} && echo "exists" || echo "not exists"`
+                    `if [ -e ${shellQuote(target)} ]; then stat -c %s ${shellQuote(target)} 2>/dev/null || echo "?"; else echo "__bioslurm_missing__"; fi`
                 );
-                if ((res.stdout || '').trim() === 'exists') conflicts.push(f.name);
+                const output = (res.stdout || '').trim();
+                if (output && output !== '__bioslurm_missing__') {
+                    const oldSize = /^\d+$/.test(output) ? Number(output) : null;
+                    const newSize = f.size != null && Number.isFinite(Number(f.size))
+                        ? Number(f.size)
+                        : null;
+                    conflicts.push({ name: f.name, newSize, oldSize });
+                }
             } catch (e) {}
         }
         return conflicts;
@@ -1374,13 +1415,19 @@ function TransferPanel({
 
         let conflictAction = 'overwrite';
         if (conflicts.length > 0) {
-            const choice = await conflictChoice({ conflicts, action: 'upload' });
+            const choice = await conflictChoice({
+                conflicts,
+                action: 'upload',
+                targetPath: remotePath,
+            });
             if (choice === null) return;
             conflictAction = choice;
         }
 
         if (conflictAction === 'skip' && conflicts.length > 0) {
-            const conflictNames = new Set(conflicts);
+            const conflictNames = new Set(conflicts.map((item) => (
+                typeof item === 'string' ? item : item.name
+            )));
             uploadFiles = uploadFiles.filter((file) => !conflictNames.has(file.name));
             if (uploadFiles.length === 0) {
                 toast.info(t('transferPanel.skippedAllSame'));
@@ -1427,16 +1474,29 @@ function TransferPanel({
         try {
             const listRes = await window.electronAPI.localFsList(localPath);
             if (listRes.success) {
-                const existingNames = new Set((listRes.files || []).map((x) => x.name));
+                const existingByName = new Map((listRes.files || []).map((x) => [x.name, x]));
                 for (const f of filesToDownload) {
-                    if (existingNames.has(f.name)) conflicts.push(f.name);
+                    const existing = existingByName.get(f.name);
+                    if (existing) {
+                        const newSize = f.size != null && Number.isFinite(Number(f.size))
+                            ? Number(f.size)
+                            : null;
+                        const oldSize = existing.size != null && Number.isFinite(Number(existing.size))
+                            ? Number(existing.size)
+                            : null;
+                        conflicts.push({ name: f.name, newSize, oldSize });
+                    }
                 }
             }
         } catch (e) {}
 
         let conflictAction = 'overwrite';
         if (conflicts.length > 0) {
-            const choice = await conflictChoice({ conflicts, action: 'download' });
+            const choice = await conflictChoice({
+                conflicts,
+                action: 'download',
+                targetPath: localPath,
+            });
             if (choice === null) return;
             conflictAction = choice;
         }
@@ -1507,15 +1567,15 @@ function TransferPanel({
     const panelStyle = isMaximized
         ? { left: 'var(--bioslurm-rail-width, 0px)' }
         : {
-            left: `max(var(--bioslurm-rail-width, 0px), ${panelPosition.x}px)`,
+            left: `${panelPosition.x}px`,
             top: `${panelPosition.y}px`,
             width: `${panelSize.width}px`,
             height: `${panelSize.height}px`,
         };
 
     const panelClassName = isMaximized
-        ? 'fixed inset-0 top-10 z-[100000] bg-[#1e1e1e] flex flex-col overflow-hidden border-t border-[#3d3d3d]'
-        : 'fixed z-[100000] bg-[#1e1e1e] rounded-lg shadow-2xl flex flex-col overflow-hidden border border-[#3d3d3d] transition-opacity duration-200';
+        ? 'fixed inset-0 top-10 z-[9999] bg-[#1e1e1e] flex flex-col overflow-hidden border-t border-[#3d3d3d]'
+        : 'fixed z-[9999] bg-[#1e1e1e] rounded-lg shadow-2xl flex flex-col overflow-hidden border border-[#3d3d3d] transition-opacity duration-200';
 
     return (
         <TransferDialogRootContext.Provider value={dialogRootRef}>

@@ -6,6 +6,23 @@ import { createPortal } from 'react-dom';
 import useShellContextStore from '../../store/shellContextStore';
 import useWindowPathStore from '../../store/windowPathStore';
 import { TerminalIcon } from '../icons/system';
+import {
+    DndContext,
+    DragOverlay,
+    PointerSensor,
+    KeyboardSensor,
+    useSensor,
+    useSensors,
+    closestCenter,
+} from '@dnd-kit/core';
+import {
+    SortableContext,
+    horizontalListSortingStrategy,
+    useSortable,
+    sortableKeyboardCoordinates,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { restrictToHorizontalAxis } from '@dnd-kit/modifiers';
 
 // Measure monospace path text so the preview popup can shrink to its content
 // instead of always reserving a fixed generous width.
@@ -23,6 +40,81 @@ function measurePathWidth(text) {
     }
 }
 
+function taskbarItemClass(item, extra = '') {
+    return `flex items-center gap-1.5 px-3 py-1 rounded text-sm cursor-pointer transition-colors flex-shrink-0 border select-none ${
+        item.isActive && !item.isMinimized
+            ? 'bg-[#d0d0d0] text-[#1a1a1a] border-[#b0b0b0]'
+            : item.isMinimized
+                ? 'bg-transparent text-[#888888] border-transparent hover:bg-[#d0d0d0] hover:text-[#333333]'
+                : 'text-[#555555] hover:text-[#1a1a1a] hover:bg-[#d0d0d0] border-transparent'
+    } ${extra}`;
+}
+
+function TaskbarItemView({
+    item,
+    displayTitle,
+    tooltipTitle,
+    renderIcon,
+    onClick,
+    onContextMenu,
+    nodeRef,
+    style,
+    attributes,
+    listeners,
+    overlay = false,
+}) {
+    return (
+        <div
+            ref={nodeRef}
+            style={style}
+            {...attributes}
+            {...listeners}
+            data-taskbar-item={overlay ? undefined : 'true'}
+            title={overlay ? undefined : tooltipTitle}
+            className={taskbarItemClass(
+                item,
+                overlay ? 'shadow-xl ring-1 ring-black/10 cursor-grabbing' : ''
+            )}
+            onClick={overlay ? undefined : onClick}
+            onContextMenu={overlay ? undefined : onContextMenu}
+        >
+            <span className="w-4 h-4 flex items-center justify-center flex-shrink-0 select-none">
+                {renderIcon(item.icon)}
+            </span>
+            <span className="max-w-[100px] truncate select-none">
+                {displayTitle}
+            </span>
+        </div>
+    );
+}
+
+function SortableTaskbarItem(props) {
+    const { item } = props;
+    const {
+        attributes,
+        listeners,
+        setNodeRef,
+        transform,
+        transition,
+        isDragging,
+    } = useSortable({ id: item.id });
+
+    return (
+        <TaskbarItemView
+            {...props}
+            nodeRef={setNodeRef}
+            attributes={attributes}
+            listeners={listeners}
+            style={{
+                transform: CSS.Transform.toString(transform),
+                transition,
+                zIndex: isDragging ? 20 : undefined,
+                opacity: isDragging ? 0 : 1,
+            }}
+        />
+    );
+}
+
 function TaskBar({
     items = [],
     onItemClick,
@@ -34,6 +126,9 @@ function TaskBar({
     onCloseAll,
     onMinimizeAll,
     onRestoreAll,
+    showDesktopMode = false,
+    onToggleShowDesktop,
+    onReorder,
 }) {
     const { t } = useTranslation();
     const windowPaths = useWindowPathStore((s) => s.paths);
@@ -45,6 +140,15 @@ function TaskBar({
     const buttonRef = useRef(null);
     const taskbarRef = useRef(null);
     const [thumbnailPosition, setThumbnailPosition] = useState({ top: 0, left: 0, width: 0 });
+    const [activeId, setActiveId] = useState(null);
+    const dragEndedAtRef = useRef(0);
+    const sensors = useSensors(
+        useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+        useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+    );
+    const activeItem = activeId != null
+        ? items.find((item) => item.id === activeId) || null
+        : null;
 
     useEffect(() => {
         if (isExpanded && items.length > 0 && taskbarRef.current) {
@@ -489,34 +593,61 @@ function TaskBar({
                 <div className="w-px h-6 bg-[#d0d0d0] flex-shrink-0" data-divider="true" />
             )}
 
-            {items.map((item) => {
-                const displayTitle = getDisplayTitle(item);
-                return (
-                    <div
-                        key={item.id}
-                        data-taskbar-item="true"
-                        title={getTooltipTitle(item)}
-                        className={`flex items-center gap-1.5 px-3 py-1 rounded text-sm cursor-pointer transition-colors flex-shrink-0 border select-none ${
-                            item.isActive && !item.isMinimized
-                                ? 'bg-[#d0d0d0] text-[#1a1a1a] border-[#b0b0b0]'
-                                : item.isMinimized
-                                    ? 'bg-transparent text-[#888888] border-transparent hover:bg-[#d0d0d0] hover:text-[#333333]'
-                                    : 'text-[#555555] hover:text-[#1a1a1a] hover:bg-[#d0d0d0] border-transparent'
-                        }`}
-                        onClick={() => onItemClick?.(item.id)}
-                        onContextMenu={(e) => handleContextMenu(e, item)}
-                    >
-                        <span className="w-4 h-4 flex items-center justify-center flex-shrink-0 select-none">
-                            {renderIcon(item.icon)}
-                        </span>
-                        <span
-                            className="max-w-[100px] truncate select-none"
-                        >
-                            {displayTitle}
-                        </span>
-                    </div>
-                );
-            })}
+            <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                modifiers={[restrictToHorizontalAxis]}
+                onDragStart={(event) => {
+                    setActiveId(event.active.id);
+                    dragEndedAtRef.current = 0;
+                    setIsExpanded(false);
+                }}
+                onDragEnd={(event) => {
+                    const { active, over } = event;
+                    setActiveId(null);
+                    dragEndedAtRef.current = performance.now();
+                    if (over && active.id !== over.id) {
+                        onReorder?.(active.id, over.id);
+                    }
+                }}
+                onDragCancel={() => setActiveId(null)}
+            >
+                <SortableContext
+                    items={items.map((item) => item.id)}
+                    strategy={horizontalListSortingStrategy}
+                >
+                    {items.map((item) => (
+                        <SortableTaskbarItem
+                            key={item.id}
+                            item={item}
+                            displayTitle={getDisplayTitle(item)}
+                            tooltipTitle={getTooltipTitle(item)}
+                            renderIcon={renderIcon}
+                            onClick={() => {
+                                if (performance.now() - dragEndedAtRef.current < 250) return;
+                                onItemClick?.(item.id);
+                            }}
+                            onContextMenu={(e) => handleContextMenu(e, item)}
+                        />
+                    ))}
+                </SortableContext>
+                <DragOverlay
+                    dropAnimation={{
+                        duration: 150,
+                        easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+                    }}
+                >
+                    {activeItem ? (
+                        <TaskbarItemView
+                            item={activeItem}
+                            displayTitle={getDisplayTitle(activeItem)}
+                            tooltipTitle={getTooltipTitle(activeItem)}
+                            renderIcon={renderIcon}
+                            overlay
+                        />
+                    ) : null}
+                </DragOverlay>
+            </DndContext>
 
             <div className="flex-1" />
 
@@ -527,6 +658,32 @@ function TaskBar({
                 >
                     <TerminalIcon className="w-4 h-4" />
                     <span>{t('appShell.newTerminal')}</span>
+                </button>
+                <button
+                    type="button"
+                    onClick={onToggleShowDesktop}
+                    aria-pressed={showDesktopMode}
+                    aria-label={showDesktopMode ? t('appShell.showWindows') : t('appShell.showDesktop')}
+                    className={`w-9 h-9 rounded flex items-center justify-center flex-shrink-0 select-none transition-colors ${
+                        showDesktopMode
+                            ? 'bg-[#4a90d9] text-white'
+                            : 'text-[#555555] hover:bg-[#d0d0d0] hover:text-[#1a1a1a]'
+                    }`}
+                >
+                    <svg
+                        viewBox="0 0 16 16"
+                        className="w-4 h-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        <rect x="1.8" y="2.2" width="12.4" height="8.6" rx="1.2" />
+                        <path d="M5.5 14h5" />
+                        <path d="M8 10.8V14" />
+                    </svg>
                 </button>
             </div>
         </div>

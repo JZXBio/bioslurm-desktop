@@ -1,25 +1,27 @@
 // electron/services/ssh/SSHFileService.js
 import { getSshClient, getConnectedStatus, ensureSftp } from './SSHConnectionPool.js';
-import { getUserName, getGroupName, formatPermissionsFn } from './SSHCommandExecutor.js';
+import { getUserName, getGroupName, formatPermissionsFn, executeCommand } from './SSHCommandExecutor.js';
+import {
+    EXEC_LIST_TIMEOUT_MS,
+    PYTHON_LIST_SCRIPT,
+    buildFindListCommand,
+    parsePythonListOutput,
+    parseFindListOutput,
+} from './execDirectoryListing.js';
 
-export async function listFiles(path) {
-    const sshClient = getSshClient();
-    const isConnected = getConnectedStatus();
+function sortFileEntries(files) {
+    return [...files].sort((a, b) => {
+        if (a.isDirectory && !b.isDirectory) return -1;
+        if (!a.isDirectory && b.isDirectory) return 1;
+        return String(a.name || '').toLowerCase().localeCompare(String(b.name || '').toLowerCase());
+    });
+}
 
-    if (!sshClient || !isConnected) {
-        return { success: false, message: '未连接到服务器' };
-    }
-
-    // 🔥 用全局唯一的 SFTP
-    let sftpClient;
-    try {
-        sftpClient = await ensureSftp();
-    } catch (err) {
-        return { success: false, message: 'SFTP 连接失败: ' + err.message };
-    }
-
-    const targetPath = path || '/home';
-
+// ============================================================
+// SFTP 列目录（首选实现）
+// ============================================================
+async function listFilesViaSftp(targetPath) {
+    const sftpClient = await ensureSftp();
     const files = await new Promise((resolve, reject) => {
         sftpClient.readdir(targetPath, (err, list) => {
             if (err) reject(err);
@@ -82,35 +84,103 @@ export async function listFiles(path) {
             name: item.filename,
             isDirectory: isDir || linkTargetIsDirectory,
             isFile: !isDir && !isLink && !isChar && !isBlock,
-            isLink: isLink,
+            isLink,
             isSymlinkToDirectory: isLink && linkTargetIsDirectory,
             linkTarget,
             linkBroken,
             linkTargetIsDirectory,
             linkTargetSize,
             realTargetPath,
-            nlink: nlink,
+            nlink,
             isCharDevice: isChar,
             isBlockDevice: isBlock,
             size: linkTargetIsDirectory ? 0 : (linkTargetSize || size),
             permissions: permStr || (attrs.mode ? attrs.mode.toString(8) : ''),
-            owner: owner,
-            group: group,
+            owner,
+            group,
             modifyTime: mtime,
         });
     }
 
-    result.sort((a, b) => {
-        if (a.isDirectory && !b.isDirectory) return -1;
-        if (!a.isDirectory && b.isDirectory) return 1;
-        return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
-    });
-
-    return { success: true, files: result };
+    return result;
 }
 
 // ============================================================
-// 🔥 按需查询：读取单个软链接的目标
+// EXEC 列目录（SFTP 不可用时的降级实现）
+// ============================================================
+async function listFilesViaExec(targetPath) {
+    const errors = [];
+    const pythonPathArg = `'${String(targetPath).replace(/'/g, `'\\''`)}'`;
+
+    // Prefer python3 (fallback python), because it handles special filenames
+    // and metadata robustly without parsing ls output.
+    for (const python of ['python3', 'python']) {
+        const res = await executeCommand(`${python} - ${pythonPathArg}`, {
+            background: false,
+            timeout: EXEC_LIST_TIMEOUT_MS,
+            stdin: PYTHON_LIST_SCRIPT,
+        });
+        const parsed = parsePythonListOutput(res?.stdout);
+        if (parsed.ok) return parsed.files;
+
+        const stderrText = String(res?.stderr || '').trim();
+        const errorText = stderrText || parsed.error || res?.error || '未知错误';
+        errors.push(`${python}: ${errorText}`);
+    }
+
+    // Last resort: GNU find -printf (Linux clusters normally have GNU find).
+    const findRes = await executeCommand(buildFindListCommand(targetPath), {
+        background: false,
+        timeout: EXEC_LIST_TIMEOUT_MS,
+    });
+    if (findRes?.success && findRes.code === 0) {
+        return parseFindListOutput(findRes.stdout);
+    }
+    const findError = String(findRes?.stderr || findRes?.error || '').trim()
+        || `find 退出码 ${findRes?.code ?? '未知'}`;
+    errors.push(`find: ${findError}`);
+
+    throw new Error(errors.join('；'));
+}
+
+// ============================================================
+// 列出目录：优先 SFTP，失败时自动降级为 SSH exec
+// ============================================================
+export async function listFiles(path) {
+    const sshClient = getSshClient();
+    const isConnected = getConnectedStatus();
+
+    if (!sshClient || !isConnected) {
+        return { success: false, message: '未连接到服务器' };
+    }
+
+    const targetPath = path || '/home';
+
+    try {
+        const files = await listFilesViaSftp(targetPath);
+        return { success: true, files: sortFileEntries(files), source: 'sftp' };
+    } catch (sftpError) {
+        console.warn(`⚠️ [SFTP] 读取目录失败，尝试 EXEC 降级: ${targetPath} - ${sftpError.message}`);
+        try {
+            const files = await listFilesViaExec(targetPath);
+            console.log(`✅ [EXEC] 目录读取成功: ${targetPath} (${files.length} 项)`);
+            return { success: true, files: sortFileEntries(files), source: 'exec' };
+        } catch (execError) {
+            console.error(`❌ 目录读取失败（SFTP 与 EXEC 均失败）: ${targetPath}`);
+            console.error(`   SFTP: ${sftpError.message}`);
+            console.error(`   EXEC: ${execError.message}`);
+            return {
+                success: false,
+                message: `SFTP 读取失败: ${sftpError.message}；EXEC 读取失败: ${execError.message}`,
+                error: sftpError.message,
+                path: targetPath,
+            };
+        }
+    }
+}
+
+// ============================================================
+// 按需查询：读取单个软链接的目标
 // ============================================================
 export async function readLink(path) {
     const sshClient = getSshClient();
@@ -120,7 +190,6 @@ export async function readLink(path) {
         return { success: false, error: '未连接到服务器' };
     }
 
-    // 🔥 用全局唯一的 SFTP
     let sftpClient;
     try {
         sftpClient = await ensureSftp();

@@ -100,6 +100,16 @@ function buildMergeUpCommand(srcPath, destPath) {
     return `bash -lc ${quoteRemote(script)}`;
 }
 
+// Moving a file named A that lives inside directory A up to A's parent would
+// target the directory A itself (the file's own parent). Move the file aside,
+// remove that parent directory, then put the file in its place.
+function buildHoistFileOutOfParentCommand(srcPath, destPath) {
+    const src = quoteRemote(srcPath);
+    const dest = quoteRemote(destPath);
+    const script = `set -e; tmp=$(mktemp ${dest}.__bioslurm_tmp_XXXXXX) || exit 1; mv -f ${src} "$tmp"; rm -rf ${dest}; mv -f "$tmp" ${dest}`;
+    return `bash -lc ${quoteRemote(script)}`;
+}
+
 function getUserContext() {
     return {
         userUuid: getCurrentUserUuid() || '',
@@ -476,6 +486,33 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                     }
                 }
 
+                // 特例：/root/A/A 是文件（不是目录），剪切到 /root 时目标
+                // /root/A 正是它的父目录。结果应是文件 A 留在 /root/A，
+                // 原目录 A 消失；而不是报"不能覆盖自身"。
+                const hoistFileOutOfParent = action === CLIPBOARD_ACTION.CUT
+                    && !file.isDirectory
+                    && !file.isLink
+                    && normalizeRemotePath(destPath) === remoteDirname(srcPath)
+                    && remoteBasename(destPath) === remoteBasename(srcPath);
+                if (hoistFileOutOfParent) {
+                    if (conflictAction === 'skip') {
+                        warnings.push(t('fileManagerActions.skipped', { name: file.name }));
+                        skippedCount++;
+                        continue;
+                    }
+                    if (conflictAction === 'overwrite') {
+                        generatedNames.push(destName);
+                        resolvedFiles.push({
+                            ...file,
+                            srcPath,
+                            destName,
+                            destPath,
+                            hoistFileOutOfParent: true,
+                        });
+                        continue;
+                    }
+                }
+
                 const allExistingNames = [...existingNames, ...generatedNames];
                 let exists = allExistingNames.includes(destName) || await pathExists(destPath);
 
@@ -550,6 +587,8 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 let cmd;
                 if (file.mergeUp) {
                     cmd = buildMergeUpCommand(file.srcPath, file.destPath);
+                } else if (file.hoistFileOutOfParent) {
+                    cmd = buildHoistFileOutOfParentCommand(file.srcPath, file.destPath);
                 } else if (action === CLIPBOARD_ACTION.COPY) {
                     if (file.isLink) {
                         // 🔥 软链接：cp -P 不解引用，复制链接本身

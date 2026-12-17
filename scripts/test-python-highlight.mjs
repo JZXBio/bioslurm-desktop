@@ -167,4 +167,46 @@ assertRootAfter([
     'print("after")',
 ], 'single quoted');
 
+// Escape sequences must get their own token type so the editor theme can
+// color them differently from the rest of the string (like ACE's Python mode).
+const normalEscapes = tokenize(['x = "a\\nb\\r\\t\\\\c\\x41"']).result[0];
+assert.ok(
+    normalEscapes.some((t) => t.text === '\\n' && t.token === 'constant.character.escape'),
+    'normal string escape should be constant.character.escape',
+);
+assert.ok(
+    normalEscapes.some((t) => t.text === 'a' && t.token === 'string'),
+    'normal string text should stay string',
+);
+
+const docEscapes = tokenize(["x = '''a\\nb'''"]).result[0];
+assert.ok(
+    docEscapes.some((t) => t.text === '\\n' && t.token === 'constant.character.escape'),
+    'triple-quoted string escape should be constant.character.escape',
+);
+
+const fEscapes = tokenize(['x = f"v={x}\\n{LIRSAT1[1]}"']).result[0];
+assert.ok(
+    fEscapes.some((t) => t.text === '\\n' && t.token === 'constant.character.escape'),
+    'f-string escape should be constant.character.escape',
+);
+
+const fTripleEscapes = tokenize(["x = f'''a\\nb'''"]).result[0];
+assert.ok(
+    fTripleEscapes.some((t) => t.text === '\\n' && t.token === 'constant.character.escape'),
+    'f-triple escape should be constant.character.escape',
+);
+
+const rawTriple = tokenize(["x = r'''a\\nb'''"]).result[0];
+assert.ok(
+    !rawTriple.some((t) => t.token === 'constant.character.escape'),
+    'raw triple string must not color backslashes as escapes',
+);
+
+const rawSingle = tokenize(['x = r"a\\nb"']).result[0];
+assert.ok(
+    !rawSingle.some((t) => t.token === 'constant.character.escape'),
+    'raw single string must not color backslashes as escapes',
+);
+
 console.log('python highlight tests passed');

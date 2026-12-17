@@ -529,6 +529,9 @@ export function applyMonacoTheme(options = {}) {
         { token: 'delimiter.parenthesis', foreground: processToken(t.operator) },
         { token: 'delimiter.square', foreground: processToken(t.operator) },
 
+        // Escape sequences (\n, \r, \t, \xNN, ...) use the theme's constant
+        // color instead of blending into the surrounding string, matching ACE.
+        { token: 'constant.character.escape', foreground: processToken(t.constant) },
         { token: 'string', foreground: processToken(t.string) },
         { token: 'string.escape', foreground: processToken(t.string) },
 

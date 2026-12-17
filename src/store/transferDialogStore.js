@@ -64,6 +64,7 @@ const useTransferDialogStore = create((set, get) => ({
                     isOpen: true,
                     conflicts: options.conflicts || [],
                     action: options.action || 'upload',
+                    targetPath: options.targetPath || '',
                     resolve,
                 },
             });

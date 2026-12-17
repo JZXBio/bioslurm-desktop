@@ -247,6 +247,7 @@ function TitleBar({
 
     return (
         <div
+            data-app-titlebar="true"
             className={`flex items-center justify-between h-10 px-4 bg-[#1e1e1e] border-b border-[#2d2d2d] select-none flex-shrink-0 ${isMac ? 'pl-[72px] relative' : ''}`}
             style={{
                 WebkitAppRegion: 'drag',

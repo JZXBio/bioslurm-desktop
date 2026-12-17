@@ -16,6 +16,12 @@ const RAW_TRIPLE = [
     [/[rRbBuU]{1,2}'''/, 'string', '@rawDocStringSingle'],
     [/[rRbBuU]{1,2}"""/, 'string', '@rawDocStringDouble'],
 ];
+const RAW_SINGLE = [
+    [/[rR][bB]?'/, 'string', '@rawStringSingle'],
+    [/[rR][bB]?"/, 'string', '@rawStringDouble'],
+    [/[bB][rR]'/, 'string', '@rawStringSingle'],
+    [/[bB][rR]"/, 'string', '@rawStringDouble'],
+];
 
 function patchPythonTokenizer() {
     const tokenizer = pythonLanguage?.tokenizer;
@@ -25,13 +31,14 @@ function patchPythonTokenizer() {
         ...F_TRIPLE_SINGLE,
         ...F_TRIPLE_DOUBLE,
         ...RAW_TRIPLE,
+        ...RAW_SINGLE,
         ...existingStrings,
     ];
 
     // 多行 f-string：字符串状态一直保持到对应三引号。
     tokenizer.fDocStringSingle = [
         [/[^'\\{}]+/, 'string'],
-        [/\\./, 'string'],
+        [/\\./, 'constant.character.escape'],
         [/\{\{/, 'string'],
         [/\}\}/, 'string'],
         [/\{/, 'string.escape', '@fExpr'],
@@ -40,7 +47,7 @@ function patchPythonTokenizer() {
     ];
     tokenizer.fDocStringDouble = [
         [/[^"\\{}]+/, 'string'],
-        [/\\./, 'string'],
+        [/\\./, 'constant.character.escape'],
         [/\{\{/, 'string'],
         [/\}\}/, 'string'],
         [/\{/, 'string.escape', '@fExpr'],
@@ -59,12 +66,12 @@ function patchPythonTokenizer() {
     ];
     tokenizer.fExprDblString = [
         [/[^"\\]+/, 'string'],
-        [/\\./, 'string'],
+        [/\\./, 'constant.character.escape'],
         [/"/, 'string', '@pop'],
     ];
     tokenizer.fExprSglString = [
         [/[^'\\]+/, 'string'],
-        [/\\./, 'string'],
+        [/\\./, 'constant.character.escape'],
         [/'/, 'string', '@pop'],
     ];
 
@@ -78,6 +85,19 @@ function patchPythonTokenizer() {
         [/[^"]+/, 'string'],
         [/"""/, 'string', '@popall'],
         [/"/, 'string'],
+    ];
+
+    // Raw single/double-quoted strings: backslashes are literal, so they must
+    // not be highlighted as escape sequences.
+    tokenizer.rawStringSingle = [
+        [/[^']+$/, 'string', '@popall'],
+        [/[^']+/, 'string'],
+        [/'/, 'string', '@popall'],
+    ];
+    tokenizer.rawStringDouble = [
+        [/[^"]+$/, 'string', '@popall'],
+        [/[^"]+/, 'string'],
+        [/"/, 'string', '@popall'],
     ];
 }
 

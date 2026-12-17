@@ -6,6 +6,7 @@ import useAceCodeEditorStore from '../../../../store/aceCodeManager/aceCodeEdito
 import { listFileHistory } from '../../../../services/codeFileHistory';
 import { aceModeName, monacoLangToAceMode } from '../../../../services/aceService';
 import { getCurrentUserUuid } from '../../../../services/userService';
+import EditorPathActions from '../../../common/EditorPathActions';
 
 // ============================================================
 // 语言选项列表（和 Monaco 版一致）
@@ -411,25 +412,22 @@ function AceCodeEditorStatusBar({ onOpenHistory }) {
     return (
         <div className="flex items-center h-7 px-3 bg-[#007acc] text-white text-xs flex-shrink-0 select-none gap-4">
             {/* 路径区 */}
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 flex items-center">
                 {hasFile ? (
-                    <button
-                        type="button"
-                        onClick={handleCopyPath}
-                        title={copied ? t('codeEditorStatusBar.copied') : t('codeEditorStatusBar.clickCopyPath', { path: status.path })}
-                        className="group flex items-center gap-1 min-w-0 max-w-full
-                                   rounded px-1 py-0.5 -mx-1
-                                   hover:bg-white/15 transition-colors
-                                   cursor-pointer text-left"
-                    >
-                        <span className="truncate">{status.path}</span>
-                        <span
-                            className={`flex-shrink-0 text-[10px] whitespace-nowrap transition-opacity
-                                        ${copied ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+                    <>
+                        <button
+                            type="button"
+                            onClick={handleCopyPath}
+                            title={copied ? t('codeEditorStatusBar.copied') : t('codeEditorStatusBar.clickCopyPath', { path: status.path })}
+                            className="group flex items-center gap-1 min-w-0 max-w-full
+                                       rounded px-1 py-0.5 -ml-1 mr-1
+                                       hover:bg-white/15 transition-colors
+                                       cursor-pointer text-left"
                         >
-                            {copied ? t('codeEditorStatusBar.copiedShort') : t('codeEditorStatusBar.copyLabel')}
-                        </span>
-                    </button>
+                            <span className="truncate">{status.path}</span>
+                        </button>
+                        <EditorPathActions filePath={status.path} />
+                    </>
                 ) : (
                     <span className="text-white/70">{t('codeEditorStatusBar.noFileOpen')}</span>
                 )}

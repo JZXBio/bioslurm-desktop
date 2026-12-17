@@ -260,14 +260,14 @@ const language = {
       [/"""/, "string", "@endDblDocString"]
     ],
     endDocString: [
-      [/[^']+/, "string"],
-      [/\\'/, "string"],
+      [/[^'\\]+/, "string"],
+      [/\\./, "constant.character.escape"],
       [/'''/, "string", "@popall"],
       [/'/, "string"]
     ],
     endDblDocString: [
-      [/[^"]+/, "string"],
-      [/\\"/, "string"],
+      [/[^"\\]+/, "string"],
+      [/\\./, "constant.character.escape"],
       [/"""/, "string", "@popall"],
       [/"/, "string"]
     ],
@@ -289,14 +289,14 @@ const language = {
       [/[^\\'\{\}]+$/, "string", "@popall"],
       [/[^\\'\{\}]+/, "string"],
       [/\{[^\}':!=]+/, "identifier", "@fStringDetail"],
-      [/\\./, "string"],
+      [/\\./, "constant.character.escape"],
       [/'/, "string.escape", "@popall"],
       [/\\$/, "string"]
     ],
     stringBody: [
       [/[^\\']+$/, "string", "@popall"],
       [/[^\\']+/, "string"],
-      [/\\./, "string"],
+      [/\\./, "constant.character.escape"],
       [/'/, "string.escape", "@popall"],
       [/\\$/, "string"]
     ],
@@ -304,14 +304,14 @@ const language = {
       [/[^\\"\{\}]+$/, "string", "@popall"],
       [/[^\\"\{\}]+/, "string"],
       [/\{[^\}':!=]+/, "identifier", "@fStringDetail"],
-      [/\\./, "string"],
+      [/\\./, "constant.character.escape"],
       [/"/, "string.escape", "@popall"],
       [/\\$/, "string"]
     ],
     dblStringBody: [
       [/[^\\"]+$/, "string", "@popall"],
       [/[^\\"]+/, "string"],
-      [/\\./, "string"],
+      [/\\./, "constant.character.escape"],
       [/"/, "string.escape", "@popall"],
       [/\\$/, "string"]
     ],

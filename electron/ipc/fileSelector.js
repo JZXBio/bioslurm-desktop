@@ -16,10 +16,8 @@ export function registerFileSelectorIpc() {
             title: '选择私钥文件',
             properties: ['openFile'],
             defaultPath: defaultPath,
-            filters: [
-                { name: '所有文件', extensions: ['*'] },
-                { name: '私钥文件 (PEM/KEY/PPK)', extensions: ['pem', 'key', 'ppk'] },
-            ],
+            // Do not filter by extension: users often keep an OpenSSH/PEM key
+            // in a .txt file, and ssh2 identifies key formats by content.
         });
 
         if (!result.canceled && result.filePaths.length > 0) {

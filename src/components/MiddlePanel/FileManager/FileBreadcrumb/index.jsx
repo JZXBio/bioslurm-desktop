@@ -301,6 +301,22 @@ function FileBreadcrumb({
     onNavigate(folderPath);
   };
 
+  // Only attach a native title when the breadcrumb label is actually clipped
+  // (by text truncation or by the breadcrumb scroll viewport).
+  const setBreadcrumbTitleIfClipped = useCallback((e, path) => {
+    const el = e.currentTarget;
+    let clipped = el.scrollWidth > el.clientWidth + 1;
+    const container = scrollContainerRef.current;
+    if (!clipped && container) {
+      const elRect = el.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
+      clipped = elRect.left < containerRect.left - 1
+        || elRect.right > containerRect.right + 1;
+    }
+    if (clipped) el.title = path;
+    else el.removeAttribute('title');
+  }, []);
+
   const handleSearchChange = (e) => {
     const value = e.target.value;
     setInputValue(value);
@@ -515,7 +531,21 @@ function FileBreadcrumb({
         }}
       >
         <div className="px-3 py-1.5 text-xs text-[#888888] border-b border-[#d0d0d0] bg-[#e8e8e8] flex items-center justify-between flex-shrink-0">
-          <span className="truncate">📁 {path}</span>
+          <div
+            className="min-w-0 flex flex-1 items-center gap-1"
+            onMouseEnter={(e) => {
+              const pathEl = e.currentTarget.querySelector('[data-breadcrumb-path="true"]');
+              if (pathEl && pathEl.scrollWidth > pathEl.clientWidth + 1) {
+                e.currentTarget.title = path;
+              } else {
+                e.currentTarget.removeAttribute('title');
+              }
+            }}
+            onMouseLeave={(e) => e.currentTarget.removeAttribute('title')}
+          >
+            <span className="flex-shrink-0">{'\uD83D\uDCC1'}</span>
+            <span data-breadcrumb-path="true" className="min-w-0 truncate">{path}</span>
+          </div>
           <span className="text-[10px] flex-shrink-0 ml-2">{t('fileManager.path.subdirCount', { count: total })}</span>
         </div>
         <div className="flex-1 overflow-y-auto min-h-[40px]">
@@ -538,11 +568,20 @@ function FileBreadcrumb({
             folders.map((folder) => (
               <div
                 key={folder.name}
-                className="px-3 py-1 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors flex items-center gap-2"
+                className="px-3 py-1 text-sm text-[#333333] hover:bg-[#4a90d9] hover:text-white cursor-pointer transition-colors flex items-center gap-2 min-w-0"
+                onMouseEnter={(e) => {
+                  const nameEl = e.currentTarget.querySelector('[data-breadcrumb-folder-name="true"]');
+                  if (nameEl && nameEl.scrollWidth > nameEl.clientWidth + 1) {
+                    e.currentTarget.title = folder.name;
+                  } else {
+                    e.currentTarget.removeAttribute('title');
+                  }
+                }}
+                onMouseLeave={(e) => e.currentTarget.removeAttribute('title')}
                 onClick={() => handleFolderSelect(`${path}/${folder.name}`.replace(/\/+/g, '/'))}
               >
                 <span>📁</span>
-                <span className="truncate">{folder.name}</span>
+                <span data-breadcrumb-folder-name="true" className="min-w-0 flex-1 truncate">{folder.name}</span>
               </div>
             ))
           )}
@@ -617,7 +656,6 @@ function FileBreadcrumb({
           {/* 根目录 */}
           <button
             onClick={handleRoot}
-            title="/"
             className="px-2 py-0.5 text-sm text-[#555555] hover:text-[#1a1a1a] hover:bg-[#e0e0e0] rounded transition-colors flex-shrink-0 select-none no-drag"
           >
             /
@@ -643,7 +681,8 @@ function FileBreadcrumb({
 
                 <button
                   onClick={(e) => handleBreadcrumbClick(e, path)}
-                  title={path}
+                  onMouseEnter={(e) => setBreadcrumbTitleIfClipped(e, path)}
+                  onMouseLeave={(e) => e.currentTarget.removeAttribute('title')}
                   className={`px-2 py-0.5 text-sm rounded transition-colors select-none whitespace-nowrap no-drag ${
                     isLast ? 'text-[#1a1a1a] bg-[#e0e0e0] font-medium' : 'text-[#555555] hover:text-[#1a1a1a] hover:bg-[#e0e0e0]'
                   }`}

@@ -35,13 +35,31 @@ function localSha256(filePath) {
 // ============================================================
 // 🔥 远端 sha256 —— 走 agent（executeCommand）
 // ============================================================
-async function remoteSha256(sftp, remotePath) {
+const MIN_REMOTE_HASH_SPEED = 10 * 1024 * 1024; // conservative 10 MB/s for slow HDD / NFS
+const MIN_REMOTE_HASH_TIMEOUT = 120 * 1000;
+const MAX_REMOTE_HASH_TIMEOUT = 24 * 60 * 60 * 1000;
+
+export function getRemoteHashTimeoutMs(size) {
+    const bytes = Number(size);
+    if (!Number.isFinite(bytes) || bytes <= 0) return MIN_REMOTE_HASH_TIMEOUT;
+    // Base 120s plus a conservative per-size allowance, capped at 24h.
+    const estimated = Math.ceil(bytes / MIN_REMOTE_HASH_SPEED) * 1000 + 60 * 1000;
+    return Math.max(MIN_REMOTE_HASH_TIMEOUT, Math.min(estimated, MAX_REMOTE_HASH_TIMEOUT));
+}
+
+async function remoteSha256(sftp, remotePath, sizeHint = null) {
     const safePath = String(remotePath).replace(/"/g, '\\"');
     const cmd = `sha256sum "${safePath}" 2>/dev/null`;
 
+    let size = Number(sizeHint);
+    if (!Number.isFinite(size) || size <= 0) {
+        size = await getRemoteSize(sftp, remotePath);
+    }
+    const timeout = getRemoteHashTimeoutMs(size);
+
     const result = await executeCommand(cmd, {
         background: false,
-        timeout: 120000,
+        timeout,
     });
 
     if (!result.success) {
@@ -125,7 +143,7 @@ export async function uploadFile(localPath, remotePath, onProgress, taskCtl, opt
         if (existingSize === total && total > 0) {
             if (verify && sourceHash) {
                 try {
-                    const existingHash = await remoteSha256(sftp, remotePath);
+                    const existingHash = await remoteSha256(sftp, remotePath, total);
                     if (existingHash === sourceHash) {
                         if (onProgress) onProgress(total, total);
                         return { sourceHash, skipped: true };
@@ -230,7 +248,7 @@ export async function uploadFile(localPath, remotePath, onProgress, taskCtl, opt
         if (partSize !== total) {
             throw new Error(`.part 大小不符: ${partSize} vs ${total}`);
         }
-        const partHash = await remoteSha256(sftp, partPath);
+        const partHash = await remoteSha256(sftp, partPath, total);
         if (partHash !== sourceHash) {
             await new Promise((r) => sftp.unlink(partPath, () => r()));
             throw new Error(`校验失败: 源 ${sourceHash.slice(0, 8)} vs 目标 ${partHash.slice(0, 8)}`);
@@ -294,7 +312,7 @@ export async function downloadFile(remotePath, localPath, onProgress, taskCtl, o
 
     let sourceHash = null;
     if (verify) {
-        sourceHash = await remoteSha256(sftp, remotePath);
+        sourceHash = await remoteSha256(sftp, remotePath, total);
     }
 
     // 正式目标已存在 + hash 一致 → 跳过

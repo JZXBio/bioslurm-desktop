@@ -1,5 +1,6 @@
 // src/components/ServerSelect/ServerEditor.jsx
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import useServerStore from '../../store/serverStore';
 import ServerStats from './ServerStats';
@@ -28,8 +29,10 @@ function ServerEditor({
     });
     const [credentialError, setCredentialError] = useState('');
     const [passwordFocused, setPasswordFocused] = useState(false);
+    const [inputContextMenu, setInputContextMenu] = useState(null);
 
     const statsRef = useRef(null);
+    const inputContextMenuRef = useRef(null);
     const isVisibleRef = useRef(isVisible);
 
     // 🔥 记录上一次的 connectedServer.id，用于区分「切换服务器」和「同一会话内 resume」
@@ -82,7 +85,9 @@ function ServerEditor({
             setForm({
                 name: server.name || '',
                 host: server.host || '',
-                port: server.port || 22,
+                port: (server.port === '' || server.port === null || server.port === undefined)
+                    ? ''
+                    : String(server.port),
                 username: server.username || '',
                 // Secrets are never returned by the main process. The inputs
                 // intentionally start blank; a blank value keeps the saved one.
@@ -100,6 +105,21 @@ function ServerEditor({
     const handleChange = (field, value) => {
         setForm((prev) => ({ ...prev, [field]: value }));
         if (!server) return;
+
+        if (field === 'port') {
+            const trimmed = String(value ?? '').trim();
+            if (trimmed === '') {
+                // Persist an intentionally empty port; connect will fall back to
+                // 22, but the input must not jump back to 22 while editing.
+                updateServer(server.id, { port: '' });
+                return;
+            }
+            const numeric = Number(trimmed);
+            if (Number.isInteger(numeric) && numeric > 0 && numeric <= 65535) {
+                updateServer(server.id, { port: numeric });
+            }
+            return;
+        }
 
         if (field === 'password' || field === 'passphrase') {
             // Empty means "keep the existing saved secret". Only explicit
@@ -144,6 +164,112 @@ function ServerEditor({
         return form.authType === 'key' || form.authType === 'key+password';
     };
 
+    // ============================================================
+    // 输入框右键粘贴菜单
+    // ============================================================
+    const handleInputContextMenu = useCallback(async (e) => {
+        const target = e.target?.closest?.('input, textarea');
+        if (!target) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        let hasText = false;
+        try {
+            const res = await window.electronAPI.clipboardHasText();
+            hasText = Boolean(res?.success && res?.hasText);
+        } catch (_) {
+            hasText = false;
+        }
+        if (!hasText) return;
+
+        let start = null;
+        let end = null;
+        try {
+            start = target.selectionStart;
+            end = target.selectionEnd;
+        } catch (_) { /* number inputs do not support selection */ }
+
+        const menuWidth = 120;
+        const menuHeight = 40;
+        let x = e.clientX;
+        let y = e.clientY;
+        if (x + menuWidth > window.innerWidth - 8) x = window.innerWidth - menuWidth - 8;
+        if (y + menuHeight > window.innerHeight - 8) y = window.innerHeight - menuHeight - 8;
+        if (x < 8) x = 8;
+        if (y < 8) y = 8;
+
+        setInputContextMenu({ x, y, target, start, end });
+    }, []);
+
+    useEffect(() => {
+        if (!inputContextMenu) return undefined;
+
+        const handleMouseDown = (e) => {
+            if (inputContextMenuRef.current?.contains(e.target)) return;
+            setInputContextMenu(null);
+        };
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') setInputContextMenu(null);
+        };
+        const handleDismiss = () => setInputContextMenu(null);
+
+        document.addEventListener('mousedown', handleMouseDown, true);
+        document.addEventListener('keydown', handleKeyDown, true);
+        window.addEventListener('blur', handleDismiss);
+        window.addEventListener('resize', handleDismiss);
+        window.addEventListener('scroll', handleDismiss, true);
+        return () => {
+            document.removeEventListener('mousedown', handleMouseDown, true);
+            document.removeEventListener('keydown', handleKeyDown, true);
+            window.removeEventListener('blur', handleDismiss);
+            window.removeEventListener('resize', handleDismiss);
+            window.removeEventListener('scroll', handleDismiss, true);
+        };
+    }, [inputContextMenu]);
+
+    const handlePasteFromClipboard = useCallback(async () => {
+        const menu = inputContextMenu;
+        setInputContextMenu(null);
+        const target = menu?.target;
+        if (!target || !document.contains(target)) return;
+
+        try {
+            const res = await window.electronAPI.clipboardReadText();
+            const clipText = res?.success ? String(res.text || '') : '';
+            if (!clipText) return;
+
+            target.focus();
+            if (menu.start !== null && menu.end !== null && menu.start !== undefined && menu.end !== undefined) {
+                try { target.setSelectionRange(menu.start, menu.end); } catch (_) {}
+            }
+
+            let inserted = false;
+            try {
+                inserted = document.execCommand('insertText', false, clipText);
+            } catch (_) {
+                inserted = false;
+            }
+
+            if (!inserted) {
+                const start = typeof target.selectionStart === 'number' ? target.selectionStart : target.value.length;
+                const end = typeof target.selectionEnd === 'number' ? target.selectionEnd : start;
+                const nextValue = target.value.slice(0, start) + clipText + target.value.slice(end);
+                const proto = target instanceof HTMLTextAreaElement
+                    ? HTMLTextAreaElement.prototype
+                    : HTMLInputElement.prototype;
+                const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+                if (descriptor?.set) descriptor.set.call(target, nextValue);
+                else target.value = nextValue;
+                target.dispatchEvent(new Event('input', { bubbles: true }));
+                try {
+                    target.setSelectionRange(start + clipText.length, start + clipText.length);
+                } catch (_) {}
+            }
+        } catch (error) {
+            console.error('粘贴失败:', error);
+        }
+    }, [inputContextMenu]);
+
     if (!server) {
         return (
             <div className="h-full flex items-center justify-center text-gray-500">
@@ -166,7 +292,10 @@ function ServerEditor({
         isConnecting;
 
     return (
-        <div className="h-full flex flex-col bg-[#1e1e1e] overflow-hidden">
+        <div
+            className="h-full flex flex-col bg-[#1e1e1e] overflow-hidden"
+            onContextMenu={handleInputContextMenu}
+        >
             <div className="flex items-center gap-3 px-6 pt-4 pb-2 flex-shrink-0">
                 <h3 className="text-lg font-semibold text-gray-300">{t('serverEditor.editTitle')}</h3>
                 {isConnected && (
@@ -214,7 +343,7 @@ function ServerEditor({
                                     <input
                                         type="number"
                                         value={form.port}
-                                        onChange={(e) => handleChange('port', parseInt(e.target.value) || 22)}
+                                        onChange={(e) => handleChange('port', e.target.value)}
                                         className="w-full px-3 py-2 bg-[#252526] text-gray-300 border border-[#3d3d3d] rounded focus:outline-none focus:border-blue-500 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                                         placeholder="22"
                                     />
@@ -363,6 +492,30 @@ function ServerEditor({
                     )}
                 </div>
             </div>
+
+            {inputContextMenu && createPortal(
+                <div
+                    ref={inputContextMenuRef}
+                    className="fixed z-[999999] min-w-[110px] rounded-md border border-[#4a4a4a] bg-[#252526] py-1 shadow-2xl"
+                    style={{ left: inputContextMenu.x, top: inputContextMenu.y }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onContextMenu={(e) => e.preventDefault()}
+                >
+                    <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={handlePasteFromClipboard}
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-[13px] text-gray-200 hover:bg-blue-600 hover:text-white transition-colors"
+                    >
+                        <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <rect x="4.5" y="2.5" width="7" height="2" rx="0.7" />
+                            <path d="M5.5 3.5H3.8c-.7 0-1.3.6-1.3 1.3v8.1c0 .7.6 1.3 1.3 1.3h8.4c.7 0 1.3-.6 1.3-1.3V4.8c0-.7-.6-1.3-1.3-1.3h-1.7" />
+                        </svg>
+                        <span>{t('serverEditor.paste')}</span>
+                    </button>
+                </div>,
+                document.body
+            )}
         </div>
     );
 }
