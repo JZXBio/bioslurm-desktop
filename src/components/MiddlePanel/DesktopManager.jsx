@@ -1,5 +1,5 @@
 // src/components/MiddlePanel/DesktopManager.jsx
-import { useState, useCallback, useEffect, useRef, useMemo, memo, useLayoutEffect } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo, memo, useLayoutEffect, cloneElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import DesktopWindow from './DesktopWindow';
@@ -935,17 +935,26 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             switch (window.type) {
                 case 'file': {
                     const cache = fileManagerCache.current;
+                    // FileManager 节点做了缓存以保留目录/展开状态，但必须把
+                    // 当前窗口激活状态和连接状态注入，否则 isWindowActive
+                    // 永远是创建时的默认 true，切窗口自动刷新不会生效。
+                    const fileManagerProps = {
+                        sshConnected,
+                        onDisconnect,
+                        server,
+                        userUuid,
+                        isDesktopMode: true,
+                        initialCwd: window.initialCwd || '',
+                        isWindowActive: activeWindowId === window.id && !window.isMinimized,
+                        onWindowClick: () => activateWindow(window.id),
+                        onWindowDragStart: () => activateWindow(window.id),
+                    };
                     if (cache.has(window.id)) {
-                        node = cache.get(window.id);
+                        node = cloneElement(cache.get(window.id), fileManagerProps);
                     } else {
                         node = (
                             <FileManager
-                                sshConnected={sshConnected}
-                                onDisconnect={onDisconnect}
-                                server={server}
-                                userUuid={userUuid}
-                                isDesktopMode={true}
-                                initialCwd={window.initialCwd || ''}
+                                {...fileManagerProps}
                                 onWindowMinimize={() =>
                                     callbacksRef.current.handleWindowMinimize(window.id)
                                 }

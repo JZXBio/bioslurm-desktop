@@ -278,7 +278,11 @@ class AgentClient {
     fsReadFileBase64(path, timeoutMs = 60000) { return this.request('fs.readFileBase64', { path }, timeoutMs); }
     fsWriteFile(path, content, encoding = 'utf8') { return this.request('fs.writeFile', { path, content, encoding }); }
     fsWriteFileBase64(path, base64) { return this.request('fs.writeFileBase64', { path, base64 }); }
-    fsReaddir(path, timeoutMs = 60000) { return this.request('fs.readdir', { path }, timeoutMs); }
+    fsReaddir(path, timeoutMs = 60000, options = {}) {
+        const params = { path };
+        if (options?.basic) params.basic = true;
+        return this.request('fs.readdir', params, timeoutMs);
+    }
     fsMkdir(path, recursive = false) { return this.request('fs.mkdir', { path, recursive }); }
     fsRm(path, recursive = false, force = false) { return this.request('fs.rm', { path, recursive, force }); }
     fsRename(oldPath, newPath) { return this.request('fs.rename', { oldPath, newPath }); }

@@ -33,7 +33,7 @@ const { exec, spawn } = require('child_process');
 // ============================================================
 const PORT = parseInt(process.env.BIOSLURM_AGENT_PORT || '0', 10);
 const HOST = '127.0.0.1';
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 
 const AGENT_DIR = path.join(os.homedir(), '.bioslurm');
 
@@ -817,6 +817,48 @@ const handlers = {
     async 'fs.readdir'(params) {
         const p = checkPath(params.path);
         const dirents = await fsp.readdir(p, { withFileTypes: true });
+
+        // 快速模式：网格视图只需要名称/类型；不逐项 lstat。
+        // 软链接仍解析目标，保证“指向目录的软链”仍按目录展示。
+        if (params.basic) {
+            const hasLinks = dirents.some((d) => typeof d.isSymbolicLink === 'function' && d.isSymbolicLink());
+            const maps = hasLinks ? await loadIdMaps() : null;
+            const entries = await mapWithConcurrency(dirents, 32, async (dirent) => {
+                if (typeof dirent.isSymbolicLink === 'function' && dirent.isSymbolicLink()) {
+                    try {
+                        return await buildDirectoryEntry(p, dirent, maps);
+                    } catch (_) { /* fall through to basic entry */ }
+                }
+                const isDir = typeof dirent.isDirectory === 'function' ? !!dirent.isDirectory() : false;
+                const isFile = typeof dirent.isFile === 'function' ? !!dirent.isFile() : false;
+                const isLink = typeof dirent.isSymbolicLink === 'function' ? !!dirent.isSymbolicLink() : false;
+                return {
+                    name: dirent.name,
+                    path: path.join(p, dirent.name),
+                    isDirectory: isDir,
+                    isFile: isFile && !isDir && !isLink,
+                    isLink,
+                    isSymlinkToDirectory: false,
+                    linkTarget: '',
+                    linkBroken: false,
+                    linkTargetIsDirectory: false,
+                    linkTargetSize: 0,
+                    realTargetPath: '',
+                    nlink: 1,
+                    isCharDevice: false,
+                    isBlockDevice: false,
+                    size: 0,
+                    permissions: '',
+                    owner: '',
+                    group: '',
+                    modifyTime: '',
+                    mtime: '',
+                    mode: 0,
+                };
+            });
+            return { entries, count: entries.length, basic: true };
+        }
+
         const maps = await loadIdMaps();
         const entries = await mapWithConcurrency(dirents, 32, async (dirent) => {
             try {

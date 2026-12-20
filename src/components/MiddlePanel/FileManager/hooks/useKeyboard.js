@@ -303,7 +303,8 @@ export function useKeyboard({
                     handlers.setSearchQuery(state.searchQuery + ' ');
                     setTimeout(() => handlers.setSearchQuery(state.searchQuery.trim()), 10);
                 } else {
-                    handlers.loadDirectory(state.currentPath);
+                    // Ctrl+R 手动刷新强制走终端服务，确保看到最新文件。
+                    handlers.loadDirectory(state.currentPath, { forceAgent: true });
                 }
                 return;
             }

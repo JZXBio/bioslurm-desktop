@@ -224,6 +224,7 @@ const FileView = memo(({
     let folders = 0;
     let filesCount = 0;
     let totalSize = 0;
+    let hasUnknownSize = false;
     const target = Array.isArray(selectedFiles) ? selectedFiles : [];
     if (target && target.length > 0) {
       target.forEach(id => {
@@ -234,11 +235,12 @@ const FileView = memo(({
           } else {
             filesCount++;
             totalSize += file.size || 0;
+            if (file.__basic && !file.__sizeKnown) hasUnknownSize = true;
           }
         }
       });
     }
-    return { folders, filesCount, totalSize, total: target.length };
+    return { folders, filesCount, totalSize, hasUnknownSize, total: target.length };
   }, [selectedFiles, files]);
 
   const renderContent = useCallback(() => {
@@ -450,7 +452,7 @@ const FileView = memo(({
           {selectedStats.folders === 0 && selectedStats.filesCount > 0 && (
             ` ${t('fileView.selectedFiles', { count: selectedStats.filesCount })}`
           )}
-          {selectedStats.filesCount > 0 && ` ${formatSize(selectedStats.totalSize)}`}
+          {selectedStats.filesCount > 0 && !selectedStats.hasUnknownSize && ` ${formatSize(selectedStats.totalSize)}`}
         </div>
       )}
 

@@ -164,7 +164,32 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     // ============================================================
     // 目录
     // ============================================================
-    const directory = useDirectory(sshConnected, clearSelection, initialCwd);
+    // 网格视图只取名称/类型（basic），表格/列表及按元数据排序时取完整元数据（full）。
+    const listModeRef = useRef('basic');
+    const getListMode = useCallback(() => listModeRef.current, []);
+    const directory = useDirectory(sshConnected, clearSelection, initialCwd, getListMode);
+
+    const listMode = (
+        currentView === 'grid'
+        && ['default', 'name', 'type'].includes(sortConfig.key || 'default')
+    ) ? 'basic' : 'full';
+    const prevListModeRef = useRef(null);
+    useEffect(() => {
+        listModeRef.current = listMode;
+        if (prevListModeRef.current === null) {
+            prevListModeRef.current = listMode;
+            return;
+        }
+        if (prevListModeRef.current !== listMode) {
+            prevListModeRef.current = listMode;
+            if (sshConnected && directory.currentPath) {
+                directory.loadDirectory(directory.currentPath, {
+                    keepSelection: true,
+                    mode: listMode,
+                });
+            }
+        }
+    }, [listMode, sshConnected, directory.currentPath, directory.loadDirectory]);
 
     // ============================================================
     // 搜索
@@ -1309,7 +1334,23 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     // ============================================================
     // 打开属性对话框
     // ============================================================
-    const openPropertiesDialog = useCallback((file) => {
+    // 静默 full 加载可能被并发的窗口自动刷新（basic）抢成非最新请求而返回
+    // null；属性和解压依赖完整元数据，失败时短延迟重试一次再退回 basic。
+    const loadFullDirectoryForMetadata = useCallback(async () => {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+            const fullFiles = await directory.loadDirectory(directory.currentPath, {
+                keepSelection: true,
+                mode: 'full',
+                forceAgent: true,
+                silent: true,
+            });
+            if (Array.isArray(fullFiles)) return fullFiles;
+            await new Promise((resolve) => setTimeout(resolve, 80));
+        }
+        return null;
+    }, [directory.currentPath, directory.loadDirectory]);
+
+    const openPropertiesDialog = useCallback(async (file) => {
         const menuType = contextMenu?.menuType || 'file';
 
         if (menuType === 'find' || menuType === 'findBlank') {
@@ -1323,19 +1364,57 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
             } else {
                 dialogs.openPropertiesDialog({ mode: 'searchBlank', searchResults: search.searchResults });
             }
-        } else if (file) {
+            return;
+        }
+
+        // 网格 VIEW 使用轻量列表（没有 size/权限/属主等）；
+        // 真正打开属性时再取一次完整元数据，避免为了属性拖慢整个网格首屏。
+        const selectedFileObjects = selectedFiles
+            .map(id => directory.files.find(f => f.id === id))
+            .filter(Boolean);
+        const candidateFiles = file
+            ? (selectedFiles.length > 1 ? selectedFileObjects : [file])
+            : directory.files;
+        let fullFiles = null;
+        if (candidateFiles.some(f => f?.__basic)) {
+            fullFiles = await loadFullDirectoryForMetadata();
+        }
+        const resolveFile = (item) => {
+            if (!item || !Array.isArray(fullFiles)) return item;
+            return fullFiles.find(f => f.id === item.id) || item;
+        };
+
+        if (file) {
             if (selectedFiles.length > 1) {
-                const selectedFileObjects = selectedFiles
-                    .map(id => directory.files.find(f => f.id === id))
-                    .filter(Boolean);
-                dialogs.openPropertiesDialog({ mode: 'multiple', selectedFiles: selectedFileObjects });
+                dialogs.openPropertiesDialog({
+                    mode: 'multiple',
+                    selectedFiles: selectedFileObjects.map(resolveFile).filter(Boolean),
+                });
             } else {
-                dialogs.openPropertiesDialog({ mode: 'single', file });
+                dialogs.openPropertiesDialog({ mode: 'single', file: resolveFile(file) });
             }
         } else {
-            dialogs.openPropertiesDialog({ mode: 'blank', files: directory.files });
+            dialogs.openPropertiesDialog({ mode: 'blank', files: fullFiles || directory.files });
         }
-    }, [contextMenu, search.searchResults, selectedFiles, directory.files, dialogs]);
+    }, [
+        contextMenu,
+        search.searchResults,
+        selectedFiles,
+        directory.files,
+        loadFullDirectoryForMetadata,
+        dialogs,
+    ]);
+
+    // 网格 basic 条目缺少 size/权限/属主等；解压等需要这些字段的操作前，
+    // 先按完整元数据重新加载当前目录，再用完整条目执行后续操作。
+    const ensureFullFile = useCallback(async (file) => {
+        if (!file || !file.__basic) return file;
+        const fullFiles = await loadFullDirectoryForMetadata();
+        if (!Array.isArray(fullFiles)) return file;
+        return fullFiles.find(f => f.id === file.id)
+            || fullFiles.find(f => f.name === file.name && f.path === file.path)
+            || file;
+    }, [loadFullDirectoryForMetadata]);
 
     // ============================================================
     // 🔥 双击处理
@@ -1343,7 +1422,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         // ============================================================
     // 🔥 双击处理
     // ============================================================
-    const handleDoubleClick = useCallback((file) => {
+    const handleDoubleClick = useCallback(async (file) => {
         if (!file) return;
 
         if (file.isSearchResult && file.isDirectory) {
@@ -1382,7 +1461,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
         if (isArchiveFile(file)) {
             console.log('📦 双击压缩包，打开解压对话框:', file.name);
-            dialogs.openExtractDialog({ file });
+            dialogs.openExtractDialog({ file: await ensureFullFile(file) });
             return;
         }
 
@@ -1402,7 +1481,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 isLink: !!file.isLink,
             },
         }));
-    }, [directory, search, dialogs]);
+    }, [directory, search, dialogs, ensureFullFile]);
 
     // ============================================================
     // 右键菜单
@@ -1502,7 +1581,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
     // ============================================================
     // 右键菜单动作 - 实际执行
     // ============================================================
-    const handleContextMenuAction = useCallback((action, file) => {
+    const handleContextMenuAction = useCallback(async (action, file) => {
         setContextMenu(null);
         console.log('右键操作执行:', action, file?.name);
 
@@ -1513,7 +1592,11 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                     search.setSearchQuery(search.searchQuery + ' ');
                     setTimeout(() => search.setSearchQuery(search.searchQuery.trim()), 10);
                 } else {
-                    directory.loadDirectory(directory.currentPath);
+                    // 手动刷新强制走终端服务，绕开可能滞后的 SFTP 旧视图。
+                    directory.loadDirectory(directory.currentPath, {
+                        forceAgent: true,
+                        keepSelection: true,
+                    });
                 }
                 return;
 
@@ -1529,7 +1612,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                         const newPath = directory.currentPath === '/' ? `/${file.name}` : `${directory.currentPath}/${file.name}`;
                         directory.navigateTo(newPath);
                     } else if (isArchiveFile(file)) {
-                        dialogs.openExtractDialog({ file });
+                        dialogs.openExtractDialog({ file: await ensureFullFile(file) });
                     } else {
                         console.log('📄 打开文件:', file.name);
                     }
@@ -1644,7 +1727,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
             case 'extract':
                 if (file && !file.isDirectory) {
-                    dialogs.openExtractDialog({ file });
+                    dialogs.openExtractDialog({ file: await ensureFullFile(file) });
                 }
                 return;
 
@@ -1736,6 +1819,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         handlePaste,
         getSelectedFilesList,
         resolveTerminalCwd,
+        ensureFullFile,
     ]);
 
     // ============================================================
@@ -1775,6 +1859,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         directory: {
             currentPath: directory.currentPath,
             files: directory.files,
+            setFiles: directory.setFiles,
             loading: directory.loading,
             homeDir: directory.homeDir,
             isInitialized: directory.isInitialized,

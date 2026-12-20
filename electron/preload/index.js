@@ -75,7 +75,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sshIsConnected: () => ipcRenderer.invoke('ssh:is-connected'),
 
     sshExec: (command, stdin, options) => ipcRenderer.invoke('ssh:exec', command, stdin, options),
-    sshListFiles: (path) => ipcRenderer.invoke('ssh:list-files', path),
+    sshListFiles: (path, options) => ipcRenderer.invoke('ssh:list-files', path, options),
+    sshGetFileSizes: (paths) => ipcRenderer.invoke('ssh:get-file-sizes', paths),
     sshReadLink: (path) => ipcRenderer.invoke('ssh:read-link', path),
     sshGetSysInfoCached: () => ipcRenderer.invoke('ssh:get-sysinfo-cached'),
     sshGetSysInfo: () => ipcRenderer.invoke('ssh:get-sysinfo'),

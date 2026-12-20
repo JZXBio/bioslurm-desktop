@@ -29,6 +29,7 @@ function FileManager({
     directory: {
       currentPath,
       files,
+      setFiles,
       loading,
       homeDir,
       isInitialized,
@@ -156,12 +157,9 @@ function FileManager({
   const handleSortChange = useCallback((key, direction) => {
     console.log('📊 FileManager handleSortChange:', key, direction);
     setSortConfig({ key, direction });
-    if (sshConnected && currentPath) {
-      setTimeout(() => {
-        loadDirectory(currentPath);
-      }, 50);
-    }
-  }, [setSortConfig, sshConnected, currentPath, loadDirectory]);
+    // 排序本身是前端行为；只有 basic ↔ full 模式变化时才由
+    // useFileManager 的 listMode effect 重新加载完整元数据。
+  }, [setSortConfig]);
 
   const wrappedHandleContextMenu = useCallback((e, file, menuType = 'file', customSelected = null) => {
     if (isSearchMode && menuType === 'blank') {
@@ -201,6 +199,58 @@ function FileManager({
     }
     prevIsActiveRef.current = isWindowActive;
   }, [isWindowActive, contextMenu, setContextMenu, columnMenu, setColumnMenu]);
+
+  // 从终端/其他窗口切回文件管理器时自动刷新当前目录。
+  // 新文件往往是终端里的流程刚刚生成的；之前只能手动刷新/Ctrl+R。
+  // 做过短暂失焦保护（<1.5s 不刷新），避免快速 Alt-Tab 或点选文件时反复请求。
+  const autoRefreshPrevActiveRef = useRef(isWindowActive);
+  const autoRefreshInactiveAtRef = useRef(0);
+  useEffect(() => {
+    const wasActive = autoRefreshPrevActiveRef.current;
+    autoRefreshPrevActiveRef.current = isWindowActive;
+
+    if (wasActive && !isWindowActive) {
+      autoRefreshInactiveAtRef.current = Date.now();
+      return;
+    }
+    if (!wasActive && isWindowActive && autoRefreshInactiveAtRef.current) {
+      const inactiveFor = Date.now() - autoRefreshInactiveAtRef.current;
+      autoRefreshInactiveAtRef.current = 0;
+      if (inactiveFor < 1500) return;
+      if (!sshConnected || !currentPath || isSearchMode) return;
+      console.log('📂 [FileManager] 窗口重新激活，自动刷新当前目录:', currentPath);
+      loadDirectory(currentPath, { keepSelection: true, forceAgent: true, silent: true });
+    }
+  }, [isWindowActive, sshConnected, currentPath, isSearchMode, loadDirectory]);
+
+  // 网格 basic 列表不携带 size；选中后再按路径取大小，恢复右下角总大小，
+  // 避免为了 14 个选中文件重扫整个目录。最多一次补 1000 个文件。
+  const sizeFetchInFlightRef = useRef(new Set());
+  useEffect(() => {
+    if (isSearchMode || !selectedFiles.length || !files?.length) return;
+    const basicSelected = selectedFiles
+      .map(id => files.find(f => f.id === id))
+      .filter(f => f && !f.isDirectory && f.__basic && !f.__sizeKnown && !sizeFetchInFlightRef.current.has(f.path));
+    if (!basicSelected.length) return;
+    const paths = [...new Set(basicSelected.map(f => f.path).filter(Boolean))].slice(0, 1000);
+    if (!paths.length) return;
+    paths.forEach(p => sizeFetchInFlightRef.current.add(p));
+    let cancelled = false;
+    window.electronAPI?.sshGetFileSizes?.(paths).then((res) => {
+      if (cancelled || !res?.success) return;
+      const sizeMap = res.sizes || {};
+      setFiles(prev => prev.map(f => {
+        if (!f.__basic || f.isDirectory || f.__sizeKnown) return f;
+        if (!Object.prototype.hasOwnProperty.call(sizeMap, f.path)) return f;
+        return { ...f, size: Number(sizeMap[f.path]) || 0, __sizeKnown: true };
+      }));
+    }).catch((err) => {
+      console.warn('⚠️ [FileManager] 获取选中文件大小失败:', err?.message || err);
+    }).finally(() => {
+      paths.forEach(p => sizeFetchInFlightRef.current.delete(p));
+    });
+    return () => { cancelled = true; };
+  }, [selectedFiles, files, isSearchMode, setFiles]);
 
   // ============================================================
   // 🔥 FileManager 根 div ref

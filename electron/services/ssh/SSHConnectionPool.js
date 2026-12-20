@@ -11,7 +11,9 @@ import {
     createServerUserSession,
     updateServerUserSession,
     backfillBootId,
+    backfillServerUserUuid,
 } from '../database/repositories/ServerUserSessionRepository.js';
+import { getOrCreateServerUser } from '../database/repositories/ServerUserRepository.js';
 import { getAgentClient, resetAgentClient } from './AgentClient.js';
 import { getClientId } from '../config.js';
 import { buildSshConnectConfig } from './connection/connectConfig.js';
@@ -32,6 +34,12 @@ import {
     buildAgentPortWaitScript,
     parseAgentPortWaitOutput,
 } from './agentBootstrapScripts.js';
+import {
+    CHANNEL_FAILURE_WINDOW_MS,
+    CHANNEL_RECONNECT_COOLDOWN_MS,
+    isChannelFailureMessage,
+    decideChannelReconnect,
+} from './channelFailurePolicy.js';
 
 let sshClient = null;
 let jumpClients = [];
@@ -77,6 +85,21 @@ let lastConnectionConfig = null;
 let sshReconnectTimer = null;
 let sshReconnectAttempt = 0;
 let sshUserDisconnect = false;
+
+// 自动重连后恢复用户上下文：断开时会 clearUserContext()，这里单独保留
+// 最后一次有效登录上下文，重连成功后恢复并回填新 session。
+let lastUserContextSnapshot = null;
+
+// 通道级异常 → 受控重连（保守阈值，避免单次操作失败就踢掉连接）
+let channelFailureEvents = [];
+let lastChannelReconnectAt = 0;
+let channelReconnectInProgress = false;
+
+function resetChannelFailureState() {
+    channelFailureEvents = [];
+    channelReconnectInProgress = false;
+    lastChannelReconnectAt = 0;
+}
 
 // ============================================================
 // 1.2.0: interactive authentication (keyboard-interactive / OTP)
@@ -266,6 +289,171 @@ function notifyReconnected() {
             }
         }
     } catch (e) {}
+}
+
+function notifyUserReady(payload) {
+    try {
+        const windows = BrowserWindow.getAllWindows();
+        for (const w of windows) {
+            if (w && w.webContents && !w.webContents.isDestroyed()) {
+                w.webContents.send('ssh:user-ready', payload);
+            }
+        }
+    } catch (e) {}
+}
+
+function buildUserReadyPayload(config, context) {
+    const info = context.userInfo || {};
+    return {
+        serverId: config.id,
+        userId: context.userId,
+        uuid: context.uuid,
+        isNew: false,
+        sessionId: currentSessionId || null,
+        userInfo: {
+            remoteUsername: info.remoteUsername || '',
+            hostname: info.hostname || '',
+            machineId: info.machineId || '',
+            homeDir: info.homeDir || '',
+        },
+    };
+}
+
+function restoreReconnectUserContext(snapshot, config) {
+    if (!snapshot?.uuid || !snapshot?.userId) return false;
+    const context = {
+        userId: snapshot.userId,
+        uuid: snapshot.uuid,
+        serverConnectId: config.id,
+        userInfo: snapshot.userInfo || null,
+        isNew: false,
+    };
+    setCurrentUserContext(context);
+    if (currentSessionId) {
+        updateServerUserSession(currentSessionId, {
+            remote_username: context.userInfo?.remoteUsername || config.username || '',
+            host: context.userInfo?.hostname || config.host || '',
+        }).catch(() => {});
+        backfillServerUserUuid(currentSessionId, context.uuid).catch((e) => {
+            console.warn('⚠️ 自动重连回填 session user_uuid 失败:', e.message);
+        });
+    }
+    notifyUserReady(buildUserReadyPayload(config, context));
+    console.log(`♻️ 自动重连后恢复用户上下文: UUID=${context.uuid}, session=${currentSessionId}`);
+    return true;
+}
+
+async function restoreReconnectUserContextFromProbe(config, myGen) {
+    try {
+        const info = await waitForBootstrapUserInfo(60000);
+        if (!info || !isConnected || myGen !== connectionGeneration) return false;
+        const userResult = await getOrCreateServerUser(config.id, info);
+        if (!userResult?.uuid || !userResult?.id) return false;
+        if (!isConnected || myGen !== connectionGeneration) return false;
+        return restoreReconnectUserContext({
+            userId: userResult.id,
+            uuid: userResult.uuid,
+            userInfo: info,
+        }, config);
+    } catch (e) {
+        console.warn('⚠️ 自动重连恢复用户上下文失败:', e.message);
+        return false;
+    }
+}
+
+function isSameRemoteIdentity(snapshotInfo, probeInfo) {
+    if (!snapshotInfo || !probeInfo) return true;
+    return snapshotInfo.remoteUsername === probeInfo.remoteUsername
+        && snapshotInfo.machineId === probeInfo.machineId
+        && snapshotInfo.homeDir === probeInfo.homeDir;
+}
+
+// 自动重连先乐观恢复快照；等合并探测拿到远端身份后校验是否仍是同一用户。
+// 同配置的服务器如果重装/换了账号，不能把旧 UUID 继续挂到新机器上。
+async function verifyReconnectUserContext(snapshot, config, myGen) {
+    try {
+        const info = await waitForBootstrapUserInfo(60000);
+        if (!info || !isConnected || myGen !== connectionGeneration) return;
+        if (isSameRemoteIdentity(snapshot?.userInfo, info)) return;
+        console.warn('⚠️ 自动重连发现远端身份变化，重新绑定用户上下文');
+        const userResult = await getOrCreateServerUser(config.id, info);
+        if (!userResult?.uuid || !userResult?.id) return;
+        if (!isConnected || myGen !== connectionGeneration) return;
+        restoreReconnectUserContext({
+            userId: userResult.id,
+            uuid: userResult.uuid,
+            userInfo: info,
+        }, config);
+    } catch (e) {
+        console.warn('⚠️ 自动重连校验用户身份失败:', e.message);
+    }
+}
+
+// 通道级异常上报：单次操作失败不重连；只有出现明确的传输/通道错误，
+// 并在窗口内满足保守条件时，才主动关闭当前 SSH 走现有自动重连流程。
+// - 1 次 exec + 1 次 Agent 失败：说明 EXEC 和 Agent 两个通道同时异常
+// - 或 3 次 exec / Agent 传输失败
+// - SFTP 单独失败（例如服务器禁用 SFTP）绝不触发，避免误踢可用连接
+export function reportChannelFailure(kind, errorOrMessage, meta = {}) {
+    if (!sshClient || !isConnected || sshUserDisconnect) return false;
+    if (!isUserReady()) return false; // 初始连接/重连恢复阶段由原有流程处理
+    if (channelReconnectInProgress || sshReconnectTimer) return false;
+
+    const message = typeof errorOrMessage === 'string'
+        ? errorOrMessage
+        : (errorOrMessage?.message || String(errorOrMessage || ''));
+    if (!isChannelFailureMessage(message)) return false;
+
+    const now = Date.now();
+    if (now - lastChannelReconnectAt < CHANNEL_RECONNECT_COOLDOWN_MS) return false;
+
+    channelFailureEvents = channelFailureEvents.filter((e) => now - e.at <= CHANNEL_FAILURE_WINDOW_MS);
+    channelFailureEvents.push({ at: now, kind, message });
+    const recent = channelFailureEvents;
+    const decision = decideChannelReconnect(recent);
+    const { kinds, execCount, agentCount, shouldReconnect } = decision;
+
+    console.warn(
+        `⚠️ [SSH] 通道异常上报: kind=${kind}, window=${recent.length}, kinds=${kinds.join('/')}, `
+        + `exec=${execCount}, agent=${agentCount} - ${message}`
+    );
+
+    if (!shouldReconnect) return false;
+
+    // 命中阈值：只触发一次受控重连，进入冷却
+    channelFailureEvents = [];
+    lastChannelReconnectAt = now;
+    channelReconnectInProgress = true;
+    console.warn(`♻️ [SSH] 通道级异常触发受控重连（${kinds.join('/')}）${meta?.context ? `: ${meta.context}` : ''}`);
+
+    const client = sshClient;
+    try {
+        client?.end?.();
+    } catch (e) {
+        console.warn('⚠️ 受控重连关闭连接失败:', e.message);
+    }
+
+    // end() 正常会触发 close → scheduleSshReconnect；极端情况下兜底。
+    const forceCloseTimer = setTimeout(() => {
+        if (sshClient === client && isConnected) {
+            console.warn('⚠️ [SSH] 受控重连：连接未及时关闭，强制 destroy');
+            try { client?.destroy?.(); } catch (_) {}
+        }
+    }, 1500);
+    forceCloseTimer.unref?.();
+
+    const fallbackTimer = setTimeout(() => {
+        if (sshClient === client && isConnected) {
+            console.warn('⚠️ [SSH] 受控重连：close 未触发，兜底调度自动重连');
+            isConnected = false;
+            try { client?.destroy?.(); } catch (_) {}
+            notifyDisconnected('ssh-close', '通道异常，正在重连', { autoReconnect: true });
+            scheduleSshReconnect();
+        }
+    }, 4000);
+    fallbackTimer.unref?.();
+
+    return true;
 }
 
 function notifyNodePrep(stage, percent, message, remoteDir = '') {
@@ -1093,6 +1281,7 @@ function openAgentForward() {
             (err, stream) => {
                 if (err) {
                     console.error('❌ [Agent] forwardOut 失败:', err.message);
+                    reportChannelFailure('agent', err, { context: 'forwardOut' });
                     reject(err);
                 } else {
                     console.log('✅ [Agent] forwardOut 隧道已建立');
@@ -1254,6 +1443,11 @@ function wireAgentClient() {
         if (isReady) {
             notifyAgentMode('agent');
         } else {
+            if (isConnected && isUserReady() && currentAgentMode === 'agent') {
+                reportChannelFailure('agent', 'Agent stream closed unexpectedly', {
+                    context: 'agentReadyChange',
+                });
+            }
             notifyAgentMode(isConnected ? 'exec' : 'disconnected');
         }
     });
@@ -1676,6 +1870,12 @@ export function setCurrentUserContext(context) {
         userInfo: context.userInfo || null,
         isNew: context.isNew || false,
     };
+    if (currentUserContext.uuid && currentUserContext.userId) {
+        lastUserContextSnapshot = {
+            ...currentUserContext,
+            userInfo: currentUserContext.userInfo ? { ...currentUserContext.userInfo } : null,
+        };
+    }
     console.log(`👤 用户上下文已设置: UUID=${currentUserContext.uuid}`);
 }
 
@@ -1795,7 +1995,10 @@ function executeCommandInternal(command, options = {}) {
         }
 
         sshClient.exec(execCommand, (err, stream) => {
-            if (err) return reject(err);
+            if (err) {
+                reportChannelFailure('exec', err, { context: 'executeCommandInternal' });
+                return reject(err);
+            }
             let stdout = '', stderr = '', resolved = false;
 
             const onData = (data) => { stdout += data.toString(); };
@@ -1808,6 +2011,7 @@ function executeCommandInternal(command, options = {}) {
             const onError = (error) => {
                 if (resolved) return;
                 resolved = true;
+                reportChannelFailure('exec', error, { context: 'executeCommandInternal stream' });
                 reject(error);
             };
 
@@ -1950,6 +2154,7 @@ export function ensureSftp(options = {}) {
         if (sftpPromise === promise) sftpPromise = null;
         if (err) {
             markSftpUnavailable(err);
+            reportChannelFailure('sftp', err, { context: 'ensureSftp' });
             rejectPromise(err);
         } else {
             clearSftpUnavailable();
@@ -2160,6 +2365,8 @@ function attachKeyboardInteractiveHandler(client, config, label) {
 export function disconnectSsh() {
     sshUserDisconnect = true;
     lastConnectionConfig = null;
+    lastUserContextSnapshot = null;
+    resetChannelFailureState();
     clearSshReconnectTimer();
     // 让还在进行中的连接回调失效，并立刻把标题切回“未连接”
     connectionGeneration++;
@@ -2240,7 +2447,15 @@ export function connectSsh(config, options = {}) {
     const connectStartedAt = Date.now();
     lastConnectionConfig = { ...config };
     sshUserDisconnect = false;
-    if (!options.auto) sshReconnectAttempt = 0;
+    if (!options.auto) {
+        sshReconnectAttempt = 0;
+        lastUserContextSnapshot = null;
+        resetChannelFailureState();
+    } else {
+        // 自动重连期间重置计数，但保留已触发的冷却时间，避免重连风暴
+        channelFailureEvents = [];
+        channelReconnectInProgress = false;
+    }
     clearSshReconnectTimer();
     resetAgentSwitchState();
     closeJumpClient();
@@ -2370,21 +2585,32 @@ export function connectSsh(config, options = {}) {
                 }
                 console.log(`⏱️ [timing] ${config.host} SSH ready: ${Date.now() - connectStartedAt}ms`);
                 sshReconnectAttempt = 0;
+                channelFailureEvents = [];
+                channelReconnectInProgress = false;
                 sendConnectStep('auth', config.host);
                 // Authentication is done at this point. The slow part that
                 // follows is SFTP / remote Agent / user-info bootstrap.
                 sendConnectStep('bootstrap', config.host);
-                if (options.auto) notifyReconnected();
 
                 if (currentSessionId) {
                     updateServerUserSession(currentSessionId, { status: 'connected' }).catch(() => {});
                 }
 
-                setCurrentUserContext({
-                    userId: null, uuid: null,
-                    serverConnectId: config.id,
-                    userInfo: null, isNew: false,
-                });
+                // 自动重连：先恢复上次登录的用户上下文并回填新 session，
+                // 否则主进程 getUserUuid() 会变 null，Run/Transfer/History
+                // 等依赖用户 UUID 的功能会丢失归属。
+                let reconnectUserRestored = false;
+                if (options.auto) {
+                    reconnectUserRestored = restoreReconnectUserContext(lastUserContextSnapshot, config);
+                    if (reconnectUserRestored) notifyReconnected();
+                }
+                if (!reconnectUserRestored) {
+                    setCurrentUserContext({
+                        userId: null, uuid: null,
+                        serverConnectId: config.id,
+                        userInfo: null, isNew: false,
+                    });
+                }
 
                 console.log('✅ SSH 连接成功');
 
@@ -2408,6 +2634,21 @@ export function connectSsh(config, options = {}) {
                         notifyAgentMode('exec');
                         scheduleAutoAgentSwitch(myGen);
                     });
+
+                if (options.auto) {
+                    if (reconnectUserRestored) {
+                        // 已有快照：后台用探测结果校验远端身份，身份变化则重新绑定。
+                        verifyReconnectUserContext(lastUserContextSnapshot, config, myGen);
+                    } else {
+                        // 极少数没有用户快照的自动重连（例如首次登录尚未完成 user-ready
+                        // 就断线）：等合并探测拿到远端身份后补建用户上下文，再通知已重连。
+                        restoreReconnectUserContextFromProbe(config, myGen)
+                            .catch((e) => console.warn('⚠️ 自动重连恢复用户上下文异常:', e.message))
+                            .finally(() => {
+                                if (myGen === connectionGeneration && isConnected) notifyReconnected();
+                            });
+                    }
+                }
 
                 // Non-essential info: run only after the background Agent
                 // bootstrap settles, and one at a time, so they never open
@@ -2461,6 +2702,7 @@ export function connectSsh(config, options = {}) {
                 userCache.clear();
                 groupCache.clear();
                 clearUserContext();
+                channelReconnectInProgress = false;
                 cachedSysInfo = null;
                 sysInfoStatus = 'idle';
                 sysInfoCallbacks = [];

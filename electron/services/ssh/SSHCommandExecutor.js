@@ -5,6 +5,7 @@ import {
     getConnectedStatus,
     getCurrentAgentMode,
     waitForAgentReady,
+    reportChannelFailure,
 } from './SSHConnectionPool.js';
 
 // 存储正在运行的进程信息
@@ -185,6 +186,7 @@ export async function executeCommand(command, options = {}) {
                 };
             }
             console.error(`❌ [${execId}] agent 执行失败:`, error.message);
+            reportChannelFailure('agent', error, { context: `executeCommand:${execId}` });
             // 走 fallback
         }
     }
@@ -239,6 +241,7 @@ function executeCommandFallback(command, options = {}, execId) {
 
         sshClient.exec(execCommand, (err, stream) => {
             if (err) {
+                reportChannelFailure('exec', err, { context: `executeCommandFallback:${execId}` });
                 return resolve({
                     success: false,
                     error: err.message,
@@ -287,6 +290,7 @@ function executeCommandFallback(command, options = {}, execId) {
             const onError = (error) => {
                 if (resolved) return;
                 resolved = true;
+                reportChannelFailure('exec', error, { context: `executeCommandFallbackStream:${execId}` });
                 resolve({
                     success: false,
                     error: error.message,
