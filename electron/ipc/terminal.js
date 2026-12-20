@@ -15,18 +15,22 @@ import {
     parseShellIntegration,
     cleanupTerminalPending,
     setRemoteIdentity,
-    onRcDone,
 } from '../services/ssh/ShellIntegrationParser.js';
-import { getShellIntegrationWrite } from '../services/ssh/ShellIntegrationInjector.js';
+import { prepareShellIntegration } from '../services/ssh/ShellIntegrationInstaller.js';
 import { detectUserShell, guessShellType } from '../services/ssh/UserShellDetector.js';
 import { getTerminalShellSetting } from '../services/config.js';
 import { executeCommand } from '../services/ssh/SSHCommandExecutor.js';
-import { maybeStartLoginScript, feedLoginScript, disposeLoginScript } from '../services/ssh/scripts/loginScriptRunner.js';
+import {
+    maybeStartLoginScript,
+    feedLoginScript,
+    disposeLoginScript,
+    buildEngineSteps,
+} from '../services/ssh/scripts/loginScriptRunner.js';
 import { createZmodemTerminalSession } from '../services/ssh/connection/zmodemTransfer.js';
 
 let mainWindowRef = null;
 
-// terminalId -> { ptyId, displayNumber, shellType, shellSource, unsubscribeOutput, unsubscribeExit, rcDoneListener }
+// terminalId -> { ptyId, displayNumber, shellType, shellSource, unsubscribeOutput, unsubscribeExit }
 const terminalShells = new Map();
 const zmodemSessions = new Map();
 
@@ -338,7 +342,6 @@ async function createSshFallbackShell({
         shellSource: 'ssh-fallback',
         unsubscribeOutput: null,
         unsubscribeExit: null,
-        rcDoneListener: null,
         zmodemSession,
     });
 
@@ -498,12 +501,25 @@ export function registerTerminalIpc() {
             shellSource = 'fallback';
         }
 
-        // bash 用 -i，zsh 用 -l
-        const shellArgs = shellType === 'zsh' ? ['-l'] : ['-i'];
+        // Baseline args used when no integration startup files are prepared
+        // (e.g. login-script terminals). The init-file / ZDOTDIR paths set
+        // their own args in prepareShellIntegration().
+        const shellArgs = shellType === 'zsh' ? ['-il'] : ['-i'];
 
         console.log(
             `📟 [create-shell] shell=${shellPath} args=${shellArgs.join(' ')} source=${shellSource}`
         );
+
+        // Login scripts drive menu bastions; they need the raw shell prompt, so
+        // do not load shell integration for those terminals.
+        const loginScriptConfig = getCurrentConnectionConfig()?.options?.loginScript;
+        let hasLoginScript = false;
+        try {
+            hasLoginScript = Boolean(
+                loginScriptConfig?.enabled &&
+                buildEngineSteps(loginScriptConfig.steps).length > 0
+            );
+        } catch (_) {}
 
         // X11 forwarding and ZMODEM need an SSH session channel / raw byte
         // stream. The remote Agent PTY can support neither, so such sites use
@@ -530,6 +546,32 @@ export function registerTerminalIpc() {
             } catch (err) {
                 console.error(`[create-shell] ${sshOnlyFeatures} 终端创建失败:`, err);
                 return { success: false, error: `${sshOnlyFeatures} 需要 SSH 通道，但创建终端失败: ${err.message}` };
+            }
+        }
+
+        // User preference: prefer a real SSH login shell over Agent PTY even
+        // when the Agent is ready (e.g. to see server MOTD / login welcome).
+        if (getTerminalShellSetting().launchMode === 'native') {
+            console.log(`[create-shell] 终端启动方式=优先原生 SSH Shell，终端 ${terminalId} 使用 SSH 模式`);
+            try {
+                return await createSshFallbackShell({
+                    sshClient,
+                    terminalId,
+                    cwd,
+                    displayNum,
+                    cols: safeCols,
+                    rows: safeRows,
+                    shellPath,
+                    shellType,
+                    shellSource,
+                });
+            } catch (err) {
+                console.warn(`[create-shell] 原生 SSH Shell 创建失败:`, err.message);
+                const canUseAgent = agent.isReady() && !options.forceExec && getCurrentAgentMode() !== 'exec';
+                if (!canUseAgent) {
+                    return { success: false, error: `原生 SSH Shell 创建失败: ${err.message}` };
+                }
+                console.warn(`[create-shell] 优先原生 Shell 失败，终端 ${terminalId} 回退 Agent PTY`);
             }
         }
 
@@ -560,6 +602,54 @@ export function registerTerminalIpc() {
             }
         }
 
+        // Load the OSC integration from shell startup files under ~/.bioslurm.
+        // No command is typed into the PTY, so shell history stays clean and
+        // the user's rc output (welcome banners etc.) is preserved.
+        let integrationLaunch = null;
+        if (!hasLoginScript) {
+            let remoteHome = userInfo?.homeDir || '';
+            if (!remoteHome) {
+                try {
+                    const info = await agent.userinfo();
+                    remoteHome = info?.homeDir || '';
+                } catch (_) {}
+            }
+            try {
+                integrationLaunch = await prepareShellIntegration({
+                    agent,
+                    shellType,
+                    homeDir: remoteHome,
+                });
+                console.log(
+                    `🧩 [create-shell] shell integration 启动文件就绪: ${integrationLaunch.paths.dir} ` +
+                    `(${shellType}, args=${integrationLaunch.args.join(' ')})`
+                );
+            } catch (prepErr) {
+                console.warn(
+                    `[create-shell] Shell integration 启动文件准备失败，回退原生 SSH 终端:`,
+                    prepErr.message
+                );
+                try {
+                    return await createSshFallbackShell({
+                        sshClient,
+                        terminalId,
+                        cwd,
+                        displayNum,
+                        cols: safeCols,
+                        rows: safeRows,
+                        shellPath,
+                        shellType,
+                        shellSource,
+                    });
+                } catch (fallbackErr) {
+                    return {
+                        success: false,
+                        error: `Shell 启动脚本准备失败（${prepErr.message}），且 SSH 降级终端失败: ${fallbackErr.message}`,
+                    };
+                }
+            }
+        }
+
         try {
             let ptyId;
             try {
@@ -570,7 +660,10 @@ export function registerTerminalIpc() {
                         ? cwd.trim()
                         : undefined,
                     shell: shellPath,
-                    args: shellArgs,
+                    args: integrationLaunch ? integrationLaunch.args : shellArgs,
+                    env: integrationLaunch?.env && Object.keys(integrationLaunch.env).length
+                        ? integrationLaunch.env
+                        : undefined,
                 }));
             } catch (ptyErr) {
                 console.warn(`[create-shell] Agent PTY 创建失败，终端 ${terminalId} 使用 SSH 降级模式:`, ptyErr.message);
@@ -591,7 +684,7 @@ export function registerTerminalIpc() {
             // Login scripts consume raw PTY output through sendShellData and
             // write through ptyWrite. Start before subscribing to output so a
             // menu prompt in the very first chunk cannot be missed.
-            const loginScriptHandle = maybeStartLoginScript({
+            maybeStartLoginScript({
                 terminalId,
                 write: (text) => agent.ptyWrite(ptyId, text),
             });
@@ -612,87 +705,9 @@ export function registerTerminalIpc() {
                 console.log(`📟 终端 ${terminalId} pty 退出 code=${params.exitCode}`);
                 // PTY 异常退出 / 正常退出：先送出尚未合并发送的尾部输出
                 flushShellOutput(terminalId);
-                // 清理 rc-done 监听
-                const entry = terminalShells.get(terminalId);
-                if (entry?.rcDoneListener) {
-                    try { entry.rcDoneListener(); } catch (_) {}
-                }
                 terminalShells.delete(terminalId);
                 cleanupTerminalSession(terminalId);
             });
-
-            // ============================================================
-            // 注入 shell integration
-            // ============================================================
-
-            let rcDoneListener = null;
-
-            // Login scripts own the shell prompt; automatic shell-integration
-            // injection would send commands into menu bastions.
-            if (!loginScriptHandle) {
-                if (shellType === 'zsh') {
-                    // zsh：延迟注入（等 .zshrc 加载完）
-                    let injected = false;
-                    const doInject = () => {
-                        if (injected) return;
-                        injected = true;
-                        try {
-                            agent.ptyWrite(ptyId, getShellIntegrationWrite('zsh')).catch(() => {});
-                        } catch (e) {}
-                    };
-                    const unsub = agent.onPtyOutput((params) => {
-                        if (params.ptyId !== ptyId) return;
-                        setTimeout(doInject, 500);
-                        unsub();
-                    });
-                    setTimeout(doInject, 3000);
-                } else {
-                    // ============================================================
-                    // bash：source rc → 等 RcDone 哨兵 → 注入 integration
-                    //
-                    // source 命令末尾 printf 一个 OSC 序列，ShellIntegrationParser
-                    // 解析到后广播 ssh:rc-done，这里收到再注入。
-                    // 这样 .bashrc 慢也不会把 integration 插到 source 中间。
-                    // ============================================================
-                    let injected = false;
-                    let rcDoneTimer = null;
-                    const doInject = () => {
-                        if (injected) return;
-                        injected = true;
-                        if (rcDoneTimer) {
-                            clearTimeout(rcDoneTimer);
-                            rcDoneTimer = null;
-                        }
-                        try {
-                            agent.ptyWrite(ptyId, getShellIntegrationWrite('bash')).catch(() => {});
-                        } catch (e) {}
-                    };
-
-                    rcDoneListener = onRcDone((id) => {
-                        if (id !== terminalId) return;
-                        doInject();
-                    });
-
-                    try {
-                        agent.ptyWrite(
-                            ptyId,
-                            'source ~/.bash_profile 2>/dev/null || true; ' +
-                            'source ~/.bashrc 2>/dev/null || true; ' +
-                            'printf "\\033]633;P;RcDone=1\\033\\\\"; ' +
-                            'true\r'
-                        ).catch(() => {});
-                    } catch (e) {}
-
-                    // 兜底：10 秒还没等到就强注（防 sentinel 丢失）
-                    rcDoneTimer = setTimeout(() => {
-                        if (injected) return;
-                        console.warn(
-                            `[create-shell] 终端 ${terminalId} rc-done 超时，强制注入`
-                        );
-                        doInject();
-                    }, 10000);
-            }
-            }
 
             terminalShells.set(terminalId, {
                 ptyId,
@@ -701,7 +716,6 @@ export function registerTerminalIpc() {
                 shellSource,
                 unsubscribeOutput,
                 unsubscribeExit,
-                rcDoneListener,
             });
 
             return {
@@ -785,11 +799,6 @@ export function registerTerminalIpc() {
         const entry = terminalShells.get(terminalId);
         if (!entry) return { success: false, error: '终端不存在' };
 
-        // 清理 rc-done 监听
-        if (entry.rcDoneListener) {
-            try { entry.rcDoneListener(); } catch (_) {}
-        }
-
         try {
             if (entry.unsubscribeOutput) entry.unsubscribeOutput();
             if (entry.unsubscribeExit) entry.unsubscribeExit();
@@ -813,10 +822,6 @@ export function registerTerminalIpc() {
         flushAllShellOutput();
         for (const id of ids) {
             const entry = terminalShells.get(id);
-
-            if (entry.rcDoneListener) {
-                try { entry.rcDoneListener(); } catch (_) {}
-            }
 
             try {
                 if (entry.unsubscribeOutput) entry.unsubscribeOutput();
@@ -843,10 +848,6 @@ export function registerTerminalIpc() {
 export function cleanupTerminals() {
     flushAllShellOutput();
     for (const [id, entry] of terminalShells) {
-        if (entry.rcDoneListener) {
-            try { entry.rcDoneListener(); } catch (_) {}
-        }
-
         try {
             if (entry.unsubscribeOutput) entry.unsubscribeOutput();
             if (entry.unsubscribeExit) entry.unsubscribeExit();

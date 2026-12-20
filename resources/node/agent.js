@@ -33,7 +33,7 @@ const { exec, spawn } = require('child_process');
 // ============================================================
 const PORT = parseInt(process.env.BIOSLURM_AGENT_PORT || '0', 10);
 const HOST = '127.0.0.1';
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 
 const AGENT_DIR = path.join(os.homedir(), '.bioslurm');
 
@@ -478,6 +478,7 @@ function ptyOpen(params = {}) {
         cwd,
         shell = '/bin/bash',
         args,
+        env: envOverrides,
     } = params;
 
     log(
@@ -499,10 +500,19 @@ function ptyOpen(params = {}) {
 
     const env = {
         ...process.env,
+    };
+    if (envOverrides && typeof envOverrides === 'object') {
+        for (const [key, value] of Object.entries(envOverrides)) {
+            if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === 'string') {
+                env[key] = value;
+            }
+        }
+    }
+    Object.assign(env, {
         TERM: 'xterm-256color',
         LANG: process.env.LANG || 'C.UTF-8',
         LC_ALL: process.env.LC_ALL || process.env.LANG || 'C.UTF-8',
-    };
+    });
 
     const shellArgs = Array.isArray(args) && args.length > 0
         ? args

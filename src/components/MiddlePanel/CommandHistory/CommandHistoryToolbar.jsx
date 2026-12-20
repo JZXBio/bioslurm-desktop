@@ -129,15 +129,15 @@ function CommandHistoryToolbar({
     }, [cleaning, confirm, toast, userUuid, onReload]);
 
     return (
-        <div className="flex items-center justify-between px-4 py-2 bg-[#f0f0f0] border-b border-[#d0d0d0] flex-shrink-0">
+        <div className="flex items-center justify-between h-9 px-3 bg-[#f0f0f0] border-b border-[#d0d0d0] flex-shrink-0 select-none cursor-default">
             {/* 左：标题 */}
-            <div className="flex items-center gap-2">
-                <CommandHistoryIcon className="w-5 h-5" />
-                <h3 className="text-base font-semibold text-[#333333]">{t('commandHistory.title')}</h3>
+            <div className="flex items-center gap-2 min-w-0">
+                <CommandHistoryIcon className="w-4 h-4 flex-shrink-0" />
+                <span className="text-sm font-semibold text-[#333333] truncate">{t('commandHistory.title')}</span>
             </div>
 
             {/* 右：刷新 + 清理 + 关闭 */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 flex-shrink-0 no-drag">
                 <button
                     onClick={onReload}
                     disabled={loading}
@@ -251,11 +251,14 @@ function CommandHistoryToolbar({
                 <button
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={onClose}
-                    className="w-7 h-7 flex items-center justify-center rounded
-                               hover:bg-[#d0d0d0] text-[#666666] hover:text-[#333333] transition-colors"
+                    className="w-6 h-6 flex items-center justify-center rounded
+                               hover:bg-red-500 hover:text-white text-[#666666] transition-colors"
                     title={t('commandHistory.close')}
                 >
-                    ✕
+                    <svg viewBox="0 0 10 10" className="w-3 h-3" stroke="currentColor" strokeWidth="1.5" fill="none">
+                        <line x1="1.5" y1="1.5" x2="8.5" y2="8.5" />
+                        <line x1="8.5" y1="1.5" x2="1.5" y2="8.5" />
+                    </svg>
                 </button>
             </div>
         </div>

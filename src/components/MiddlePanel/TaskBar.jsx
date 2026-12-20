@@ -1,6 +1,6 @@
 // src/components/MiddlePanel/TaskBar.jsx
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import useShellContextStore from '../../store/shellContextStore';
@@ -238,6 +238,22 @@ function TaskBar({
         };
     }, []);
 
+    // Anchor the menu to the actual cursor point using its measured size.
+    // Fixed-size height estimates left a gap above the pointer (especially in
+    // the taskbar), so the menu appeared detached from the mouse.
+    useLayoutEffect(() => {
+        if (!contextMenu || !menuRef.current) return;
+        const rect = menuRef.current.getBoundingClientRect();
+        const pad = 4;
+        let x = contextMenu.anchorX ?? contextMenu.x;
+        let y = contextMenu.anchorY ?? contextMenu.y;
+        if (x + rect.width > window.innerWidth - pad) x = Math.max(pad, x - rect.width);
+        if (y + rect.height > window.innerHeight - pad) y = Math.max(pad, y - rect.height);
+        if (x !== contextMenu.x || y !== contextMenu.y) {
+            setContextMenu((prev) => (prev === contextMenu ? { ...prev, x, y } : prev));
+        }
+    }, [contextMenu]);
+
     // ============================================================
     // 🔥 窗口项右键（原有）
     // ============================================================
@@ -245,30 +261,28 @@ function TaskBar({
         e.preventDefault();
         e.stopPropagation();
 
-        let x = e.clientX;
-        let y = e.clientY;
-
-        const menuWidth = 140;
-        const canDuplicate = item && (item.type === 'file' || item.type === 'terminal');
-        const menuHeight = canDuplicate ? 102 : 70;
-        if (x + menuWidth > window.innerWidth) x = x - menuWidth;
-        if (y + menuHeight > window.innerHeight) y = y - menuHeight;
-
-        setContextMenu({ x, y, item, type: 'item' });
+        setContextMenu({
+            x: e.clientX,
+            y: e.clientY,
+            anchorX: e.clientX,
+            anchorY: e.clientY,
+            item,
+            type: 'item',
+        });
     };
 
     const handleQuickAppContextMenu = (e, app) => {
         e.preventDefault();
         e.stopPropagation();
 
-        let x = e.clientX;
-        let y = e.clientY;
-        const menuWidth = 170;
-        const menuHeight = 140;
-        if (x + menuWidth > window.innerWidth) x -= menuWidth;
-        if (y + menuHeight > window.innerHeight) y -= menuHeight;
-
-        setContextMenu({ x: Math.max(4, x), y: Math.max(4, y), item: app, type: 'quickApp' });
+        setContextMenu({
+            x: e.clientX,
+            y: e.clientY,
+            anchorX: e.clientX,
+            anchorY: e.clientY,
+            item: app,
+            type: 'quickApp',
+        });
     };
 
     // ============================================================
@@ -292,15 +306,14 @@ function TaskBar({
         e.preventDefault();
         e.stopPropagation();
 
-        let x = e.clientX;
-        let y = e.clientY;
-
-        const menuWidth = 140;
-        const menuHeight = 160;
-        if (x + menuWidth > window.innerWidth) x = x - menuWidth;
-        if (y + menuHeight > window.innerHeight) y = y - menuHeight;
-
-        setContextMenu({ x, y, item: null, type: 'blank' });
+        setContextMenu({
+            x: e.clientX,
+            y: e.clientY,
+            anchorX: e.clientX,
+            anchorY: e.clientY,
+            item: null,
+            type: 'blank',
+        });
     };
 
     const handleMenuAction = (action, item) => {

@@ -21,6 +21,9 @@ const MIN_PANEL_WIDTH = 900;
 const MIN_PANEL_HEIGHT = 500;
 
 const DRAG_THRESHOLD = 5;
+// Keep this much of the floating panel reachable when it is dragged past a
+// viewport edge.
+const MIN_VISIBLE_PANEL = 80;
 
 const shellQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 
@@ -257,7 +260,7 @@ function TransferPanel({
             const y = panelPosition.y;
             const w = panelSize.width;
             const h = panelSize.height;
-            const clipped = x < 0 || y < 0
+            const clipped = x + w < MIN_VISIBLE_PANEL || y < 0
                 || x + w > winW + 1
                 || y + h > winH + 1;
             if (clipped) {
@@ -482,8 +485,9 @@ function TransferPanel({
 
         let newX = e.clientX - restoreWidth / 2;
         let newY = e.clientY - TITLE_BAR_HEIGHT / 2;
-        const MIN_VISIBLE = 80;
-        newX = Math.max(0, Math.min(winW - MIN_VISIBLE, newX));
+        // Allow the panel to extend past the left edge too, keeping a strip
+        // visible so it can still be dragged back.
+        newX = Math.max(MIN_VISIBLE_PANEL - restoreWidth, Math.min(winW - MIN_VISIBLE_PANEL, newX));
         newY = Math.max(TITLE_BAR_HEIGHT, Math.min(winH - 40, newY));
 
         setIsMaximized(false);
@@ -518,9 +522,9 @@ function TransferPanel({
         }
 
         setIsDraggingPanel(true);
-        const startX = Math.max(0, panelPosition.x);
+        const startX = panelPosition.x;
         const startY = Math.max(TITLE_BAR_HEIGHT, panelPosition.y);
-        if (startX !== panelPosition.x || startY !== panelPosition.y) {
+        if (startY !== panelPosition.y) {
             setPanelPosition({ x: startX, y: startY });
         }
         dragStartRef.current = {
@@ -564,12 +568,10 @@ function TransferPanel({
 
             const winW = window.innerWidth;
             const winH = window.innerHeight;
-            const MIN_VISIBLE = 80;
-
-            // Let the panel slide under the left rail; the rail is layered
-            // above it, so the panel still cannot cover the rail.
-            const minX = 0;
-            const maxX = winW - MIN_VISIBLE;
+            // Allow the panel to extend past the app's left edge (and above
+            // the left rail) while keeping a reachable strip visible.
+            const minX = MIN_VISIBLE_PANEL - panelSize.width;
+            const maxX = winW - MIN_VISIBLE_PANEL;
             newX = Math.max(minX, Math.min(maxX, newX));
 
             const minY = TITLE_BAR_HEIGHT;
@@ -1574,8 +1576,8 @@ function TransferPanel({
         };
 
     const panelClassName = isMaximized
-        ? 'fixed inset-0 top-10 z-[9999] bg-[#1e1e1e] flex flex-col overflow-hidden border-t border-[#3d3d3d]'
-        : 'fixed z-[9999] bg-[#1e1e1e] rounded-lg shadow-2xl flex flex-col overflow-hidden border border-[#3d3d3d] transition-opacity duration-200';
+        ? 'fixed inset-0 top-10 z-[10001] bg-[#1e1e1e] flex flex-col overflow-hidden border-t border-[#3d3d3d]'
+        : 'fixed z-[10001] bg-[#1e1e1e] rounded-lg shadow-2xl flex flex-col overflow-hidden border border-[#3d3d3d] transition-opacity duration-200';
 
     return (
         <TransferDialogRootContext.Provider value={dialogRootRef}>

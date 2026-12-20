@@ -1,7 +1,7 @@
 {
     "name": "BioSlurm",
     "private": true,
-    "version": "2.0.1",
+    "version": "2.0.2",
     "description": "BioSlurm - 生物信息学远程工作平台",
     "author": "JZXBio",
     "license": "Apache-2.0",
@@ -27,7 +27,7 @@
         "electron": "electron .",
         "start": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
         "start:no-sandbox": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron . --no-sandbox\"",
-        "dist": "npm run build && electron-builder"
+        "dist": "npm run build && node scripts/run-electron-builder.mjs"
     },
     "dependencies": {
         "@dnd-kit/core": "^6.3.1",

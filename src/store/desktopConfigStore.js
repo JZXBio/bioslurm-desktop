@@ -26,6 +26,17 @@ const DEFAULT_CONFIG = {
     desktopBlur: 0,
 };
 
+const PRESET_WALLPAPER_IDS = new Set(PRESET_WALLPAPERS.map((w) => w.id));
+
+function createDefaultConfig() {
+    return {
+        ...DEFAULT_CONFIG,
+        fontColors: { ...DEFAULT_FONT_COLORS },
+        customWallpapers: [],
+        visibleApps: [...DEFAULT_CONFIG.visibleApps],
+    };
+}
+
 // 旧版本的 id 迁移：default → blank、centos → blue、ubuntu → red
 const WALLPAPER_ID_ALIASES = {
     default: 'blank',
@@ -55,14 +66,21 @@ const LS_KEY = 'bioslurm_desktop_config_cache';
 
 function normalizeConfig(raw) {
     if (!raw || typeof raw !== 'object') {
-        return { ...DEFAULT_CONFIG };
+        return createDefaultConfig();
+    }
+    const customWallpapers = Array.isArray(raw.customWallpapers)
+        ? raw.customWallpapers
+        : [];
+    let wallpaperId = normalizeWallpaperId(raw.wallpaperId);
+    // A custom wallpaper may have been removed in another window. Fall back to
+    // a preset instead of keeping a dangling id.
+    if (!PRESET_WALLPAPER_IDS.has(wallpaperId) && !customWallpapers.some((w) => w && w.id === wallpaperId)) {
+        wallpaperId = DEFAULT_CONFIG.wallpaperId;
     }
     return {
-        wallpaperId: normalizeWallpaperId(raw.wallpaperId),
+        wallpaperId,
         fontColors: normalizeFontColors(raw.fontColors),
-        customWallpapers: Array.isArray(raw.customWallpapers)
-            ? raw.customWallpapers
-            : [],
+        customWallpapers,
         visibleApps: Array.isArray(raw.visibleApps)
             ? raw.visibleApps
             : [...DEFAULT_CONFIG.visibleApps],
@@ -114,11 +132,13 @@ function writeCacheToLS(state) {
 // ============================================================
 // 写文件（主进程）+ 写 localStorage（渲染进程同步镜像）
 // ============================================================
-function saveToFile(state) {
+function saveToFile(state, { includeLibrary = false } = {}) {
+    // Window-specific appearance only. The shared custom wallpaper library is
+    // written separately on add/remove/replace so one window changing its
+    // wallpaper cannot overwrite another window's library updates.
     const data = {
         wallpaperId: state.wallpaperId,
         fontColors: state.fontColors,
-        customWallpapers: state.customWallpapers,
         visibleApps: state.visibleApps,
         desktopBlur: state.desktopBlur,
     };
@@ -126,8 +146,13 @@ function saveToFile(state) {
     try {
         window.electronAPI?.desktopConfigWrite?.(data).catch(() => {});
     } catch (_) {}
+    if (includeLibrary) {
+        try {
+            window.electronAPI?.desktopConfigWriteLibrary?.(state.customWallpapers).catch(() => {});
+        } catch (_) {}
+    }
     // 2) 同步写 localStorage（首帧数据源）
-    writeCacheToLS(data);
+    writeCacheToLS(state);
 }
 
 // ============================================================
@@ -136,7 +161,7 @@ function saveToFile(state) {
 const cached = readCacheFromLS();
 const initialState = cached
     ? { ...cached, _isLoaded: true }
-    : { ...DEFAULT_CONFIG, _isLoaded: false };
+    : { ...createDefaultConfig(), _isLoaded: false };
 
 const useDesktopConfigStore = create((set, get) => ({
     ...initialState,
@@ -210,7 +235,7 @@ const useDesktopConfigStore = create((set, get) => ({
             customWallpapers: [...s.customWallpapers, newWallpaper],
             wallpaperId: id,
         }));
-        saveToFile(get());
+        saveToFile(get(), { includeLibrary: true });
         return { success: true, id };
     },
 
@@ -220,7 +245,7 @@ const useDesktopConfigStore = create((set, get) => ({
                 w.id === id ? { ...w, url, filePath } : w
             ),
         }));
-        saveToFile(get());
+        saveToFile(get(), { includeLibrary: true });
     },
 
     removeCustomWallpaper: (id) => {
@@ -243,7 +268,7 @@ const useDesktopConfigStore = create((set, get) => ({
                 fontColors: nextFontColors,
             };
         });
-        saveToFile(get());
+        saveToFile(get(), { includeLibrary: true });
     },
 
     // ============================================================
@@ -252,6 +277,8 @@ const useDesktopConfigStore = create((set, get) => ({
     reset: () => {
         set((state) => ({
             ...DEFAULT_CONFIG,
+            fontColors: { ...DEFAULT_FONT_COLORS },
+            visibleApps: [...DEFAULT_CONFIG.visibleApps],
             customWallpapers: state.customWallpapers,
         }));
         saveToFile(get());
@@ -259,9 +286,10 @@ const useDesktopConfigStore = create((set, get) => ({
 }));
 
 // ============================================================
-// 所有 profile 共用同一份桌面配置（shared\desktop_config.json）。
-// 窗口重新获得焦点时从共享文件刷新，这样在另一个窗口改的壁纸/布局
-// 切回来就能看到。
+// 桌面外观（壁纸选择/字体颜色/可见应用/模糊）按窗口 profile 独立保存；
+// 自定义壁纸库 shared\wallpaper_library.json 与共享壁纸目录在所有窗口间统一。
+// 窗口重新获得焦点时重新读取：既加载当前窗口自己的配置，也同步其他窗口
+// 上传/删除后的共享壁纸库。
 // ============================================================
 async function refreshFromSharedFile() {
     try {

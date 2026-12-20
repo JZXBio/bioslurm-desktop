@@ -475,6 +475,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // ============================================================
     desktopConfigRead: () => ipcRenderer.invoke('desktop-config:read'),
     desktopConfigWrite: (config) => ipcRenderer.invoke('desktop-config:write', config),
+    desktopConfigWriteLibrary: (customWallpapers) => ipcRenderer.invoke('desktop-config:write-library', customWallpapers),
     saveWallpaper: (payload) => ipcRenderer.invoke('desktop-config:save-wallpaper', payload),
     deleteWallpaper: (filePath) => ipcRenderer.invoke('desktop-config:delete-wallpaper', filePath),
 

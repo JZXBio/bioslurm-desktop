@@ -1,5 +1,5 @@
 // src/components/MiddlePanel/DesktopManager.jsx
-import { useState, useCallback, useEffect, useRef, useMemo, memo } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo, memo, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import DesktopWindow from './DesktopWindow';
@@ -145,6 +145,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
     const desktopContextMenuRef = useRef(null);
     const [quickContextMenu, setQuickContextMenu] = useState(null);
     const quickContextMenuRef = useRef(null);
+    const [closeAllConfirmOpen, setCloseAllConfirmOpen] = useState(false);
 
     const windowsRef = useRef(windows);
     const showDesktopModeRef = useRef(false);
@@ -784,6 +785,37 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         }
     }, [closeWindow]);
 
+    // Closing every window is destructive → require an explicit custom
+    // confirmation. Closing an individual window still goes through closeWindow
+    // directly (and keeps FileViewer's own unsaved-changes prompt).
+    const requestCloseAllWindows = useCallback(() => {
+        if (windowsRef.current.length === 0) return;
+        setQuickContextMenu(null);
+        setDesktopContextMenu(null);
+        window.dispatchEvent(new CustomEvent('bioslurm-clear-contextmenu'));
+        window.dispatchEvent(new CustomEvent('bioslurm-close-desktop-contextmenu'));
+        window.dispatchEvent(new CustomEvent('bioslurm-close-file-contextmenu'));
+        setCloseAllConfirmOpen(true);
+    }, []);
+
+    const confirmCloseAllWindows = useCallback(() => {
+        setCloseAllConfirmOpen(false);
+        handleCloseAllWindows();
+    }, [handleCloseAllWindows]);
+
+    const cancelCloseAllWindows = useCallback(() => {
+        setCloseAllConfirmOpen(false);
+    }, []);
+
+    useEffect(() => {
+        if (!closeAllConfirmOpen) return undefined;
+        const onKey = (e) => {
+            if (e.key === 'Escape') setCloseAllConfirmOpen(false);
+        };
+        document.addEventListener('keydown', onKey, true);
+        return () => document.removeEventListener('keydown', onKey, true);
+    }, [closeAllConfirmOpen]);
+
     const handleMinimizeAllWindows = useCallback(() => {
         if (showDesktopModeRef.current) {
             setWindows(prev => prev.map(w => ({ ...w, isMinimized: true })));
@@ -1311,6 +1343,8 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         setDesktopContextMenu({
             x: e.clientX,
             y: e.clientY,
+            anchorX: e.clientX,
+            anchorY: e.clientY,
         });
     }, []);
 
@@ -1464,14 +1498,27 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         ? (windows.find((w) => w.type === quickContextMenu.appId) || null)
         : null;
 
-    const positionQuickMenu = (clientX, clientY, menuHeight) => {
-        const menuWidth = 180;
-        let x = clientX;
-        let y = clientY;
-        if (x + menuWidth > window.innerWidth - 4) x -= menuWidth;
-        if (y + menuHeight > window.innerHeight - 4) y -= menuHeight;
-        return { x: Math.max(4, x), y: Math.max(4, y) };
-    };
+    const adjustCursorMenu = useCallback((ref, menu, setMenu) => {
+        const el = ref.current;
+        if (!el || !menu) return;
+        const rect = el.getBoundingClientRect();
+        const pad = 4;
+        let x = menu.anchorX ?? menu.x;
+        let y = menu.anchorY ?? menu.y;
+        if (x + rect.width > window.innerWidth - pad) x = Math.max(pad, x - rect.width);
+        if (y + rect.height > window.innerHeight - pad) y = Math.max(pad, y - rect.height);
+        if (x !== menu.x || y !== menu.y) {
+            setMenu((prev) => (prev === menu ? { ...prev, x, y } : prev));
+        }
+    }, []);
+
+    useLayoutEffect(() => {
+        adjustCursorMenu(quickContextMenuRef, quickContextMenu, setQuickContextMenu);
+    }, [quickContextMenu, adjustCursorMenu]);
+
+    useLayoutEffect(() => {
+        adjustCursorMenu(desktopContextMenuRef, desktopContextMenu, setDesktopContextMenu);
+    }, [desktopContextMenu, adjustCursorMenu]);
 
     const closeOtherContextMenus = () => {
         window.dispatchEvent(new CustomEvent('bioslurm-close-file-contextmenu'));
@@ -1487,7 +1534,10 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         setQuickContextMenu({
             kind: 'app',
             appId,
-            ...positionQuickMenu(e.clientX, e.clientY, 132),
+            x: e.clientX,
+            y: e.clientY,
+            anchorX: e.clientX,
+            anchorY: e.clientY,
         });
     };
 
@@ -1498,7 +1548,10 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         setQuickContextMenu({
             kind: 'launcher',
             launcherId,
-            ...positionQuickMenu(e.clientX, e.clientY, 78),
+            x: e.clientX,
+            y: e.clientY,
+            anchorX: e.clientX,
+            anchorY: e.clientY,
         });
     };
 
@@ -1527,7 +1580,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
             return;
         }
         if (action === 'closeAll') {
-            handleCloseAllWindows();
+            requestCloseAllWindows();
             return;
         }
         if (action !== 'open') return;
@@ -1736,7 +1789,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         onCloseWindow={closeWindow}
                         onDuplicateWindow={duplicateWindow}
                         onMinimizeWindow={toggleMinimize}
-                        onCloseAll={handleCloseAllWindows}
+                        onCloseAll={requestCloseAllWindows}
                         onMinimizeAll={handleMinimizeAllWindows}
                         onRestoreAll={handleRestoreAllWindows}
                         onOpenDesktopConfig={() => openWindow('desktopConfig')}
@@ -1860,6 +1913,59 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                     </div>
                 </div>,
                 document.body
+            )}
+
+            {closeAllConfirmOpen && (
+                <div
+                    data-close-all-confirm="true"
+                    className="absolute inset-0 z-[2147483600] bg-black/40 flex items-center justify-center"
+                    onMouseDown={(e) => {
+                        if (e.target === e.currentTarget) cancelCloseAllWindows();
+                    }}
+                    onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                    }}
+                >
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={t('appShell.closeAllWindows')}
+                        className="w-[390px] max-w-[calc(100vw-40px)] rounded-lg bg-white shadow-2xl overflow-hidden"
+                        onMouseDown={(e) => e.stopPropagation()}
+                    >
+                        <div className="px-5 pt-4 pb-3 flex items-start gap-3">
+                            <div className="w-8 h-8 rounded-full bg-[#fff4e0] flex items-center justify-center flex-shrink-0">
+                                <svg viewBox="0 0 20 20" className="w-5 h-5 text-[#e6a23c]" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                                    <path d="M10 2.6l7.4 12.8H2.6L10 2.6z" strokeLinejoin="round" />
+                                    <path d="M10 7.5v3.8" strokeLinecap="round" />
+                                    <circle cx="10" cy="13.5" r="0.7" fill="currentColor" stroke="none" />
+                                </svg>
+                            </div>
+                            <div className="min-w-0">
+                                <h3 className="text-[15px] font-semibold text-[#1a1a1a]">{t('appShell.closeAllWindows')}</h3>
+                                <p className="mt-1.5 text-[13px] leading-5 text-[#555555]">{t('appShell.closeAllConfirmMessage')}</p>
+                            </div>
+                        </div>
+                        <div className="px-5 py-3 bg-[#f5f5f5] border-t border-[#e0e0e0] flex justify-end gap-2">
+                            <button
+                                type="button"
+                                autoFocus
+                                onClick={cancelCloseAllWindows}
+                                className="px-4 py-1.5 text-[13px] border border-[#c8c8c8] rounded bg-white hover:bg-[#f0f0f0]"
+                            >
+                                {t('sharedUi.cancel')}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={confirmCloseAllWindows}
+                                className="px-4 py-1.5 text-[13px] rounded bg-[#d9534f] text-white hover:bg-[#c9302c]"
+                            >
+                                {t('appShell.closeAll')}
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     );

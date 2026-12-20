@@ -14,79 +14,20 @@ import {
 } from '../services/config.js';
 import { reopenDb } from '../services/database/index.js';
 import { detectUserShell } from '../services/ssh/UserShellDetector.js';
+import { createDesktopConfigStorage } from '../services/desktopConfigStorage.js';
 
 // ============================================================
-// 桌面配置/壁纸：所有 profile 共用一份
-//   %APPDATA%\<appName>\shared\desktop_config.json
-//   %APPDATA%\<appName>\shared\wallpapers\
+// 桌面配置/壁纸存储：
+//   - 每个窗口（profile）独立保存壁纸选择/字体颜色/可见应用/模糊
+//   - 自定义壁纸库与图片文件在所有窗口间共享
+//   - 旧的共享 desktop_config.json 仅作为迁移来源
 // ============================================================
-function defaultProfileDir() {
-    return path.join(app.getPath('appData'), app.getName());
-}
-
-function sharedDataDir() {
-    return path.join(defaultProfileDir(), 'shared');
-}
-
-function sharedWallpapersDir() {
-    return path.join(sharedDataDir(), 'wallpapers');
-}
-
-const desktopConfigPath = () => path.join(sharedDataDir(), 'desktop_config.json');
-
-function ensureSharedDesktopConfig() {
-    const dir = sharedDataDir();
-    fs.mkdirSync(dir, { recursive: true });
-
-    const sharedCfg = desktopConfigPath();
-    const sharedWall = sharedWallpapersDir();
-    const defaultCfg = path.join(defaultProfileDir(), 'desktop_config.json');
-    const defaultWall = path.join(defaultProfileDir(), 'wallpapers');
-
-    fs.mkdirSync(sharedWall, { recursive: true });
-
-    if (fs.existsSync(sharedCfg) || !fs.existsSync(defaultCfg)) {
-        return;
-    }
-
-    // 首次升级：把默认 profile 的桌面配置和壁纸迁到共享目录
-    try {
-        const cfg = JSON.parse(fs.readFileSync(defaultCfg, 'utf8'));
-        const oldDir = defaultWall.replace(/\\/g, '/');
-        const newDir = sharedWall.replace(/\\/g, '/');
-
-        if (Array.isArray(cfg.customWallpapers)) {
-            cfg.customWallpapers = cfg.customWallpapers.map((w) => {
-                const fp = typeof w.filePath === 'string' ? w.filePath.replace(/\\/g, '/') : '';
-                if (!fp || !fp.startsWith(oldDir)) return w;
-                const nextPath = fp.split(oldDir).join(newDir);
-                return {
-                    ...w,
-                    filePath: nextPath,
-                    url: `bioslurm-wallpaper://local/?path=${encodeURIComponent(nextPath).replace(/%2F/g, '/')}`,
-                };
-            });
-        }
-
-        fs.writeFileSync(sharedCfg, JSON.stringify(cfg, null, 2), 'utf8');
-
-        if (fs.existsSync(defaultWall)) {
-            for (const name of fs.readdirSync(defaultWall)) {
-                const src = path.join(defaultWall, name);
-                const dst = path.join(sharedWall, name);
-                try {
-                    if (fs.statSync(src).isFile() && !fs.existsSync(dst)) {
-                        fs.copyFileSync(src, dst);
-                    }
-                } catch {
-                    // 忽略单个文件的迁移失败
-                }
-            }
-        }
-        console.log('🖼️ 桌面配置/壁纸已迁移到共享目录:', dir);
-    } catch (e) {
-        console.warn('⚠️ 迁移桌面配置失败:', e.message);
-    }
+function desktopConfigStorage() {
+    return createDesktopConfigStorage({
+        appDataDir: app.getPath('appData'),
+        userDataDir: app.getPath('userData'),
+        appName: app.getName(),
+    });
 }
 
 export function registerSettingsIpc() {
@@ -219,21 +160,27 @@ export function registerSettingsIpc() {
     // ============================================================
     ipcMain.handle('desktop-config:read', () => {
         try {
-            ensureSharedDesktopConfig();
-            const file = desktopConfigPath();
-            if (fs.existsSync(file)) {
-                return JSON.parse(fs.readFileSync(file, 'utf8'));
-            }
+            return desktopConfigStorage().readMergedConfig();
         } catch (e) {
             console.warn('读取桌面配置失败:', e);
+            return null;
         }
-        return null;
     });
 
     ipcMain.handle('desktop-config:write', (event, config) => {
         try {
-            ensureSharedDesktopConfig();
-            fs.writeFileSync(desktopConfigPath(), JSON.stringify(config, null, 2), 'utf8');
+            // Only the current window's appearance fields; never overwrite the
+            // shared custom wallpaper library from a window-config save.
+            desktopConfigStorage().writeWindowConfig(config);
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('desktop-config:write-library', (event, customWallpapers) => {
+        try {
+            desktopConfigStorage().writeWallpaperLibrary(customWallpapers);
             return { success: true };
         } catch (e) {
             return { success: false, error: e.message };
@@ -245,8 +192,9 @@ export function registerSettingsIpc() {
     // ============================================================
     ipcMain.handle('desktop-config:save-wallpaper', (event, { buffer, ext }) => {
         try {
-            ensureSharedDesktopConfig();
-            const wallpapersDir = sharedWallpapersDir();
+            const storage = desktopConfigStorage();
+            storage.ensureSharedDesktopConfig();
+            const wallpapersDir = storage.sharedWallpapersDir;
             if (!fs.existsSync(wallpapersDir)) {
                 fs.mkdirSync(wallpapersDir, { recursive: true });
             }
@@ -269,7 +217,7 @@ export function registerSettingsIpc() {
             if (!filePath) return { success: true };
 
             // 只允许删除共享壁纸目录里的文件
-            const base = path.resolve(sharedWallpapersDir()) + path.sep;
+            const base = path.resolve(desktopConfigStorage().sharedWallpapersDir) + path.sep;
             const target = path.resolve(filePath);
             const baseCmp = process.platform === 'win32' ? base.toLowerCase() : base;
             const targetCmp = process.platform === 'win32' ? target.toLowerCase() : target;

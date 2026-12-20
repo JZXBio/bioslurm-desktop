@@ -9,6 +9,7 @@ export default {
         ready: 'BioSlurm 就绪', newTerminal: '+ 终端', failedTasksTitle: '有失败或可续传的任务', taskStatus: '任务状态',
         disconnect: '断开连接', otherServer: '选择其他服务器', info: '信息查看', logoAria: 'BioSlurm 六项功能',
         openEntry: "打开", hideEntry: "隐藏该入口", openNewWindow: "打开新窗口", closeAllWindows: "关闭所有窗口",
+        closeAllConfirmMessage: "确定要关闭所有窗口吗？所有已打开的窗口都会被关闭，未保存的内容可能会丢失。",
     },
     'en-US': {
         connectFailed: 'Connection failed', disconnected: 'Connection closed', connectionError: 'Connection error', reconnectHint: '{{reason}}. Please select a server again',
@@ -20,6 +21,7 @@ export default {
         ready: 'BioSlurm ready', newTerminal: '+ Terminal', failedTasksTitle: 'There are failed or resumable tasks', taskStatus: 'Task status',
         disconnect: 'Disconnect', otherServer: 'Choose another server', info: 'View info', logoAria: 'BioSlurm six features',
         openEntry: "Open", hideEntry: "Hide this entry", openNewWindow: "Open new window", closeAllWindows: "Close all windows",
+        closeAllConfirmMessage: "Close all windows? Every open window will be closed and unsaved changes may be lost.",
     },
     'zh-TW': {
         connectFailed: '連線失敗', disconnected: '連線已中斷', connectionError: '連線異常', reconnectHint: '{{reason}}，請重新選擇伺服器',
@@ -31,6 +33,7 @@ export default {
         ready: 'BioSlurm 就緒', newTerminal: '+ 終端機', failedTasksTitle: '有失敗或可續傳的任務', taskStatus: '任務狀態',
         disconnect: '中斷連線', otherServer: '選擇其他伺服器', info: '檢視資訊', logoAria: 'BioSlurm 六項功能',
         openEntry: "開啟", hideEntry: "隱藏此入口", openNewWindow: "開啟新視窗", closeAllWindows: "關閉所有視窗",
+        closeAllConfirmMessage: "確定要關閉所有視窗嗎？所有已開啟的視窗都會被關閉，未儲存的內容可能會遺失。",
     },
     'ja-JP': {
         connectFailed: '接続失敗', disconnected: '接続が切断されました', connectionError: '接続エラー', reconnectHint: '{{reason}}。サーバーを選択し直してください',
@@ -42,6 +45,7 @@ export default {
         ready: 'BioSlurm 準備完了', newTerminal: '+ ターミナル', failedTasksTitle: '失敗または再開可能なタスクがあります', taskStatus: 'タスク状態',
         disconnect: '切断', otherServer: '別のサーバーを選択', info: '情報を表示', logoAria: 'BioSlurm の 6 つの機能',
         openEntry: "開く", hideEntry: "この入口を隠す", openNewWindow: "新しいウィンドウを開く", closeAllWindows: "すべてのウィンドウを閉じる",
+        closeAllConfirmMessage: "すべてのウィンドウを閉じますか？開いているウィンドウはすべて閉じられ、未保存の内容は失われる可能性があります。",
     },
     'ko-KR': {
         connectFailed: '연결 실패', disconnected: '연결이 끊어졌습니다', connectionError: '연결 오류', reconnectHint: '{{reason}}. 서버를 다시 선택하세요',
@@ -53,6 +57,7 @@ export default {
         ready: 'BioSlurm 준비됨', newTerminal: '+ 터미널', failedTasksTitle: '실패했거나 재개 가능한 작업이 있습니다', taskStatus: '작업 상태',
         disconnect: '연결 끊기', otherServer: '다른 서버 선택', info: '정보 보기', logoAria: 'BioSlurm 여섯 가지 기능',
         openEntry: "열기", hideEntry: "이 항목 숨기기", openNewWindow: "새 창 열기", closeAllWindows: "모든 창 닫기",
+        closeAllConfirmMessage: "모든 창을 닫으시겠습니까? 열려 있는 모든 창이 닫히며 저장하지 않은 내용은 손실될 수 있습니다.",
     },
     'de-DE': {
         connectFailed: 'Verbindung fehlgeschlagen', disconnected: 'Verbindung getrennt', connectionError: 'Verbindungsfehler', reconnectHint: '{{reason}}. Bitte wählen Sie den Server erneut',
@@ -64,6 +69,7 @@ export default {
         ready: 'BioSlurm bereit', newTerminal: '+ Terminal', failedTasksTitle: 'Es gibt fehlgeschlagene oder fortsetzbare Aufgaben', taskStatus: 'Aufgabenstatus',
         disconnect: 'Trennen', otherServer: 'Anderen Server wählen', info: 'Info anzeigen', logoAria: 'Sechs BioSlurm-Funktionen',
         openEntry: "Öffnen", hideEntry: "Diesen Eintrag ausblenden", openNewWindow: "Neues Fenster öffnen", closeAllWindows: "Alle Fenster schließen",
+        closeAllConfirmMessage: "Alle Fenster schließen? Alle geöffneten Fenster werden geschlossen; ungespeicherte Änderungen können verloren gehen.",
     },
     'fr-FR': {
         connectFailed: 'Échec de la connexion', disconnected: 'Connexion interrompue', connectionError: 'Erreur de connexion', reconnectHint: '{{reason}}. Veuillez sélectionner à nouveau un serveur',
@@ -75,6 +81,7 @@ export default {
         ready: 'BioSlurm prêt', newTerminal: '+ Terminal', failedTasksTitle: 'Des tâches ont échoué ou sont reprenables', taskStatus: 'État des tâches',
         disconnect: 'Déconnecter', otherServer: 'Choisir un autre serveur', info: 'Voir les infos', logoAria: 'Six fonctions BioSlurm',
         openEntry: "Ouvrir", hideEntry: "Masquer cette entrée", openNewWindow: "Ouvrir une nouvelle fenêtre", closeAllWindows: "Fermer toutes les fenêtres",
+        closeAllConfirmMessage: "Fermer toutes les fenêtres ? Toutes les fenêtres ouvertes seront fermées et les modifications non enregistrées peuvent être perdues.",
     },
     'es-ES': {
         connectFailed: 'Error de conexión', disconnected: 'Conexión cerrada', connectionError: 'Error de conexión', reconnectHint: '{{reason}}. Vuelve a seleccionar un servidor',
@@ -86,6 +93,7 @@ export default {
         ready: 'BioSlurm listo', newTerminal: '+ Terminal', failedTasksTitle: 'Hay tareas fallidas o reanudables', taskStatus: 'Estado de tareas',
         disconnect: 'Desconectar', otherServer: 'Elegir otro servidor', info: 'Ver información', logoAria: 'Seis funciones de BioSlurm',
         openEntry: "Abrir", hideEntry: "Ocultar esta entrada", openNewWindow: "Abrir nueva ventana", closeAllWindows: "Cerrar todas las ventanas",
+        closeAllConfirmMessage: "¿Cerrar todas las ventanas? Se cerrarán todas las ventanas abiertas y se pueden perder los cambios no guardados.",
     },
     'ru-RU': {
         connectFailed: 'Ошибка подключения', disconnected: 'Соединение разорвано', connectionError: 'Ошибка соединения', reconnectHint: '{{reason}}. Выберите сервер снова',
@@ -97,6 +105,7 @@ export default {
         ready: 'BioSlurm готов', newTerminal: '+ Терминал', failedTasksTitle: 'Есть неудачные или возобновляемые задачи', taskStatus: 'Состояние задач',
         disconnect: 'Отключиться', otherServer: 'Выбрать другой сервер', info: 'Просмотр информации', logoAria: 'Шесть функций BioSlurm',
         openEntry: "Открыть", hideEntry: "Скрыть этот пункт", openNewWindow: "Открыть новое окно", closeAllWindows: "Закрыть все окна",
+        closeAllConfirmMessage: "Закрыть все окна? Все открытые окна будут закрыты, несохранённые изменения могут быть потеряны.",
     },
     'pt-BR': {
         connectFailed: 'Falha na conexão', disconnected: 'Conexão encerrada', connectionError: 'Erro de conexão', reconnectHint: '{{reason}}. Selecione um servidor novamente',
@@ -108,5 +117,6 @@ export default {
         ready: 'BioSlurm pronto', newTerminal: '+ Terminal', failedTasksTitle: 'Há tarefas com falha ou retomáveis', taskStatus: 'Status das tarefas',
         disconnect: 'Desconectar', otherServer: 'Escolher outro servidor', info: 'Ver informações', logoAria: 'Seis recursos do BioSlurm',
         openEntry: "Abrir", hideEntry: "Ocultar esta entrada", openNewWindow: "Abrir nova janela", closeAllWindows: "Fechar todas as janelas",
+        closeAllConfirmMessage: "Fechar todas as janelas? Todas as janelas abertas serão fechadas e alterações não salvas podem ser perdidas.",
     },
 };

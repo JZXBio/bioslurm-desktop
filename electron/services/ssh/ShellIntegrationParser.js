@@ -7,15 +7,10 @@ import {
     getUserInfo,
     getSessionId,
 } from './SSHConnectionPool.js';
+import { retainOscCarryover } from './oscBuffer.js';
 
 const pending = new Map();
 const oscBuffer = new Map();
-const rcDoneListeners = new Set();
-
-export function onRcDone(listener) {
-    rcDoneListeners.add(listener);
-    return () => rcDoneListeners.delete(listener);
-}
 
 let cachedHostname = '';
 let cachedUsername = '';
@@ -65,18 +60,6 @@ export function parseShellIntegration(data, terminalId, displayNumber) {
         const proto = match[1];
         const payload = match[2];
         lastIndex = regex.lastIndex;
-
-        // ============================================================
-        // 🔥 RcDone：source .bashrc 完成的哨兵
-        //   由 create-shell 的 source 命令末尾 printf 发出
-        // ============================================================
-        if (proto === '633' && payload === 'P;RcDone=1') {
-            broadcast('ssh:rc-done', { terminalId });
-            for (const listener of rcDoneListeners) {
-                try { listener(terminalId); } catch (_) {}
-            }
-            continue;
-        }
 
         // ============================================================
         // Ready 事件（可带 Shell=xxx）
@@ -162,11 +145,14 @@ export function parseShellIntegration(data, terminalId, displayNumber) {
         }
     }
 
-    if (lastIndex < merged.length) {
-        oscBuffer.set(terminalId, merged.slice(lastIndex));
-    } else {
-        oscBuffer.delete(terminalId);
-    }
+    // Only keep a bounded incomplete OSC prefix (e.g. a sequence split across
+    // chunks). Never retain regular terminal output — continuous progress
+    // output would otherwise grow this buffer forever and freeze the main process.
+    const carry = lastIndex < merged.length
+        ? retainOscCarryover(merged.slice(lastIndex))
+        : '';
+    if (carry) oscBuffer.set(terminalId, carry);
+    else oscBuffer.delete(terminalId);
 }
 
 async function flushTerminalCommand(terminalId, state, displayNumber) {

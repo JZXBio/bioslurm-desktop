@@ -15,6 +15,7 @@ const DEFAULT_TERMINAL_SHELL = {
     mode: 'auto',
     forcePath: '',
     forceType: '',
+    launchMode: 'agent',
 };
 
 export function getConfigPath() {
@@ -200,6 +201,7 @@ export function getTerminalShellSetting() {
         mode: s.mode === 'force' ? 'force' : 'auto',
         forcePath: typeof s.forcePath === 'string' ? s.forcePath : '',
         forceType: typeof s.forceType === 'string' ? s.forceType : '',
+        launchMode: s.launchMode === 'native' ? 'native' : 'agent',
     };
 }
 
@@ -215,6 +217,8 @@ export function setTerminalShellSetting(setting) {
             setting && typeof setting.forceType === 'string'
                 ? setting.forceType.trim()
                 : '',
+        launchMode:
+            setting && setting.launchMode === 'native' ? 'native' : 'agent',
     };
     config.terminalShell = safe;
     return writeConfig(config);

@@ -26,6 +26,7 @@ function TerminalShellSelect() {
         mode: 'auto',
         forcePath: '',
         forceType: '',
+        launchMode: 'agent',
     });
     const [detected, setDetected] = useState({ shell: '', source: '' });
     const [customPath, setCustomPath] = useState('');
@@ -39,7 +40,13 @@ function TerminalShellSelect() {
             window.electronAPI.configDetectUserShell?.(),
         ]).then(([s, d]) => {
             if (s?.success) {
-                setSetting(s.setting || { mode: 'auto', forcePath: '', forceType: '' });
+                setSetting({
+                    mode: 'auto',
+                    forcePath: '',
+                    forceType: '',
+                    launchMode: 'agent',
+                    ...(s.setting || {}),
+                });
             }
             if (d?.success) {
                 setDetected({ shell: d.shell || '', source: d.source || '' });
@@ -62,7 +69,7 @@ function TerminalShellSelect() {
         } finally {
             setSaving(false);
         }
-    }, []);
+    }, [t]);
 
     const redetect = useCallback(async () => {
         setDetecting(true);
@@ -134,7 +141,7 @@ function TerminalShellSelect() {
                     type="radio"
                     checked={setting.mode === 'force' && setting.forcePath === '/bin/bash'}
                     onChange={() =>
-                        save({ mode: 'force', forcePath: '/bin/bash', forceType: 'bash' })
+                        save({ ...setting, mode: 'force', forcePath: '/bin/bash', forceType: 'bash' })
                     }
                     disabled={saving}
                     style={{ accentColor: C.accent }}
@@ -148,7 +155,7 @@ function TerminalShellSelect() {
                     type="radio"
                     checked={setting.mode === 'force' && setting.forcePath === '/bin/zsh'}
                     onChange={() =>
-                        save({ mode: 'force', forcePath: '/bin/zsh', forceType: 'zsh' })
+                        save({ ...setting, mode: 'force', forcePath: '/bin/zsh', forceType: 'zsh' })
                     }
                     disabled={saving}
                     style={{ accentColor: C.accent }}
@@ -182,6 +189,7 @@ function TerminalShellSelect() {
                         }
                         setError('');
                         save({
+                            ...setting,
                             mode: 'force',
                             forcePath: p,
                             forceType: type,
@@ -229,6 +237,7 @@ function TerminalShellSelect() {
                             }
                             setError('');
                             save({
+                                ...setting,
                                 mode: 'force',
                                 forcePath: p,
                                 forceType: type,
@@ -255,6 +264,60 @@ function TerminalShellSelect() {
             )}
             <div style={{ fontSize: 12, color: C.textFaint, paddingTop: 4 }}>
                 {t('settingsSubpages.shell.footerPrefix')}<span style={{ color: C.accent }}>{t('settingsSubpages.shell.newTerminals')}</span>{t('settingsSubpages.shell.footerSuffix')}
+            </div>
+
+            {/* 终端启动方式：Agent PTY / 原生 SSH 登录 Shell */}
+            <div
+                className="pt-3"
+                style={{ borderTop: `1px solid ${C.border}`, marginTop: 12 }}
+            >
+                <div style={{ color: C.text, fontWeight: 600, fontSize: 13 }}>
+                    {t('settingsSubpages.shell.launchTitle')}
+                </div>
+                <div style={{ color: C.textDim, fontSize: 12, lineHeight: 1.6, marginTop: 3, marginBottom: 8 }}>
+                    {t('settingsSubpages.shell.launchHint')}
+                </div>
+                <div className="space-y-3">
+                    <label className="flex items-start gap-2 cursor-pointer">
+                        <input
+                            type="radio"
+                            checked={setting.launchMode !== 'native'}
+                            onChange={() => save({ ...setting, launchMode: 'agent' })}
+                            disabled={saving}
+                            className="mt-1"
+                            style={{ accentColor: C.accent }}
+                        />
+                        <div className="flex-1 min-w-0">
+                            <div style={{ color: C.text, fontWeight: 500 }}>
+                                {t('settingsSubpages.shell.launchAgent')}
+                            </div>
+                            <div style={{ fontSize: 12, color: C.textDim, lineHeight: 1.55, marginTop: 2 }}>
+                                {t('settingsSubpages.shell.launchAgentDesc')}
+                            </div>
+                        </div>
+                    </label>
+                    <label className="flex items-start gap-2 cursor-pointer">
+                        <input
+                            type="radio"
+                            checked={setting.launchMode === 'native'}
+                            onChange={() => save({ ...setting, launchMode: 'native' })}
+                            disabled={saving}
+                            className="mt-1"
+                            style={{ accentColor: C.accent }}
+                        />
+                        <div className="flex-1 min-w-0">
+                            <div style={{ color: C.text, fontWeight: 500 }}>
+                                {t('settingsSubpages.shell.launchNative')}
+                            </div>
+                            <div style={{ fontSize: 12, color: C.textDim, lineHeight: 1.55, marginTop: 2 }}>
+                                {t('settingsSubpages.shell.launchNativeDesc')}
+                            </div>
+                        </div>
+                    </label>
+                </div>
+                <div style={{ fontSize: 12, color: C.textFaint, paddingTop: 8, lineHeight: 1.55 }}>
+                    {t('settingsSubpages.shell.launchFooter')}
+                </div>
             </div>
         </div>
     );

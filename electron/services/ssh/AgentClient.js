@@ -300,6 +300,7 @@ class AgentClient {
             cwd: opts.cwd,
             shell: opts.shell,
             args: opts.args,
+            env: opts.env,
         }, 10000);
     }
 
