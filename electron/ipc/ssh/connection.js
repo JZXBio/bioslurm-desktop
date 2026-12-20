@@ -13,6 +13,9 @@ import {
     getBootId,
     respondKeyboardInteractive,
     cancelKeyboardInteractive,
+    waitForBootstrapUserInfo,
+    waitForAgentReady,
+    checkSshChannelHealth,
 } from '../../services/ssh/SSHConnectionPool.js';
 import { getDb } from '../../services/database/index.js';
 import { resolveConnectionConfig } from '../../services/ssh/connection/serverConfig.js';
@@ -60,8 +63,24 @@ export function registerSshConnectionIpc() {
 
             console.log(`✅ [${config.host}] SSH 连接成功`);
 
+            // 必须先等远端探测/用户信息就绪，再进入桌面。
+            // 不能在拿本地缓存立即登录：aTrust 卡住 exec/SFTP 时桌面会“空着”，
+            // 文件列表、系统信息全部刷不出来，反而更糟。慢就显示进度/报错，
+            // 不要给用户一个不可用的桌面。
             console.log(`👤 [${config.host}] 开始探测用户信息...`);
-            const userInfo = await detectUserInfo();
+            const userInfoWaitStartedAt = Date.now();
+            let userInfo = await waitForBootstrapUserInfo(60000);
+            console.log(`⏱️ [timing] ${config.host} 等待用户信息: ${Date.now() - userInfoWaitStartedAt}ms`);
+            if (
+                !userInfo ||
+                !userInfo.remoteUsername ||
+                !userInfo.machineId ||
+                !userInfo.homeDir
+            ) {
+                userInfo = await detectUserInfo();
+            } else {
+                console.log(`👤 [${config.host}] 用户信息来自合并探测`);
+            }
 
             if (!userInfo || !userInfo.remoteUsername || !userInfo.machineId || !userInfo.homeDir) {
                 console.error(`❌ [${config.host}] 无法获取完整的用户信息`);
@@ -79,6 +98,29 @@ export function registerSshConnectionIpc() {
                 machineId: userInfo.machineId.substring(0, 8) + '...',
                 homeDir: userInfo.homeDir,
             });
+
+            // 进入桌面前必须确认远端真的可用：Agent 就绪，或 EXEC 通道健康。
+            // 否则 aTrust 卡住通道时会出现“秒进桌面但文件/系统信息全刷不出来”，
+            // 比多等几秒更糟。通道不可用时留在连接弹窗并报错，让用户重试。
+            console.log(`⏳ [${config.host}] 等待远端运行环境就绪...`);
+            const readyWaitStartedAt = Date.now();
+            const agentReady = await waitForAgentReady(45000);
+            console.log(`⏱️ [timing] ${config.host} 等待终端服务就绪: ${Date.now() - readyWaitStartedAt}ms (agentReady=${agentReady})`);
+            if (!agentReady) {
+                console.warn(`⚠️ [${config.host}] 终端服务未就绪，检查 SSH EXEC 通道是否可用...`);
+                const channelHealthy = await checkSshChannelHealth(8000);
+                if (!channelHealthy) {
+                    console.error(`❌ [${config.host}] 远端通道不可用，不进入桌面`);
+                    try { disconnectSsh(); } catch (_) {}
+                    return {
+                        success: false,
+                        message: 'SSH 已连接，但远端通道暂时不可用',
+                        userReady: false,
+                        error: '远端通道暂时不可用（aTrust 限流/拒绝），请重试连接',
+                    };
+                }
+                console.log(`✅ [${config.host}] SSH EXEC 通道可用，将以 EXEC 模式进入桌面`);
+            }
 
             const userResult = await getOrCreateServerUser(config.id, userInfo);
 

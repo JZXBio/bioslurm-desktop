@@ -55,6 +55,7 @@ export function setWindowStatus(_state, serverName, serverHost) {
 }
 
 export function createWindow() {
+    const isWindows = process.platform === 'win32';
     // ============================================================
     // 拦截自定义协议，读取本地壁纸文件
     // ============================================================
@@ -84,6 +85,10 @@ export function createWindow() {
         frame: false,
         titleBarStyle: 'hidden',
         show: false,
+        // Windows 上隐藏窗口调用 maximize() 仍会显示窗口并播放最大化动画。
+        // 先保持完全透明，等最大化后的尺寸和首帧稳定，再恢复不透明度，
+        // 避免启动时先闪出一个 1200x800 的小窗口。
+        ...(isWindows ? { opacity: 0 } : {}),
         title: buildTitle(),
         backgroundColor: '#1e1e1e',
         icon: path.join(__dirname, '../../public', 'favicon.ico'),
@@ -93,6 +98,10 @@ export function createWindow() {
             contextIsolation: true,
         },
     });
+
+    if (isWindows) {
+        try { mainWindow.setOpacity(0); } catch { /* ignore */ }
+    }
 
     // 防止页面 <title> 把主进程设置的标题顶掉
     mainWindow.on('page-title-updated', (event) => {
@@ -131,6 +140,27 @@ export function createWindow() {
     }
 
     let resizeLogTimer = null;
+    let revealTimer = null;
+    let startupRevealed = !isWindows;
+
+    const revealStartupWindow = () => {
+        if (startupRevealed || mainWindow.isDestroyed()) return;
+        startupRevealed = true;
+        if (revealTimer) {
+            clearTimeout(revealTimer);
+            revealTimer = null;
+        }
+        try { mainWindow.setOpacity(1); } catch { /* ignore */ }
+        try { mainWindow.focus(); } catch { /* ignore */ }
+        recordWindowState(mainWindow, 'startup-revealed');
+    };
+
+    const scheduleStartupReveal = (delayMs = 150) => {
+        if (startupRevealed || mainWindow.isDestroyed()) return;
+        if (revealTimer) clearTimeout(revealTimer);
+        revealTimer = setTimeout(revealStartupWindow, delayMs);
+    };
+
     for (const eventName of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen', 'minimize']) {
         mainWindow.on(eventName, () => recordWindowState(mainWindow, eventName));
     }
@@ -143,9 +173,24 @@ export function createWindow() {
     });
     mainWindow.on('closed', () => {
         if (resizeLogTimer) clearTimeout(resizeLogTimer);
+        if (revealTimer) {
+            clearTimeout(revealTimer);
+            revealTimer = null;
+        }
     });
 
     mainWindow.once('ready-to-show', () => {
+        if (isWindows) {
+            // 最大化过程中尺寸会变化；等最后一次 resize 稳定后再显示窗口。
+            mainWindow.on('resize', () => {
+                if (!startupRevealed && mainWindow.isMaximized()) {
+                    scheduleStartupReveal(150);
+                }
+            });
+            // Fallback if no resize event arrives; a resize will normally
+            // reschedule this to a much shorter 150ms delay.
+            scheduleStartupReveal(900);
+        }
         try { mainWindow.maximize(); } catch { /* ignore */ }
         mainWindow.show();
         mainWindow.focus();

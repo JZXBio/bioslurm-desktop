@@ -1,6 +1,11 @@
 // electron/services/ssh/SSHCommandExecutor.js
 import { getAgentClient } from './AgentClient.js';
-import { getSshClient, getConnectedStatus, getCurrentAgentMode } from './SSHConnectionPool.js';
+import {
+    getSshClient,
+    getConnectedStatus,
+    getCurrentAgentMode,
+    waitForAgentReady,
+} from './SSHConnectionPool.js';
 
 // 存储正在运行的进程信息
 const runningProcesses = new Map();
@@ -95,6 +100,28 @@ export async function executeCommand(command, options = {}) {
     const agent = getAgentClient();
     const forceExec = getCurrentAgentMode() === 'exec';
 
+    // 后台 Agent 正在初始化时，不要并发打开新的 exec channel。
+    // 先等后台 Agent 就绪，再走 Agent；失败/超时才回退 SSH exec。
+    // 这样可避免 aTrust 对并发 channel 的限流或拒绝。
+    if (!forceExec && !agent.isReady() && getConnectedStatus()) {
+        const ready = await waitForAgentReady(45000);
+        if (ready) {
+            console.log(`⏳ [${execId}] 后台终端服务已就绪，改用终端服务执行`);
+        }
+    }
+
+    // 连接在等待期间已关闭：直接返回，不要继续“回退到 sshClient.exec”。
+    if (!getConnectedStatus()) {
+        return {
+            success: false,
+            error: '未连接到服务器',
+            stdout: '',
+            stderr: '',
+            code: -1,
+            execId,
+        };
+    }
+
     if (!forceExec && agent.isReady()) {
         // ------- 走 agent -------
         try {
@@ -146,9 +173,31 @@ export async function executeCommand(command, options = {}) {
                 };
             }
         } catch (error) {
+            if (!getConnectedStatus()) {
+                console.warn(`⚠️ [${execId}] 连接已断开，取消执行`);
+                return {
+                    success: false,
+                    error: '未连接到服务器',
+                    stdout: '',
+                    stderr: '',
+                    code: -1,
+                    execId,
+                };
+            }
             console.error(`❌ [${execId}] agent 执行失败:`, error.message);
             // 走 fallback
         }
+    }
+
+    if (!getConnectedStatus()) {
+        return {
+            success: false,
+            error: '未连接到服务器',
+            stdout: '',
+            stderr: '',
+            code: -1,
+            execId,
+        };
     }
 
     // ------- fallback：老的 sshClient.exec -------

@@ -59,7 +59,7 @@ export async function resolveRemoteNode() {
         nodeBin = String(legacy?.stdout || '').trim().split(/\r?\n/).pop();
     }
     if (!nodeBin) {
-        throw new Error('远端未找到 node；Agent 运行时目录中也没有可用的 node');
+        throw new Error('远端未找到 node；终端服务运行时目录中也没有可用的 node');
     }
     remoteNodeCache = { key, nodeBin };
     return nodeBin;

@@ -188,6 +188,11 @@ class AgentClient {
             return;
         }
 
+        // 断开/重置后，已被清理的请求可能还会收到迟到的响应；忽略即可。
+        if (msg.id && ('ok' in msg || 'error' in msg)) {
+            return;
+        }
+
         console.warn('[AgentClient] 收到未知消息:', msg);
     }
 
@@ -201,7 +206,7 @@ class AgentClient {
 
     request(type, params = {}, timeoutMs = 60000) {
         if (!this.ready || !this.stream) {
-            return Promise.reject(new Error('AgentClient 未就绪'));
+            return Promise.reject(new Error('终端服务未就绪'));
         }
         return this._requestRaw(type, params, timeoutMs);
     }
@@ -209,7 +214,7 @@ class AgentClient {
     // 不做 ready 检查，只要求 stream 存在（hello 握手用）
     _requestRaw(type, params = {}, timeoutMs = 60000) {
         if (!this.stream) {
-            return Promise.reject(new Error('AgentClient 无 stream'));
+            return Promise.reject(new Error('终端服务无连接'));
         }
 
         return new Promise((resolve, reject) => {

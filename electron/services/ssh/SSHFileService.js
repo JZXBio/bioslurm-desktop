@@ -137,7 +137,7 @@ async function listFilesViaSftp(targetPath) {
 // ============================================================
 async function listFilesViaAgent(targetPath) {
     const agent = getAgentClient();
-    if (!agent.isReady()) throw new Error('Agent 未就绪');
+    if (!agent.isReady()) throw new Error('终端服务未就绪');
     const res = await agent.fsReaddir(targetPath, AGENT_LIST_TIMEOUT_MS);
     return normalizeAgentDirectoryEntries(res?.entries, targetPath);
 }
@@ -235,7 +235,7 @@ export async function listFiles(path) {
         return {
             success: false,
             message: `SFTP 读取失败: ${sftpMessage}`
-                + (agentFailure ? `；Agent 读取失败: ${agentFailure.message}` : '')
+                + (agentFailure ? `；终端服务读取失败: ${agentFailure.message}` : '')
                 + `；EXEC 读取失败: ${execMessage}`,
             error: sftpMessage,
             path: targetPath,
@@ -283,11 +283,11 @@ async function readLinkViaSftp(sftpClient, path) {
 
 async function readLinkViaAgent(path) {
     const agent = getAgentClient();
-    if (!agent.isReady()) throw new Error('Agent 未就绪');
+    if (!agent.isReady()) throw new Error('终端服务未就绪');
 
     const linkRes = await agent.fsReadlink(path);
     const target = linkRes?.target;
-    if (!target) throw new Error('Agent 未返回软链接目标');
+    if (!target) throw new Error('终端服务未返回软链接目标');
 
     let broken = false;
     let targetIsDirectory = false;
@@ -351,10 +351,10 @@ export async function readLink(path) {
         console.log(`✅ [Agent] readlink 成功: ${path}`);
         return result;
     } catch (agentError) {
-        if (agentError?.message === 'Agent 未就绪') {
+    if (agentError?.message === '终端服务未就绪') {
             return {
                 success: false,
-                error: `SFTP 连接失败: ${sftpError?.message || '未知错误'}；Agent 未就绪`,
+                error: `SFTP 连接失败: ${sftpError?.message || '未知错误'}；终端服务未就绪`,
             };
         }
         console.warn(`⚠️ [Agent] readlink 失败: ${path} - ${agentError.message}`);

@@ -412,7 +412,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
     // 🔥 连接模式显示文本
     const getAgentModeText = () => {
         switch (agentMode) {
-            case 'agent': return 'Agent';
+            case 'agent': return t('serverStats.agentShort');
             case 'exec': return 'Exec';
             case 'disconnected': return t('serverStats.disconnected');
             default: return '—';
@@ -627,7 +627,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                                                     <span>EXEC</span>
                                                 </>
                                             ) : (
-                                                <span>Agent</span>
+                                                <span>{t('serverStats.agentShort')}</span>
                                             )}
                                         </span>
                                     </span>
@@ -678,7 +678,7 @@ const ServerStats = forwardRef(function ServerStats({ connectedServer }, ref) {
                                             {isAgentSwitching ? (
                                                 <>
                                                     <GradientArrowIcon />
-                                                    <span>Agent</span>
+                                                    <span>{t('serverStats.agentShort')}</span>
                                                 </>
                                             ) : (
                                                 <span>EXEC</span>

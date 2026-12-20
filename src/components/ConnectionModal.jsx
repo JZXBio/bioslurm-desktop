@@ -4,23 +4,26 @@ import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
 
 const STEPS = [
-    { id: 'dns', labelKey: 'commonDialogs.steps.dns' },
-    { id: 'tcp', labelKey: 'commonDialogs.steps.tcp' },
+    { id: 'host', labelKey: 'commonDialogs.steps.host' },
     { id: 'ssh', labelKey: 'commonDialogs.steps.ssh' },
     { id: 'auth', labelKey: 'commonDialogs.steps.auth' },
-    { id: 'ready', labelKey: 'commonDialogs.steps.ready' },
+    { id: 'bootstrap', labelKey: 'commonDialogs.steps.bootstrap' },
 ];
 
 const STEP_INDEX_MAP = {
+    // DNS resolution and the TCP handshake are one visible phase ("连接主机").
     dns: 0,
-    tcp: 1,
-    ssh: 2,
-    auth: 3,
-    sftp: 4,
-    ready: 4,
+    tcp: 0,
+    ssh: 1,
+    auth: 2,
+    bootstrap: 3,
+    sftp: 3,
+    agent: 3,
+    ready: 3,
 };
 
 const MIN_LAST_STEP_DURATION = 1000;
+const BOOTSTRAP_SLOW_THRESHOLD_MS = 5000;
 
 function getFriendlyError(error) {
     if (!error) return i18n.t('commonDialogs.unknownError');
@@ -43,6 +46,9 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
 
     // 🔥 node 准备进度
     const [nodePrep, setNodePrep] = useState(null);
+    // 只有“初始化远端环境”超过 5 秒仍未完成时，才在右侧显示阶段文字；
+    // 正常情况下这一步很快，不让右侧频繁闪现。
+    const [showBootstrapStatus, setShowBootstrapStatus] = useState(false);
 
     const readyAtRef = useRef(null);
     const doneCalledRef = useRef(false);
@@ -157,6 +163,18 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
         };
     }, []);
 
+    useEffect(() => {
+        if (status !== 'connecting' || currentStep !== STEP_INDEX_MAP.bootstrap) {
+            setShowBootstrapStatus(false);
+            return;
+        }
+        setShowBootstrapStatus(false);
+        const timer = setTimeout(() => {
+            setShowBootstrapStatus(true);
+        }, BOOTSTRAP_SLOW_THRESHOLD_MS);
+        return () => clearTimeout(timer);
+    }, [status, currentStep]);
+
     if (status === 'idle' || !visible) return null;
 
     const isConnecting = status === 'connecting';
@@ -187,6 +205,7 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
         switch (nodePrep.stage) {
             case 'downloading':
             case 'uploading':
+            case 'running':
                 cls = 'text-blue-400';
                 break;
             case 'unpacking':
@@ -217,7 +236,7 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
                 const isActive = !isSuccess && index === currentStep;
                 const isPending = !isDone && !isActive;
 
-                const isLastStep = index === STEPS.length - 1;
+                const isBootstrapStep = step.id === 'bootstrap';
 
                 return (
                     <div
@@ -239,7 +258,7 @@ function ConnectionModal({ status, error, onCancel, onDone, layerClassName = 'z-
                         )}
                         <span className="text-sm">{t(step.labelKey)}</span>
 
-                        {isLastStep && renderNodePrepInline()}
+                        {isBootstrapStep && !isSuccess && showBootstrapStatus && renderNodePrepInline()}
                     </div>
                 );
             })}

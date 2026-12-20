@@ -26,6 +26,12 @@ import {
     isAbortLikeError,
 } from './connection/transferFallback.js';
 import { attachX11Forwarder, describeX11Endpoint } from './connection/x11Forward.js';
+import {
+    buildAgentBootstrapProbe,
+    parseAgentBootstrapProbe,
+    buildAgentPortWaitScript,
+    parseAgentPortWaitOutput,
+} from './agentBootstrapScripts.js';
 
 let sshClient = null;
 let jumpClients = [];
@@ -42,6 +48,11 @@ let agentHeartbeatTimer = null;
 let agentReadyUnsubscribe = null;
 let agentStartPromise = null;
 let agentStartGeneration = 0;
+// User identity collected by the same merged probe that checks the Agent.
+// connection.js awaits this instead of opening a second concurrent exec
+// channel (aTrust can reject/delay concurrent channel opens).
+let bootstrapUserInfo = null;
+let bootstrapProbePromise = null;
 
 // 当前 agent 的实际端口（由 startAgent 从端口文件读取后设置）
 let currentAgentPort = null;
@@ -407,6 +418,14 @@ function execScript(script, timeoutMs = 0) {
             });
         });
     });
+}
+
+// Send a plain shell script through SSH exec. Avoid base64 / `bash -s`
+// wrappers here: opaque encoded commands can trigger aTrust DLP deep audits
+// and stall the channel for tens of seconds. Non-interactive shells do not
+// load the interactive rc files, and probe markers tolerate any extra text.
+function runPlainShellScript(script, timeoutMs = 10000) {
+    return execScript(String(script), timeoutMs);
 }
 
 // ============================================================
@@ -1064,7 +1083,7 @@ test -x "${nodeBin}" && echo NODE_OK || echo NODE_FAIL
 // ============================================================
 function openAgentForward() {
     if (!currentAgentPort) {
-        return Promise.reject(new Error('agent 端口未知，请先启动 agent'));
+        return Promise.reject(new Error('终端服务端口未知，请先启动终端服务'));
     }
     console.log(`🔌 [Agent] openAgentForward 转发到端口 ${currentAgentPort}`);
     return new Promise((resolve, reject) => {
@@ -1154,20 +1173,23 @@ pkill -KILL -P ${info.pid} 2>/dev/null || true
 async function uploadAgentScript(instDir, agentScriptAbs) {
     const localAgent = getLocalResourcePath('agent.js');
     if (!fs.existsSync(localAgent)) {
-        throw new Error(`本地 agent.js 不存在: ${localAgent}`);
+        throw new Error(`本地终端服务程序不存在: ${localAgent}`);
     }
 
     const tmp = `${instDir}/.agent.js.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    let tempCreated = false;
+    let moved = false;
     try {
         const result = await tryUploadWithFallback({
             label: '上传 agent.js',
             getSftp: () => ensureSftp(),
             uploadViaSftp: async (sftp) => {
+                tempCreated = true;
                 try {
                     await withTimeout(
                         new Promise((resolve, reject) => {
                             sftp.fastPut(localAgent, tmp, {}, (err) =>
-                                err ? reject(new Error('上传 agent.js 失败: ' + err.message)) : resolve()
+                                err ? reject(new Error('上传终端服务程序失败: ' + err.message)) : resolve()
                             );
                         }),
                         SFTP_BOOTSTRAP_UPLOAD_TIMEOUTS.agent,
@@ -1185,8 +1207,9 @@ mv -f ${quoteShellArg(tmp)} ${quoteShellArg(agentScriptAbs)} && chmod 600 ${quot
 `, 10000);
                 if (!out.includes('MOVED')) {
                     await execScript(`rm -f ${quoteShellArg(tmp)} 2>/dev/null || true`, 5000).catch(() => {});
-                    throw new Error('安装 agent.js 失败');
+                    throw new Error('安装终端服务程序失败');
                 }
+                moved = true;
                 return { bytes: fs.statSync(localAgent).size };
             },
             uploadViaExec: async () => uploadLocalFileViaExec(localAgent, agentScriptAbs, {
@@ -1206,14 +1229,16 @@ mv -f ${quoteShellArg(tmp)} ${quoteShellArg(agentScriptAbs)} && chmod 600 ${quot
             agentScriptAbs
         );
     } finally {
-        // 清理可能残留的 SFTP 临时文件
-        execScript(`rm -f ${quoteShellArg(tmp)} 2>/dev/null || true`, 5000).catch(() => {});
+        // 成功时临时文件已被 mv，无需再额外开一条 exec channel 清理。
+        if (tempCreated && !moved) {
+            execScript(`rm -f ${quoteShellArg(tmp)} 2>/dev/null || true`, 5000).catch(() => {});
+        }
     }
 }
 
 function assertAgentStartCurrent() {
     if (!isConnected || agentStartGeneration !== connectionGeneration) {
-        throw new Error('连接已变化，取消 agent 启动');
+        throw new Error('连接已变化，取消终端服务启动');
     }
 }
 
@@ -1282,16 +1307,41 @@ async function startAgentInternal({ relaxed = false } = {}) {
         : { readPort: 5000, checkAgent: 5000, start: 30000, waitPort: 10000, attach: 10000, ping: 5000 };
 
     console.log('🤖 [Agent] 开始远端 agent 准备...');
-
-    const homeRaw = await execScript('echo $HOME');
-    const homeDir = homeRaw.trim().split('\n').pop().trim();
-    if (!homeDir || !homeDir.startsWith('/')) {
-        throw new Error('无法获取远端家目录: ' + JSON.stringify(homeRaw));
-    }
-    console.log('🤖 [Agent] 远端家目录:', homeDir);
+    notifyNodePrep('running', -1, '正在探测远端环境...', '');
 
     const clientId = getClientId();
     const agentVersion = getLocalAgentVersion();
+    const ptyRuntimeVersion = getPtyRuntimeVersion();
+
+    // 一条 exec channel 取代原先串行的 HOME/mkdir/端口/存活/运行时检查。
+    // 在 aTrust 等每条 channel 都有固定审计开销的环境中，这是冷启动的主要优化。
+    const probeGeneration = connectionGeneration;
+    bootstrapUserInfo = null;
+    const probeStartedAt = Date.now();
+    const probePromise = runPlainShellScript(
+        buildAgentBootstrapProbe({
+            clientId,
+            nodeVersion: NODE_VERSION,
+            ptyRuntimeVersion,
+        }),
+        60000
+    ).then((out) => {
+        const parsed = parseAgentBootstrapProbe(out);
+        if (probeGeneration === connectionGeneration) {
+            bootstrapUserInfo = parsed.userInfo;
+        }
+        return { out, parsed };
+    });
+    bootstrapProbePromise = probePromise;
+    const { out: probeOut, parsed: probe } = await probePromise;
+    console.log(`⏱️ [timing] 终端服务合并探测完成: ${Date.now() - probeStartedAt}ms`);
+    const homeDir = probe.homeDir;
+    if (!homeDir || !homeDir.startsWith('/')) {
+        console.warn('⚠️ [Agent] bootstrap probe 输出异常:', String(probeOut).slice(0, 500));
+        throw new Error('无法获取远端家目录: ' + JSON.stringify(homeDir));
+    }
+    console.log('🤖 [Agent] 远端家目录:', homeDir);
+
     const instDir = `${homeDir}/${INSTANCES_DIR_REL}/${clientId}`;
     // 用 .cjs：远端用户家目录若有 package.json{"type":"module"}，.js 会被当成 ESM，
     // agent 里的 require 直接报错
@@ -1299,18 +1349,26 @@ async function startAgentInternal({ relaxed = false } = {}) {
     const portFileAbs = `${instDir}/agent.port`;
     const logFileAbs = `${instDir}/agent.log`;
 
-    await execScript(`mkdir -p "${instDir}" && chmod 700 "${instDir}"`, 10000);
-    console.log(`🤖 [Agent] 实例: ${clientId} (agent v${agentVersion})`);
+    let nodeBin = `${homeDir}/${RUNTIME_DIR_REL}/node-${NODE_VERSION}/node`;
+    let ptyDir = `${homeDir}/${RUNTIME_DIR_REL}/node-pty-${ptyRuntimeVersion}`;
+    const nodeValid = probe.nodeVersion.split('\n').pop().trim() === NODE_VERSION;
+    const ptyValid = probe.ptyValid;
+    const existing = parseAgentPortFile(probe.portRaw);
+    console.log(
+        `🤖 [Agent] 实例: ${clientId} (agent v${agentVersion}) ` +
+        `existing=${existing ? 'yes' : 'no'} alive=${probe.alive} ` +
+        `runtime=${nodeValid && ptyValid ? 'ready' : 'needs-check'}`
+    );
 
     // ---------- 1. 复用本实例已存活的 agent（重连快） ----------
-    const existing = await readAgentPortFile(portFileAbs, timeouts.readPort);
     if (
         existing &&
         existing.token &&
         existing.version === agentVersion &&
-        await isOurAgent(existing.pid, clientId, timeouts.checkAgent)
+        probe.alive
     ) {
         console.log(`♻️ [Agent] 复用已存活的 agent pid=${existing.pid} port=${existing.port}`);
+        notifyNodePrep('running', -1, '正在复用已有终端服务...', `${homeDir}/${REMOTE_DIR}`);
         try {
             assertAgentStartCurrent();
             await connectToAgent(existing.port, existing.token, clientId, timeouts.attach);
@@ -1321,6 +1379,7 @@ async function startAgentInternal({ relaxed = false } = {}) {
 
             const pong = await getAgentClient().request('ping', {}, timeouts.ping);
             console.log('🤖 [Agent] 复用成功:', pong);
+            notifyNodePrep('done', 100, '终端服务已就绪', `${homeDir}/${REMOTE_DIR}`);
             return pong;
         } catch (e) {
             console.warn('⚠️ [Agent] 复用失败，重启本实例 agent:', e.message);
@@ -1328,23 +1387,36 @@ async function startAgentInternal({ relaxed = false } = {}) {
         }
     }
 
-    // ---------- 2. 只停自己的旧实例 ----------
-    assertAgentStartCurrent();
-    await stopOwnAgent(portFileAbs, clientId, timeouts.checkAgent);
+    // ---------- 2. 只停自己的、仍然存活的旧实例 ----------
+    // 没有存活 Agent 时（首次登录 / 旧端口文件）跳过原来的读端口→校验→删除
+    // 串行流程；启动脚本会先删除旧端口文件。
+    if (existing && probe.alive) {
+        assertAgentStartCurrent();
+        await stopOwnAgent(portFileAbs, clientId, timeouts.checkAgent);
+        assertAgentStartCurrent();
+    }
 
     // ---------- 3. 准备共享运行时（node / node-pty） ----------
-    const { nodeBin, ptyDir } = await ensureRemoteRuntime(homeDir);
-    assertAgentStartCurrent();
+    // probe 已经验证过；只有缺失或版本不符时才走耗时的安装流程。
+    if (!nodeValid || !ptyValid) {
+        const runtime = await ensureRemoteRuntime(homeDir);
+        nodeBin = runtime.nodeBin;
+        ptyDir = runtime.ptyDir;
+        assertAgentStartCurrent();
+    }
 
     // ---------- 4. 上传 agent.cjs ----------
+    notifyNodePrep('running', -1, '正在上传终端服务...', `${homeDir}/${REMOTE_DIR}`);
     await uploadAgentScript(instDir, agentScriptAbs);
     assertAgentStartCurrent();
 
     // ---------- 5. 启动新 agent（端口由 OS 分配） ----------
     console.log('🤖 [Agent] 启动新 agent（端口由 OS 分配）...');
+    notifyNodePrep('running', -1, '正在启动终端服务...', `${homeDir}/${REMOTE_DIR}`);
     const startScript = `
-export BIOSLURM_NODE_PTY_PATH='${ptyDir}/node_modules/node-pty'
-nohup '${nodeBin}' '${agentScriptAbs}' --instance '${clientId}' >> '${logFileAbs}' 2>&1 &
+rm -f ${quoteShellArg(portFileAbs)} 2>/dev/null || true
+export BIOSLURM_NODE_PTY_PATH=${quoteShellArg(`${ptyDir}/node_modules/node-pty`)}
+nohup ${quoteShellArg(nodeBin)} ${quoteShellArg(agentScriptAbs)} --instance ${quoteShellArg(clientId)} >> ${quoteShellArg(logFileAbs)} 2>&1 &
 echo "STARTED:$!"
 `;
     const out = await execScript(startScript, timeouts.start);
@@ -1355,40 +1427,39 @@ echo "STARTED:$!"
         const log = await execScript(
             `tail -n 40 "${logFileAbs}" 2>/dev/null || echo "(无日志)"`
         );
-        throw new Error('agent 启动失败，日志:\n' + log);
+        throw new Error('终端服务启动失败，日志:\n' + log);
     }
 
     // ---------- 6. 轮询端口文件（含 token / version） ----------
     console.log('🤖 [Agent] 等待端口文件生成...');
-    let info = null;
-    let waited = 0;
-    const POLL_INTERVAL = 300;
-    const MAX_WAIT = timeouts.waitPort;
-
-    while (waited < MAX_WAIT) {
+    notifyNodePrep('running', -1, '等待终端服务就绪...', `${homeDir}/${REMOTE_DIR}`);
+    // 读端口、校验进程归属、再次读取合并成一条带等待的 exec channel。
+    const waitTimeoutMs = Math.max(20000, timeouts.waitPort + 10000);
+    const maxTries = Math.max(16, Math.floor((waitTimeoutMs - 2500) / 250));
+    const waitOut = await runPlainShellScript(
+        buildAgentPortWaitScript({
+            portFileAbs,
+            clientId,
+            agentVersion,
+            maxTries,
+        }),
+        waitTimeoutMs
+    );
+    const portRaw = parseAgentPortWaitOutput(waitOut);
+    const info = portRaw ? parseAgentPortFile(portRaw) : null;
+    if (!info || !info.token) {
         assertAgentStartCurrent();
-        await sleep(POLL_INTERVAL);
-        waited += POLL_INTERVAL;
-
-        const cur = await readAgentPortFile(portFileAbs, timeouts.readPort);
-        if (!cur) continue;
-        if (!cur.token || cur.version !== agentVersion) continue;
-        if (!(await isOurAgent(cur.pid, clientId, timeouts.checkAgent))) continue;
-
-        info = cur;
-        console.log(`✅ [Agent] 拿到端口: ${info.port} (pid=${info.pid})`);
-        break;
-    }
-
-    if (!info) {
         const log = await execScript(
             `tail -n 60 "${logFileAbs}" 2>/dev/null || echo "(无日志)"`
         );
-        throw new Error(`等待 agent 端口文件超时，日志:\n${log}`);
+        throw new Error(`等待终端服务端口超时，日志:\n${log}`);
     }
+    assertAgentStartCurrent();
+    console.log(`✅ [Agent] 拿到端口: ${info.port} (pid=${info.pid})`);
 
     // ---------- 7. 隧道 + hello 认证 ----------
     console.log('🤖 [Agent] 建立隧道...');
+    notifyNodePrep('running', -1, '正在建立终端服务通信通道...', `${homeDir}/${REMOTE_DIR}`);
     assertAgentStartCurrent();
     await connectToAgent(info.port, info.token, clientId, timeouts.attach);
     assertAgentStartCurrent();
@@ -1396,6 +1467,7 @@ echo "STARTED:$!"
 
     const pong = await getAgentClient().request('ping', {}, timeouts.ping);
     console.log('🤖 [Agent] ping 成功:', pong);
+    notifyNodePrep('done', 100, '终端服务已就绪', `${homeDir}/${REMOTE_DIR}`);
 
     return pong;
 }
@@ -1416,6 +1488,72 @@ async function startAgent({ relaxed = false, force = false } = {}) {
     return agentStartPromise;
 }
 
+// Terminals / login-script terminals need Agent PTY. With background Agent
+// startup, they wait here instead of immediately falling back to native SSH.
+export async function waitForAgentReady(timeoutMs = 45000) {
+    if (getAgentClient().isReady()) return true;
+    if (currentAgentMode === 'exec' && !agentStartPromise) return false;
+
+    const waitMs = Number.isFinite(Number(timeoutMs)) ? Math.max(1000, Number(timeoutMs)) : 45000;
+    let timer = null;
+    try {
+        const startPromise = agentStartPromise || startAgent();
+        const ready = await Promise.race([
+            startPromise.then(() => true).catch((e) => {
+                console.warn('⚠️ [Agent] 等待启动失败:', e.message);
+                return false;
+            }),
+            new Promise((resolve) => {
+                timer = setTimeout(() => resolve(false), waitMs);
+            }),
+        ]);
+        if (!ready) console.warn(`⚠️ [Agent] 等待就绪超时（${waitMs}ms）`);
+    } catch (e) {
+        console.warn('⚠️ [Agent] 等待就绪异常:', e.message);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+    return !!getAgentClient().isReady();
+}
+
+// Wait for the merged bootstrap probe so connection.js can reuse the user
+// identity it collected. This keeps user-info detection on the same single
+// exec channel instead of racing the Agent probe with a second channel.
+export async function waitForBootstrapUserInfo(timeoutMs = 60000) {
+    if (bootstrapUserInfo) return { ...bootstrapUserInfo };
+    const probePromise = bootstrapProbePromise;
+    if (!probePromise) return null;
+
+    const waitMs = Number.isFinite(Number(timeoutMs)) ? Math.max(1000, Number(timeoutMs)) : 60000;
+    let timer = null;
+    try {
+        await Promise.race([
+            probePromise.catch(() => null),
+            new Promise((resolve) => {
+                timer = setTimeout(resolve, waitMs);
+            }),
+        ]);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+    return bootstrapUserInfo ? { ...bootstrapUserInfo } : null;
+}
+
+// 在进入桌面之前确认 SSH 通道本身可用（由 SSH EXEC 通道执行一条极简命令）。
+// 用于 Agent 启动失败/超时后的 EXEC 降级判断，避免进入一个什么都刷不出来的桌面。
+export async function checkSshChannelHealth(timeoutMs = 8000) {
+    try {
+        const result = await executeCommandInternal('echo BIOSLURM_CHANNEL_OK', {
+            background: false,
+            timeout: timeoutMs,
+        });
+        return !!(result && result.success && String(result.stdout || '').includes('BIOSLURM_CHANNEL_OK'));
+    } catch (e) {
+        console.warn('⚠️ SSH 通道健康检查失败:', e.message);
+        return false;
+    }
+}
+
 // 切换 Agent：自动尝试和手动按钮共用，状态由主进程维护
 async function switchToAgent({ automatic = false } = {}) {
     if (!sshClient || !isConnected) {
@@ -1423,7 +1561,7 @@ async function switchToAgent({ automatic = false } = {}) {
         return { success: false, error: 'SSH 未连接' };
     }
     if (agentSwitchState.status === 'switching') {
-        return { success: false, error: 'Agent 正在切换中' };
+        return { success: false, error: '终端服务正在切换中' };
     }
     if (getAgentClient().isReady()) {
         notifyAgentMode('agent');
@@ -1591,7 +1729,10 @@ async function fetchSysInfoInternal() {
             'echo "===END==="',
         ].join('\n');
 
-        const result = await executeCommandInternal(script, { background: false, timeout: 90000 });
+        // Use SSHCommandExecutor so this waits for a starting Agent instead of
+        // opening a second SSH exec channel concurrently with Agent bootstrap.
+        const { executeCommand } = await import('./SSHCommandExecutor.js');
+        const result = await executeCommand(script, { background: false, timeout: 90000 });
         if (!result.success) throw new Error(result.error || '系统信息命令失败');
 
         const out = result.stdout || '';
@@ -2058,6 +2199,8 @@ export function disconnectSsh() {
     try { resetAgentClient(); } catch (e) {}
 
     currentAgentPort = null;
+    bootstrapUserInfo = null;
+    bootstrapProbePromise = null;
 
     if (sftpClient) { try { sftpClient.end(); } catch (e) {} sftpClient = null; }
     sftpPromise = null;
@@ -2094,6 +2237,7 @@ export function disconnectSsh() {
 // ============================================================
 export function connectSsh(config, options = {}) {
     const myGen = ++connectionGeneration;
+    const connectStartedAt = Date.now();
     lastConnectionConfig = { ...config };
     sshUserDisconnect = false;
     if (!options.auto) sshReconnectAttempt = 0;
@@ -2118,6 +2262,8 @@ export function connectSsh(config, options = {}) {
         try { resetAgentClient(); } catch (e) {}
 
         currentAgentPort = null;
+        bootstrapUserInfo = null;
+        bootstrapProbePromise = null;
 
         userCache.clear();
         groupCache.clear();
@@ -2192,6 +2338,11 @@ export function connectSsh(config, options = {}) {
             sshClient = new Client();
             attachKeyboardInteractiveHandler(sshClient, config, config.name || config.host || '服务器');
             sendConnectStep('ssh', config.host);
+            // ssh2 emits "handshake" once key exchange is done and user
+            // authentication is about to start.
+            sshClient.once('handshake', () => {
+                if (!resolved) sendConnectStep('auth', config.host);
+            });
 
             sshClient.on('ready', async () => {
                 if (resolved) return;
@@ -2217,8 +2368,12 @@ export function connectSsh(config, options = {}) {
                         console.log(`[x11] X11 转发就绪 → 本机 X Server ${describeX11Endpoint(x11Forwarder.endpoint)}（终端使用 SSH 通道）`);
                     }
                 }
+                console.log(`⏱️ [timing] ${config.host} SSH ready: ${Date.now() - connectStartedAt}ms`);
                 sshReconnectAttempt = 0;
                 sendConnectStep('auth', config.host);
+                // Authentication is done at this point. The slow part that
+                // follows is SFTP / remote Agent / user-info bootstrap.
+                sendConnectStep('bootstrap', config.host);
                 if (options.auto) notifyReconnected();
 
                 if (currentSessionId) {
@@ -2233,31 +2388,50 @@ export function connectSsh(config, options = {}) {
 
                 console.log('✅ SSH 连接成功');
 
-                const sftpP = ensureSftp()
-                    .then(() => { console.log('✅ SFTP 就绪'); sendConnectStep('sftp', config.host); })
-                    .catch((err) => { console.warn('⚠️ SFTP 连接失败:', err.message); });
-
-                const agentP = startAgent()
-                    .then(() => { console.log('✅ [Agent] 远端 agent 就绪'); sendConnectStep('agent', config.host); })
+                // Login is not blocked on cold Agent bootstrap or SFTP. Agent
+                // runs in the background; terminal creation waits for it via
+                // waitForAgentReady(). SFTP is lazy (file manager / transfer /
+                // Agent upload call ensureSftp() on demand).
+                const agentStartTask = startAgent()
+                    .then(() => {
+                        if (myGen !== connectionGeneration || !isConnected) return;
+                        console.log('✅ [Agent] 远端 agent 就绪');
+                        sendConnectStep('agent', config.host);
+                    })
                     .catch((err) => {
+                        if (myGen !== connectionGeneration || !isConnected) {
+                            console.warn('⚠️ [Agent] 连接已变化，忽略后台启动失败:', err.message);
+                            return;
+                        }
                         console.error('❌ [Agent] 启动失败:', err.message);
+                        notifyNodePrep('failed', -1, '终端服务初始化失败，已切换 SSH 模式', '');
                         notifyAgentMode('exec');
                         scheduleAutoAgentSwitch(myGen);
                     });
 
-                await Promise.allSettled([sftpP, agentP]);
+                // Non-essential info: run only after the background Agent
+                // bootstrap settles, and one at a time, so they never open
+                // extra exec channels concurrently with Agent setup.
+                agentStartTask.finally(() => {
+                    if (!isConnected || myGen !== connectionGeneration) return;
+                    setTimeout(async () => {
+                        if (!isConnected || myGen !== connectionGeneration) return;
+                        try {
+                            const bootId = await detectBootId();
+                            if (bootId && currentSessionId) {
+                                currentBootId = bootId;
+                                backfillBootId(currentSessionId, bootId).catch(() => {});
+                                console.log(`🕒 [session] boot_id = ${bootId}`);
+                            }
+                        } catch (_) {}
 
-                detectBootId().then((bootId) => {
-                    if (bootId && currentSessionId) {
-                        currentBootId = bootId;
-                        backfillBootId(currentSessionId, bootId).catch(() => {});
-                        console.log(`🕒 [session] boot_id = ${bootId}`);
-                    }
-                }).catch(() => {});
-
-                getSysInfo().then((info) => {
-                    if (info) console.log('📊 [后端] 系统信息已缓存', info.hostname);
-                }).catch(() => {});
+                        if (!isConnected || myGen !== connectionGeneration) return;
+                        try {
+                            const info = await getSysInfo();
+                            if (info) console.log('📊 [后端] 系统信息已缓存', info.hostname);
+                        } catch (_) {}
+                    }, 500);
+                });
 
                 resolve({ success: true, message: '连接成功' });
             });
@@ -2282,6 +2456,8 @@ export function connectSsh(config, options = {}) {
                 sftpPromise = null;
                 clearSftpUnavailable();
                 currentAgentPort = null;
+                bootstrapUserInfo = null;
+                bootstrapProbePromise = null;
                 userCache.clear();
                 groupCache.clear();
                 clearUserContext();

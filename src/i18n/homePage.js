@@ -6,7 +6,7 @@ export default {
         funding: '项目资助：', affiliation: '完成单位：', contact: '问题咨询：', citation: '引用：', citationNone: '暂无',
         coreFeatures: '核心功能', paused: '已暂停',
         features: {
-            terminal: { title: '终端', desc: 'SSH 终端，Agent / Exec 双模式。' },
+            terminal: { title: '终端', desc: 'SSH 终端，终端服务 / Exec 双模式。' },
             files: { title: '文件与传输', desc: '浏览、上传、下载与传输队列。' },
             code: { title: '代码编辑', desc: 'Monaco / ACE 远程代码编辑。' },
             software: { title: '软件环境', desc: 'Conda、Python、R、Docker 与 SIF。' },
@@ -21,7 +21,7 @@ export default {
         funding: 'Funding:', affiliation: 'Institution:', contact: 'Contact:', citation: 'Citation:', citationNone: 'None',
         coreFeatures: 'Core features', paused: 'Paused',
         features: {
-            terminal: { title: 'Terminal', desc: 'SSH terminal with Agent / Exec modes.' },
+            terminal: { title: 'Terminal', desc: 'SSH terminal with Terminal Service / Exec modes.' },
             files: { title: 'Files & transfer', desc: 'Browse, upload, download, and manage transfer queues.' },
             code: { title: 'Code editing', desc: 'Remote editing with Monaco / ACE.' },
             software: { title: 'Software environments', desc: 'Conda, Python, R, Docker, and SIF.' },
@@ -36,7 +36,7 @@ export default {
         funding: '專案資助：', affiliation: '完成單位：', contact: '問題諮詢：', citation: '引用：', citationNone: '暫無',
         coreFeatures: '核心功能', paused: '已暫停',
         features: {
-            terminal: { title: '終端機', desc: 'SSH 終端機，Agent / Exec 雙模式。' },
+            terminal: { title: '終端機', desc: 'SSH 終端機，終端服務 / Exec 雙模式。' },
             files: { title: '檔案與傳輸', desc: '瀏覽、上傳、下載與傳輸佇列。' },
             code: { title: '程式碼編輯', desc: 'Monaco / ACE 遠端程式碼編輯。' },
             software: { title: '軟體環境', desc: 'Conda、Python、R、Docker 與 SIF。' },
@@ -51,7 +51,7 @@ export default {
         funding: '助成：', affiliation: '実施機関：', contact: 'お問い合わせ：', citation: '引用：', citationNone: 'なし',
         coreFeatures: '主な機能', paused: '一時停止中',
         features: {
-            terminal: { title: 'ターミナル', desc: 'SSH ターミナル、Agent / Exec の 2 モード。' },
+            terminal: { title: 'ターミナル', desc: 'SSH ターミナル、ターミナルサービス / Exec の 2 モード。' },
             files: { title: 'ファイルと転送', desc: '閲覧、アップロード、ダウンロード、転送キュー。' },
             code: { title: 'コード編集', desc: 'Monaco / ACE によるリモート編集。' },
             software: { title: 'ソフトウェア環境', desc: 'Conda、Python、R、Docker、SIF。' },
@@ -66,7 +66,7 @@ export default {
         funding: '지원:', affiliation: '수행 기관:', contact: '문의:', citation: '인용:', citationNone: '없음',
         coreFeatures: '핵심 기능', paused: '일시 중지됨',
         features: {
-            terminal: { title: '터미널', desc: 'SSH 터미널, Agent / Exec 두 가지 모드.' },
+            terminal: { title: '터미널', desc: 'SSH 터미널, 터미널 서비스 / Exec 두 가지 모드.' },
             files: { title: '파일 및 전송', desc: '탐색, 업로드, 다운로드, 전송 큐.' },
             code: { title: '코드 편집', desc: 'Monaco / ACE 원격 코드 편집.' },
             software: { title: '소프트웨어 환경', desc: 'Conda, Python, R, Docker, SIF.' },
@@ -81,7 +81,7 @@ export default {
         funding: 'Förderung:', affiliation: 'Einrichtung:', contact: 'Kontakt:', citation: 'Zitation:', citationNone: 'Keine',
         coreFeatures: 'Kernfunktionen', paused: 'Pausiert',
         features: {
-            terminal: { title: 'Terminal', desc: 'SSH-Terminal mit Agent-/Exec-Modus.' },
+            terminal: { title: 'Terminal', desc: 'SSH-Terminal mit Terminal Service-/Exec-Modus.' },
             files: { title: 'Dateien & Transfer', desc: 'Durchsuchen, Hochladen, Herunterladen und Transferwarteschlangen.' },
             code: { title: 'Codebearbeitung', desc: 'Remote-Bearbeitung mit Monaco / ACE.' },
             software: { title: 'Softwareumgebungen', desc: 'Conda, Python, R, Docker und SIF.' },
@@ -96,7 +96,7 @@ export default {
         funding: 'Financement :', affiliation: 'Établissement :', contact: 'Contact :', citation: 'Citation :', citationNone: 'Aucune',
         coreFeatures: 'Fonctions principales', paused: 'En pause',
         features: {
-            terminal: { title: 'Terminal', desc: 'Terminal SSH, modes Agent / Exec.' },
+            terminal: { title: 'Terminal', desc: 'Terminal SSH, modes Terminal Service / Exec.' },
             files: { title: 'Fichiers et transfert', desc: 'Parcourir, envoyer, télécharger et gérer les files de transfert.' },
             code: { title: 'Édition de code', desc: 'Édition distante avec Monaco / ACE.' },
             software: { title: 'Environnements logiciels', desc: 'Conda, Python, R, Docker et SIF.' },
@@ -111,7 +111,7 @@ export default {
         funding: 'Financiación:', affiliation: 'Institución:', contact: 'Contacto:', citation: 'Cita:', citationNone: 'Ninguna',
         coreFeatures: 'Funciones principales', paused: 'En pausa',
         features: {
-            terminal: { title: 'Terminal', desc: 'Terminal SSH con modos Agent / Exec.' },
+            terminal: { title: 'Terminal', desc: 'Terminal SSH con modos Terminal Service / Exec.' },
             files: { title: 'Archivos y transferencia', desc: 'Explorar, subir, descargar y gestionar colas de transferencia.' },
             code: { title: 'Edición de código', desc: 'Edición remota con Monaco / ACE.' },
             software: { title: 'Entornos de software', desc: 'Conda, Python, R, Docker y SIF.' },
@@ -126,7 +126,7 @@ export default {
         funding: 'Финансирование:', affiliation: 'Учреждение:', contact: 'Контакты:', citation: 'Цитирование:', citationNone: 'Нет',
         coreFeatures: 'Основные возможности', paused: 'Пауза',
         features: {
-            terminal: { title: 'Терминал', desc: 'SSH-терминал в режимах Agent / Exec.' },
+            terminal: { title: 'Терминал', desc: 'SSH-терминал в режимах Terminal Service / Exec.' },
             files: { title: 'Файлы и передача', desc: 'Просмотр, загрузка, скачивание и очереди передачи.' },
             code: { title: 'Редактирование кода', desc: 'Удалённое редактирование в Monaco / ACE.' },
             software: { title: 'Программные среды', desc: 'Conda, Python, R, Docker и SIF.' },
@@ -141,7 +141,7 @@ export default {
         funding: 'Financiamento:', affiliation: 'Instituição:', contact: 'Contato:', citation: 'Citação:', citationNone: 'Nenhuma',
         coreFeatures: 'Principais recursos', paused: 'Pausado',
         features: {
-            terminal: { title: 'Terminal', desc: 'Terminal SSH com modos Agent / Exec.' },
+            terminal: { title: 'Terminal', desc: 'Terminal SSH com modos Terminal Service / Exec.' },
             files: { title: 'Arquivos e transferência', desc: 'Navegar, enviar, baixar e gerenciar filas de transferência.' },
             code: { title: 'Edição de código', desc: 'Edição remota com Monaco / ACE.' },
             software: { title: 'Ambientes de software', desc: 'Conda, Python, R, Docker e SIF.' },

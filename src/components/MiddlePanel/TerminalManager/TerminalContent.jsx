@@ -205,6 +205,7 @@ const TerminalContent = forwardRef(({
     const [shellTimeoutMs, setShellTimeoutMs] = useState(120000);
     const [forceExecShell, setForceExecShell] = useState(false);
     const [agentSlowPrompt, setAgentSlowPrompt] = useState(false);
+    const [agentInitMessage, setAgentInitMessage] = useState('');
 
     const isDraggingWindowRef = useRef(false);
     const mouseDownPosRef = useRef({ x: 0, y: 0 });
@@ -931,6 +932,26 @@ const TerminalContent = forwardRef(({
             if (typeof unsubscribe === 'function') unsubscribe();
         };
     }, [terminalId]);
+
+    // Agent 在后台初始化时，把当前阶段显示在终端“正在初始化…”下方，
+    // 与连接弹窗右侧的阶段提示保持同步。
+    useEffect(() => {
+        const off = window.electronAPI?.onNodePrepProgress?.((data) => {
+            if (!data) return;
+            if (data.stage === 'done' || data.stage === 'failed') {
+                setAgentInitMessage('');
+                return;
+            }
+            if (data.message) setAgentInitMessage(data.message);
+        });
+        return () => {
+            if (typeof off === 'function') off();
+        };
+    }, []);
+
+    useEffect(() => {
+        if (shellReady) setAgentInitMessage('');
+    }, [shellReady]);
 
     const retryShell = (timeoutMs, toExec) => {
         try { window.electronAPI?.sshCloseShell?.(terminalId); } catch (_) {}
@@ -2115,6 +2136,11 @@ const TerminalContent = forwardRef(({
                             <span className="text-sm" style={{ color: ui.titleSubText }}>
                                 {i18n.t('terminalContent.initializing')}
                             </span>
+                            {agentInitMessage && (
+                                <span className="text-xs" style={{ color: ui.titleSubText }}>
+                                    {agentInitMessage}
+                                </span>
+                            )}
                         </div>
                     </div>
                 )}

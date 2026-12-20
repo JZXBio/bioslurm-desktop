@@ -10,6 +10,7 @@ import {
     getUserInfo,
     getCurrentAgentMode,
     getCurrentConnectionConfig,
+    waitForAgentReady,
 } from '../services/ssh/SSHConnectionPool.js';
 import {
     parseShellIntegration,
@@ -575,9 +576,19 @@ export function registerTerminalIpc() {
             }
         }
 
+        // 连接成功后 Agent 改为后台初始化；这里等待它，而不是立即降级到
+        // 原生 SSH。若后台已经失败/用户选择 EXEC，则跳过并走原降级分支。
+        if (!options.forceExec && !agent.isReady()) {
+            console.log(`[create-shell] 终端 ${terminalId} 等待后台终端服务初始化...`);
+            await waitForAgentReady(45000);
+            if (agent.isReady()) {
+                console.log(`[create-shell] 终端 ${terminalId} 终端服务已就绪`);
+            }
+        }
+
         if (!agent.isReady() || options.forceExec || getCurrentAgentMode() === 'exec') {
             console.warn(
-                `[create-shell] ${options.forceExec ? '手动选择 SSH 降级' : getCurrentAgentMode() === 'exec' ? '全局 EXEC 模式' : 'Agent 未就绪'}，终端 ${terminalId} 使用 SSH 模式`
+                `[create-shell] ${options.forceExec ? '手动选择 SSH 降级' : getCurrentAgentMode() === 'exec' ? '全局 EXEC 模式' : '终端服务未就绪'}，终端 ${terminalId} 使用 SSH 模式`
             );
             try {
                 return await createSshFallbackShell({
@@ -597,7 +608,7 @@ export function registerTerminalIpc() {
                     success: false,
                     error: options.forceExec
                         ? `SSH 降级终端失败: ${err.message}`
-                        : `Agent 未就绪，且 SSH 降级终端失败: ${err.message}`,
+                        : `终端服务未就绪，且 SSH 降级终端失败: ${err.message}`,
                 };
             }
         }

@@ -199,7 +199,7 @@ const installCache = new WeakMap();
 async function installFiles(agent, homeDir) {
     const { paths, files } = buildShellIntegrationFiles(homeDir);
     if (typeof agent?.fsMkdir !== 'function' || typeof agent?.fsWriteFileBase64 !== 'function') {
-        throw new Error('当前远端 Agent 不支持写入 shell integration 文件');
+        throw new Error('当前远端终端服务不支持写入 shell integration 文件');
     }
 
     await agent.fsMkdir(paths.dir, true);
@@ -245,7 +245,7 @@ export async function prepareShellIntegration({ agent, shellType, homeDir }) {
 
     if (shellType === 'zsh') {
         if (!agentSupportsPtyEnv(agent)) {
-            throw new Error('当前远端 Agent 版本不支持传递 ZDOTDIR（需要 Agent 1.7.0+）');
+            throw new Error('当前远端终端服务版本不支持传递 ZDOTDIR（需要终端服务 1.7.0+）');
         }
         return {
             shellType,
