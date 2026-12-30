@@ -63,6 +63,20 @@ function ClipboardStatus() {
         setShowDropdown(false);
     };
 
+    // 面板打开时也支持 Ctrl/Cmd+D 取消当前复制/剪切状态。
+    useEffect(() => {
+        if (!showDropdown) return undefined;
+        const handleKeyDown = (e) => {
+            if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+            if (String(e.key || '').toLowerCase() !== 'd') return;
+            if (!hasContent) return;
+            e.preventDefault();
+            handleClear();
+        };
+        window.addEventListener('keydown', handleKeyDown, true);
+        return () => window.removeEventListener('keydown', handleKeyDown, true);
+    }, [showDropdown, hasContent]);
+
     // 根据剪贴板内容决定图标颜色和样式
     const getIconStyle = () => {
         if (!hasContent) {
@@ -239,16 +253,19 @@ function ClipboardStatus() {
                     </div>
 
                     {/* 底部操作 */}
-                    {hasContent && (
-                        <div className="flex gap-2 px-3 py-2 border-t border-[#3d3d3d] bg-[#2d2d30] flex-shrink-0">
+                    <div className="flex items-center gap-2 px-3 py-2 border-t border-[#3d3d3d] bg-[#2d2d30] flex-shrink-0">
+                        <span className="text-[11px] text-gray-500 whitespace-nowrap">
+                            {t('clipboardStatus.cancelHint')}
+                        </span>
+                        {hasContent && (
                             <button
                                 onClick={handleClear}
-                                className="flex-1 px-3 py-1.5 text-sm bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 rounded transition-colors"
+                                className="ml-auto flex-1 px-3 py-1.5 text-sm bg-[#3d3d3d] hover:bg-[#4d4d4d] text-gray-300 rounded transition-colors"
                             >
                                 {t('clipboardStatus.cancel')}
                             </button>
-                        </div>
-                    )}
+                        )}
+                    </div>
                 </div>
             )}
         </div>

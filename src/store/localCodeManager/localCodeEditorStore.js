@@ -46,6 +46,7 @@ const useLocalCodeEditorStore = create((set, get) => ({
         path: '',
         line: 1,
         column: 1,
+        selectedChars: 0,
         tabSize: 4,
         insertSpaces: true,
         encoding: 'UTF-8',
@@ -205,6 +206,7 @@ const useLocalCodeEditorStore = create((set, get) => ({
                     path: '',
                     line: 1,
                     column: 1,
+                    selectedChars: 0,
                     language: 'plaintext',
                     version: 1,
                 },
@@ -264,6 +266,7 @@ const useLocalCodeEditorStore = create((set, get) => ({
                     path: '',
                     line: 1,
                     column: 1,
+                    selectedChars: 0,
                     language: 'plaintext',
                     version: 1,
                 },
@@ -287,6 +290,7 @@ const useLocalCodeEditorStore = create((set, get) => ({
                 path: '',
                 line: 1,
                 column: 1,
+                selectedChars: 0,
                 tabSize: 4,
                 insertSpaces: true,
                 encoding: 'UTF-8',
@@ -611,6 +615,13 @@ const useLocalCodeEditorStore = create((set, get) => ({
         set((s) => ({ status: { ...s.status, line, column } }));
     },
 
+    updateSelectedChars: (count) => {
+        const next = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+        set((s) => (s.status.selectedChars === next
+            ? {}
+            : { status: { ...s.status, selectedChars: next } }));
+    },
+
     updateStatusOptions: (options) => {
         set((s) => ({ status: { ...s.status, ...options } }));
     },
@@ -646,6 +657,7 @@ const useLocalCodeEditorStore = create((set, get) => ({
                 language: model.getLanguageId(),
                 eol: model.getEOL() === '\r\n' ? 'CRLF' : 'LF',
                 version: model.getVersionId(),
+                selectedChars: 0,
             },
         }));
     },

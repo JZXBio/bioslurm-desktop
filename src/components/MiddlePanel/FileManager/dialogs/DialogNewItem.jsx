@@ -238,11 +238,11 @@ function DialogNewItem({
                     if (e.target === e.currentTarget) onCancel();
                 }}
             >
-                <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[420px] p-6 dialog-content select-none">
+                <div className="bg-[#f5f5f5] rounded-lg shadow-xl w-[420px] max-w-[calc(100vw-32px)] p-6 dialog-content select-none">
                     <h3 className="text-lg font-semibold text-[#333333] mb-2 select-none">
                         {typeEmoji} {type === 'folder' ? t('newItemDialog.titleFolder') : t('newItemDialog.titleFile')}
                     </h3>
-                    <p className="text-sm text-[#888888] mb-4 select-none">
+                    <p className="text-sm text-[#888888] mb-4 select-none leading-5 break-all">
                         {t('newItemDialog.createIn', { path: currentPath })}
                         <span className="text-xs text-[#999999] ml-2">
                             {t('newItemDialog.existingCount', { count })}
@@ -252,6 +252,7 @@ function DialogNewItem({
                     <input
                         ref={inputRef}
                         type="text"
+                        maxLength={255}
                         className={`w-full px-3 py-2 bg-white border rounded text-[#333333] text-sm focus:outline-none focus:border-[#4a90d9] transition-colors select-text ${
                             isWarning ? 'border-yellow-400' :
                             isSuccess ? 'border-green-400' :
@@ -265,13 +266,13 @@ function DialogNewItem({
                         spellCheck={false}
                     />
 
-                    <div className="mt-2 h-5">
+                    <div className="mt-2 min-h-5">
                         {error && (
-                            <div className={`text-sm flex items-center gap-1 select-none ${
+                            <div className={`text-sm flex items-start gap-1 min-w-0 select-none break-all ${
                                 isSuccess ? 'text-green-600' : 'text-yellow-600'
                             }`}>
-                                <span>{isSuccess ? '✅' : '⚠️'}</span>
-                                <span>{error}</span>
+                                <span className="flex-shrink-0">{isSuccess ? '✅' : '⚠️'}</span>
+                                <span className="min-w-0 break-all">{error}</span>
                             </div>
                         )}
                     </div>

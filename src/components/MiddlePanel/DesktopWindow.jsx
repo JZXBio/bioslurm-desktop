@@ -3,31 +3,37 @@
 import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { SNAP_TARGET, detectSnapTarget as detectSnapTargetForPointer } from './desktopSnap';
+import {
+    getDevicePixelRatio,
+    alignWindowPosition,
+    alignWindowRect,
+    getSnapWindowRect,
+} from './desktopGeometry';
 
 const MIN_WIDTH = 580;
 const MIN_HEIGHT = 350;
 const TASK_BAR_HEIGHT = 48;
+// 标题栏下缘到窗口顶部的兜底偏移：取各窗口里最高的标题栏（FileManager
+// 40px）再加 1px 窗口边框。正常情况下会实测 DOM，只有量不到时才使用。
+const DEFAULT_TITLEBAR_BOTTOM = 41;
+
+function measureTitleBarBottom(container) {
+    if (!container) return DEFAULT_TITLEBAR_BOTTOM;
+    const titleBar = container.querySelector('[data-window-titlebar="true"]');
+    if (!titleBar) return DEFAULT_TITLEBAR_BOTTOM;
+    const titleBarRect = titleBar.getBoundingClientRect();
+    if (!(titleBarRect.height > 0)) return DEFAULT_TITLEBAR_BOTTOM;
+    const offset = titleBarRect.bottom - container.getBoundingClientRect().top;
+    return Number.isFinite(offset) && offset > 0 ? offset : DEFAULT_TITLEBAR_BOTTOM;
+}
 const DRAG_THRESHOLD = 5;
 const RESIZE_BORDER = 6;
 
 const DEFAULT_WIDTH = 800;
 const DEFAULT_HEIGHT = 500;
 
-const SNAP_CORNER_RATIO = 0.15;
-const SNAP_EDGE_THRESHOLD = 10;
 const SNAP_ANIMATION_DURATION = 200;
-
-const SNAP_TARGET = {
-    NONE: 'none',
-    LEFT: 'left',
-    RIGHT: 'right',
-    MAXIMIZE: 'maximize',
-    TOP_LEFT: 'top_left',
-    TOP_RIGHT: 'top_right',
-    BOTTOM_LEFT: 'bottom_left',
-    BOTTOM_RIGHT: 'bottom_right',
-    BOTTOM: 'bottom',
-};
 
 const DesktopWindow = forwardRef(({
     id,
@@ -119,6 +125,9 @@ const DesktopWindow = forwardRef(({
     const pendingPositionRef = useRef(null);
     const cleaningRef = useRef(false);
     const isDraggingActiveRef = useRef(false);
+    // 拖动时标题栏下缘到窗口顶部的距离（含标题栏高度、窗口上边框等），
+    // 用于把标题栏下缘限制在任务栏上沿之上。
+    const titleBarBottomRef = useRef(DEFAULT_TITLEBAR_BOTTOM);
 
     const isMaximizedRef = useRef(isMaximized);
 
@@ -253,8 +262,16 @@ const DesktopWindow = forwardRef(({
 
         if (currentMaximized) {
             const rs = restoreStateRef.current;
-            setSize({ width: rs.width, height: rs.height });
-            setPosition({ x: rs.x, y: rs.y });
+            const parentRect = containerRef.current?.parentElement?.getBoundingClientRect();
+            const restored = parentRect
+                ? alignWindowRect(
+                    { x: rs.x, y: rs.y, width: rs.width, height: rs.height },
+                    parentRect,
+                    getDevicePixelRatio(),
+                )
+                : { x: rs.x, y: rs.y, width: rs.width, height: rs.height };
+            setSize({ width: restored.width, height: restored.height });
+            setPosition({ x: restored.x, y: restored.y });
             setIsMaximized(false);
 
             isMaximizedAtMouseDownRef.current = false;
@@ -283,9 +300,11 @@ const DesktopWindow = forwardRef(({
         isSnappingRef.current = true;
         setSnapPreview(null);
 
-        let newX, newY, newWidth, newHeight;
-        const halfWidth = parentRect.width / 2;
-        const halfHeight = (parentRect.height - TASK_BAR_HEIGHT) / 2;
+        if (!target || target === SNAP_TARGET.NONE) {
+            setIsSnapping(false);
+            isSnappingRef.current = false;
+            return;
+        }
 
         const saveRestore = () => {
             const rs = {
@@ -298,76 +317,27 @@ const DesktopWindow = forwardRef(({
             restoreStateRef.current = rs;
         };
 
-        switch (target) {
-            case SNAP_TARGET.LEFT:
-                newX = 0;
-                newY = 0;
-                newWidth = halfWidth;
-                newHeight = parentRect.height - TASK_BAR_HEIGHT;
-                saveRestore();
-                setIsMaximized(false);
-                break;
-            case SNAP_TARGET.RIGHT:
-                newX = halfWidth;
-                newY = 0;
-                newWidth = halfWidth;
-                newHeight = parentRect.height - TASK_BAR_HEIGHT;
-                saveRestore();
-                setIsMaximized(false);
-                break;
-            case SNAP_TARGET.TOP_LEFT:
-                newX = 0;
-                newY = 0;
-                newWidth = halfWidth;
-                newHeight = halfHeight;
-                saveRestore();
-                setIsMaximized(false);
-                break;
-            case SNAP_TARGET.TOP_RIGHT:
-                newX = halfWidth;
-                newY = 0;
-                newWidth = halfWidth;
-                newHeight = halfHeight;
-                saveRestore();
-                setIsMaximized(false);
-                break;
-            case SNAP_TARGET.BOTTOM_LEFT:
-                newX = 0;
-                newY = halfHeight;
-                newWidth = halfWidth;
-                newHeight = halfHeight;
-                saveRestore();
-                setIsMaximized(false);
-                break;
-            case SNAP_TARGET.BOTTOM_RIGHT:
-                newX = halfWidth;
-                newY = halfHeight;
-                newWidth = halfWidth;
-                newHeight = halfHeight;
-                saveRestore();
-                setIsMaximized(false);
-                break;
-            case SNAP_TARGET.BOTTOM:
-                newWidth = DEFAULT_WIDTH;
-                newHeight = DEFAULT_HEIGHT;
-                newX = Math.max(0, (parentRect.width - newWidth) / 2);
-                newY = Math.max(0, parentRect.height - newHeight - TASK_BAR_HEIGHT - 20);
-                saveRestore();
-                setIsMaximized(false);
-                break;
-            case SNAP_TARGET.MAXIMIZE:
-                saveRestore();
-                setIsMaximized(true);
-                break;
-            default:
+        saveRestore();
+
+        if (target === SNAP_TARGET.MAXIMIZE) {
+            setIsMaximized(true);
+        } else {
+            // 半屏/四分之一屏/底部小窗都按设备像素取整，避免 translate3d 层
+            // 落在小数像素上导致文字发虚。
+            const rect = getSnapWindowRect(target, parentRect, {
+                dpr: getDevicePixelRatio(),
+                taskBarHeight: TASK_BAR_HEIGHT,
+                defaultWidth: DEFAULT_WIDTH,
+                defaultHeight: DEFAULT_HEIGHT,
+            });
+            if (!rect) {
                 setIsSnapping(false);
                 isSnappingRef.current = false;
                 return;
-        }
-
-        if (target !== SNAP_TARGET.MAXIMIZE) {
-            setSize({ width: newWidth, height: newHeight });
-            setPosition({ x: newX, y: newY });
+            }
+            setIsMaximized(false);
+            setSize({ width: rect.width, height: rect.height });
+            setPosition({ x: rect.x, y: rect.y });
         }
 
         setTimeout(() => {
@@ -376,105 +346,35 @@ const DesktopWindow = forwardRef(({
         }, SNAP_ANIMATION_DURATION);
     }, []);
 
-    const detectSnapTarget = useCallback((mouseX, mouseY, parentRect) => {
-        const pLeft = parentRect.left;
-        const pTop = parentRect.top;
-        const pRight = parentRect.right;
-        const pBottom = parentRect.bottom - TASK_BAR_HEIGHT;
-
-        const availW = pRight - pLeft;
-        const availH = pBottom - pTop;
-
-        const cornerSize = Math.min(availW, availH) * SNAP_CORNER_RATIO;
-        const edgeThreshold = SNAP_EDGE_THRESHOLD;
-
-        const inTopLeft = mouseX < pLeft + cornerSize && mouseY < pTop + cornerSize;
-        const inTopRight = mouseX > pRight - cornerSize && mouseY < pTop + cornerSize;
-        const inBottomLeft = mouseX < pLeft + cornerSize && mouseY > pBottom - cornerSize;
-        const inBottomRight = mouseX > pRight - cornerSize && mouseY > pBottom - cornerSize;
-
-        if (inTopLeft) return SNAP_TARGET.TOP_LEFT;
-        if (inTopRight) return SNAP_TARGET.TOP_RIGHT;
-        if (inBottomLeft) return SNAP_TARGET.BOTTOM_LEFT;
-        if (inBottomRight) return SNAP_TARGET.BOTTOM_RIGHT;
-
-        const nearLeft = mouseX < pLeft + edgeThreshold;
-        const nearRight = mouseX > pRight - edgeThreshold;
-        const nearTop = mouseY < pTop + edgeThreshold;
-        const nearBottom = mouseY > pBottom - edgeThreshold;
-
-        if (nearBottom && !nearLeft && !nearRight) return SNAP_TARGET.BOTTOM;
-        if (nearTop && !nearLeft && !nearRight) return SNAP_TARGET.MAXIMIZE;
-        if (nearLeft) return SNAP_TARGET.LEFT;
-        if (nearRight) return SNAP_TARGET.RIGHT;
-
-        return SNAP_TARGET.NONE;
-    }, []);
+    // 吸附判定放在 ./desktopSnap.js：只看鼠标指针与远程服务器页面边框的距离。
+    const detectSnapTarget = useCallback(
+        (mouseX, mouseY, parentRect) => detectSnapTargetForPointer(mouseX, mouseY, parentRect, TASK_BAR_HEIGHT),
+        [],
+    );
 
     const getSnapPreview = useCallback((target, parentRect) => {
-        const halfWidth = parentRect.width / 2;
-        const halfHeight = (parentRect.height - TASK_BAR_HEIGHT) / 2;
-
-        switch (target) {
-            case SNAP_TARGET.LEFT:
-                return {
-                    left: parentRect.left,
-                    top: parentRect.top,
-                    width: halfWidth,
-                    height: parentRect.height - TASK_BAR_HEIGHT
-                };
-            case SNAP_TARGET.RIGHT:
-                return {
-                    left: parentRect.left + halfWidth,
-                    top: parentRect.top,
-                    width: halfWidth,
-                    height: parentRect.height - TASK_BAR_HEIGHT
-                };
-            case SNAP_TARGET.TOP_LEFT:
-                return {
-                    left: parentRect.left,
-                    top: parentRect.top,
-                    width: halfWidth,
-                    height: halfHeight
-                };
-            case SNAP_TARGET.TOP_RIGHT:
-                return {
-                    left: parentRect.left + halfWidth,
-                    top: parentRect.top,
-                    width: halfWidth,
-                    height: halfHeight
-                };
-            case SNAP_TARGET.BOTTOM_LEFT:
-                return {
-                    left: parentRect.left,
-                    top: parentRect.top + halfHeight,
-                    width: halfWidth,
-                    height: halfHeight
-                };
-            case SNAP_TARGET.BOTTOM_RIGHT:
-                return {
-                    left: parentRect.left + halfWidth,
-                    top: parentRect.top + halfHeight,
-                    width: halfWidth,
-                    height: halfHeight
-                };
-            case SNAP_TARGET.BOTTOM:
-                return {
-                    left: parentRect.left + (parentRect.width - DEFAULT_WIDTH) / 2,
-                    top: parentRect.top + parentRect.height - DEFAULT_HEIGHT - TASK_BAR_HEIGHT - 20,
-                    width: DEFAULT_WIDTH,
-                    height: DEFAULT_HEIGHT
-                };
-            case SNAP_TARGET.MAXIMIZE:
-                return {
-                    left: parentRect.left,
-                    top: parentRect.top,
-                    width: parentRect.width,
-                    height: parentRect.height - TASK_BAR_HEIGHT
-                };
-            default:
-                return null;
+        if (!target || target === SNAP_TARGET.NONE) return null;
+        if (target === SNAP_TARGET.MAXIMIZE) {
+            return {
+                left: parentRect.left,
+                top: parentRect.top,
+                width: parentRect.width,
+                height: parentRect.height - TASK_BAR_HEIGHT,
+            };
         }
+        const rect = getSnapWindowRect(target, parentRect, {
+            dpr: getDevicePixelRatio(),
+            taskBarHeight: TASK_BAR_HEIGHT,
+            defaultWidth: DEFAULT_WIDTH,
+            defaultHeight: DEFAULT_HEIGHT,
+        });
+        if (!rect) return null;
+        return {
+            left: parentRect.left + rect.x,
+            top: parentRect.top + rect.y,
+            width: rect.width,
+            height: rect.height,
+        };
     }, []);
 
     const exitMaximizeAndStartDrag = (e) => {
@@ -482,6 +382,7 @@ const DesktopWindow = forwardRef(({
         if (!parent) return;
         const parentRect = parent.getBoundingClientRect();
         parentRectRef.current = parentRect;
+        titleBarBottomRef.current = measureTitleBarBottom(containerRef.current);
 
         const rs = restoreStateRef.current;
         const restoreWidth = rs.width || defaultWidth;
@@ -493,8 +394,14 @@ const DesktopWindow = forwardRef(({
         const newX = Math.max(0, Math.min(mouseX - restoreWidth / 2, parentRect.width - restoreWidth));
         const newY = Math.max(0, Math.min(mouseY - 20, parentRect.height - restoreHeight - TASK_BAR_HEIGHT));
 
-        setSize({ width: restoreWidth, height: restoreHeight });
-        setPosition({ x: newX, y: newY });
+        const aligned = alignWindowRect(
+            { x: newX, y: newY, width: restoreWidth, height: restoreHeight },
+            parentRect,
+            getDevicePixelRatio(),
+        );
+
+        setSize({ width: aligned.width, height: aligned.height });
+        setPosition({ x: aligned.x, y: aligned.y });
         setIsMaximized(false);
 
         setIsDragging(true);
@@ -502,8 +409,8 @@ const DesktopWindow = forwardRef(({
         isDraggingActiveRef.current = true;
 
         const start = {
-            x: e.clientX - parentRect.left - newX,
-            y: e.clientY - parentRect.top - newY,
+            x: e.clientX - parentRect.left - aligned.x,
+            y: e.clientY - parentRect.top - aligned.y,
         };
         setDragStart(start);
         dragStartRef.current = start;
@@ -693,6 +600,7 @@ const DesktopWindow = forwardRef(({
             mouseDownXRef.current = e.clientX;
             mouseDownYRef.current = e.clientY;
             isMaximizedAtMouseDownRef.current = true;
+            titleBarBottomRef.current = measureTitleBarBottom(containerRef.current);
             return;
         }
 
@@ -702,6 +610,7 @@ const DesktopWindow = forwardRef(({
             if (parent) {
                 parentRectRef.current = parent.getBoundingClientRect();
             }
+            titleBarBottomRef.current = measureTitleBarBottom(containerRef.current);
 
             setIsDragging(true);
             isDraggingRef.current = true;
@@ -736,31 +645,60 @@ const DesktopWindow = forwardRef(({
 
     useEffect(() => {
         const handleGlobalMouseUp = (e) => {
-            if (isDraggingRef.current || isResizingRef.current || isDraggingActiveRef.current) {
-                if (isDraggingRef.current && snapTargetRef.current !== SNAP_TARGET.NONE) {
-                    const target = snapTargetRef.current;
-                    setSnapTarget(SNAP_TARGET.NONE);
-                    snapTargetRef.current = SNAP_TARGET.NONE;
-                    performSnap(target);
-                    setIsDragging(false);
-                    isDraggingRef.current = false;
-                    isDraggingActiveRef.current = false;
-                    parentRectRef.current = null;
-                    return;
+            if (e.button !== 0) return;
+            if (
+                isDraggingRef.current
+                || isResizingRef.current
+                || isDraggingActiveRef.current
+                || isMaximizedAtMouseDownRef.current
+            ) {
+                if (isDraggingRef.current) {
+                    let target = snapTargetRef.current;
+                    if (target === SNAP_TARGET.NONE) {
+                        // 鼠标抬起前若没有最后一次 mousemove，仍按指针位置补一次判定。
+                        const parent = containerRef.current?.parentElement;
+                        if (parent) {
+                            const parentRect = parent.getBoundingClientRect();
+                            target = detectSnapTarget(e.clientX, e.clientY, parentRect);
+                        }
+                    }
+                    if (target !== SNAP_TARGET.NONE) {
+                        // 丢弃吸附前尚未执行的拖动帧，避免它覆盖吸附结果。
+                        if (rafRef.current) {
+                            cancelAnimationFrame(rafRef.current);
+                            rafRef.current = null;
+                        }
+                        pendingPositionRef.current = null;
+                        setSnapTarget(SNAP_TARGET.NONE);
+                        snapTargetRef.current = SNAP_TARGET.NONE;
+                        performSnap(target);
+                        setIsDragging(false);
+                        isDraggingRef.current = false;
+                        isDraggingActiveRef.current = false;
+                        // 从最大化窗口拖出后吸附时也要清掉这个标记，否则下一次
+                        // 普通 mousemove 会被误判为继续拖拽。
+                        isMaximizedAtMouseDownRef.current = false;
+                        mouseDownXRef.current = 0;
+                        mouseDownYRef.current = 0;
+                        parentRectRef.current = null;
+                        return;
+                    }
                 }
 
                 forceCleanup('mouseup');
             }
         };
 
-        document.addEventListener('mouseup', handleGlobalMouseUp);
-        document.addEventListener('pointerup', handleGlobalMouseUp);
+        // 用 window 捕获阶段监听，避免鼠标在子元素上松开时被子元素的
+        // mouseup 处理器 stopPropagation 后漏掉清理。
+        window.addEventListener('mouseup', handleGlobalMouseUp, true);
+        window.addEventListener('pointerup', handleGlobalMouseUp, true);
 
         return () => {
-            document.removeEventListener('mouseup', handleGlobalMouseUp);
-            document.removeEventListener('pointerup', handleGlobalMouseUp);
+            window.removeEventListener('mouseup', handleGlobalMouseUp, true);
+            window.removeEventListener('pointerup', handleGlobalMouseUp, true);
         };
-    }, [forceCleanup, performSnap]);
+    }, [forceCleanup, performSnap, detectSnapTarget]);
 
     useEffect(() => {
         const handleBlur = () => {
@@ -801,6 +739,17 @@ const DesktopWindow = forwardRef(({
 
     useEffect(() => {
         const handleMouseMove = (e) => {
+            // 鼠标在窗口外松开时 mouseup 可能收不到；如果下一次 mousemove
+            // 时左键已经不在了，立即结束拖拽/缩放，避免“松开鼠标后窗口还跟着走”。
+            const pointerActive = isDraggingRef.current
+                || isResizingRef.current
+                || isDraggingActiveRef.current
+                || isMaximizedAtMouseDownRef.current;
+            if (pointerActive && (e.buttons & 1) === 0) {
+                forceCleanup('buttons-released');
+                return;
+            }
+
             let parentRect = parentRectRef.current;
             if (!parentRect) {
                 const parent = containerRef.current?.parentElement;
@@ -831,10 +780,30 @@ const DesktopWindow = forwardRef(({
                 const maxLeft = -(currentSize.width - MIN_VISIBLE);
                 newX = Math.max(maxLeft, newX);
 
+                // 标题栏下缘不能进入任务栏：窗口顶部最多下移到
+                // “任务栏上沿 - 标题栏下缘偏移”。
+                const maxTop = Math.max(
+                    0,
+                    parentRect.height - TASK_BAR_HEIGHT - titleBarBottomRef.current,
+                );
                 newY = Math.max(0, newY);
-                newY = Math.min(newY, parentRect.height - MIN_VISIBLE);
+                newY = Math.min(newY, maxTop);
 
-                pendingPositionRef.current = { x: newX, y: newY };
+                // 对齐到设备像素网格，避免小数坐标让 translate3d 层文字发虚。
+                const aligned = alignWindowPosition(
+                    newX,
+                    newY,
+                    parentRect,
+                    getDevicePixelRatio(),
+                );
+                // 取整可能把 y 向上抬过 maxTop，这里按设备像素向下取整后
+                // 再夹一次，既保证不出任务栏，也不引入小数像素。
+                if (aligned.y > maxTop) {
+                    const dpr = getDevicePixelRatio();
+                    const maxTopAbs = parentRect.top + maxTop;
+                    aligned.y = Math.floor(maxTopAbs * dpr + 1e-6) / dpr - parentRect.top;
+                }
+                pendingPositionRef.current = aligned;
 
                 if (!rafRef.current) {
                     rafRef.current = requestAnimationFrame(() => {
@@ -847,10 +816,7 @@ const DesktopWindow = forwardRef(({
                 }
 
                 if (!isMaximizedRef.current && !isSnappingRef.current) {
-                    const nearEdge = (e.clientX - parentRect.left) < 36
-                        || (parentRect.right - e.clientX) < 36
-                        || (e.clientY - parentRect.top) < 36;
-                    const target = nearEdge ? detectSnapTarget(e.clientX, e.clientY, parentRect) : SNAP_TARGET.NONE;
+                    const target = detectSnapTarget(e.clientX, e.clientY, parentRect);
 
                     if (target !== snapTargetRef.current) {
                         setSnapTarget(target);
@@ -907,11 +873,17 @@ const DesktopWindow = forwardRef(({
                     Math.min(newY, parentRect.height - newHeight - TASK_BAR_HEIGHT)
                 );
 
+                const aligned = alignWindowRect(
+                    { x: newX, y: newY, width: newWidth, height: newHeight },
+                    parentRect,
+                    getDevicePixelRatio(),
+                );
+
                 if (!rafRef.current) {
                     rafRef.current = requestAnimationFrame(() => {
                         rafRef.current = null;
-                        setPosition({ x: newX, y: newY });
-                        setSize({ width: newWidth, height: newHeight });
+                        setPosition({ x: aligned.x, y: aligned.y });
+                        setSize({ width: aligned.width, height: aligned.height });
                     });
                 }
                 return;
@@ -926,7 +898,7 @@ const DesktopWindow = forwardRef(({
                 rafRef.current = null;
             }
         };
-    }, [detectSnapTarget, getSnapPreview]);
+    }, [detectSnapTarget, getSnapPreview, forceCleanup]);
 
     const handleContentMouseDown = useCallback((e) => {
         /*if (isInteractiveElement(e.target)) {
@@ -1053,7 +1025,9 @@ const DesktopWindow = forwardRef(({
         : {
             position: 'absolute',
             transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
-            willChange: 'transform',
+            // 仅在拖动/缩放期间提示合成器使用 transform 层；停稳后恢复 auto，
+            // 让浏览器按对齐后的设备像素重新栅格化文字，避免长时间轻微发虚。
+            willChange: (isDragging || isResizing) ? 'transform' : 'auto',
             width: size.width,
             height: size.height,
             minWidth: MIN_WIDTH,

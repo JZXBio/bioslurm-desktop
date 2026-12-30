@@ -12,7 +12,7 @@ export default {
         jumpChainOrder: "连接顺序：{{chain}}", jumpChainCycle: "循环（请检查跳板机设置）", jumpChainMissing: "站点已删除", jumpChainTarget: "当前站点",
         agentType: "Agent 类型", agentOpenSSH: "OpenSSH Agent", agentPageant: "Pageant（Windows）", agentTypeHint: "Pageant 需要 PuTTY Pageant 正在运行并已加载密钥。Xagent 协议暂未支持，请将密钥导入 Pageant 或 OpenSSH Agent。",
         keyFormatHint: "支持 OpenSSH、PEM 与 PuTTY/Xshell 的 PPK 私钥（.ppk 会自动解析）",
-        save: "保存", saving: "保存中…", saveFailed: "保存失败，请重试", saveAndConnect: "保存并连接", discard: "撤销更改", unsaved: "有未保存的更改", invalidPort: "端口必须在 1-65535 之间", pendingClear: "保存后清除（点击取消）",
+        save: "保存", saving: "保存中…", saveFailed: "保存失败，请重试", saveAndConnect: "保存并连接", discard: "撤销更改", unsaved: "有未保存的更改", editing: "修改中", invalidPort: "端口必须在 1-65535 之间", pendingClear: "保存后清除（点击取消）",
     },
     'en-US': {
         empty: 'Select or create a site', emptyHint: 'Click "New site" on the left to add one', editTitle: 'Edit site', connected: '● Connected', connecting: '● Connecting...',
@@ -27,7 +27,7 @@ export default {
         jumpChainOrder: "Connection order: {{chain}}", jumpChainCycle: "cycle (check jump host settings)", jumpChainMissing: "deleted site", jumpChainTarget: "this site",
         agentType: "Agent type", agentOpenSSH: "OpenSSH agent", agentPageant: "Pageant (Windows)", agentTypeHint: "Pageant requires PuTTY Pageant to be running with keys loaded. Xagent protocol is not supported yet; import keys into Pageant or OpenSSH Agent.",
         keyFormatHint: "Supports OpenSSH, PEM, and PuTTY/Xshell PPK private keys (.ppk is parsed automatically)",
-        save: "Save", saving: "Saving…", saveFailed: "Save failed. Please try again.", saveAndConnect: "Save and connect", discard: "Discard", unsaved: "Unsaved changes", invalidPort: "Port must be between 1 and 65535", pendingClear: "Clear on save (click to cancel)",
+        save: "Save", saving: "Saving…", saveFailed: "Save failed. Please try again.", saveAndConnect: "Save and connect", discard: "Discard", unsaved: "Unsaved changes", editing: "Editing", invalidPort: "Port must be between 1 and 65535", pendingClear: "Clear on save (click to cancel)",
     },
     'zh-TW': {
         empty: '選擇或建立一個站點', emptyHint: '左側點擊「新站點」新增', editTitle: '編輯站點', connected: '● 已連線', connecting: '● 連線中...',
@@ -42,7 +42,7 @@ export default {
         jumpChainOrder: "連線順序：{{chain}}", jumpChainCycle: "循環（請檢查跳板機設定）", jumpChainMissing: "站點已刪除", jumpChainTarget: "目前站點",
         agentType: "Agent 類型", agentOpenSSH: "OpenSSH Agent", agentPageant: "Pageant（Windows）", agentTypeHint: "Pageant 需要 PuTTY Pageant 正在執行並已載入金鑰。Xagent 協定暫未支援，請將金鑰匯入 Pageant 或 OpenSSH Agent。",
         keyFormatHint: "支援 OpenSSH、PEM 與 PuTTY/Xshell 的 PPK 私鑰（.ppk 會自動解析）",
-        save: "儲存", saving: "儲存中…", saveFailed: "儲存失敗，請重試", saveAndConnect: "儲存並連線", discard: "捨棄變更", unsaved: "有未儲存的變更", invalidPort: "連接埠必須在 1-65535 之間", pendingClear: "儲存後清除（點擊取消）",
+        save: "儲存", saving: "儲存中…", saveFailed: "儲存失敗，請重試", saveAndConnect: "儲存並連線", discard: "捨棄變更", unsaved: "有未儲存的變更", editing: "修改中", invalidPort: "連接埠必須在 1-65535 之間", pendingClear: "儲存後清除（點擊取消）",
     },
     'ja-JP': {
         empty: 'サイトを選択または作成', emptyHint: '左側の「新しいサイト」をクリックして追加', editTitle: 'サイトを編集', connected: '● 接続済み', connecting: '● 接続中...',
@@ -57,7 +57,7 @@ export default {
         jumpChainOrder: "接続順序：{{chain}}", jumpChainCycle: "循環（踏み台設定を確認してください）", jumpChainMissing: "削除されたサイト", jumpChainTarget: "現在のサイト",
         agentType: "エージェントの種類", agentOpenSSH: "OpenSSH エージェント", agentPageant: "Pageant（Windows）", agentTypeHint: "Pageant を使うには PuTTY Pageant が実行中で鍵が読み込まれている必要があります。Xagent プロトコルは未対応のため、Pageant または OpenSSH エージェントに鍵をインポートしてください。",
         keyFormatHint: "OpenSSH、PEM、PuTTY/Xshell の PPK 秘密鍵に対応（.ppk は自動解析）",
-        save: "保存", saving: "保存中…", saveFailed: "保存に失敗しました。再試行してください。", saveAndConnect: "保存して接続", discard: "変更を破棄", unsaved: "未保存の変更があります", invalidPort: "ポートは 1～65535 の範囲で指定してください", pendingClear: "保存時に削除（クリックで取消）",
+        save: "保存", saving: "保存中…", saveFailed: "保存に失敗しました。再試行してください。", saveAndConnect: "保存して接続", discard: "変更を破棄", unsaved: "未保存の変更があります", editing: "編集中", invalidPort: "ポートは 1～65535 の範囲で指定してください", pendingClear: "保存時に削除（クリックで取消）",
     },
     'ko-KR': {
         empty: '사이트를 선택하거나 생성하세요', emptyHint: '왼쪽 "새 사이트"를 클릭하여 추가', editTitle: '사이트 편집', connected: '● 연결됨', connecting: '● 연결 중...',
@@ -72,7 +72,7 @@ export default {
         jumpChainOrder: "연결 순서: {{chain}}", jumpChainCycle: "순환(점프 호스트 설정 확인)", jumpChainMissing: "삭제된 사이트", jumpChainTarget: "현재 사이트",
         agentType: "에이전트 유형", agentOpenSSH: "OpenSSH 에이전트", agentPageant: "Pageant(Windows)", agentTypeHint: "Pageant를 사용하려면 PuTTY Pageant가 실행 중이고 키가 로드되어 있어야 합니다. Xagent 프로토콜은 아직 지원되지 않으므로 Pageant 또는 OpenSSH 에이전트에 키를 가져오세요.",
         keyFormatHint: "OpenSSH, PEM, PuTTY/Xshell PPK 개인 키 지원(.ppk 자동解析)",
-        save: "저장", saving: "저장 중…", saveFailed: "저장 실패. 다시 시도하세요.", saveAndConnect: "저장 후 연결", discard: "변경 취소", unsaved: "저장되지 않은 변경 사항", invalidPort: "포트는 1-65535 사이여야 합니다", pendingClear: "저장 시 삭제(클릭하여 취소)",
+        save: "저장", saving: "저장 중…", saveFailed: "저장 실패. 다시 시도하세요.", saveAndConnect: "저장 후 연결", discard: "변경 취소", unsaved: "저장되지 않은 변경 사항", editing: "수정 중", invalidPort: "포트는 1-65535 사이여야 합니다", pendingClear: "저장 시 삭제(클릭하여 취소)",
     },
     'de-DE': {
         empty: 'Site auswählen oder erstellen', emptyHint: 'Links auf „Neue Site“ klicken, um eine hinzuzufügen', editTitle: 'Site bearbeiten', connected: '● Verbunden', connecting: '● Verbindung...',
@@ -87,7 +87,7 @@ export default {
         jumpChainOrder: "Verbindungsreihenfolge: {{chain}}", jumpChainCycle: "Schleife (Jump-Host-Einstellungen prüfen)", jumpChainMissing: "gelöschte Site", jumpChainTarget: "diese Site",
         agentType: "Agent-Typ", agentOpenSSH: "OpenSSH-Agent", agentPageant: "Pageant (Windows)", agentTypeHint: "Pageant erfordert einen laufenden PuTTY Pageant mit geladenen Schlüsseln. Das Xagent-Protokoll wird noch nicht unterstützt; importieren Sie Schlüssel in Pageant oder den OpenSSH-Agent.",
         keyFormatHint: "Unterstützt OpenSSH-, PEM- und PuTTY/Xshell-PPK-Schlüssel (.ppk wird automatisch gelesen)",
-        save: "Speichern", saving: "Speichern…", saveFailed: "Speichern fehlgeschlagen. Bitte erneut versuchen.", saveAndConnect: "Speichern und verbinden", discard: "Änderungen verwerfen", unsaved: "Ungespeicherte Änderungen", invalidPort: "Port muss zwischen 1 und 65535 liegen", pendingClear: "Beim Speichern löschen (zum Abbrechen klicken)",
+        save: "Speichern", saving: "Speichern…", saveFailed: "Speichern fehlgeschlagen. Bitte erneut versuchen.", saveAndConnect: "Speichern und verbinden", discard: "Änderungen verwerfen", unsaved: "Ungespeicherte Änderungen", editing: "Bearbeitung", invalidPort: "Port muss zwischen 1 und 65535 liegen", pendingClear: "Beim Speichern löschen (zum Abbrechen klicken)",
     },
     'fr-FR': {
         empty: 'Sélectionnez ou créez un site', emptyHint: 'Cliquez sur « Nouveau site » à gauche pour en ajouter', editTitle: 'Modifier le site', connected: '● Connecté', connecting: '● Connexion...',
@@ -102,7 +102,7 @@ export default {
         jumpChainOrder: "Ordre de connexion : {{chain}}", jumpChainCycle: "boucle (vérifiez les réglages des hôtes intermédiaires)", jumpChainMissing: "site supprimé", jumpChainTarget: "ce site",
         agentType: "Type d’agent", agentOpenSSH: "Agent OpenSSH", agentPageant: "Pageant (Windows)", agentTypeHint: "Pageant nécessite que PuTTY Pageant soit en cours d’exécution avec des clés chargées. Le protocole Xagent n’est pas encore pris en charge ; importez les clés dans Pageant ou l’agent OpenSSH.",
         keyFormatHint: "Prend en charge les clés OpenSSH, PEM et PPK PuTTY/Xshell (les .ppk sont analysés automatiquement)",
-        save: "Enregistrer", saving: "Enregistrement…", saveFailed: "Échec de l’enregistrement. Veuillez réessayer.", saveAndConnect: "Enregistrer et connecter", discard: "Annuler les modifications", unsaved: "Modifications non enregistrées", invalidPort: "Le port doit être compris entre 1 et 65535", pendingClear: "Effacer à l’enregistrement (cliquer pour annuler)",
+        save: "Enregistrer", saving: "Enregistrement…", saveFailed: "Échec de l’enregistrement. Veuillez réessayer.", saveAndConnect: "Enregistrer et connecter", discard: "Annuler les modifications", unsaved: "Modifications non enregistrées", editing: "Modification", invalidPort: "Le port doit être compris entre 1 et 65535", pendingClear: "Effacer à l’enregistrement (cliquer pour annuler)",
     },
     'es-ES': {
         empty: 'Selecciona o crea un sitio', emptyHint: 'Haz clic en "Nuevo sitio" a la izquierda para añadir', editTitle: 'Editar sitio', connected: '● Conectado', connecting: '● Conectando...',
@@ -117,7 +117,7 @@ export default {
         jumpChainOrder: "Orden de conexión: {{chain}}", jumpChainCycle: "bucle (revisa la configuración de hosts de salto)", jumpChainMissing: "sitio eliminado", jumpChainTarget: "este sitio",
         agentType: "Tipo de agente", agentOpenSSH: "Agente OpenSSH", agentPageant: "Pageant (Windows)", agentTypeHint: "Pageant requiere que PuTTY Pageant esté en ejecución con claves cargadas. El protocolo Xagent aún no es compatible; importa las claves en Pageant o en el agente OpenSSH.",
         keyFormatHint: "Compatibilidad con claves OpenSSH, PEM y PPK de PuTTY/Xshell (los .ppk se analizan automáticamente)",
-        save: "Guardar", saving: "Guardando…", saveFailed: "Error al guardar. Inténtalo de nuevo.", saveAndConnect: "Guardar y conectar", discard: "Descartar cambios", unsaved: "Cambios sin guardar", invalidPort: "El puerto debe estar entre 1 y 65535", pendingClear: "Borrar al guardar (clic para cancelar)",
+        save: "Guardar", saving: "Guardando…", saveFailed: "Error al guardar. Inténtalo de nuevo.", saveAndConnect: "Guardar y conectar", discard: "Descartar cambios", unsaved: "Cambios sin guardar", editing: "Editando", invalidPort: "El puerto debe estar entre 1 y 65535", pendingClear: "Borrar al guardar (clic para cancelar)",
     },
     'ru-RU': {
         empty: 'Выберите или создайте сайт', emptyHint: 'Нажмите «Новый сайт» слева, чтобы добавить', editTitle: 'Редактировать сайт', connected: '● Подключено', connecting: '● Подключение...',
@@ -132,7 +132,7 @@ export default {
         jumpChainOrder: "Порядок подключения: {{chain}}", jumpChainCycle: "цикл (проверьте настройки промежуточных узлов)", jumpChainMissing: "удалённый сайт", jumpChainTarget: "этот сайт",
         agentType: "Тип агента", agentOpenSSH: "SSH-агент OpenSSH", agentPageant: "Pageant (Windows)", agentTypeHint: "Для Pageant требуется запущенный PuTTY Pageant с загруженными ключами. Протокол Xagent пока не поддерживается; импортируйте ключи в Pageant или SSH-агент OpenSSH.",
         keyFormatHint: "Поддерживаются ключи OpenSSH, PEM и PPK PuTTY/Xshell (.ppk разбирается автоматически)",
-        save: "Сохранить", saving: "Сохранение…", saveFailed: "Не удалось сохранить. Повторите попытку.", saveAndConnect: "Сохранить и подключиться", discard: "Отменить изменения", unsaved: "Есть несохранённые изменения", invalidPort: "Порт должен быть от 1 до 65535", pendingClear: "Удалить при сохранении (нажмите, чтобы отменить)",
+        save: "Сохранить", saving: "Сохранение…", saveFailed: "Не удалось сохранить. Повторите попытку.", saveAndConnect: "Сохранить и подключиться", discard: "Отменить изменения", unsaved: "Есть несохранённые изменения", editing: "Изменение", invalidPort: "Порт должен быть от 1 до 65535", pendingClear: "Удалить при сохранении (нажмите, чтобы отменить)",
     },
     'pt-BR': {
         empty: 'Selecione ou crie um site', emptyHint: 'Clique em "Novo site" à esquerda para adicionar', editTitle: 'Editar site', connected: '● Conectado', connecting: '● Conectando...',
@@ -147,6 +147,6 @@ export default {
         jumpChainOrder: "Ordem de conexão: {{chain}}", jumpChainCycle: "ciclo (verifique as configurações dos hosts de salto)", jumpChainMissing: "site excluído", jumpChainTarget: "este site",
         agentType: "Tipo de agente", agentOpenSSH: "Agente OpenSSH", agentPageant: "Pageant (Windows)", agentTypeHint: "O Pageant requer o PuTTY Pageant em execução com chaves carregadas. O protocolo Xagent ainda não é compatível; importe as chaves no Pageant ou no agente OpenSSH.",
         keyFormatHint: "Compatível com chaves OpenSSH, PEM e PPK do PuTTY/Xshell (.ppk é analisado automaticamente)",
-        save: "Salvar", saving: "Salvando…", saveFailed: "Falha ao salvar. Tente novamente.", saveAndConnect: "Salvar e conectar", discard: "Descartar alterações", unsaved: "Alterações não salvas", invalidPort: "A porta deve estar entre 1 e 65535", pendingClear: "Limpar ao salvar (clique para cancelar)",
+        save: "Salvar", saving: "Salvando…", saveFailed: "Falha ao salvar. Tente novamente.", saveAndConnect: "Salvar e conectar", discard: "Descartar alterações", unsaved: "Alterações não salvas", editing: "Editando", invalidPort: "A porta deve estar entre 1 e 65535", pendingClear: "Limpar ao salvar (clique para cancelar)",
     },
 };

@@ -4,7 +4,7 @@ export default {
             switchTitle: '切换服务器', switchMessage: '当前已连接到 "{{name}}" ({{host}})，确定要断开并连接新服务器吗？',
             deleteTitle: '确认删除', deleteMessage: '确定要删除站点 "{{name}}" ({{host}}) 吗？此操作不可恢复！' },
         list: { title: '站点列表', empty: '暂无站点', emptyHint: '点击下方「新站点」添加', connecting: '● 连接中', connected: '● 已连接',
-            lastUsed: '上次', noHost: '未配置主机', newSite: '➕ 新站点', copy: '📋 复制', delete: '🗑️ 删除' },
+            lastUsed: '上次', noHost: '未配置主机', newSite: '➕ 新站点', copy: '📋 复制', delete: '🗑️ 删除', copyFailed: '复制站点失败: {{error}}' },
         ago: { justNow: '刚刚', minutes: '{{count}} 分钟前', hours: '{{count}} 小时前', days: '{{count}} 天前' },
     },
     'en-US': {
@@ -12,7 +12,7 @@ export default {
             switchTitle: 'Switch server', switchMessage: 'Currently connected to "{{name}}" ({{host}}). Disconnect and connect to a new server?',
             deleteTitle: 'Confirm deletion', deleteMessage: 'Delete site "{{name}}" ({{host}})? This cannot be undone!' },
         list: { title: 'Sites', empty: 'No sites', emptyHint: 'Click "New site" below to add one', connecting: '● Connecting', connected: '● Connected',
-            lastUsed: 'Last used', noHost: 'Host not configured', newSite: '➕ New site', copy: '📋 Copy', delete: '🗑️ Delete' },
+            lastUsed: 'Last used', noHost: 'Host not configured', newSite: '➕ New site', copy: '📋 Copy', delete: '🗑️ Delete', copyFailed: 'Failed to copy site: {{error}}' },
         ago: { justNow: 'just now', minutes: '{{count}} min ago', hours: '{{count}} h ago', days: '{{count}} d ago' },
     },
     'zh-TW': {
@@ -20,7 +20,7 @@ export default {
             switchTitle: '切換伺服器', switchMessage: '目前已連線到 "{{name}}" ({{host}})，確定要中斷並連線新伺服器嗎？',
             deleteTitle: '確認刪除', deleteMessage: '確定要刪除站點 "{{name}}" ({{host}}) 嗎？此操作無法復原！' },
         list: { title: '站點列表', empty: '尚無站點', emptyHint: '點擊下方「新站點」新增', connecting: '● 連線中', connected: '● 已連線',
-            lastUsed: '上次', noHost: '未設定主機', newSite: '➕ 新站點', copy: '📋 複製', delete: '🗑️ 刪除' },
+            lastUsed: '上次', noHost: '未設定主機', newSite: '➕ 新站點', copy: '📋 複製', delete: '🗑️ 刪除', copyFailed: '複製站點失敗: {{error}}' },
         ago: { justNow: '剛剛', minutes: '{{count}} 分鐘前', hours: '{{count}} 小時前', days: '{{count}} 天前' },
     },
     'ja-JP': {
@@ -28,7 +28,7 @@ export default {
             switchTitle: 'サーバーを切り替え', switchMessage: '"{{name}}" ({{host}}) に接続中です。切断して新しいサーバーに接続しますか？',
             deleteTitle: '削除の確認', deleteMessage: 'サイト "{{name}}" ({{host}}) を削除しますか？この操作は元に戻せません！' },
         list: { title: 'サイト一覧', empty: 'サイトがありません', emptyHint: '下の「新しいサイト」をクリックして追加', connecting: '● 接続中', connected: '● 接続済み',
-            lastUsed: '前回', noHost: 'ホスト未設定', newSite: '➕ 新しいサイト', copy: '📋 コピー', delete: '🗑️ 削除' },
+            lastUsed: '前回', noHost: 'ホスト未設定', newSite: '➕ 新しいサイト', copy: '📋 コピー', delete: '🗑️ 削除', copyFailed: 'サイトのコピーに失敗しました: {{error}}' },
         ago: { justNow: 'たった今', minutes: '{{count}} 分前', hours: '{{count}} 時間前', days: '{{count}} 日前' },
     },
     'ko-KR': {
@@ -36,7 +36,7 @@ export default {
             switchTitle: '서버 전환', switchMessage: '현재 "{{name}}" ({{host}})에 연결되어 있습니다. 연결을 끊고 새 서버에 연결하시겠습니까?',
             deleteTitle: '삭제 확인', deleteMessage: '사이트 "{{name}}" ({{host}})을(를) 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다!' },
         list: { title: '사이트 목록', empty: '사이트 없음', emptyHint: '아래 "새 사이트"를 클릭하여 추가', connecting: '● 연결 중', connected: '● 연결됨',
-            lastUsed: '마지막', noHost: '호스트 미설정', newSite: '➕ 새 사이트', copy: '📋 복사', delete: '🗑️ 삭제' },
+            lastUsed: '마지막', noHost: '호스트 미설정', newSite: '➕ 새 사이트', copy: '📋 복사', delete: '🗑️ 삭제', copyFailed: '사이트 복사 실패: {{error}}' },
         ago: { justNow: '방금', minutes: '{{count}}분 전', hours: '{{count}}시간 전', days: '{{count}}일 전' },
     },
     'de-DE': {
@@ -44,7 +44,7 @@ export default {
             switchTitle: 'Server wechseln', switchMessage: 'Verbunden mit "{{name}}" ({{host}}). Trennen und mit einem neuen Server verbinden?',
             deleteTitle: 'Löschen bestätigen', deleteMessage: 'Site "{{name}}" ({{host}}) löschen? Dies kann nicht rückgängig gemacht werden!' },
         list: { title: 'Sites', empty: 'Keine Sites', emptyHint: 'Unten auf „Neue Site“ klicken, um eine hinzuzufügen', connecting: '● Verbindung...', connected: '● Verbunden',
-            lastUsed: 'Zuletzt', noHost: 'Host nicht konfiguriert', newSite: '➕ Neue Site', copy: '📋 Kopieren', delete: '🗑️ Löschen' },
+            lastUsed: 'Zuletzt', noHost: 'Host nicht konfiguriert', newSite: '➕ Neue Site', copy: '📋 Kopieren', delete: '🗑️ Löschen', copyFailed: 'Site konnte nicht kopiert werden: {{error}}' },
         ago: { justNow: 'gerade eben', minutes: 'vor {{count}} Min.', hours: 'vor {{count}} Std.', days: 'vor {{count}} Tagen' },
     },
     'fr-FR': {
@@ -52,7 +52,7 @@ export default {
             switchTitle: 'Changer de serveur', switchMessage: 'Connecté à « {{name}} » ({{host}}). Se déconnecter et se connecter à un nouveau serveur ?',
             deleteTitle: 'Confirmer la suppression', deleteMessage: 'Supprimer le site « {{name}} » ({{host}}) ? Cette action est irréversible !' },
         list: { title: 'Sites', empty: 'Aucun site', emptyHint: 'Cliquez sur « Nouveau site » ci-dessous pour en ajouter', connecting: '● Connexion...', connected: '● Connecté',
-            lastUsed: 'Dernier', noHost: 'Hôte non configuré', newSite: '➕ Nouveau site', copy: '📋 Copier', delete: '🗑️ Supprimer' },
+            lastUsed: 'Dernier', noHost: 'Hôte non configuré', newSite: '➕ Nouveau site', copy: '📋 Copier', delete: '🗑️ Supprimer', copyFailed: 'Échec de la copie du site : {{error}}' },
         ago: { justNow: 'à l’instant', minutes: 'il y a {{count}} min', hours: 'il y a {{count}} h', days: 'il y a {{count}} j' },
     },
     'es-ES': {
@@ -60,7 +60,7 @@ export default {
             switchTitle: 'Cambiar servidor', switchMessage: 'Conectado a "{{name}}" ({{host}}). ¿Desconectar y conectar a un nuevo servidor?',
             deleteTitle: 'Confirmar eliminación', deleteMessage: '¿Eliminar el sitio "{{name}}" ({{host}})? ¡Esta acción no se puede deshacer!' },
         list: { title: 'Sitios', empty: 'Sin sitios', emptyHint: 'Haz clic en "Nuevo sitio" abajo para añadir uno', connecting: '● Conectando', connected: '● Conectado',
-            lastUsed: 'Último', noHost: 'Host no configurado', newSite: '➕ Nuevo sitio', copy: '📋 Copiar', delete: '🗑️ Eliminar' },
+            lastUsed: 'Último', noHost: 'Host no configurado', newSite: '➕ Nuevo sitio', copy: '📋 Copiar', delete: '🗑️ Eliminar', copyFailed: 'Error al copiar el sitio: {{error}}' },
         ago: { justNow: 'ahora mismo', minutes: 'hace {{count}} min', hours: 'hace {{count}} h', days: 'hace {{count}} d' },
     },
     'ru-RU': {
@@ -68,7 +68,7 @@ export default {
             switchTitle: 'Сменить сервер', switchMessage: 'Текущее подключение: "{{name}}" ({{host}}). Отключиться и подключиться к новому серверу?',
             deleteTitle: 'Подтвердить удаление', deleteMessage: 'Удалить сайт "{{name}}" ({{host}})? Это действие необратимо!' },
         list: { title: 'Сайты', empty: 'Нет сайтов', emptyHint: 'Нажмите «Новый сайт» ниже, чтобы добавить', connecting: '● Подключение...', connected: '● Подключено',
-            lastUsed: 'Последний', noHost: 'Хост не настроен', newSite: '➕ Новый сайт', copy: '📋 Копировать', delete: '🗑️ Удалить' },
+            lastUsed: 'Последний', noHost: 'Хост не настроен', newSite: '➕ Новый сайт', copy: '📋 Копировать', delete: '🗑️ Удалить', copyFailed: 'Не удалось скопировать сайт: {{error}}' },
         ago: { justNow: 'только что', minutes: '{{count}} мин назад', hours: '{{count}} ч назад', days: '{{count}} дн. назад' },
     },
     'pt-BR': {
@@ -76,7 +76,7 @@ export default {
             switchTitle: 'Trocar servidor', switchMessage: 'Conectado a "{{name}}" ({{host}}). Desconectar e conectar a um novo servidor?',
             deleteTitle: 'Confirmar exclusão', deleteMessage: 'Excluir o site "{{name}}" ({{host}})? Esta ação não pode ser desfeita!' },
         list: { title: 'Sites', empty: 'Nenhum site', emptyHint: 'Clique em "Novo site" abaixo para adicionar', connecting: '● Conectando', connected: '● Conectado',
-            lastUsed: 'Último', noHost: 'Host não configurado', newSite: '➕ Novo site', copy: '📋 Copiar', delete: '🗑️ Excluir' },
+            lastUsed: 'Último', noHost: 'Host não configurado', newSite: '➕ Novo site', copy: '📋 Copiar', delete: '🗑️ Excluir', copyFailed: 'Falha ao copiar o site: {{error}}' },
         ago: { justNow: 'agora mesmo', minutes: 'há {{count}} min', hours: 'há {{count}} h', days: 'há {{count}} d' },
     },
 };

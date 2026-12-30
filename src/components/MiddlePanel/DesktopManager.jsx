@@ -1431,6 +1431,17 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
         activateWindow(id);
     }, [activeWindowId, activateWindow]);
 
+    // 右下角快捷应用：已打开时按任务栏规则切换（激活/还原/再次点击隐藏），
+    // 未打开时才创建窗口。
+    const handleQuickAppClick = useCallback((appId) => {
+        const openWin = windowsRef.current.find(w => w.type === appId);
+        if (openWin) {
+            handleTaskbarClick(openWin.id);
+        } else {
+            openWindow(appId);
+        }
+    }, [handleTaskbarClick, openWindow]);
+
     const handleNewTerminal = useCallback(() => {
         openWindow('terminal');
     }, [openWindow]);
@@ -1807,7 +1818,7 @@ function DesktopManager({ sshConnected, onDisconnect, server, userUuid }) {
                         onReorder={handleReorderTaskbarItems}
                         quickApps={quickApps}
                         previewExtraItems={previewPinnedItems}
-                        onOpenApp={(appId) => openWindow(appId)}
+                        onOpenApp={handleQuickAppClick}
                         onHideApp={(appId) => toggleAppVisible(appId)}
                     />
                 </div>

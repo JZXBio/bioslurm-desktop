@@ -16,7 +16,7 @@ function ServerEditor({
     isConnecting = false,   // 🔥 新增
 }) {
     const { t } = useTranslation();
-    const { servers, selectedId, updateServer } = useServerStore();
+    const { servers, selectedId, updateServer, setServerDraft, clearServerDraft } = useServerStore();
     const server = servers.find((s) => s.id === selectedId);
     const isConnected = connectedServer?.id === selectedId;
 
@@ -47,6 +47,7 @@ function ServerEditor({
     const statsRef = useRef(null);
     const inputContextMenuRef = useRef(null);
     const isVisibleRef = useRef(isVisible);
+    const activeDraftIdRef = useRef(null);
 
     // 🔥 记录上一次的 connectedServer.id，用于区分「切换服务器」和「同一会话内 resume」
     const prevServerIdRef = useRef(null);
@@ -121,9 +122,69 @@ function ServerEditor({
         setSaveError('');
     };
 
+    const restoreFormFromDraft = (draft) => {
+        const f = draft.form || {};
+        setForm({
+            name: f.name || '',
+            host: f.host || '',
+            port: (f.port === '' || f.port === null || f.port === undefined) ? '' : String(f.port),
+            username: f.username || '',
+            password: f.password || '',
+            authType: f.authType || 'password',
+            privateKeyPath: f.privateKeyPath || '',
+            jumpServerId: f.jumpServerId || '',
+            connectionOptions: f.connectionOptions || {},
+            passphrase: f.passphrase || '',
+        });
+        setCredentialError('');
+        setPasswordFocused(false);
+        setClearPasswordStaged(Boolean(draft.clearPasswordStaged));
+        setClearPassphraseStaged(Boolean(draft.clearPassphraseStaged));
+        setProxyPasswordDraft(draft.proxyPasswordDraft || '');
+        setClearProxyPasswordStaged(Boolean(draft.clearProxyPasswordStaged));
+        setSaveError('');
+        setDirty(true);
+    };
+
+    const buildDraftSnapshot = () => ({
+        form: { ...form, connectionOptions: form.connectionOptions || {} },
+        clearPasswordStaged,
+        clearPassphraseStaged,
+        proxyPasswordDraft,
+        clearProxyPasswordStaged,
+    });
+
     useEffect(() => {
-        if (server) resetFormFromServer(server);
-        // Only reset when switching servers. Saved updates are applied
+        const id = activeDraftIdRef.current;
+        if (!id) return;
+        const stillExists = useServerStore.getState().servers.some((s) => s.id === id);
+        if (!stillExists) return;
+        if (dirty) {
+            setServerDraft(id, buildDraftSnapshot());
+        } else {
+            clearServerDraft(id);
+        }
+    }, [server?.id, form, dirty, clearPasswordStaged, clearPassphraseStaged, proxyPasswordDraft, clearProxyPasswordStaged, setServerDraft, clearServerDraft]);
+
+    useEffect(() => {
+        if (!server) {
+            activeDraftIdRef.current = null;
+            return;
+        }
+        const previousId = activeDraftIdRef.current;
+        const previousStillExists = previousId && useServerStore.getState().servers.some((s) => s.id === previousId);
+        if (previousId && previousId !== server.id && dirty && previousStillExists) {
+            // 兜底保存上一站点草稿（正常已由上方 effect 实时写入）。
+            setServerDraft(previousId, buildDraftSnapshot());
+        }
+        activeDraftIdRef.current = server.id;
+        const storedDraft = useServerStore.getState().drafts?.[server.id];
+        if (storedDraft?.form) {
+            restoreFormFromDraft(storedDraft);
+        } else {
+            resetFormFromServer(server);
+        }
+        // Only restore/reset when switching servers. Saved updates are applied
         // explicitly by handleSave/resetFormFromServer, so edits stay a draft.
     }, [server?.id]);
 
@@ -255,6 +316,7 @@ function ServerEditor({
             setCredentialError('');
             setDirty(false);
             setSaveError('');
+            clearServerDraft(server.id);
             return true;
         } catch (err) {
             setSaveError(err?.message || t('serverEditor.saveFailed'));
@@ -266,6 +328,7 @@ function ServerEditor({
 
     const handleDiscard = () => {
         if (!server || saving) return;
+        clearServerDraft(server.id);
         resetFormFromServer(server);
     };
 

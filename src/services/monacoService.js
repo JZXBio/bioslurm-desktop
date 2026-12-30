@@ -837,6 +837,7 @@ export { monaco };
 // “aria-hidden on focused element” 警告。移除该属性并补上可访问名称。
 export function fixMonacoAria(container) {
     if (!container?.querySelectorAll) return null;
+    let rafId = null;
     const apply = () => {
         container.querySelectorAll('.ime-text-area, textarea[aria-hidden="true"]').forEach((el) => {
             el.removeAttribute('aria-hidden');
@@ -844,12 +845,33 @@ export function fixMonacoAria(container) {
         });
     };
     apply();
-    const observer = new MutationObserver(apply);
+    // 折叠 / 滚动时 Monaco 会产生大量 DOM 变化；按帧合并处理，避免每个
+    // 变更批次都同步遍历一次控件树。
+    const schedule = () => {
+        if (rafId !== null) return;
+        if (typeof requestAnimationFrame !== 'function') {
+            apply();
+            return;
+        }
+        rafId = requestAnimationFrame(() => {
+            rafId = null;
+            apply();
+        });
+    };
+    const observer = new MutationObserver(schedule);
     observer.observe(container, {
         childList: true,
         subtree: true,
         attributes: true,
         attributeFilter: ['aria-hidden'],
     });
-    return observer;
+    return {
+        disconnect() {
+            if (rafId !== null) {
+                try { cancelAnimationFrame(rafId); } catch (_) {}
+                rafId = null;
+            }
+            observer.disconnect();
+        },
+    };
 }

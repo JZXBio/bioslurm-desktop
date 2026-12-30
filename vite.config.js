@@ -21,5 +21,14 @@ export default defineConfig({
     server: {
         port: 5173,
         strictPort: true,
+        watch: {
+            // electron-builder 会改写 dist_electron；Vite 递归监听项目根目录时，
+            // Windows 上打包临时文件会触发 EBUSY，导致正在运行的 dev server 退出。
+            ignored: [
+                '**/dist/**',
+                '**/dist_electron/**',
+                '**/.electron-builder-skip/**',
+            ],
+        },
     },
 });

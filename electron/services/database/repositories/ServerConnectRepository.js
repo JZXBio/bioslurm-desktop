@@ -1,5 +1,6 @@
 // electron/services/database/repositories/ServerConnectRepository.js
 import { getDb } from '../connection.js';
+import { randomBytes } from 'crypto';
 import {
     decryptSecret,
     encryptSecret,
@@ -185,35 +186,29 @@ export async function updateServer(id, updates) {
 
 export function duplicateServer(id, overrides = {}) {
     return new Promise((resolve, reject) => {
-        getServerWithSecrets(id).then((row) => {
-            if (!row) return reject(new Error('服务器不存在'));
-            const db = getDb();
-            if (!db) return reject(new Error('数据库未初始化'));
-            const newId = `connect_${Date.now()}`;
-            const now = getNowUTC();
-            db.run(`
-                INSERT INTO server_connect
-                (id, name, host, port, username, password, authType, privateKeyPath, jumpServerId, connectionOptions, passphrase, createdAt, updatedAt)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `, [
-                newId,
-                overrides.name || `${row.name || '新站点'} - 副本`,
-                row.host || '',
-                row.port || 22,
-                row.username || '',
-                row.password || '',
-                row.authType || 'password',
-                row.privateKeyPath || '',
-                row.jumpServerId || '',
-                row.connectionOptions || '{}',
-                row.passphrase || '',
-                now,
-                now,
-            ], (err) => {
-                if (err) reject(new Error(err.message));
-                else resolve(newId);
-            });
-        }).catch(reject);
+        const db = getDb();
+        if (!db) return reject(new Error('数据库未初始化'));
+        // 加随机后缀，避免与同一毫秒内新增/复制的站点主键冲突。
+        const newId = `connect_${Date.now()}_${randomBytes(3).toString('hex')}`;
+        const now = getNowUTC();
+        // 直接 INSERT ... SELECT 原子复制整行（包括加密凭据和 connectionOptions）。
+        db.run(`
+            INSERT INTO server_connect
+            (id, name, host, port, username, password, authType, privateKeyPath, jumpServerId, connectionOptions, passphrase, createdAt, updatedAt)
+            SELECT ?, COALESCE(?, name || ' - 副本'), host, port, username, password, authType, privateKeyPath,
+                   jumpServerId, connectionOptions, passphrase, ?, ?
+            FROM server_connect WHERE id = ?
+        `, [
+            newId,
+            overrides.name || null,
+            now,
+            now,
+            id,
+        ], function onDuplicate(err) {
+            if (err) return reject(new Error(err.message));
+            if (!this.changes) return reject(new Error('服务器不存在'));
+            resolve(newId);
+        });
     });
 }
 

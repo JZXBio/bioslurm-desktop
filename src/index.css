@@ -384,3 +384,15 @@ select,
 .dark-scrollbar::-webkit-scrollbar-thumb { background: #4a4a4a; border-radius: 4px; }
 .dark-scrollbar::-webkit-scrollbar-thumb:hover { background: #5a5a5a; }
 .dark-scrollbar::-webkit-scrollbar-corner { background: transparent; }
+
+/* Monaco 折叠箭头：展开状态平时半透明、悬停高亮。
+ * 用作用域 CSS 取代原先遍历控件树下每个箭头并写 inline style 的
+ * MutationObserver，避免“收起全部”等折叠操作时反复触发 DOM 监听与样式改写。 */
+.bioslurm-monaco-root .margin-view-overlays .codicon-folding-expanded {
+    opacity: 0.25 !important;
+    transition: none !important;
+}
+.bioslurm-monaco-root .margin-view-overlays:hover .codicon-folding-expanded,
+.bioslurm-monaco-root .margin-view-overlays .codicon-folding-expanded:hover {
+    opacity: 1 !important;
+}

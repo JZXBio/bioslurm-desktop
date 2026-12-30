@@ -154,6 +154,11 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         useFileManagerToastStore.getState().pushToast(message, type);
     }, []);
 
+    const notifyClipboardAction = useCallback((action, count) => {
+        if (!count) return;
+        pushToast(t(action === 'cut' ? 'clipboardStatus.cutCount' : 'clipboardStatus.copyCount', { count }), 'success');
+    }, [pushToast, t]);
+
     // ============================================================
     // 清空选中
     // ============================================================
@@ -1608,14 +1613,8 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
 
             case 'open':
                 if (file) {
-                    if (file.isDirectory) {
-                        const newPath = directory.currentPath === '/' ? `/${file.name}` : `${directory.currentPath}/${file.name}`;
-                        directory.navigateTo(newPath);
-                    } else if (isArchiveFile(file)) {
-                        dialogs.openExtractDialog({ file: await ensureFullFile(file) });
-                    } else {
-                        console.log('📄 打开文件:', file.name);
-                    }
+                    // 与双击走同一套逻辑：目录进入、压缩包解压、普通文件/PDF 打开查看器。
+                    await handleDoubleClick(file);
                 }
                 return;
 
@@ -1652,6 +1651,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 if (filesToCopy.length > 0) {
                     clipboard.copy(filesToCopy, directory.currentPath);
                     console.log('📋 已复制:', filesToCopy.length, '项');
+                    notifyClipboardAction('copy', filesToCopy.length);
                 }
                 return;
             }
@@ -1693,6 +1693,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
                 if (filesToCut.length > 0) {
                     clipboard.cut(filesToCut, directory.currentPath);
                     console.log('✂️ 已剪切:', filesToCut.length, '项');
+                    notifyClipboardAction('cut', filesToCut.length);
                 }
                 return;
             }
@@ -1820,6 +1821,8 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         getSelectedFilesList,
         resolveTerminalCwd,
         ensureFullFile,
+        notifyClipboardAction,
+        handleDoubleClick,
     ]);
 
     // ============================================================
@@ -1853,6 +1856,7 @@ export function useFileManager({ sshConnected, userUuid , initialCwd = '' }) {
         handleRenameStart,
         handleDoubleClick,
         handlePaste,
+        notifyClipboardAction,
     });
 
     return {

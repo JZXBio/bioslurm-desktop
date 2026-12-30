@@ -82,6 +82,7 @@ function ServerManager({
 
     const savedScrollTopRef = useRef(0);
     const listContainerRef = useRef(null);
+    const copyPendingRef = useRef(false);
 
     const saveScrollPosition = () => {
         if (listContainerRef.current) {
@@ -469,9 +470,18 @@ function ServerManager({
                         ref={listContainerRef}
                         onAdd={handleAdd}
                         onDelete={handleDeleteClick}
-                        onDuplicate={() => {
-                            if (selectedId) {
-                                duplicateServer(selectedId);
+                        onDuplicate={async () => {
+                            if (!selectedId || copyPendingRef.current) return;
+                            copyPendingRef.current = true;
+                            try {
+                                const result = await duplicateServer(selectedId);
+                                if (!result?.success) {
+                                    alert(t('serverSelect.list.copyFailed', {
+                                        error: result?.error || t('serverEditor.saveFailed'),
+                                    }));
+                                }
+                            } finally {
+                                copyPendingRef.current = false;
                             }
                         }}
                         connectedServerId={connectedServerId}

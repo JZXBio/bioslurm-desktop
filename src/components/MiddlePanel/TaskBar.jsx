@@ -49,6 +49,20 @@ function taskbarItemClass(item, extra = '') {
     } ${extra}`;
 }
 
+function TaskbarHoverLabel({ children, align = 'center' }) {
+    return (
+        <span
+            aria-hidden="true"
+            data-taskbar-tooltip="true"
+            className={`pointer-events-none absolute bottom-full ${
+                align === 'right' ? 'right-0' : 'left-1/2 -translate-x-1/2'
+            } mb-0.5 whitespace-nowrap rounded bg-[#333333] px-2 py-1 text-xs text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-[100] shadow-lg`}
+        >
+            {children}
+        </span>
+    );
+}
+
 function TaskbarItemView({
     item,
     displayTitle,
@@ -60,6 +74,8 @@ function TaskbarItemView({
     style,
     attributes,
     listeners,
+    onHoverStart,
+    onHoverEnd,
     overlay = false,
 }) {
     return (
@@ -69,13 +85,16 @@ function TaskbarItemView({
             {...attributes}
             {...listeners}
             data-taskbar-item={overlay ? undefined : 'true'}
-            title={overlay ? undefined : tooltipTitle}
+            data-taskbar-id={overlay ? undefined : item.id}
+            aria-label={overlay ? undefined : tooltipTitle}
             className={taskbarItemClass(
                 item,
                 overlay ? 'shadow-xl ring-1 ring-black/10 cursor-grabbing' : ''
             )}
             onClick={overlay ? undefined : onClick}
             onContextMenu={overlay ? undefined : onContextMenu}
+            onMouseEnter={overlay ? undefined : (e) => onHoverStart?.(item, e.currentTarget.getBoundingClientRect())}
+            onMouseLeave={overlay ? undefined : () => onHoverEnd?.(item)}
         >
             <span className="w-4 h-4 flex items-center justify-center flex-shrink-0 select-none">
                 {renderIcon(item.icon)}
@@ -142,9 +161,12 @@ function TaskBar({
     const shellContexts = useShellContextStore((s) => s.contexts);
     const [isExpanded, setIsExpanded] = useState(false);
     const [contextMenu, setContextMenu] = useState(null);
+    const [itemTooltip, setItemTooltip] = useState(null);
     const menuRef = useRef(null);
+    const itemTooltipRef = useRef(null);
     const buttonRef = useRef(null);
     const taskbarRef = useRef(null);
+    const taskbarItemsScrollRef = useRef(null);
     const [thumbnailPosition, setThumbnailPosition] = useState({ top: 0, left: 0, width: 0 });
     const [activeId, setActiveId] = useState(null);
     const dragEndedAtRef = useRef(0);
@@ -155,6 +177,43 @@ function TaskBar({
     const activeItem = activeId != null
         ? items.find((item) => item.id === activeId) || null
         : null;
+    const activeTaskbarId = items.find((item) => item.isActive && !item.isMinimized)?.id ?? null;
+
+    // 窗口项太多时：鼠标滚轮/触控板横向滚动，保留右下角快捷图标固定。
+    useEffect(() => {
+        const el = taskbarItemsScrollRef.current;
+        if (!el) return undefined;
+        const handleWheel = (e) => {
+            if (el.scrollWidth <= el.clientWidth) return;
+            const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+            if (!delta) return;
+            e.preventDefault();
+            el.scrollLeft += delta;
+        };
+        el.addEventListener('wheel', handleWheel, { passive: false });
+        return () => el.removeEventListener('wheel', handleWheel);
+    }, []);
+
+    // 新打开或激活的窗口如果不在可视区域，自动横向滚到可见位置。
+    useEffect(() => {
+        if (activeTaskbarId == null) return undefined;
+        const el = taskbarItemsScrollRef.current;
+        if (!el) return undefined;
+        const raf = requestAnimationFrame(() => {
+            const target = Array.from(el.querySelectorAll('[data-taskbar-id]'))
+                .find((node) => node.dataset.taskbarId === String(activeTaskbarId));
+            if (!target) return;
+            const elRect = el.getBoundingClientRect();
+            const targetRect = target.getBoundingClientRect();
+            const padding = 12;
+            if (targetRect.left < elRect.left + padding) {
+                el.scrollLeft += targetRect.left - elRect.left - padding;
+            } else if (targetRect.right > elRect.right - padding) {
+                el.scrollLeft += targetRect.right - elRect.right + padding;
+            }
+        });
+        return () => cancelAnimationFrame(raf);
+    }, [activeTaskbarId, items.length]);
 
     useEffect(() => {
         const previewItems = items.concat(previewExtraItems);
@@ -254,12 +313,33 @@ function TaskBar({
         }
     }, [contextMenu]);
 
+    // Window-item hover labels are portalled to body (the scrolling taskbar
+    // strip would otherwise clip an absolutely positioned tooltip). Keep the
+    // label left-aligned with the item, but pull it left if it would overflow
+    // the right edge of the window.
+    useLayoutEffect(() => {
+        if (!itemTooltip || !itemTooltipRef.current) return;
+        const rect = itemTooltipRef.current.getBoundingClientRect();
+        const pad = 8;
+        let left = itemTooltip.left;
+        if (left + rect.width > window.innerWidth - pad) {
+            left = Math.max(pad, window.innerWidth - pad - rect.width);
+        }
+        if (left < pad) left = pad;
+        if (left !== itemTooltip.left) {
+            setItemTooltip((prev) => (
+                prev && prev.left === itemTooltip.left ? { ...prev, left } : prev
+            ));
+        }
+    }, [itemTooltip]);
+
     // ============================================================
     // 🔥 窗口项右键（原有）
     // ============================================================
     const handleContextMenu = (e, item) => {
         e.preventDefault();
         e.stopPropagation();
+        setItemTooltip(null);
 
         setContextMenu({
             x: e.clientX,
@@ -738,6 +818,12 @@ function TaskBar({
                 <div className="w-px h-6 bg-[#d0d0d0] flex-shrink-0" data-divider="true" />
             )}
 
+            <div
+                ref={taskbarItemsScrollRef}
+                className="taskbar-items-scroll flex-1 min-w-0 h-full flex items-center overflow-x-auto overflow-y-hidden"
+                data-taskbar-items-scroll="true"
+                onScroll={() => setItemTooltip(null)}
+            >
             <DndContext
                 sensors={sensors}
                 collisionDetection={closestCenter}
@@ -747,6 +833,7 @@ function TaskBar({
                     dragEndedAtRef.current = 0;
                     setIsExpanded(false);
                     setContextMenu(null);
+                    setItemTooltip(null);
                 }}
                 onDragEnd={(event) => {
                     const { active, over } = event;
@@ -770,10 +857,22 @@ function TaskBar({
                             tooltipTitle={getTooltipTitle(item)}
                             renderIcon={renderIcon}
                             onClick={() => {
+                                setItemTooltip(null);
                                 if (performance.now() - dragEndedAtRef.current < 250) return;
                                 onItemClick?.(item.id);
                             }}
                             onContextMenu={(e) => handleContextMenu(e, item)}
+                            onHoverStart={(hoveredItem, rect) => {
+                                if (activeId != null) return;
+                                const text = getTooltipTitle(hoveredItem);
+                                if (!text) return;
+                                setItemTooltip({
+                                    text,
+                                    left: Math.max(8, rect.left),
+                                    bottom: window.innerHeight - rect.top + 4,
+                                });
+                            }}
+                            onHoverEnd={() => setItemTooltip(null)}
                         />
                     ))}
                 </SortableContext>
@@ -794,10 +893,9 @@ function TaskBar({
                     ) : null}
                 </DragOverlay>
             </DndContext>
+            </div>
 
-            <div className="flex-1" />
-
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-center gap-0.5 flex-shrink-0">
                 {quickApps.length > 0 && (
                     <div className="flex items-center gap-0.5" data-taskbar-quick-apps="true">
                         {quickApps.map((app) => {
@@ -822,47 +920,90 @@ function TaskBar({
                                             />
                                         )}
                                     </button>
-                                    <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-0.5 whitespace-nowrap rounded bg-[#333333] px-2 py-1 text-xs text-white opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-[100] shadow-lg">
+                                    <TaskbarHoverLabel>
                                         {app.hoverLabel || app.label}
-                                    </span>
+                                    </TaskbarHoverLabel>
                                 </div>
                             );
                         })}
                     </div>
                 )}
-                <button
-                    type="button"
-                    onClick={onToggleShowDesktop}
-                    aria-pressed={showDesktopMode}
-                    aria-label={showDesktopMode ? t('appShell.showWindows') : t('appShell.showDesktop')}
-                    className={`w-9 h-9 rounded flex items-center justify-center flex-shrink-0 select-none transition-colors ${
-                        showDesktopMode
-                            ? 'bg-[#4a90d9] text-white'
-                            : 'text-[#555555] hover:bg-[#d0d0d0] hover:text-[#1a1a1a]'
-                    }`}
-                >
-                    <svg
-                        viewBox="0 0 16 16"
-                        className="w-4 h-4"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
+                <div className="relative group flex-shrink-0">
+                    <button
+                        type="button"
+                        onClick={onToggleShowDesktop}
+                        aria-pressed={showDesktopMode}
+                        aria-label={showDesktopMode ? t('appShell.showWindows') : t('appShell.showDesktop')}
+                        className={`w-9 h-9 rounded flex items-center justify-center flex-shrink-0 select-none transition-colors ${
+                            showDesktopMode
+                                ? 'bg-[#4a90d9] text-white'
+                                : 'text-[#555555] hover:bg-[#d0d0d0] hover:text-[#1a1a1a]'
+                        }`}
                     >
-                        <rect x="1.8" y="2.2" width="12.4" height="8.6" rx="1.2" />
-                        <path d="M5.5 14h5" />
-                        <path d="M8 10.8V14" />
-                    </svg>
-                </button>
+                        <svg
+                            viewBox="0 0 16 16"
+                            className="w-4 h-4"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                        >
+                            <rect x="1.8" y="2.2" width="12.4" height="8.6" rx="1.2" />
+                            <path d="M5.5 14h5" />
+                            <path d="M8 10.8V14" />
+                        </svg>
+                    </button>
+                    <TaskbarHoverLabel align="right">
+                        {showDesktopMode ? t('appShell.showWindows') : t('appShell.showDesktop')}
+                    </TaskbarHoverLabel>
+                </div>
             </div>
         </div>
     );
 
     return (
         <>
+            <style>{`
+                .taskbar-items-scroll {
+                    scrollbar-width: thin;
+                    scrollbar-color: #b0b0b0 transparent;
+                }
+                .taskbar-items-scroll::-webkit-scrollbar {
+                    height: 8px;
+                }
+                .taskbar-items-scroll::-webkit-scrollbar-track {
+                    background: transparent;
+                }
+                .taskbar-items-scroll::-webkit-scrollbar-thumb {
+                    background: #b0b0b0;
+                    border-radius: 4px;
+                }
+                .taskbar-items-scroll::-webkit-scrollbar-thumb:hover {
+                    background: #8a8a8a;
+                }
+                .taskbar-items-scroll::-webkit-scrollbar-corner {
+                    background: transparent;
+                }
+            `}</style>
             {renderTaskBar()}
+            {itemTooltip && createPortal(
+                <div
+                    ref={itemTooltipRef}
+                    data-taskbar-tooltip="true"
+                    aria-hidden="true"
+                    className="pointer-events-none fixed z-[999999999] max-w-[420px] whitespace-pre-line break-words rounded bg-[#333333] px-2 py-1 text-left text-xs leading-snug text-white shadow-lg"
+                    style={{
+                        left: `${itemTooltip.left}px`,
+                        bottom: `${itemTooltip.bottom}px`,
+                        maxWidth: 'min(420px, calc(100vw - 16px))',
+                    }}
+                >
+                    {itemTooltip.text}
+                </div>,
+                document.body
+            )}
             {renderThumbnails()}
             {renderContextMenu()}
         </>

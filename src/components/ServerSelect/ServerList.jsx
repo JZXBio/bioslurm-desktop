@@ -13,7 +13,7 @@ const ServerList = forwardRef(function ServerList({
     onScrollRestore,
 }, ref) {
     const { t } = useTranslation();
-    const { servers, selectedId, selectServer, lastConnectedId: storedLastConnectedId } = useServerStore();
+    const { servers, selectedId, selectServer, lastConnectedId: storedLastConnectedId, drafts } = useServerStore();
     const listRef = useRef(null);
     const targetItemRef = useRef(null);
     const hasSelectedRef = useRef(false);
@@ -77,8 +77,10 @@ const ServerList = forwardRef(function ServerList({
             return;
         }
 
-        // 如果用户已经手动选择了，不覆盖（除非是连接状态变化）
-        if (hasSelectedRef.current && selectedId !== null) {
+        // 已有有效选中项（用户点击、新增或复制产生的新站点）时不覆盖，
+        // 除非连接状态发生变化。避免复制/新增后被自动选中逻辑抢回旧站点。
+        const selectedExists = selectedId !== null && servers.some((s) => s.id === selectedId);
+        if (selectedExists) {
             const isConnectedChanged = prevConnectedIdRef.current !== connectedServerId;
             if (!isConnectedChanged) {
                 return;
@@ -216,6 +218,7 @@ const ServerList = forwardRef(function ServerList({
                         const isConnected = connectedServerId === server.id;
                         const isConnecting = String(connectingServerId) === String(server.id);
                         const isTargetServer = isTarget(server.id);
+                        const hasDraft = Boolean(drafts?.[server.id]?.form);
                         const lastTime = formatLastConnect(server.lastConnectTime);
                         
                         return (
@@ -241,6 +244,14 @@ const ServerList = forwardRef(function ServerList({
                                     <div className="flex items-center gap-2 min-w-0">
                                         <span className="text-base">📁</span>
                                         <span className="truncate">{server.name}</span>
+                                        {hasDraft && (
+                                            <span
+                                                className="text-[10px] leading-none text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded flex-shrink-0"
+                                                title={t('serverEditor.unsaved')}
+                                            >
+                                                {t('serverEditor.editing')}
+                                            </span>
+                                        )}
                                     </div>
                                     <div className="flex items-center gap-2 flex-shrink-0 ml-2">
                                         {isConnecting && (

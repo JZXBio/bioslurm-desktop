@@ -6,7 +6,11 @@ import { monaco, initMonaco, fixMonacoAria, getEditorThemeName, refreshMonacoThe
 import { applyPythonTokenizerOverride } from '../../../../services/pythonLanguage';
 import useCodeEditorStore from '../../../../store/codeManager/codeEditorStore';
 import useEditorAppearanceStore from '../../../../store/codeManager/editorAppearanceStore';
+import useCodeManagerToastStore from '../../../../store/codeManager/codeManagerToastStore';
+import useEditorClipboardToast from '../../../../hooks/useEditorClipboardToast';
+import { planFoldAwareClipboard } from '../../../../services/monacoFoldClipboard';
 import {
+    CutIcon,
     CopyIcon,
     PasteIcon,
     SelectAllIcon,
@@ -16,19 +20,127 @@ import {
 const MIN_FONT = 8;
 const MAX_FONT = 40;
 
-// 折叠箭头（展开状态）的透明度
-const FOLD_ARROW_OPACITY = '0.25';   // 平时
-const FOLD_ARROW_HOVER_OPACITY = '1'; // hover
-
 function MonacoEditorPane() {
     const containerRef = useRef(null);
     const editorRef = useRef(null);
 
+    const pushToast = useCallback((message, type = 'success') => {
+        useCodeManagerToastStore.getState().pushToast(message, type);
+    }, []);
+    const getSelectedText = useCallback(() => {
+        const editor = editorRef.current;
+        const sel = editor?.getSelection?.();
+        const model = editor?.getModel?.();
+        return (sel && model) ? model.getValueInRange(sel) : '';
+    }, []);
+    const { notifyCopy, notifyCut } = useEditorClipboardToast({ containerRef, getSelectedText, pushToast });
+
     const activeTabId = useCodeEditorStore((s) => s.activeTabId);
     const tabs = useCodeEditorStore((s) => s.tabs);
     const updateCursor = useCodeEditorStore((s) => s.updateCursor);
+    const updateSelectedChars = useCodeEditorStore((s) => s.updateSelectedChars);
     const updateStatusOptions = useCodeEditorStore((s) => s.updateStatusOptions);
     const setEditorInstance = useCodeEditorStore((s) => s.setEditorInstance);
+
+    // ============================================================
+    // 折叠块复制 / 剪切、选中字符数
+    // ============================================================
+    const getFoldClipboardPlan = useCallback((editor, { forceLineSelections = false } = {}) => {
+        if (!editor) return null;
+        const model = editor.getModel?.();
+        if (!model) return null;
+        const hiddenAreas = (() => {
+            try {
+                return editor._getViewModel?.()?.getHiddenAreas?.() || [];
+            } catch {
+                return [];
+            }
+        })();
+        try {
+            return planFoldAwareClipboard({
+                selections: editor.getSelections?.() || [],
+                hiddenAreas,
+                model,
+                forceLineSelections,
+            });
+        } catch (e) {
+            console.warn('⚠️ [MonacoEditorPane] 计算折叠块复制范围失败:', e);
+            return null;
+        }
+    }, []);
+
+    const syncSelectedChars = useCallback(() => {
+        const editor = editorRef.current;
+        const model = editor?.getModel?.();
+        if (!editor || !model) {
+            updateSelectedChars(0);
+            return;
+        }
+        let total = 0;
+        try {
+            const selections = editor.getSelections?.() || [];
+            for (const sel of selections) {
+                if (!sel) continue;
+                if (sel.startLineNumber === sel.endLineNumber && sel.startColumn === sel.endColumn) continue;
+                total += model.getValueLengthInRange(sel);
+            }
+        } catch (e) {
+            total = 0;
+        }
+        updateSelectedChars(total);
+    }, [updateSelectedChars]);
+
+    const writeClipboardText = useCallback(async (text) => {
+        try {
+            if (window.electronAPI?.clipboardWriteText) {
+                await window.electronAPI.clipboardWriteText(text);
+                return true;
+            }
+        } catch (e) {
+            console.warn('⚠️ [MonacoEditorPane] 写入剪贴板失败:', e);
+        }
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            return false;
+        }
+    }, []);
+
+    const isEditorReadOnly = useCallback((editor) => {
+        try {
+            return !!editor?.getOption?.(monaco.editor.EditorOption.readOnly);
+        } catch {
+            return false;
+        }
+    }, []);
+
+    const toMonacoRange = useCallback((range) => new monaco.Range(
+        range.startLineNumber,
+        range.startColumn,
+        range.endLineNumber,
+        range.endColumn,
+    ), []);
+
+    const applyFoldCutEdit = useCallback((editor, deleteRanges) => {
+        if (!editor || !deleteRanges?.length) return false;
+        try {
+            editor.pushUndoStop();
+            editor.executeEdits(
+                'fold-cut',
+                deleteRanges.map((range) => ({
+                    range: toMonacoRange(range),
+                    text: '',
+                    forceMoveMarkers: true,
+                })),
+            );
+            editor.pushUndoStop();
+            return true;
+        } catch (e) {
+            console.warn('⚠️ [MonacoEditorPane] 剪切折叠块失败:', e);
+            return false;
+        }
+    }, [toMonacoRange]);
 
     const preset = useEditorAppearanceStore((s) => s.preset);
     const fontBrightness = useEditorAppearanceStore((s) => s.fontBrightness);
@@ -50,6 +162,7 @@ function MonacoEditorPane() {
     const menuRef = useRef(null);
     const [hasClipboardText, setHasClipboardText] = useState(false);
     const [hasSelection, setHasSelection] = useState(false);
+    const [editorReadOnly, setEditorReadOnly] = useState(false);
 
     useEffect(() => {
         if (!contextMenu) return;
@@ -87,8 +200,19 @@ function MonacoEditorPane() {
         const editor = editorRef.current;
         const sel = editor?.getSelection?.();
         const model = editor?.getModel?.();
-        const selText = (sel && model) ? model.getValueInRange(sel) : '';
-        setHasSelection(!!selText);
+        setEditorReadOnly(isEditorReadOnly(editor));
+        let copyable = false;
+        try {
+            const plan = getFoldClipboardPlan(editor, { forceLineSelections: true });
+            if (plan && plan.copyText.length > 0) copyable = true;
+        } catch {
+            copyable = false;
+        }
+        if (!copyable) {
+            const selText = (sel && model) ? model.getValueInRange(sel) : '';
+            copyable = !!selText;
+        }
+        setHasSelection(copyable);
 
         let has = false;
         try {
@@ -100,26 +224,70 @@ function MonacoEditorPane() {
         setHasClipboardText(has);
 
         setContextMenu({ x: e.clientX, y: e.clientY });
-    }, []);
+    }, [getFoldClipboardPlan, isEditorReadOnly]);
 
     const handleCopy = useCallback(async () => {
         const editor = editorRef.current;
         if (!editor) return;
 
-        const sel = editor.getSelection();
         const model = editor.getModel();
-        const text = (sel && model) ? model.getValueInRange(sel) : '';
+        let text;
+        const plan = getFoldClipboardPlan(editor, { forceLineSelections: true });
+        if (plan) {
+            text = plan.copyText;
+        } else {
+            const sel = editor.getSelection();
+            text = (sel && model) ? model.getValueInRange(sel) : '';
+        }
 
         if (text) {
-            try {
-                await window.electronAPI?.clipboardWriteText?.(text);
-            } catch (e) {
-                console.warn('复制失败:', e);
+            const ok = await writeClipboardText(text);
+            if (ok) {
+                notifyCopy();
             }
         }
         setContextMenu(null);
         try { editor.focus(); } catch (e) {}
-    }, []);
+    }, [getFoldClipboardPlan, notifyCopy, writeClipboardText]);
+
+    const handleCut = useCallback(async () => {
+        const editor = editorRef.current;
+        if (!editor) return;
+        const model = editor.getModel();
+        if (!model) {
+            setContextMenu(null);
+            return;
+        }
+
+        if (isEditorReadOnly(editor)) {
+            setContextMenu(null);
+            try { editor.focus(); } catch (e) {}
+            return;
+        }
+
+        let text = '';
+        let deleteRanges = [];
+        const plan = getFoldClipboardPlan(editor, { forceLineSelections: true });
+        if (plan) {
+            text = plan.copyText;
+            deleteRanges = plan.deleteRanges;
+        } else {
+            const sel = editor.getSelection();
+            if (sel) {
+                text = model.getValueInRange(sel);
+                deleteRanges = [sel];
+            }
+        }
+
+        if (text && deleteRanges.length > 0) {
+            const ok = await writeClipboardText(text);
+            if (ok && applyFoldCutEdit(editor, deleteRanges)) {
+                notifyCut();
+            }
+        }
+        setContextMenu(null);
+        try { editor.focus(); } catch (e) {}
+    }, [applyFoldCutEdit, getFoldClipboardPlan, isEditorReadOnly, notifyCut, writeClipboardText]);
 
     const handlePaste = useCallback(async () => {
         const editor = editorRef.current;
@@ -231,53 +399,8 @@ function MonacoEditorPane() {
         setTimeout(() => refreshMonacoTheme(), 150);
         const ariaObserver = fixMonacoAria(containerRef.current);
 
-        // ============================================================
-        // 🔥 折叠箭头（展开状态）平时隐约可见
-        //   直接用 inline style + important 强制覆盖 Monaco 的 opacity: 0
-        // ============================================================
-        const root = containerRef.current;
-        let foldArrowObserver = null;
-        let onFoldArrowMouseMove = null;
-
-        if (root) {
-            const applyFoldArrowOpacity = () => {
-                root.querySelectorAll('.codicon-folding-expanded').forEach((el) => {
-                    const parent = el.parentElement;
-                    const isHover = parent && parent.matches(':hover');
-                    const target = isHover
-                        ? FOLD_ARROW_HOVER_OPACITY
-                        : FOLD_ARROW_OPACITY;
-
-                    // 🔥 关掉 Monaco 自带的过渡动画（写一次）
-                    if (el.style.getPropertyValue('transition') !== 'none') {
-                        el.style.setProperty('transition', 'none', 'important');
-                    }
-
-                    // 改透明度（瞬时）
-                    if (el.style.getPropertyValue('opacity') !== target) {
-                        el.style.setProperty('opacity', target, 'important');
-                    }
-                });
-            };
-
-            // 首次
-            applyFoldArrowOpacity();
-
-            // DOM 变化（滚动 / 渲染）后重跑
-            foldArrowObserver = new MutationObserver(() => {
-                applyFoldArrowOpacity();
-            });
-            foldArrowObserver.observe(root, {
-                childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ['style', 'class'],
-            });
-
-            // hover 判断不走 MutationObserver，靠 mousemove 触发
-            onFoldArrowMouseMove = () => applyFoldArrowOpacity();
-            root.addEventListener('mousemove', onFoldArrowMouseMove);
-        }
+        // 折叠箭头样式改由 index.css 的 .bioslurm-monaco-root 作用域 CSS 控制，
+        // 这里不再用 MutationObserver 监听整个控件树并逐项写 inline style。
 
         editor.addCommand(
             monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS,
@@ -297,6 +420,13 @@ function MonacoEditorPane() {
         const cursorSub = editor.onDidChangeCursorPosition((e) => {
             updateCursor(e.position.lineNumber, e.position.column);
         });
+        const selectionSub = editor.onDidChangeCursorSelection(() => {
+            syncSelectedChars();
+        });
+        const contentSub = editor.onDidChangeModelContent(() => {
+            syncSelectedChars();
+        });
+        syncSelectedChars();
         const optSub = editor.onDidChangeConfiguration(() => {
             const model = editor.getModel();
             if (model) {
@@ -360,12 +490,10 @@ function MonacoEditorPane() {
             });
 
             if (ariaObserver) ariaObserver.disconnect();
-            if (foldArrowObserver) foldArrowObserver.disconnect();
-            if (root && onFoldArrowMouseMove) {
-                root.removeEventListener('mousemove', onFoldArrowMouseMove);
-            }
 
             cursorSub.dispose();
+            selectionSub.dispose();
+            contentSub.dispose();
             optSub.dispose();
 
             if (editorRef.current === editor) {
@@ -422,6 +550,10 @@ function MonacoEditorPane() {
 
         if (currentModel !== nextModel) {
             editor.setModel(nextModel);
+            // 切换模型后选区会重置；重新统计选中字符数。
+            setTimeout(() => {
+                if (editorRef.current === editor) syncSelectedChars();
+            }, 0);
             if (nextModel.getLanguageId?.() === 'python') {
                 const applyPy = () => { try { applyPythonTokenizerOverride(monaco); } catch (_) {} };
                 setTimeout(applyPy, 0);
@@ -439,7 +571,7 @@ function MonacoEditorPane() {
             }, 0);
             return () => clearTimeout(t);
         }
-    }, [activeTabId, activeTab?.model, isLoading]);
+    }, [activeTabId, activeTab?.model, isLoading, syncSelectedChars]);
 
     // ============================================================
     // 🔥 监听工具栏「收起全部 / 展开全部」
@@ -447,14 +579,20 @@ function MonacoEditorPane() {
     useEffect(() => {
         const handleFoldAll = () => {
             const editor = editorRef.current;
-            if (!editor) return;
-            try { editor.getAction('editor.foldAll')?.run(); } catch (e) {}
+            if (!editor || !editor.getModel?.()) return;
+            try {
+                const result = editor.getAction('editor.foldAll')?.run();
+                if (result && typeof result.catch === 'function') result.catch(() => {});
+            } catch (e) {}
         };
 
         const handleUnfoldAll = () => {
             const editor = editorRef.current;
-            if (!editor) return;
-            try { editor.getAction('editor.unfoldAll')?.run(); } catch (e) {}
+            if (!editor || !editor.getModel?.()) return;
+            try {
+                const result = editor.getAction('editor.unfoldAll')?.run();
+                if (result && typeof result.catch === 'function') result.catch(() => {});
+            } catch (e) {}
         };
 
         window.addEventListener('bioslurm-codemgr-fold-all', handleFoldAll);
@@ -466,13 +604,58 @@ function MonacoEditorPane() {
         };
     }, []);
 
+    // ============================================================
+    // 折叠块复制 / 剪切：
+    //   光标停在折叠标题行（或选中到标题行末尾）时，原生复制/剪切只会处理
+    //   可见的标题行。这里拦截 Ctrl/Cmd+C/X，改用折叠块范围写剪贴板；
+    //   普通选区不拦截，仍走 Monaco 原生逻辑。
+    // ============================================================
+    useEffect(() => {
+        const el = containerRef.current;
+        if (!el) return undefined;
+
+        const handleKeyDown = (e) => {
+            if (e.altKey || e.shiftKey) return;
+            if (!(e.ctrlKey || e.metaKey)) return;
+            const key = String(e.key || '').toLowerCase();
+            if (key !== 'c' && key !== 'x') return;
+
+            const editor = editorRef.current;
+            if (!editor || typeof editor.hasTextFocus !== 'function' || !editor.hasTextFocus()) return;
+
+            const plan = getFoldClipboardPlan(editor);
+            if (!plan || !plan.expanded) return;
+
+            if (key === 'x' && isEditorReadOnly(editor)) return;
+
+            e.preventDefault();
+            e.stopImmediatePropagation();
+
+            if (key === 'c') {
+                writeClipboardText(plan.copyText).then((ok) => {
+                    if (ok) notifyCopy();
+                });
+            } else {
+                writeClipboardText(plan.copyText).then((ok) => {
+                    if (!ok) return;
+                    if (applyFoldCutEdit(editor, plan.deleteRanges)) {
+                        notifyCut();
+                    }
+                });
+            }
+        };
+
+        el.addEventListener('keydown', handleKeyDown, true);
+        return () => el.removeEventListener('keydown', handleKeyDown, true);
+    }, [applyFoldCutEdit, getFoldClipboardPlan, isEditorReadOnly, notifyCopy, notifyCut, writeClipboardText]);
+
     return (
         <div
             className="relative flex-1 min-h-0 w-full transition-colors"
             style={{ background: 'var(--cm-tab-bg-active)' }}
             onContextMenu={handleContextMenu}
         >
-            <div ref={containerRef} className="absolute inset-0" />
+            <div ref={containerRef} className="absolute inset-0 bioslurm-monaco-root" />
 
             {isLoading && (
                 <div
@@ -512,6 +695,14 @@ function MonacoEditorPane() {
                         hint={hasSelection ? '' : i18n.t('codeManagerMisc.noSelection')}
                     >
                         {i18n.t('finalUi.copy')}
+                    </ContextItem>
+                    <ContextItem
+                        Icon={CutIcon}
+                        onClick={handleCut}
+                        disabled={!hasSelection || editorReadOnly}
+                        hint={hasSelection ? '' : i18n.t('codeManagerMisc.noSelection')}
+                    >
+                        {i18n.t('finalUi.cut')}
                     </ContextItem>
                     <ContextItem
                         Icon={PasteIcon}

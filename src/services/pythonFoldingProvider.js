@@ -179,6 +179,37 @@ function scanLine(line, row, state, rawIndent, baseIndent, bracketStack, bracket
 }
 
 /**
+ * Monaco's folding model requires ranges to be properly nested (or disjoint).
+ * Endpoint-touching ranges are allowed in practice and are kept as-is (e.g. a
+ * bracket range ending on the line where an indentation block starts).
+ * Malformed Python while editing can produce ranges that partially overlap;
+ * drop those crossings instead of handing an invalid region tree to Monaco.
+ */
+function dropCrossingRanges(sortedRanges) {
+    const kept = [];
+    const active = [];
+    for (const range of sortedRanges) {
+        if (!range || range.start < 1 || range.end <= range.start) continue;
+
+        while (active.length > 0 && active[active.length - 1].end <= range.start) {
+            active.pop();
+        }
+
+        if (active.length > 0) {
+            const top = active[active.length - 1];
+            // Same start: the earlier (longer, due to sort order) range wins.
+            if (range.start === top.start) continue;
+            // Starts inside the innermost active range but ends outside it.
+            if (range.end > top.end) continue;
+        }
+
+        kept.push(range);
+        active.push(range);
+    }
+    return kept;
+}
+
+/**
  * Compute Monaco-compatible folding ranges for Python lines.
  *
  * The indentation algorithm mirrors Monaco's IndentRangeProvider (including
@@ -305,7 +336,7 @@ export function computePythonFoldingRanges(lines, tabSize = 4) {
     ranges.reverse();
     const allRanges = ranges.concat(bracketRanges);
     allRanges.sort((a, b) => (a.start - b.start) || (b.end - a.end));
-    return allRanges;
+    return dropCrossingRanges(allRanges);
 }
 
 const foldingCache = new WeakMap();

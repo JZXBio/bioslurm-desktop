@@ -14,6 +14,7 @@ import { visit } from 'unist-util-visit';
 import 'github-markdown-css/github-markdown.css';
 import 'highlight.js/styles/github.css';
 import 'katex/dist/katex.min.css';
+import { findAnchorTarget } from './markdownAnchors.js';
 
 let mermaidLoader = null;
 let mermaidCounter = 0;
@@ -190,16 +191,31 @@ function CodeBlock({ node, children, ...props }) {
 export default function MarkdownViewer({ text }) {
     const { t } = useTranslation();
     const containerRef = useRef(null);
-    const handleAnchorClick = useCallback((event, href) => {
-        if (!href || !href.startsWith('#')) return;
-        event.preventDefault();
-        const rawId = href.slice(1);
-        let id = rawId;
-        try { id = decodeURIComponent(rawId); } catch { /* keep raw */ }
+    // Handle in-document TOC links in one capture handler so both Markdown
+    // links and raw HTML anchors go through the same tolerant id matching.
+    const handleMarkdownClickCapture = useCallback((event) => {
+        if (event.button !== 0) return;
         const container = containerRef.current;
-        if (!container) return;
-        const target = [...container.querySelectorAll('[id]')].find((node) => node.id === id);
-        if (target?.scrollIntoView) {
+        const anchor = event.target?.closest?.('a[href]');
+        if (!container || !anchor || !container.contains(anchor)) return;
+        const href = anchor.getAttribute('href') || '';
+        if (!href.startsWith('#')) return;
+        event.preventDefault();
+
+        const target = findAnchorTarget(container, href, anchor.textContent || '');
+        if (!target) {
+            console.warn('⚠️ [MarkdownViewer] 未找到目录锚点:', href, anchor.textContent || '');
+            return;
+        }
+
+        // Scroll this Markdown container directly; scrollIntoView can be
+        // affected by ancestor layouts and scroll the wrong element.
+        const containerRect = container.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        const top = Math.max(0, container.scrollTop + targetRect.top - containerRect.top);
+        if (typeof container.scrollTo === 'function') {
+            container.scrollTo({ top, behavior: 'smooth' });
+        } else if (target.scrollIntoView) {
             target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
     }, []);
@@ -209,31 +225,40 @@ export default function MarkdownViewer({ text }) {
             ref={containerRef}
             data-text-container="true"
             data-text-content="true"
-            className="fv-scrollbar-cursor markdown-body file-viewer-markdown select-text h-full overflow-auto"
+            onClickCapture={handleMarkdownClickCapture}
+            className="fv-scrollbar-cursor select-text h-full w-full overflow-auto
+                       [&::-webkit-scrollbar]:w-3
+                       [&::-webkit-scrollbar]:h-3
+                       [&::-webkit-scrollbar-track]:bg-transparent
+                       [&::-webkit-scrollbar-thumb]:bg-[#b8b8b8]
+                       [&::-webkit-scrollbar-thumb]:rounded-none
+                       [&::-webkit-scrollbar-thumb:hover]:bg-[#989898]
+                       [&::-webkit-scrollbar-corner]:bg-transparent"
         >
-            <ReactMarkdown
-                remarkPlugins={[remarkFrontmatter, remarkMath, remarkGfm, remarkGemoji, remarkHighlightMark]}
-                rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema], rehypeSlug, rehypeKatex, rehypeHighlight]}
-                components={{
-                    pre: ({ node, children, ...props }) => (
-                        <CodeBlock node={node} {...props}>{children}</CodeBlock>
-                    ),
-                    img: ({ node, ...props }) => (
-                        <MarkdownImage key={props.src || props.alt || 'image'} {...props} />
-                    ),
-                    a: ({ node, href, ...props }) => (
-                        <a
-                            {...props}
-                            href={href}
-                            target={href?.startsWith('#') ? undefined : '_blank'}
-                            rel={href?.startsWith('#') ? undefined : 'noreferrer noopener'}
-                            onClick={(event) => handleAnchorClick(event, href)}
-                        />
-                    ),
-                }}
-            >
-                {String(text || '')}
-            </ReactMarkdown>
+            <div className="markdown-body file-viewer-markdown select-text">
+                <ReactMarkdown
+                    remarkPlugins={[remarkFrontmatter, remarkMath, remarkGfm, remarkGemoji, remarkHighlightMark]}
+                    rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownSanitizeSchema], rehypeSlug, rehypeKatex, rehypeHighlight]}
+                    components={{
+                        pre: ({ node, children, ...props }) => (
+                            <CodeBlock node={node} {...props}>{children}</CodeBlock>
+                        ),
+                        img: ({ node, ...props }) => (
+                            <MarkdownImage key={props.src || props.alt || 'image'} {...props} />
+                        ),
+                        a: ({ node, href, ...props }) => (
+                            <a
+                                {...props}
+                                href={href}
+                                target={href?.startsWith('#') ? undefined : '_blank'}
+                                rel={href?.startsWith('#') ? undefined : 'noreferrer noopener'}
+                            />
+                        ),
+                    }}
+                >
+                    {String(text || '')}
+                </ReactMarkdown>
+            </div>
         </div>
     );
 }

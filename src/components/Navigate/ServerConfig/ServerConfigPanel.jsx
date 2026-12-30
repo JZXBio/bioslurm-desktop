@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import i18n from '../../../i18n';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { getCurrentUserUuid } from '../../../services/userService';
+import { detectSlurmAvailability } from '../../../services/slurmAvailability';
 import {
     NETWORK_INFO_COMMAND,
     STORAGE_INFO_COMMAND,
@@ -229,6 +230,7 @@ export default function ServerConfigPanel({ server }) {
     const [networkText, setNetworkText] = useState('');
     const [storageText, setStorageText] = useState('');
     const [slurmVersion, setSlurmVersion] = useState('');
+    const [slurmAvailable, setSlurmAvailable] = useState(null);
     const [jobs, setJobs] = useState([]);
     const [slurmResources, setSlurmResources] = useState([]);
     const [resourceForm, setResourceForm] = useState({ resourceType: 'cpu', partition: '', nodes: '' });
@@ -253,6 +255,9 @@ export default function ServerConfigPanel({ server }) {
     const [jobLogError, setJobLogError] = useState('');
     const [jobLogTruncated, setJobLogTruncated] = useState(false);
     const [jobLogAnchor, setJobLogAnchor] = useState(null);
+    const slurmDetected = !!slurmVersion
+        || slurmAvailable === true
+        || !!(metrics?.capabilities?.sinfo || metrics?.capabilities?.squeue);
 
     useEffect(() => {
         if (!selectedJobLog) return undefined;
@@ -272,8 +277,22 @@ export default function ServerConfigPanel({ server }) {
     }, [selectedJobLog]);
 
     useEffect(() => {
-        if (!slurmVersion && (tab === 'queue' || tab === 'slurm-config')) setTab('slurm');
-    }, [slurmVersion, tab]);
+        if (!slurmDetected && (tab === 'queue' || tab === 'slurm-config')) setTab('slurm');
+    }, [slurmDetected, tab]);
+
+    // 打开服务器参数时自动检测 Slurm 是否可用，不再依赖先点一次 Slurm Tab。
+    useEffect(() => {
+        let cancelled = false;
+        setSlurmAvailable(null);
+        detectSlurmAvailability()
+            .then((available) => {
+                if (!cancelled) setSlurmAvailable(!!available);
+            })
+            .catch(() => {
+                if (!cancelled) setSlurmAvailable(false);
+            });
+        return () => { cancelled = true; };
+    }, [server?.id, server?.host, server?.username]);
 
     const queueTabRef = useRef(null);
     const queueTableRef = useRef(null);
@@ -809,7 +828,7 @@ export default function ServerConfigPanel({ server }) {
                     const active = tab === item.key;
                     const configTab = item.key === 'slurm-config';
                     const needsSlurm = item.key === 'queue' || item.key === 'slurm-config';
-                    const disabled = needsSlurm && !slurmVersion;
+                    const disabled = needsSlurm && !slurmDetected;
                     const className = active
                         ? (configTab
                             ? 'bg-[#dcecff] text-[#2f6fd0] border border-[#a9cdf5]'

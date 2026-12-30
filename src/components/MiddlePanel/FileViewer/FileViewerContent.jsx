@@ -1201,6 +1201,18 @@ function FileViewerContent({
         openNow();
     }, [fullPath, file, handleActivateWindow, onWindowClose, dirty, t, askUnsavedConfirm]);
 
+    // 在文件管理器中打开当前文件所在目录
+    const handleOpenContainingFolder = useCallback((e) => {
+        if (e) e.stopPropagation();
+        if (!fullPath) return;
+        handleActivateWindow();
+        const idx = fullPath.lastIndexOf('/');
+        const dirPath = idx > 0 ? fullPath.substring(0, idx) : '/';
+        window.dispatchEvent(new CustomEvent('bioslurm-open-new-filemanager', {
+            detail: { cwd: dirPath },
+        }));
+    }, [fullPath, handleActivateWindow]);
+
     // ============================================================
     // 🔥 复制图片
     // ============================================================
@@ -1228,6 +1240,11 @@ function FileViewerContent({
     const canRefresh = kind && kind !== 'folder';
     const canEdit = kind === 'text' || kind === null;
     const percent = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
+    const displayName = file?.name || fullPath.split('/').filter(Boolean).pop() || fullPath;
+    const containingDir = (() => {
+        const idx = fullPath.lastIndexOf('/');
+        return idx > 0 ? fullPath.substring(0, idx) : '/';
+    })();
 
     // ============================================================
     // 渲染
@@ -1241,7 +1258,22 @@ function FileViewerContent({
                 onDoubleClick={handleTitleDoubleClick}
             >
                 <div className="flex items-center gap-2 text-sm text-[#333333] min-w-0">
-                    <span className="truncate" title={fullPath}>{file?.path || ''}</span>
+                    <span className="truncate" title={fullPath}>{displayName}</span>
+                    {fullPath && (
+                        <button
+                            type="button"
+                            onClick={handleOpenContainingFolder}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            className="no-drag w-6 h-6 flex items-center justify-center rounded text-[#666666] hover:text-[#333333] hover:bg-[#d0d0d0] transition-colors flex-shrink-0"
+                            title={`${t('codeEditorStatusBar.openFolder')}\n${containingDir}`}
+                            aria-label={t('codeEditorStatusBar.openFolder')}
+                        >
+                            <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M3.5 7.2a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.2z" />
+                                <path d="M3.5 9.2h17" />
+                            </svg>
+                        </button>
+                    )}
                     {dirty && <span className="w-1.5 h-1.5 rounded-full bg-[#e6a23c] flex-shrink-0" title={t('fileViewer.unsaved')} />}
                     {size > 0 && <span className="text-xs text-[#888888] flex-shrink-0">{formatSize(size)}</span>}
                 </div>

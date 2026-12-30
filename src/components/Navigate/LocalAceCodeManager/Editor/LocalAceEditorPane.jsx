@@ -10,6 +10,8 @@ import {
 } from '../../../../services/aceService';
 import useLocalAceCodeEditorStore from '../../../../store/localAceCodeManager/localAceCodeEditorStore';
 import useLocalAceEditorAppearanceStore from '../../../../store/localAceCodeManager/localAceEditorAppearanceStore';
+import useLocalAceCodeManagerToastStore from '../../../../store/localAceCodeManager/localAceCodeManagerToastStore';
+import useEditorClipboardToast from '../../../../hooks/useEditorClipboardToast';
 import { computeAceColors } from '../../../../services/aceColorService';
 import LocalAceGotoLineDialog from './LocalAceGotoLineDialog.jsx';
 import {
@@ -26,6 +28,12 @@ const MAX_FONT = 40;
 function LocalAceEditorPane() {
     const containerRef = useRef(null);
     const editorRef = useRef(null);
+
+    const pushToast = useCallback((message, type = 'success') => {
+        useLocalAceCodeManagerToastStore.getState().pushToast(message, type);
+    }, []);
+    const getSelectedText = useCallback(() => editorRef.current?.getSelectedText?.() || '', []);
+    const { notifyCopy } = useEditorClipboardToast({ containerRef, getSelectedText, pushToast });
 
     const activeTabId = useLocalAceCodeEditorStore((s) => s.activeTabId);
     const tabs = useLocalAceCodeEditorStore((s) => s.tabs);
@@ -160,13 +168,14 @@ function LocalAceEditorPane() {
         if (sel) {
             try {
                 await window.electronAPI?.clipboardWriteText?.(sel);
+                notifyCopy();
             } catch (e) {
                 console.warn('复制失败:', e);
             }
         }
         setContextMenu(null);
         try { editor.focus(); } catch (e) {}
-    }, []);
+    }, [notifyCopy]);
 
     const handlePaste = useCallback(async () => {
         const editor = editorRef.current;

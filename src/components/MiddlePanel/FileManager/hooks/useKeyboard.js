@@ -38,6 +38,7 @@ export function useKeyboard({
     handleRenameStart,
     handleDoubleClick,
     handlePaste,
+    notifyClipboardAction,
 }) {
     const clipboardStore = useClipboardStore();
 
@@ -71,6 +72,7 @@ export function useKeyboard({
         handleRenameStart,
         handleDoubleClick,
         handlePaste,
+        notifyClipboardAction,
     });
 
     // 🔥 缓存 containerRef，保证 keydown 处理器里能拿到最新的
@@ -106,6 +108,7 @@ export function useKeyboard({
             handleRenameStart,
             handleDoubleClick,
             handlePaste,
+            notifyClipboardAction,
         };
         containerRefRef.current = containerRef;
     });
@@ -185,6 +188,7 @@ export function useKeyboard({
                     if (selectedFileObjects.length > 0) {
                         clipboardStore.copy(selectedFileObjects, state.currentPath);
                         console.log('📋 Ctrl+C 复制:', selectedFileObjects.length, '项');
+                        handlers.notifyClipboardAction?.('copy', selectedFileObjects.length);
                     }
                 }
                 return;
@@ -199,6 +203,7 @@ export function useKeyboard({
                     if (selectedFileObjects.length > 0) {
                         clipboardStore.cut(selectedFileObjects, state.currentPath);
                         console.log('✂️ Ctrl+X 剪切:', selectedFileObjects.length, '项');
+                        handlers.notifyClipboardAction?.('cut', selectedFileObjects.length);
                     }
                 }
                 return;

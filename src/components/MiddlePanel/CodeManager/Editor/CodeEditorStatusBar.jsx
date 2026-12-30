@@ -511,6 +511,11 @@ function CodeEditorStatusBar({ onOpenHistory }) {
                 </button>
 
                 <span title={t('codeEditorStatusBar.cursorPosition')}>{t('codeEditorStatusBar.lineCol', { line: status.line, column: status.column })}</span>
+                {status.selectedChars > 0 && (
+                    <span title={t('codeEditorStatusBar.selectedCharsTitle')}>
+                        {t('codeEditorStatusBar.selectedChars', { count: status.selectedChars })}
+                    </span>
+                )}
 
                 <span className="flex items-center gap-1">
                     <span>{t('codeEditorStatusBar.tabSize')}</span>
